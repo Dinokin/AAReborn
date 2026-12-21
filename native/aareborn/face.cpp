@@ -1,6 +1,9 @@
 #include "face.h"
+#include "playback.h"
 #include "runtime_random.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/camera_3d.h"
+#include "scene/main/viewport.h"
 #include "scene/resources/mesh.h"
 #include "scene/resources/3d/skin.h"
 #include "scene/resources/material.h"
@@ -681,6 +684,54 @@ namespace
         return shimmer(&state, 0);
     }
 
+    enum class HighlightMode : int { clear, advance, seek, hold };
+
+    float apply_shimmer(Shimmer& state, double seconds, uint64_t rig_id, HighlightMode mode)
+    {
+        float offset = 0;
+        switch (mode)
+        {
+            case HighlightMode::advance:
+                offset = shimmer(&state, seconds);
+                break;
+            case HighlightMode::seek:
+                offset = seek_shimmer(seconds);
+                break;
+            case HighlightMode::clear:
+                break;
+            case HighlightMode::hold:
+            default:
+                return 0;
+        }
+
+        if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(rig_id)))
+            aa::apply_expression(*rig, { 1, offset, 1, 1 });
+
+        return offset;
+    }
+
+    struct ExpressionInput
+    {
+        uint64_t rig;
+        Width limits;
+        float eye_scale, highlight;
+        HighlightMode mode;
+    };
+
+    static_assert(sizeof(ExpressionInput) == 32);
+
+    float apply_mouth(Mouth& state, double delta, Shimmer& light, ExpressionInput& input)
+    {
+        const float width = mouth(&state, delta, &input.limits);
+        if (input.mode == HighlightMode::advance)
+            input.highlight = shimmer(&light, delta);
+
+        if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig)))
+            aa::apply_expression(*rig, { width, input.mode == HighlightMode::clear ? 0.f : input.highlight, input.eye_scale, 0 });
+
+        return width;
+    }
+
     struct Transition
     {
         double begin, end;
@@ -1024,38 +1075,71 @@ namespace
         local->basis = local->basis.scaled_local(Vector3(tongue->width, 1, 1));
     }
 
-    void tongue_width(Tongue& tongue, uint64_t handle, int bone, float width)
-    {
-        tongue.width = width;
-        if (bone < 0)
-            return;
-
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(handle));
-        ERR_FAIL_NULL(rig);
-        Transform3D pose;
-        tongue_pose(&tongue, &pose, nullptr);
-        rig->set_bone_pose(bone, pose);
-    }
-
     struct TongueJoint
     {
         int32_t track, root;
         Transform3D rest;
     };
 
+    struct TongueBinding
+    {
+        uint64_t rig;
+        TongueJoint* joints;
+        int width_bone, tip;
+    };
+
+    void bind_tongue_rig(Tongue* tongue, const TongueBinding& binding, const Basis* head)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding.rig));
+        ERR_FAIL_NULL(rig);
+        for (int i = 0; i < rig->get_bone_count(); ++i)
+            binding.joints[i].root = rig->get_bone_parent(i) < 0;
+        if (binding.width_bone < 0)
+            return;
+
+        Vector3 ends[2]{};
+        if (binding.tip >= 0)
+        {
+            ends[0] = rig->get_bone_global_rest(binding.width_bone).origin;
+            ends[1] = rig->get_bone_global_rest(binding.tip).origin;
+        }
+
+        const int parent = rig->get_bone_parent(binding.width_bone);
+        const Basis basis = parent < 0 ? Basis() : rig->get_bone_global_rest(parent).basis;
+        bind_tongue(tongue, &basis, head, ends);
+    }
+
+    enum class TongueMode : int { playback, photo, authored };
+
     struct TongueBatch
     {
         uint64_t rig;
         const TongueJoint* joints;
-        const Transform3D* samples;
-        Transform3D head;
         int32_t count, width_bone;
+        aa::AppearanceMotion motion;
+        Transform3D head;
+        TongueMode mode;
+        float sample;
     };
 
-    static_assert(sizeof(TongueJoint) == 56 && sizeof(TongueBatch) == 80);
+    static_assert(sizeof(TongueJoint) == 56 && sizeof(TongueBatch) == 112);
 
-    void apply_tongue(Tongue* tongue, const TongueBatch* batch)
+    void apply_tongue(Tongue* tongue, const MouthInput& input, const MouthExpression* selection, TongueBatch* batch)
     {
+        if (batch->mode == TongueMode::playback)
+        {
+            batch->motion.coordinate = tongue_frame(*tongue, input, selection);
+        }
+        else
+        {
+            PhotoMouth pose;
+            photo_mouth(input.openness, tongue->extension, batch->mode == TongueMode::authored ? &batch->sample : nullptr, pose);
+            tongue->extension = pose.extension;
+            batch->motion.coordinate = tongue_frame(*tongue, { pose.openness, 0, 0, 0 }, nullptr);
+        }
+
+        aa::sample_appearance(batch->motion);
+
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(batch->rig));
         ERR_FAIL_NULL(rig);
         ERR_FAIL_COND(batch->count > rig->get_bone_count());
@@ -1063,7 +1147,7 @@ namespace
         for (int bone = 0; bone < batch->count; ++bone)
         {
             const TongueJoint& joint = batch->joints[bone];
-            Transform3D local = joint.track < 0 ? joint.rest : batch->samples[joint.track];
+            Transform3D local = joint.track < 0 ? joint.rest : batch->motion.output[joint.track];
 
             if (bone == batch->width_bone)
                 tongue_pose(tongue, &local, &tongue->mouth);
@@ -1083,6 +1167,14 @@ namespace
     struct PaletteBinding
     {
         uint64_t instance, geometry;
+        int offset, count;
+    };
+
+    struct PaletteBatch
+    {
+        const PaletteBinding* bindings;
+        const int* slots;
+        int count;
     };
 
     struct Channels
@@ -1090,7 +1182,7 @@ namespace
         bool left, right, mouth, brows;
     };
 
-    static_assert(sizeof(PaletteBinding) == 16 && sizeof(Channels) == 4);
+    static_assert(sizeof(PaletteBinding) == 24 && sizeof(PaletteBatch) == 24 && sizeof(Channels) == 4);
 
     void mask_photo(float* weights, const Channels& channels)
     {
@@ -1127,11 +1219,18 @@ namespace
             set_weight(*mesh, offset + i, weights[i]);
     }
 
-    void apply_palette(const PaletteBinding* bindings, int count, const float* weights, int length)
+    void apply_preview_blink(float* clock, float delta, const uint64_t* meshes, int count)
     {
+        const float closure = preview_blink(clock, delta);
         for (int i = 0; i < count; ++i)
+            set_weights(meshes[i], 0, &closure, 1);
+    }
+
+    void apply_palette(const PaletteBatch& batch, const float* weights, int length)
+    {
+        for (int i = 0; i < batch.count; ++i)
         {
-            const auto& binding = bindings[i];
+            const auto& binding = batch.bindings[i];
             auto* instance = ObjectDB::get_instance<MeshInstance3D>(ObjectID(binding.instance));
             if (!instance)
                 continue;
@@ -1140,11 +1239,10 @@ namespace
             if (geometry.is_null() || geometry->get_instance_id() != ObjectID(binding.geometry))
                 continue;
 
-            const Vector<int> sources = geometry->get_meta(SNAME("_aa_palette"));
-            const int slots = std::min(int(sources.size()), instance->get_blend_shape_count());
+            const int slots = std::min(binding.count, instance->get_blend_shape_count());
             for (int slot = 0; slot < slots; ++slot)
             {
-                const int source = sources[slot];
+                const int source = batch.slots[binding.offset + slot];
                 set_weight(*instance, slot, source < length ? weights[source] : 0.f);
             }
         }
@@ -1155,6 +1253,119 @@ namespace
         const int count = std::min(source.get_blend_shape_count(), destination.get_blend_shape_count());
         for (int i = 0; i < count; ++i)
             set_weight(destination, i, source.get_blend_shape_value(i));
+    }
+
+    struct WeightBinding
+    {
+        uint64_t mesh;
+        int offset, source, count, tracks;
+    };
+
+    struct WeightTrack
+    {
+        int channel;
+        Key keys[samples * 2];
+    };
+
+    struct WeightBatch
+    {
+        const WeightBinding* bindings;
+        const WeightTrack* tracks;
+        float* scratch;
+        int count;
+    };
+
+    struct PhotoPalette
+    {
+        const float *eyes, *mouth;
+        Vector3 openness;
+        Channels channels;
+        int motion_count;
+    };
+
+    static_assert(sizeof(WeightBinding) == 24 && sizeof(WeightTrack) == 244 && sizeof(WeightBatch) == 32 && sizeof(PhotoPalette) == 40);
+
+    void apply_weights(WeightState& state, const WeightRequest& request, const WeightBatch& batch)
+    {
+        float pose[samples * 8];
+        if (!update_weights(state, request, pose))
+            return;
+
+        uint64_t current = 0;
+        MeshInstance3D* mesh = nullptr;
+        int slots = 0;
+        for (int index = 0; index < batch.count; ++index)
+        {
+            const auto& binding = batch.bindings[index];
+            if (current != binding.mesh)
+            {
+                current = binding.mesh;
+                mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(current));
+                slots = mesh ? mesh->get_blend_shape_count() : 0;
+            }
+
+            if (!mesh)
+                continue;
+
+            if (binding.tracks < 0)
+            {
+                const int count = std::min(binding.count, slots - binding.offset);
+                for (int i = 0; i < count; ++i)
+                    set_weight(*mesh, binding.offset + i, pose[binding.source + i]);
+
+                continue;
+            }
+
+            std::fill_n(batch.scratch, binding.count, 0.f);
+            for (int track = 0; track < binding.tracks; ++track)
+            {
+                const auto& mapping = batch.tracks[binding.source + track];
+                accumulate(mapping.keys, pose + mapping.channel, batch.scratch);
+            }
+            const int count = std::min(binding.count, slots);
+            for (int i = 0; i < count; ++i)
+                set_weight(*mesh, i, batch.scratch[i]);
+        }
+    }
+
+    struct FaceFrame
+    {
+        Brow brow;
+        const BrowKey* keys;
+        ExpressionState* transition;
+        double delta;
+        MouthTiming timing;
+        int key_count;
+    };
+
+    static_assert(sizeof(FaceFrame) == 64);
+
+    void apply_frame(WeightState& state, WeightRequest& request, const WeightBatch& batch, const FaceFrame& frame)
+    {
+        if (frame.transition)
+        {
+            auto& transition = *frame.transition;
+            advance_expression(transition, frame.delta, frame.timing);
+            request.openness.mouth = transition.mouth_sample;
+            if (request.mode == SamplingMode::playback)
+            {
+                request.openness.eye_blend = transition.eye_weight;
+                request.openness.mouth_blend = transition.mouth_weight;
+                request.openness.brow_blend = transition.brow_weight;
+            }
+        }
+
+        apply_weights(state, request, batch);
+        if (frame.brow.bone >= 0)
+            brow(frame.keys, frame.key_count, frame.brow);
+    }
+
+    void photo_palette(const PhotoPalette& request, const PaletteBatch& batch, float* weights)
+    {
+        auto* channels = weights + request.motion_count;
+        photo(&request.openness, request.eyes, request.mouth, channels);
+        mask_photo(channels, request.channels);
+        apply_palette(batch, weights, request.motion_count + samples * 5);
     }
 
     void copy_weights(uint64_t source, uint64_t destination)
@@ -1188,18 +1399,9 @@ namespace
     }
 
 
-    enum class draw_group : int { early, stencil, camera };
-
-    struct draw_key
-    {
-        draw_group group;
-        int priority;
-        float distance;
-    };
-
     struct draw_command
     {
-        uint64_t instance, mesh, skin, caster;
+        uint64_t instance, mesh, skin, shape_target;
         int first, count;
         float depth;
         int shapes;
@@ -1207,20 +1409,28 @@ namespace
 
     struct draw_surface
     {
-        uint64_t color, outline, material;
+        uint64_t passes[2], material;
     };
 
     struct draw_transform
     {
         uint64_t instance;
-        int parent, visible;
+        int parent, visible, drawable;
+        float depth;
         Transform3D world;
     };
 
-    static_assert(sizeof(draw_transform) == 64);
+    static_assert(sizeof(draw_transform) == 72);
 
-    void update_transforms(draw_transform* branches, int count)
+    Vector3 update_branches(draw_transform* branches, int count, uint64_t camera_id)
     {
+        auto* camera = ObjectDB::get_instance<Camera3D>(ObjectID(camera_id));
+        const auto view = camera->is_inside_tree() ? camera->get_camera_transform() : camera->get_transform();
+        const auto eye = view.origin;
+        const bool orthographic = camera->get_projection() == Camera3D::PROJECTION_ORTHOGONAL;
+        const float near_plane = camera->get_near();
+        const Vector3 forward_axis = -view.basis.get_column(2);
+
         for (int i = 1; i < count; ++i)
         {
             auto& branch = branches[i];
@@ -1237,15 +1447,32 @@ namespace
 
             auto* node = ObjectDB::get_instance<Node3D>(ObjectID(branch.instance));
             branch.visible = node && node->is_visible();
-            if (branch.visible)
-                branch.world = aa::compose(parent.world, node->get_transform());
+            if (!branch.visible)
+                continue;
+
+            branch.world = aa::compose(parent.world, node->get_transform());
+            if (branch.drawable)
+            {
+                const auto displacement = branch.world.origin - eye;
+                branch.depth = orthographic ? forward_axis.dot(displacement) - near_plane : displacement.length();
+            }
         }
+
+        return eye;
     }
+
+    struct draw_view
+    {
+        uint64_t camera;
+        Vector3 eye;
+        int count;
+    };
 
     struct draw_bounds
     {
         uint64_t rig;
-        int bone, key;
+        int branch, bone;
+        float distance;
         Transform3D world;
         Vector3 minimum, maximum;
     };
@@ -1254,66 +1481,44 @@ namespace
     {
         const draw_command* commands;
         const draw_surface* surfaces;
-        draw_key* keys;
-        int* order;
-        const draw_bounds* bounds;
-        int count, bounds_count;
-        Vector3 eye;
+        const int* order;
+        int count;
     };
 
-    static_assert(sizeof(draw_bounds) == 88 && sizeof(draw_batch) == 64);
+    static_assert(sizeof(draw_view) == 24 && sizeof(draw_bounds) == 96 && sizeof(draw_batch) == 32);
 
     struct draw_cursor
     {
         int frame, offset;
     };
 
-    void sort_draws(const draw_batch& batch)
+    int update_transforms(draw_transform* branches, int count, draw_bounds* bounds, const draw_view& view)
     {
-        auto precedes = [&](int left, int right)
+        const auto eye = branches ? update_branches(branches, count, view.camera) : view.eye;
+        uint64_t current = 0;
+        AACharacterRig* rig = nullptr;
+        for (int i = 0; i < view.count; ++i)
         {
-            const auto& a = batch.keys[left];
-            const auto& b = batch.keys[right];
-            if (a.group != b.group)
-                return a.group < b.group;
+            auto& entry = bounds[i];
+            if (branches && !branches[entry.branch].visible)
+                continue;
 
-            if (a.group != draw_group::camera)
-                return left < right;
-
-            if (a.priority != b.priority)
-                return a.priority > b.priority;
-
-            if (a.distance != b.distance)
+            if (entry.rig && entry.rig != current)
             {
-                if (std::isnan(a.distance))
-                    return std::isnan(b.distance) && left > right;
-
-                return std::isnan(b.distance) || a.distance > b.distance;
+                current = entry.rig;
+                rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(current));
             }
 
-            return left > right;
-        };
+            if (entry.rig && (!rig || unsigned(entry.bone) >= unsigned(rig->get_bone_count())))
+                return i;
 
-        // Repair last frame's order, bounding insertion work after a camera cut.
-        int moves = 0;
-        int* order = batch.order;
-        for (int i = 1; i < batch.count; ++i)
-        {
-            int current = order[i];
-            int position = i;
-            while (position && precedes(current, order[position - 1]))
-            {
-                order[position] = order[position - 1];
-                --position;
-                if (++moves == batch.count)
-                {
-                    order[position] = current;
-                    std::sort(order, order + batch.count, precedes);
-                    return;
-                }
-            }
-            order[position] = current;
+            const auto& parent = branches ? branches[entry.branch].world : entry.world;
+            const auto world = entry.rig ? aa::compose(parent, rig->get_bone_global_pose(entry.bone)) :
+                    branches ? aa::compose(parent, entry.world) : entry.world;
+            entry.distance = eye.distance_to(world.xform(entry.minimum)) + eye.distance_to(world.xform(entry.maximum));
         }
+
+        return -1;
     }
 
     template<class T>
@@ -1322,42 +1527,44 @@ namespace
         return resource.is_valid() ? uint64_t(resource->get_instance_id()) : 0;
     }
 
-    void submit_surface(MeshInstance3D& source, uint64_t id, const draw_command& command, int offset)
+    struct shape_targets
     {
-        auto* draw = ObjectDB::get_instance<MeshInstance3D>(ObjectID(id));
-        float depth = command.depth + offset;
-        if (draw->get_sorting_offset() != depth)
-            draw->set_sorting_offset(depth);
+        static constexpr int capacity = 3;
+        MeshInstance3D* meshes[capacity];
+        int count = 0;
 
-        if (command.shapes)
-            copy_shapes(source, *draw);
-    }
+        void sync(MeshInstance3D& source) const
+        {
+            if (count == 0)
+                return;
+
+            if (count == 1)
+            {
+                copy_shapes(source, *meshes[0]);
+                return;
+            }
+
+            int limits[capacity];
+            int maximum = 0;
+            for (int target = 0; target < count; ++target)
+            {
+                limits[target] = meshes[target]->get_blend_shape_count();
+                maximum = std::max(maximum, limits[target]);
+            }
+
+            maximum = std::min(maximum, source.get_blend_shape_count());
+            for (int slot = 0; slot < maximum; ++slot)
+            {
+                const auto weight = source.get_blend_shape_value(slot);
+                for (int target = 0; target < count; ++target)
+                    if (slot < limits[target])
+                        set_weight(*meshes[target], slot, weight);
+            }
+        }
+    };
 
     draw_cursor submit_draws(const draw_batch* batch, draw_cursor cursor)
     {
-        if (!cursor.frame)
-        {
-            uint64_t current = 0;
-            AACharacterRig* rig = nullptr;
-            for (int i = 0; i < batch->bounds_count; ++i)
-            {
-                const auto& entry = batch->bounds[i];
-                if (entry.rig && entry.rig != current)
-                {
-                    current = entry.rig;
-                    rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(current));
-                }
-
-                if (entry.rig && (!rig || unsigned(entry.bone) >= unsigned(rig->get_bone_count())))
-                    return {-1, entry.bone};
-
-                const auto world = entry.rig ? aa::compose(entry.world, rig->get_bone_global_pose(entry.bone)) : entry.world;
-                batch->keys[entry.key].distance = batch->eye.distance_to(world.xform(entry.minimum)) + batch->eye.distance_to(world.xform(entry.maximum));
-            }
-
-            sort_draws(*batch);
-        }
-
         for (; cursor.frame < batch->count; ++cursor.frame)
         {
             const auto& command = batch->commands[batch->order[cursor.frame]];
@@ -1375,13 +1582,29 @@ namespace
                 if (resource_id(source->get_active_material(i)) != surface.material)
                     return cursor;
 
-                submit_surface(*source, surface.color, command, offset++);
-                if (surface.outline)
-                    submit_surface(*source, surface.outline, command, offset++);
+                shape_targets targets;
+                for (uint64_t pass : surface.passes)
+                {
+                    if (!pass)
+                        continue;
+
+                    auto* draw = ObjectDB::get_instance<MeshInstance3D>(ObjectID(pass));
+                    float depth = command.depth + offset++;
+                    if (draw->get_sorting_offset() != depth)
+                        draw->set_sorting_offset(depth);
+
+                    if (command.shapes)
+                        targets.meshes[targets.count++] = draw;
+                }
+
+                if (i + 1 == command.count && command.shape_target)
+                    targets.meshes[targets.count++] = ObjectDB::get_instance<MeshInstance3D>(ObjectID(command.shape_target));
+
+                targets.sync(*source);
             }
 
-            if (command.shapes && command.caster)
-                copy_shapes(*source, *ObjectDB::get_instance<MeshInstance3D>(ObjectID(command.caster)));
+            if (command.count == 0 && command.shape_target)
+                copy_shapes(*source, *ObjectDB::get_instance<MeshInstance3D>(ObjectID(command.shape_target)));
 
             cursor.offset = offset;
         }
@@ -1563,6 +1786,11 @@ namespace
     }
 
 
+    struct MorphVertex
+    {
+        Vector3 position, normal;
+    };
+
     struct Vertex
     {
         Vector3 position, normal;
@@ -1581,7 +1809,8 @@ namespace
         return point;
     }
 
-    void write_vertices(Vertex* target, const Mapping& mapping, const ShapeMesh& mesh)
+    template<class Target>
+    void write_vertices(Target* target, const Mapping& mapping, const ShapeMesh& mesh)
     {
         for (int i = 0; i < mapping.count; ++i)
         {
@@ -1613,6 +1842,35 @@ namespace
 
     static_assert(sizeof(Adjustment) == 88);
 
+    void apply_scale(Basis& basis, Vector3 target)
+    {
+        const auto scale = basis.get_scale_abs();
+        for (int axis = 0; axis < 3; ++axis)
+            target[axis] = scale[axis] == 0 ? 0 : target[axis] / scale[axis];
+
+        basis = basis.scaled_local(target);
+    }
+
+    struct HairScale
+    {
+        Transform3D rest;
+        Vector3 first, last;
+        Transform3D pose;
+    };
+
+    static_assert(sizeof(HairScale) == 120);
+
+    void scale_hair(HairScale* tracks, int count, int percent)
+    {
+        const float blend = percent * .01f;
+        for (int i = 0; i < count; ++i)
+        {
+            auto& track = tracks[i];
+            track.pose = track.rest;
+            apply_scale(track.pose.basis, track.first.lerp(track.last, blend));
+        }
+    }
+
     void adjust(Transform3D& local, const Adjustment* changes, int count)
     {
         for (int i = 0; i < count; ++i)
@@ -1629,14 +1887,7 @@ namespace
             }
 
             if (change.mode & Adjustment::scale)
-            {
-                const auto scale = local.basis.get_scale_abs();
-                auto target = change.first.scale.lerp(change.last.scale, blend);
-                for (int axis = 0; axis < 3; ++axis)
-                    target[axis] = scale[axis] == 0 ? 0 : target[axis] / scale[axis];
-
-                local.basis = local.basis.scaled_local(target);
-            }
+                apply_scale(local.basis, change.first.scale.lerp(change.last.scale, blend));
         }
     }
 
@@ -1664,9 +1915,10 @@ namespace
         const int* slots;
         const Transform3D *bones, *blink;
         int count, fallback;
+        const MorphVertex* sampled;
     };
 
-    static_assert(sizeof(Geometry) == 72 && sizeof(SurfaceInput) == 200);
+    static_assert(sizeof(Geometry) == 72 && sizeof(SurfaceInput) == 208 && sizeof(MorphVertex) == 24);
 
     void copy_vertex(const Geometry& mesh, int index)
     {
@@ -1680,16 +1932,14 @@ namespace
             copy_vertex(mesh, i);
     }
 
-    void add_vertex(const Geometry& mesh, int index, const Transform3D& bone, float weight)
+    void add_vertex(const Geometry& mesh, int index, const Transform3D& bone, float weight, const MorphVertex& vertex)
     {
-        const auto& vertex = mesh.vertices[index];
         mesh.positions[index] += bone.xform(vertex.position) * weight;
         mesh.normals[index] += bone.basis.xform(vertex.normal) * weight;
     }
 
-    void finish_vertex(const Geometry& mesh, int index, float total)
+    void finish_vertex(const Geometry& mesh, int index, float total, const MorphVertex& vertex)
     {
-        const auto& vertex = mesh.vertices[index];
         mesh.positions[index] = total > 0 ? mesh.positions[index] / total : mesh.frame.xform(vertex.position);
         mesh.normals[index] = (total > 0 ? mesh.normals[index] : mesh.frame.basis.xform(vertex.normal)).normalized();
     }
@@ -1701,6 +1951,7 @@ namespace
         for (int i = 0; i < input.count; ++i)
         {
             const auto& vertex = input.open.vertices[i];
+            const auto open = input.sampled ? input.sampled[i] : MorphVertex{vertex.position, vertex.normal};
             if (input.uvs)
                 input.uvs[i] = vertex.uv;
 
@@ -1734,9 +1985,12 @@ namespace
                 }
                 else
                 {
-                    add_vertex(input.open, i, input.bones[slot], weight);
+                    add_vertex(input.open, i, input.bones[slot], weight, open);
                     if (input.closed.positions)
-                        add_vertex(input.closed, i, input.blink ? input.blink[slot] : input.bones[slot], weight);
+                    {
+                        const auto& closed = input.closed.vertices[i];
+                        add_vertex(input.closed, i, input.blink ? input.blink[slot] : input.bones[slot], weight, {closed.position, closed.normal});
+                    }
                 }
 
                 total += weight;
@@ -1744,9 +1998,12 @@ namespace
 
             if constexpr (!skinned)
             {
-                finish_vertex(input.open, i, total);
+                finish_vertex(input.open, i, total, open);
                 if (input.closed.positions)
-                    finish_vertex(input.closed, i, total);
+                {
+                    const auto& closed = input.closed.vertices[i];
+                    finish_vertex(input.closed, i, total, {closed.position, closed.normal});
+                }
             }
             else if (total == 0)
             {
@@ -1861,7 +2118,7 @@ namespace
     {
         int eyes, previous_eyes, mouth, previous_mouth, brow, previous_brow, style;
         float eye_limit, mouth_limit, mouth_minimum, start;
-        int timed;
+        float cycle;
     };
 
     struct ChannelExpression
@@ -1887,12 +2144,20 @@ namespace
     static_assert(sizeof(ExpressionRequest) == 32 && sizeof(ExpressionSource) == 48 && sizeof(ExpressionSelection) == 48);
     constexpr int brows_per_style = 7;
 
-    void select_channels(const ExpressionSource& source, ExpressionSelection& selection)
+    void select_channels(const ExpressionSource& source, ExpressionSelection& selection, float* eyes, float* mouth_times)
     {
+        if (eyes)
+            sample_times(eyes, source.eye_limit, 0, nullptr);
+        if (mouth_times)
+        {
+            const Vector2 cycle(source.start, source.cycle);
+            sample_times(mouth_times, source.mouth_limit, source.mouth_minimum, source.cycle ? &cycle : nullptr);
+        }
+
         const int brow = source.style * brows_per_style;
         selection.eyes = { source.eyes, source.previous_eyes < 0 ? source.eyes : source.previous_eyes, source.eye_limit, 0 };
         selection.brows = { brow + source.brow, brow + (source.previous_brow < 0 ? source.brow : source.previous_brow), source.eye_limit, 0 };
-        selection.mouth = source.timed ? ChannelExpression{ 0, 0, source.start, 0 } : ChannelExpression{ source.mouth, source.previous_mouth < 0 ? source.mouth : source.previous_mouth, source.mouth_limit, source.mouth_minimum };
+        selection.mouth = source.cycle ? ChannelExpression{ 0, 0, source.start, 0 } : ChannelExpression{ source.mouth, source.previous_mouth < 0 ? source.mouth : source.previous_mouth, source.mouth_limit, source.mouth_minimum };
     }
 
     Key expression_block(const int* times, int count, int expression, float openness)
@@ -1961,12 +2226,122 @@ namespace
         }
     }
 
+    struct MorphSource
+    {
+        const Vector3* positions;
+        int count;
+    };
+
+    struct ChannelSampling
+    {
+        const int* times;
+        const MorphSource* keys;
+        const float* openness;
+        ExpressionRequest request;
+        int count, first, length;
+    };
+
+    static_assert(sizeof(MorphSource) == 16 && sizeof(ChannelSampling) == 72);
+
+    void sample_channel(const ChannelSampling& channel, Key* selection, ShapeMesh* target, Mapping* mapping)
+    {
+        for (int i = 0; i < channel.length; ++i)
+        {
+            const int index = channel.first + i;
+            Key key{ index, index, 0 };
+            if (channel.times)
+            {
+                auto request = channel.request;
+                if (channel.openness)
+                {
+                    const float openness = channel.openness[index % samples];
+                    if (request.mode == ExpressionMode::timed)
+                    {
+                        request.openness = openness;
+                    }
+                    else
+                    {
+                        request.mode = index < samples ? ExpressionMode::previous : ExpressionMode::current;
+                        request.openness = coordinate(openness, request.channel.maximum, request.channel.minimum);
+                    }
+                }
+
+                resolve_expression(channel.times, channel.count, request, key);
+            }
+
+            if (selection)
+            {
+                selection[i] = key;
+                continue;
+            }
+            if (key.first < 0)
+                continue;
+
+            const auto& lower = channel.keys[key.first];
+            const auto& upper = channel.keys[key.last];
+            mapping->limit = std::min(lower.count, upper.count);
+            if (!mapping->limit)
+                continue;
+
+            auto mesh = *target;
+            mesh.positions += i * mesh.count;
+            if (mesh.normals)
+                mesh.normals += i * mesh.count;
+            mesh.first = lower.positions;
+            mesh.last = upper.positions;
+            mesh.first_normals = lower.positions + lower.count;
+            mesh.last_normals = upper.positions + upper.count;
+            mesh.amount = key.fraction;
+            interpolate_shape(mesh, *mapping);
+        }
+    }
+
+    struct VertexSeries
+    {
+        MorphVertex* output;
+        int count, normals;
+    };
+
+    void sample_vertices(const ChannelSampling& channel, Mapping& mapping, const VertexSeries& series)
+    {
+        const bool mouth_track = channel.request.kind == MorphChannel::mouth;
+        for (int i = 0; i < channel.length; ++i)
+        {
+            const int index = channel.first + i;
+            auto request = channel.request;
+            if (mouth_track)
+                request.openness = index < samples ? 0.f : channel.openness[index - samples];
+            else
+                request.openness = index < samples ? channel.openness[index] : maximum_openness;
+
+            Key key;
+            resolve_expression(channel.times, channel.count, request, key);
+            if (key.first < 0)
+                continue;
+
+            const auto& lower = channel.keys[key.first];
+            const auto& upper = channel.keys[key.last];
+            mapping.limit = std::min(lower.count, upper.count);
+            if (!mapping.limit)
+                continue;
+
+            ShapeMesh mesh{};
+            mesh.count = series.count;
+            mesh.first = lower.positions;
+            mesh.last = upper.positions;
+            mesh.first_normals = series.normals ? lower.positions + lower.count : nullptr;
+            mesh.last_normals = upper.positions + upper.count;
+            mesh.amount = key.fraction;
+            write_vertices(series.output + i * series.count, mapping, mesh);
+        }
+    }
+
     enum class AppearanceMode : int { timed = 1, eyes = 3, alternate = 4, mouth = 5, brows = 6 };
 
     struct Appearance
     {
         AppearanceMode mode;
-        int style, eyes, mouth, brow, restore;
+        int style, eyes, mouth, brow;
         float eye_opening, eye_limit, mouth_opening, mouth_limit, mouth_minimum;
     };
 
@@ -1980,9 +2355,10 @@ namespace
         int first = -1, last = -1;
         float blend = 0;
         int closed = -1;
+        float eye_coordinate = 0;
     };
 
-    static_assert(sizeof(Appearance) == 44 && sizeof(AppearanceSelection) == 16);
+    static_assert(sizeof(Appearance) == 40 && sizeof(AppearanceSelection) == 20);
 
     void select_appearance(const AppearanceKey* keys, int count, const Appearance& source, AppearanceSelection& result)
     {
@@ -2049,20 +2425,7 @@ namespace
             result.first = keys[i].time;
             result.last = keys[i + 1].time;
             result.blend = (time - result.first) / (result.last - result.first);
-            if (source.mode != AppearanceMode::brows || !source.restore)
-                return;
-
-            // Restored cards apply the brow style twice and reuse the cover interval fraction.
-            const float restored = uint8_t(2 * source.style * brows_per_style) * samples + eyes;
-            for (int j = 0; j + 1 < count; ++j)
-            {
-                if (keys[j].time % samples == 0 && keys[j].time <= restored && restored <= keys[j + 1].time && keys[j].available && keys[j + 1].available)
-                {
-                    result.first = keys[j].time;
-                    result.last = keys[j + 1].time;
-                    break;
-                }
-            }
+            result.eye_coordinate = eyes;
 
             return;
         }
@@ -2072,172 +2435,73 @@ namespace
             result.first = result.last = endpoint.time;
     }
 
-    void bind_palette(const PaletteBinding& binding, const int* slots, int count)
+    enum class MaterialWrite : int { visibility = 0, scalar = 1, vector = 2, albedo_alpha = 3 };
+
+    struct MaterialParameters
     {
-        auto* mesh = ObjectDB::get_instance<Mesh>(ObjectID(binding.geometry));
-        if (!mesh)
-            return;
-
-        Vector<int> sources;
-        sources.resize(count);
-        if (count)
-            std::copy_n(slots, count, sources.ptrw());
-
-        mesh->set_meta(SNAME("_aa_palette"), sources);
-    }
-
-
-    enum class Effect : int { blush = 0, lines = 1, tears = 2, highlights = 3 };
-
-    struct Overlay
-    {
-        uint64_t mesh;
-        Effect effect;
-        int surface;
-        uint64_t material;
-        float opacity;
-        int has_tint;
-        Vector4 tint;
+        const char* scalar;
+        const char* vector;
+        const char* secondary;
     };
 
-    struct EffectInput
+    struct MaterialUpdate
     {
-        float blush, lines;
-        int tear_mode, highlights;
+        uint64_t instance, material, secondary;
+        int visible;
+        MaterialWrite write;
+        Vector4 color;
     };
 
-    struct MotionEffects
+    static_assert(sizeof(MaterialUpdate) == 48 && sizeof(MaterialParameters) == 24);
+
+    void submit_materials(const MaterialUpdate* updates, int count, const MaterialParameters& names)
     {
-        float blush, lines, tears, hide;
-        float base_blush, base_lines;
-        int tear_mode, show_tears, highlights, override_blush, override_lines, override_tears;
-    };
+        const StringName scalar(names.scalar);
+        const StringName vector(names.vector);
+        const StringName secondary(names.secondary);
 
-    struct EffectState
-    {
-        float applied[4];
-        int initialized;
-    };
-
-    static_assert(sizeof(Overlay) == 48 && sizeof(EffectInput) == 16 && sizeof(MotionEffects) == 48 && sizeof(EffectState) == 20);
-
-    bool tears_visible(int mode)
-    {
-        constexpr int tears = 1;
-        constexpr int tears_and_shimmer = 3;
-        return mode == tears || mode == tears_and_shimmer;
-    }
-
-    Ref<ShaderMaterial> simple_overlay(MeshInstance3D& mesh, int surface)
-    {
-        Ref<ShaderMaterial> material = mesh.get_surface_override_material(surface);
-        if (material.is_valid() && material->get_shader().is_valid() && material->get_shader()->get_path() == "res://game/shaders/characters/encounter_simple_body.gdshader")
-            return material;
-
-        return {};
-    }
-
-    void apply_effects(const Overlay* overlays, int count, const EffectInput& input)
-    {
         for (int i = 0; i < count; ++i)
         {
-            const auto& overlay = overlays[i];
-            auto* mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(overlay.mesh));
-            if (!mesh)
+            const auto& update = updates[i];
+            auto* material = update.material ? ObjectDB::get_instance<Material>(ObjectID(update.material)) : nullptr;
+            if (update.material && !material)
                 continue;
 
-            if (overlay.effect == Effect::highlights)
+            if (update.instance)
             {
-                if (input.highlights >= 0)
-                    mesh->set_visible(input.highlights != 0);
-
-                continue;
-            }
-
-            if (overlay.effect == Effect::tears)
-            {
-                mesh->set_visible(tears_visible(input.tear_mode));
-                continue;
-            }
-
-            const auto alpha = overlay.effect == Effect::lines ? input.lines : input.blush;
-            const auto opacity = std::isfinite(alpha) ? std::clamp(alpha, 0.f, 1.f) : 0.f;
-            mesh->set_visible(opacity > 0);
-            const auto geometry = mesh->get_mesh();
-            if (geometry.is_null())
-                continue;
-
-            for (int surface = 0; surface < geometry->get_surface_count(); ++surface)
-            {
-                Ref<ShaderMaterial> simple = simple_overlay(*mesh, surface);
-                Ref<ShaderMaterial> shader;
-                if (simple.is_null())
-                    shader = mesh->get_active_material(surface);
-                else if (mesh->has_meta(SNAME("ordinary_mesh_material")))
-                    shader = mesh->get_meta(SNAME("ordinary_mesh_material"));
-                else if (simple->has_meta(SNAME("ordinary_surface_material")))
-                    shader = simple->get_meta(SNAME("ordinary_surface_material"));
-                else
-                    shader = geometry->surface_get_material(surface);
-
-                if (shader.is_null())
+                auto* mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(update.instance));
+                if (!mesh)
                     continue;
 
-                shader->set_shader_parameter(SNAME("opacity"), opacity);
-                if (simple.is_valid())
-                    simple->set_shader_parameter(SNAME("material_alpha"), opacity);
+                mesh->set_visible(update.visible != 0);
+            }
+
+            switch (update.write)
+            {
+                case MaterialWrite::visibility:
+                    continue;
+                case MaterialWrite::scalar:
+                    static_cast<ShaderMaterial*>(material)->set_shader_parameter(scalar, update.color.w);
+                    break;
+                case MaterialWrite::vector:
+                    static_cast<ShaderMaterial*>(material)->set_shader_parameter(vector, update.color);
+                    break;
+                case MaterialWrite::albedo_alpha:
+                {
+                    auto* standard = static_cast<BaseMaterial3D*>(material);
+                    Color albedo = standard->get_albedo();
+                    albedo.a = update.color.w;
+                    standard->set_albedo(albedo);
+                    break;
+                }
+            }
+
+            if (update.secondary)
+            {
+                if (auto* shader = ObjectDB::get_instance<ShaderMaterial>(ObjectID(update.secondary)))
+                    shader->set_shader_parameter(secondary, update.color.w);
             }
         }
-    }
-
-    void motion_effects(const Overlay* overlays, int count, const MotionEffects& input, EffectState& state)
-    {
-        const bool tears = tears_visible(input.tear_mode) || (input.tear_mode == 0 && input.show_tears);
-        const float strengths[] = {
-            !input.override_blush && input.blush > 0 ? input.blush : input.base_blush,
-            !input.override_lines && input.lines > 0 ? input.lines : input.base_lines,
-            !input.override_tears && input.tears > 0 ? input.tears : float(tears),
-            input.hide > 0 || input.highlights ? 1 - input.hide : 0
-        };
-
-        if (state.initialized && std::equal(std::begin(strengths), std::end(strengths), state.applied))
-            return;
-
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& overlay = overlays[i];
-            const int channel = int(overlay.effect);
-            if (state.initialized && strengths[channel] == state.applied[channel])
-                continue;
-
-            auto* mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(overlay.mesh));
-            auto* material = ObjectDB::get_instance<Material>(ObjectID(overlay.material));
-            if (!mesh || !material)
-                continue;
-
-            const float opacity = overlay.opacity * strengths[channel];
-            mesh->set_visible(opacity > 0);
-            if (auto* shader = Object::cast_to<ShaderMaterial>(material))
-            {
-                if (overlay.has_tint)
-                    shader->set_shader_parameter(SNAME("tint"), Vector4(overlay.tint.x, overlay.tint.y, overlay.tint.z, opacity));
-                else
-                    shader->set_shader_parameter(SNAME("opacity"), opacity);
-            }
-            else if (auto* standard = Object::cast_to<BaseMaterial3D>(material))
-            {
-                Color albedo = standard->get_albedo();
-                albedo.a = opacity;
-                standard->set_albedo(albedo);
-            }
-
-            Ref<ShaderMaterial> simple = simple_overlay(*mesh, overlay.surface);
-            if (simple.is_valid())
-                simple->set_shader_parameter(SNAME("material_alpha"), opacity);
-        }
-
-        std::copy_n(strengths, 4, state.applied);
-        state.initialized = 1;
     }
 
     struct EyeBinding
@@ -2250,12 +2514,15 @@ namespace
         EyeBinding right, left;
     };
 
-    struct EyePoses
+    struct EyeRig
     {
-        Transform3D right, left;
+        uint64_t rig, model;
+        Eyes joints;
+        int center, camera;
+        const Transform3D *base, *offset;
     };
 
-    static_assert(sizeof(Brow) == 24 && sizeof(Eyes) == 16 && sizeof(EyePoses) == 96);
+    static_assert(sizeof(Brow) == 24 && sizeof(Eyes) == 16 && sizeof(EyeRig) == 56);
 
     void apply_eye(AACharacterRig& rig, const EyeBinding& eye, const Transform3D* sampled, const Basis& rotation)
     {
@@ -2271,69 +2538,125 @@ namespace
             rig.set_bone_pose(eye.iris, Transform3D(pose.basis, rig.rest(eye.iris).origin));
     }
 
-    void apply_eyes(uint64_t id, const Eyes& eyes, const EyePoses* poses, const Vector2& degrees)
+    void apply_eyes(uint64_t id, const Eyes& eyes, const Vector2& degrees)
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
         if (!rig)
             return;
 
-        const Basis rotation = poses ? Basis() : Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
-        apply_eye(*rig, eyes.right, poses ? &poses->right : nullptr, rotation);
-        apply_eye(*rig, eyes.left, poses ? &poses->left : nullptr, rotation);
+        const Basis rotation = Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
+        apply_eye(*rig, eyes.right, nullptr, rotation);
+        apply_eye(*rig, eyes.left, nullptr, rotation);
     }
+
+    using aa::CameraView;
+    using aa::camera_target;
+
+    int track_eyes(Clock* clock, Controller* controllers, GazeInput* input, const EyeRig& binding)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding.rig));
+        CameraView view;
+        if (!rig || !camera_target(binding.model, &view))
+            return 0;
+
+        if (binding.camera && !binding.base)
+            input->target = view.local();
+
+        auto parent_pose = [rig](int index)
+        {
+            int parent = rig->get_bone_parent(index);
+
+            return parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent);
+        };
+
+        if (binding.base)
+        {
+            Transform3D anchor;
+            Vector3 center;
+            if (binding.center >= 0)
+            {
+                anchor = parent_pose(binding.center);
+                center = rig->rest(binding.center).origin;
+            }
+
+            target(&anchor, binding.base, binding.offset, &center);
+            input->target = anchor.origin;
+        }
+
+        const auto& eyes = binding.joints;
+        int right = eyes.right.observation;
+        int left = eyes.left.observation;
+        Transform3D poses[] = { rig->rest(right), rig->rest(left), parent_pose(right), parent_pose(left) };
+        gaze<2>(clock, controllers, input, poses);
+        apply_eye(*rig, eyes.right, poses, Basis());
+        apply_eye(*rig, eyes.left, poses + 1, Basis());
+
+        return 1;
+    }
+}
+
+bool aa::camera_target(uint64_t id, CameraView* view)
+{
+    auto* model = ObjectDB::get_instance<Node3D>(ObjectID(id));
+    auto* camera = model && model->is_inside_tree() ? model->get_viewport()->get_camera_3d() : nullptr;
+    if (!camera)
+        return false;
+
+    view->world = model->get_global_transform();
+    view->position = camera->get_global_position();
+
+    return true;
+}
+
+void aa::apply_neck(const Neck& neck, Transform3D* poses, const Vector3& target)
+{
+    auto* input = static_cast<GazeInput*>(neck.input);
+    if (neck.base || neck.camera)
+        input->target = target;
+
+    gaze<1>(static_cast<Clock*>(neck.clock), static_cast<Controller*>(neck.controller), input, poses);
 }
 
 const void* aa::face_api()
 {
     static const struct
     {
-        decltype(&gaze<1>) neck;
-        decltype(&gaze<2>) eyes;
+        decltype(&track_eyes) eyes;
         decltype(&close_eyes) initialize_blink;
         decltype(&blink) update_blink;
         decltype(&interval) initialize_mouth;
-        decltype(&mouth) update_mouth;
-        decltype(&shimmer) update_shimmer;
+        decltype(&apply_mouth) update_mouth;
+        decltype(&apply_shimmer) update_shimmer;
         decltype(&select_channels_at_time) select;
         decltype(&advance_expression) advance;
-        decltype(&coordinate) sample_coordinate;
+        decltype(&sample_channel) sample_channel_fn;
         decltype(&brow) sample_brow;
-        decltype(&update_weights) sample_morph;
-        decltype(&photo) sample_photo;
-        decltype(&accumulate) add_weights;
-        decltype(&target) resolve_target;
+        decltype(&apply_frame) sample_morph;
+        decltype(&photo_palette) sample_photo;
         decltype(&apply_eyes) eye_pose;
-        decltype(&bind_tongue) tongue_binding;
-        decltype(&tongue_frame) sample_tongue;
-        decltype(&tongue_width) width_pose;
+        decltype(&bind_tongue_rig) tongue_binding;
         decltype(&apply_tongue) submit_tongue;
-        decltype(&preview_blink) preview;
-        decltype(&set_weights) set_weights_fn;
+        decltype(&apply_preview_blink) preview;
         decltype(&apply_palette) apply_palette_fn;
         decltype(&copy_weights) copy_weights_fn;
-        decltype(&mask_photo) mask_photo_fn;
-        decltype(&interpolate_shape) interpolate_shape_fn;
         decltype(&compose_shape) compose_shape_fn;
-        decltype(&write_vertices) write_vertices_fn;
+        decltype(&write_vertices<Vertex>) write_vertices_fn;
         decltype(&adjust) adjust_fn;
+        decltype(&scale_hair) scale_hair_fn;
         decltype(&scale_eye) scale_eye_fn;
         decltype(&copy_geometry) copy_geometry_fn;
         decltype(&prepare_surface) prepare_surface_fn;
         decltype(&fit_section) fit_section_fn;
-        decltype(&sample_times) sample_times_fn;
-        decltype(&bind_palette) bind_palette_fn;
-        decltype(&seek_shimmer) seek_shimmer_fn;
-        decltype(&resolve_expression) resolve_expression_fn;
+        decltype(&sample_vertices) sample_vertices_fn;
         decltype(&select_channels) select_channels_fn;
         decltype(&select_appearance) select_appearance_fn;
-        decltype(&apply_effects) apply_effects_fn;
-        decltype(&motion_effects) motion_effects_fn;
+        decltype(&submit_materials) submit_materials_fn;
         decltype(&brow_time) brow_time_fn;
         decltype(&photo_mouth) photo_mouth_fn;
         decltype(&sync_casters) sync_casters_fn;
         decltype(&submit_draws) submit_draws_fn;
         decltype(&update_transforms) update_transforms_fn;
-    } api = { gaze<1>, gaze<2>, close_eyes, blink, interval, mouth, shimmer, select_channels_at_time, advance_expression, coordinate, brow, update_weights, photo, accumulate, target, apply_eyes, bind_tongue, tongue_frame, tongue_width, apply_tongue, preview_blink, set_weights, apply_palette, copy_weights, mask_photo, interpolate_shape, compose_shape, write_vertices, adjust, scale_eye, copy_geometry, prepare_surface, fit_section, sample_times, bind_palette, seek_shimmer, resolve_expression, select_channels, select_appearance, apply_effects, motion_effects, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms };
+    } api = { track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, photo_palette, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms };
 
     return &api;
 }

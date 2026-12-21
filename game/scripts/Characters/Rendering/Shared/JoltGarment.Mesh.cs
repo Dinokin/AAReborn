@@ -5,8 +5,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltGarment
 {
-    private IList<MeshInstance3D> _skirt = [];
     private bool _raised;
+    private IList<MeshInstance3D> _skirt = [];
 
     internal bool HoldFront
     {
@@ -28,31 +28,24 @@ internal sealed partial class JoltGarment
         Refit();
     }
 
-    private string? FindPrefix(Skin skin, bool skirt)
+    private unsafe Joint[] InspectSkins(List<SkinGroup> skins)
     {
-        bool useFallback = skirt && !_raised;
-        int count = _rig.GetBoneCount();
-        int binds = skin.GetBindCount();
+        var joints = new Joint[_rig.GetBoneCount()];
+        var prefixes = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        for (var i = 0; i < binds; i++)
+        for (var i = 0; i < joints.Length; ++i)
+            joints[i] = Classify(_rig.GetBoneName(i), prefixes);
+
+        fixed (Joint* roles = joints)
         {
-            int bone = skin.GetBindBone(i);
-
-            if ((uint)bone >= count)
-                continue;
-
-            string name = _rig.GetBoneName(bone);
-            int start = name.IndexOf(Marker, StringComparison.Ordinal);
-
-            if (start >= 0 && Row(name) >= 3)
-                return name[..(start + Marker.Length)];
-
-            if (skirt && !useFallback && IsSkirt(name))
-                useFallback = true;
+            fixed (SkinGroup* bindings = CollectionsMarshal.AsSpan(skins))
+            {
+                var request = new GroupInput((nint)roles, (nint)bindings, skins.Count);
+                Runtime!.Bind(NativeCharacter.Part.Garment, _rig.Handle, (int)Operation.Groups, ref request);
+            }
         }
 
-        // Raised panels without skirt bones follow the authored waist and spine weights.
-        return useFallback ? "" : null;
+        return joints;
     }
 
     private unsafe void Bind()
@@ -74,11 +67,11 @@ internal sealed partial class JoltGarment
         if (!left.Valid || !right.Valid)
             return;
 
-        var groups = new Dictionary<string, int>(StringComparer.Ordinal);
-        var body = new List<MeshInstance3D>();
+        var groups = new Dictionary<int, int>();
+        var candidates = new List<Candidate>();
+        var skins = new List<SkinGroup>();
+        var body = new List<int>();
         var garments = new List<Replacement>();
-        _hip = hip;
-        _legLength = StageLength(hip, left.Foot);
         var sources = new List<Source>();
 
         foreach (MeshInstance3D node in _rig.GetParent().FindChildren("*", "MeshInstance3D", true, false))
@@ -86,13 +79,24 @@ internal sealed partial class JoltGarment
             if (node.GetParent() is MeshInstance3D || node.Skin is not { } skin || node.GetNodeOrNull<CharacterSkeleton>(node.Skeleton) != _rig)
                 continue;
 
-            bool skirt = _skirt.Contains(node);
-            string? prefix = FindPrefix(skin, skirt);
+            candidates.Add(new Candidate(node, skin));
+            skins.Add(new SkinGroup(skin.GetInstanceId()));
+        }
 
-            if (prefix is null)
+        Joint[] joints = InspectSkins(skins);
+
+        for (var index = 0; index < candidates.Count; ++index)
+        {
+            Candidate candidate = candidates[index];
+            MeshInstance3D node = candidate.Mesh;
+            Skin skin = candidate.Skin;
+            SkinGroup binding = skins[index];
+            int selected = binding.Select(_skirt.Contains(node), _raised);
+
+            if (selected < 0)
             {
-                if (!skirt)
-                    body.Add(node);
+                if (selected == (int)SkinRole.Body)
+                    body.Add(index);
 
                 continue;
             }
@@ -103,10 +107,10 @@ internal sealed partial class JoltGarment
             if (!node.IsVisibleInTree() || node.Mesh is not ArrayMesh original)
                 continue;
 
-            if (!groups.TryGetValue(prefix, out int group))
+            if (!groups.TryGetValue(selected, out int group))
             {
                 group = groups.Count;
-                groups.Add(prefix, group);
+                groups.Add(selected, group);
             }
 
             var destination = new ArrayMesh
@@ -124,7 +128,7 @@ internal sealed partial class JoltGarment
             sources.Add(new Source
             {
                 Mesh = original.GetInstanceId(),
-                Skin = skin.GetInstanceId(),
+                Skin = binding.Skin,
                 Destination = destination.GetInstanceId(),
                 Group = group,
                 Visible = 1
@@ -136,21 +140,18 @@ internal sealed partial class JoltGarment
 
         sources.EnsureCapacity(garments.Count + body.Count);
 
-        foreach (MeshInstance3D node in body)
+        foreach (int index in body)
         {
+            MeshInstance3D node = candidates[index].Mesh;
+
             sources.Add(new Source
             {
                 Mesh = node.Mesh?.GetInstanceId() ?? 0,
-                Skin = node.Skin.GetInstanceId(),
-                Group = -1,
+                Skin = skins[index].Skin,
+                Group = (int)SkinRole.Body,
                 Visible = node.IsVisibleInTree() ? 1 : 0
             });
         }
-
-        var joints = new Joint[_rig.GetBoneCount()];
-
-        for (var i = 0; i < joints.Length; i++)
-            joints[i] = Classify(_rig.GetBoneName(i));
 
         fixed (Source* meshes = CollectionsMarshal.AsSpan(sources))
         {
@@ -165,6 +166,7 @@ internal sealed partial class JoltGarment
                     Right = right,
                     Count = sources.Count,
                     Bones = joints.Length,
+                    StageRay = _stageRay,
                     Hip = hip
                 };
 
@@ -178,8 +180,9 @@ internal sealed partial class JoltGarment
             if (sources[garments.Count + i].Affected == 0)
                 continue;
 
-            body[i].VisibilityChanged += Refit;
-            _sources.Add(body[i]);
+            MeshInstance3D node = candidates[body[i]].Mesh;
+            node.VisibilityChanged += Refit;
+            _sources.Add(node);
         }
 
         for (var i = 0; i < garments.Count; i++)
@@ -195,10 +198,48 @@ internal sealed partial class JoltGarment
         }
     }
 
+    private enum SkinRole
+    {
+        Fallback = 0,
+        Body = -1,
+        ShortChain = -2,
+        Excluded = -3
+    }
+
+    [Flags]
+    private enum JointRoles
+    {
+        Leg = 1 << Role.Leg,
+        LowerLeg = 1 << Role.LowerLeg,
+        Arm = 1 << Role.Arm
+    }
+
+    private readonly record struct Candidate(MeshInstance3D Mesh, Skin Skin);
+
+    private readonly record struct SkinGroup(ulong Skin, int Group = (int)SkinRole.Body, JointRoles Roles = default)
+    {
+        internal int Select(bool skirt, bool raised)
+        {
+            if (Group > 0)
+                return Group;
+
+            // Raised panels without skirt bones retain authored skinning and must not contribute body samples.
+            if (skirt)
+                return (int)(raised && Group != (int)SkinRole.ShortChain ? SkinRole.Excluded : SkinRole.Fallback);
+
+            bool sample = (Roles & JointRoles.LowerLeg) != 0 || (Roles & (JointRoles.Leg | JointRoles.Arm)) == JointRoles.Leg;
+
+            return (int)(sample ? SkinRole.Body : SkinRole.Excluded);
+        }
+    }
+
+    private readonly record struct GroupInput(nint Joints, nint Bindings, int Count);
+
     private enum Operation
     {
         Fit = 0,
-        Contacts = 1
+        Contacts = 1,
+        Groups = 2
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -224,6 +265,7 @@ internal sealed partial class JoltGarment
         internal int Bones;
         internal int Hip;
         internal int CaptureCount;
+        internal ulong StageRay;
     }
 
     private readonly record struct Replacement(MeshInstance3D Node, Mesh Original, Skin Skin, ArrayMesh Dynamic);

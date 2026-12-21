@@ -64,7 +64,7 @@ public partial class PoserScreen
         stack.AddChild(header);
         header.AddChild(_performerName);
         header.AddChild(_timecode);
-        _music = CreatorScreen.ToolbarAction(header, "Music", "music", ToggleMusic);
+        _music = CreatorScreen.ToolbarAction(header, "Music", "music", ApplySequenceVolume);
         _music.ToggleMode = true;
         _music.Flat = false;
         _music.SetPressedNoSignal(true);
@@ -87,24 +87,15 @@ public partial class PoserScreen
         Resized += LayoutTransport;
         LayoutTransport();
 
-        void ToggleMusic()
-        {
-            SetMusicEnabled(_music.ButtonPressed);
-            ApplySequenceVolume();
-        }
-
         void ToggleCamera()
         {
             WatchPerformance(_cameraView.ButtonPressed);
         }
     }
 
-    private void SetMusicEnabled(bool enabled)
+    private void ApplySequenceVolume()
     {
-        if (enabled)
-            _soundtrack.VolumeDb = GameSettings.Instance.ChannelVolumeDb("bgm");
-        else
-            _soundtrack.VolumeLinear = 0;
+        _soundtrack.VolumeLinear = _music.ButtonPressed ? Mathf.DbToLinear(GameSettings.Instance.ChannelVolumeDb("bgm")) * _sequenceVolume : 0;
     }
 
     private void OpenPlayerInspector()

@@ -12,6 +12,8 @@ internal partial class CharacterPhysics : Node3D
     internal JoltHair Hair { get; set; } = null!;
     internal JoltGarment? Cloth { get; set; }
 
+    internal NativeCharacter.WindTarget WindTarget => Secondary.Runtime?.WindBinding(Hair.AcceptsWind) ?? default;
+
     public override void _EnterTree()
     {
         SetPhysicsProcess(false);
@@ -32,6 +34,7 @@ internal partial class CharacterPhysics : Node3D
             Cloth.Runtime = null;
 
         _streams = 0;
+        _effects.Clear();
         runtime?.Release();
     }
 
@@ -40,23 +43,28 @@ internal partial class CharacterPhysics : Node3D
         Secondary.SetRunning(!paused);
         Hair.SetRunning(!paused);
         Cloth?.SetRunning(!paused);
-        SetPhysicsProcess(!paused && _streams > 0);
+        _liquidPaused = paused;
+    }
+
+    internal void ResetSprings()
+    {
+        bool invalidateGarment = Cloth?.MarkDirty() == true;
+        Secondary.Runtime?.ResetSprings(NativeCharacter.ActionKind.Reset, invalidateGarment);
+    }
+
+    internal void Refit()
+    {
+        Hair.MarkDirty();
+        bool invalidateGarment = Cloth?.MarkDirty() == true;
+        Secondary.Runtime?.ResetSprings(NativeCharacter.ActionKind.Invalidate, invalidateGarment);
     }
 
     internal void RebuildForPose(Action setPose)
     {
-        Secondary.Refit();
-        Hair.Reset();
-        Cloth?.Refit();
+        ResetSprings();
         setPose();
 
         if (_streams > 0)
-            FitTargets();
-    }
-
-    internal void ApplyWind(Vector3 direction, float strength)
-    {
-        Secondary.Runtime?.SetWind(direction, strength);
-        Hair.ApplyWind(direction, strength);
+            SubmitTargets(Operation.Targets, 0);
     }
 }

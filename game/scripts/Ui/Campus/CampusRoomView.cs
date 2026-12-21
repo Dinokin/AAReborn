@@ -530,6 +530,7 @@ public partial class CampusRoomView : Control
             {
                 _specialDoorButtons.Clear();
                 _specialDoorButtons.AddRange(specialDoors);
+                _doorsAvailable = null;
                 _clothesButton = clothesButton;
                 RefreshSpecialDoors();
                 RefreshClothesControl();

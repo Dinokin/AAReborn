@@ -50,14 +50,15 @@ namespace
     {
         uint32_t a, b, c;
         float sign;
-        Float4 weights, offset, normal, tangent;
+        Float4 weights, offset, normal;
 
-        static Float4 pack_vector(Vec3Arg vector) { return Float4(vector.GetX(), vector.GetY(), vector.GetZ(), 0); }
-
-        explicit gpu_mapping(const mapping& m) : a(m.a), b(m.b), c(m.c), sign(m.sign), weights(m.a == UINT32_MAX ? Float4(0, 0, 0, 0) : pack_vector(m.weights)), offset(pack_vector(m.offset)), normal(pack_vector(m.normal)), tangent(pack_vector(m.tangent)) {}
+        explicit gpu_mapping(const mapping& m) : a(m.a), b(m.b), c(m.c), sign(m.sign),
+            weights(m.weights.GetX(), m.weights.GetY(), m.weights.GetZ(), m.tangent.GetX()),
+            offset(m.offset.GetX(), m.offset.GetY(), m.offset.GetZ(), m.tangent.GetY()),
+            normal(m.normal.GetX(), m.normal.GetY(), m.normal.GetZ(), m.tangent.GetZ()) {}
     };
 
-    static_assert(sizeof(gpu_mapping) == 80);
+    static_assert(sizeof(gpu_mapping) == 64 && offsetof(gpu_mapping, weights) == 16 && offsetof(gpu_mapping, offset) == 32 && offsetof(gpu_mapping, normal) == 48);
 
     struct garment_gpu
     {
@@ -73,7 +74,7 @@ namespace
                 uint32_t count, stride;
                 float units;
                 uint32_t pairs, palette;
-                uint32_t padding[3];
+                uint32_t hip, padding[2];
             } params;
         };
 
@@ -81,6 +82,7 @@ namespace
         {
             int index;
             Transform3D pose;
+            bool used = false;
         };
 
         struct fixed_part
@@ -90,12 +92,14 @@ namespace
         };
 
         static constexpr uint32_t matrix_floats = 12;
+        static_assert(sizeof(Transform3D) == matrix_floats * sizeof(float) && offsetof(Transform3D, origin) == 9 * sizeof(float));
         std::vector<draw> draws;
         std::vector<bind_joint> joints;
         std::vector<fixed_part> fixed_parts;
         RID particles;
         uint32_t particle_count = 0;
         float max_offset = 0;
+        bool uploaded = false;
         Transform3D hip_pose;
         AABB fixed_bounds;
         AABB published_bounds;
@@ -146,7 +150,7 @@ namespace
             auto first = static_cast<uint32_t>(joints.size());
             for (uint32_t bind = 0; bind < count; ++bind)
                 joints.push_back({skin.get_bind_bone(bind), skin.get_bind_pose(bind)});
-            joints.push_back({hip, Transform3D()});
+            joints.push_back({hip, Transform3D(), true});
 
             return first;
         }
@@ -171,11 +175,17 @@ namespace
                     return false;
 
                 auto count = static_cast<uint32_t>(skin->get_bind_count());
+                while (count && bounds[count - 1].size.x < 0)
+                    --count;
+
                 auto first = bind_palette(*skin, hip, count);
                 for (uint32_t bind = 0; bind < count; ++bind)
                 {
                     if (bounds[bind].size.x >= 0)
+                    {
+                        joints[first + bind].used = true;
                         fixed_parts.push_back({first + bind, bounds[bind]});
+                    }
                 }
 
                 auto& surface = draws.emplace_back();
@@ -185,7 +195,7 @@ namespace
                 const auto& geometry = sheet.simulation.draws[i];
                 uint32_t pairs = (mesh->surface_get_format(0) & Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS) ? 4u : 2u;
                 uint32_t palette = particle_count * 3 + first * matrix_floats;
-                surface.params = {static_cast<uint32_t>(geometry.vertices.size()), static_cast<uint32_t>(geometry.stride / sizeof(uint32_t)), geometry.units, pairs, palette, {}};
+                surface.params = {static_cast<uint32_t>(geometry.vertices.size()), static_cast<uint32_t>(geometry.stride / sizeof(uint32_t)), geometry.units, pairs, palette, count, {}};
             }
 
             if (!garment_compute.prepare(*device))
@@ -232,13 +242,16 @@ namespace
             max_offset = std::sqrt(max_offset);
             // Jolt writes the particle prefix while the scene thread owns the palette suffix.
             static_assert(sizeof(Float3) == 3 * sizeof(float));
-            sheet.positions.resize(upload_size / sizeof(Float3));
+            sheet.positions.resize(upload_size / sizeof(Float3), Float3(0, 0, 0));
             return true;
         }
 
         template <bool detect_changes>
         bool snapshot(AACharacterRig& rig, std::vector<Float3>& positions)
         {
+            if constexpr (!detect_changes)
+                uploaded = false;
+
             auto changed = false;
             hip_pose = rig.get_bone_global_pose(joints.back().index);
             auto* matrices = reinterpret_cast<uint8_t*>(positions.data() + particle_count);
@@ -246,27 +259,21 @@ namespace
             for (size_t i = 0; i < joints.size(); ++i)
             {
                 const auto& joint = joints[i];
+                if (!joint.used)
+                    continue;
+
                 int index = static_cast<unsigned>(joint.index) < bone_count ? joint.index : 0;
-                auto pose = rig.get_bone_global_pose(index) * joint.pose;
-
-                float rows[matrix_floats];
-                for (auto row = 0; row < 3; ++row)
-                {
-                    for (auto column = 0; column < 3; ++column)
-                        rows[row * 4 + column] = pose.basis[row][column];
-                    rows[row * 4 + 3] = pose.origin[row];
-                }
-
-                auto* palette = matrices + i * sizeof(rows);
+                auto pose = aa::compose(rig.get_bone_global_pose(index), joint.pose);
+                auto* palette = matrices + i * sizeof(pose);
                 if constexpr (detect_changes)
                 {
-                    if (!changed && memcmp(palette, rows, sizeof(rows)) == 0)
+                    if (!changed && memcmp(palette, &pose, sizeof(pose)) == 0)
                         continue;
 
                     changed = true;
                 }
 
-                memcpy(palette, rows, sizeof(rows));
+                memcpy(palette, &pose, sizeof(pose));
             }
 
             if constexpr (detect_changes)
@@ -279,15 +286,8 @@ namespace
             fixed_bounds = AABB(hip_pose.origin, Vector3());
             for (const auto& part : fixed_parts)
             {
-                float rows[matrix_floats];
-                memcpy(rows, matrices + part.joint * sizeof(rows), sizeof(rows));
                 Transform3D pose;
-                for (int row = 0; row < 3; ++row)
-                {
-                    pose.basis[row] = Vector3(rows[row * 4], rows[row * 4 + 1], rows[row * 4 + 2]);
-                    pose.origin[row] = rows[row * 4 + 3];
-                }
-
+                memcpy(&pose, matrices + part.joint * sizeof(pose), sizeof(pose));
                 fixed_bounds.merge_with(pose.xform(part.bounds));
             }
 
@@ -310,6 +310,7 @@ namespace
                 RenderingServer::get_singleton()->mesh_set_custom_aabb(surface.mesh, published_bounds);
         }
 
+        template <bool palette_only = false>
         bool dispatch(const std::vector<Float3>& positions, const garment_simulation& simulation)
         {
             auto device = Device::get_singleton();
@@ -320,8 +321,12 @@ namespace
             }
 
             update_bounds(simulation.lower, simulation.upper);
-            if (device->buffer_update(particles, 0, static_cast<uint32_t>(positions.size() * sizeof(Float3)), positions.data()) != OK)
+            const uint32_t first = palette_only && uploaded ? particle_count : 0;
+            uploaded = false;
+            if (device->buffer_update(particles, first * sizeof(Float3), static_cast<uint32_t>((positions.size() - first) * sizeof(Float3)), positions.data() + first) != OK)
                 return false;
+
+            uploaded = true;
 
             auto commands = device->compute_list_begin();
             device->compute_list_bind_compute_pipeline(commands, garment_compute.pipeline);

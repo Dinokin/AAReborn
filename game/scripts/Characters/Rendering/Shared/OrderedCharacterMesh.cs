@@ -98,7 +98,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         SyncDeformation();
     }
 
-    internal NativeFace.DrawBounds DrawBounds(int key, in XxSortedDraw sorted, Transform3D world)
+    internal NativeFace.DrawBounds DrawBounds(in XxSortedDraw sorted, Transform3D world)
     {
         if (RigFrame >= 0 && _sortRig is null)
             _sortRig = GetNodeOrNull<CharacterSkeleton>(Skeleton);
@@ -106,7 +106,14 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (_sortRig is null)
             world *= FrameTransform;
 
-        return new NativeFace.DrawBounds(_sortRig?.Handle ?? 0, RigFrame, key, world, sorted.BoundsMin, sorted.BoundsMax);
+        return new NativeFace.DrawBounds
+        {
+            Rig = _sortRig?.Handle ?? 0,
+            Bone = RigFrame,
+            World = world,
+            Minimum = sorted.BoundsMin,
+            Maximum = sorted.BoundsMax
+        };
     }
 
     internal NativeFace.DrawCommand QueueDraws(List<NativeFace.DrawSurface> surfaces, float depth, bool directionalShadows)
@@ -139,7 +146,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         _submittedRevision = _materialRevision;
         _directionalShadows = directionalShadows;
         SyncDeformation();
-        _drawSource = new NativeFace.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _shadowCaster?.GetInstanceId() ?? 0);
+        _drawSource = new NativeFace.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
 
         // Godot flips the hardware cull mode for mirrored instances, while FRONT_FACING retains the rasterized orientation.
         bool useFragmentCulling = _hasHardwareCullMaterials && (detachedThumbnail || _mirrored);

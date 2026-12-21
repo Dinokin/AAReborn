@@ -1,4 +1,5 @@
 #include "encounter.h"
+#include "playback.h"
 #include "rig.h"
 #include "pose_simd.h"
 #include <algorithm>
@@ -48,9 +49,13 @@ namespace
     struct binding
     {
         track keys;
-        int32_t bone, upper, fitted;
-        Transform3D fit;
+        int32_t bone, upper, fit;
         simd::rotation_arc arc;
+
+        Transform3D corrected(const Transform3D& pose, const Transform3D* fits) const
+        {
+            return fit ? aa::compose(pose, fits[fit - 1]) : pose;
+        }
     };
 
     struct layer
@@ -58,6 +63,7 @@ namespace
         binding* tracks;
         const keyframe* keys;
         int32_t count;
+        const Transform3D* fits;
     };
 
     struct fade_source
@@ -65,6 +71,7 @@ namespace
         binding* tracks;
         const keyframe* keys;
         int32_t matches;
+        const Transform3D* fits;
     };
 
     struct clip
@@ -92,8 +99,9 @@ namespace
         float fade_start, fade_seconds, mouth_origin;
         int32_t reset, neck, anatomy, pelvis;
         Transform3D neck_inverse, from_pelvis;
-        Transform3D head_delta;
         float relative_frame;
+        const aa::HeadPiece* head;
+        int32_t piece_count;
     };
 
     float frame_at(const clip& motion, double elapsed)
@@ -167,25 +175,42 @@ namespace
         return Transform3D(basis, before.position.lerp(after.position, weight));
     }
 
-    void initial_pose(const keyframe* keys, const track& range, const clip& window, Transform3D* pose)
+    void initial_pose(const keyframe* keys, const track* ranges, const clip& window, Transform3D* poses, int count)
     {
         float frame = window.reverse ? window.end : window.start;
-        keys += range.offset;
-        *pose = interpolate(keys, frame, upper_key(keys, range, frame, 0));
+        for (int i = 0; i < count; ++i)
+        {
+            const auto* source = keys + ranges[i].offset;
+            poses[i] = interpolate(source, frame, upper_key(source, ranges[i], frame, 0));
+        }
     }
 
-    void fit_pose(const Transform3D& unscaled, const Transform3D& baseline, Transform3D* fit)
+    struct fit_request
     {
-        *fit = unscaled.affine_inverse() * baseline;
+        int32_t index;
+        Transform3D unscaled, baseline;
+        int32_t bone;
+    };
+
+    static_assert(sizeof(fit_request) == 104);
+
+    void fit_pose(fit_request* requests, int count, uint64_t staged)
+    {
+        const auto* rig = staged ? ObjectDB::get_instance<AACharacterRig>(ObjectID(staged)) : nullptr;
+        for (int i = 0; i < count; ++i)
+        {
+            auto& request = requests[i];
+            request.baseline = request.unscaled.affine_inverse() * (rig ? rig->rest(request.bone) : request.baseline);
+        }
     }
 
-    Transform3D sample(binding& bound, const keyframe* source, float frame)
+    Transform3D sample(binding& bound, const keyframe* source, float frame, const Transform3D* fits)
     {
         const auto* keys = source + bound.keys.offset;
         bound.upper = upper_key(keys, bound.keys, frame, bound.upper);
         Transform3D pose = interpolate(keys, frame, bound.upper);
 
-        return bound.fitted ? aa::compose(pose, bound.fit) : pose;
+        return bound.corrected(pose, fits);
     }
 
     template<class TrackAt>
@@ -224,14 +249,14 @@ namespace
             for (unsigned i = 0; i < simd::width; ++i)
             {
                 const binding& bound = track_at(i);
-                publish(bound, bound.fitted ? aa::compose(poses[i], bound.fit) : poses[i]);
+                publish(bound, bound.corrected(poses[i], source.fits));
             }
         }
 
         for (; index < source.count; ++index)
         {
             binding& bound = source.tracks[index];
-            publish(bound, sample(bound, source.keys, frame));
+            publish(bound, sample(bound, source.keys, frame, source.fits));
         }
     }
 
@@ -253,7 +278,49 @@ namespace
 
             rig.set_bone_pose(bound.bone, pose);
         };
-        sample_layer(variation, frame, apply_variation);
+        if (weight == 1)
+        {
+            sample_layer(variation, frame, apply_variation);
+            return;
+        }
+
+        constexpr int width = simd::width;
+        int index = 0;
+        for (; index + width <= variation.count; index += width)
+        {
+            Transform3D incoming[width], current[width];
+            auto track_at = [&](unsigned i) -> binding& { return variation.tracks[index + i]; };
+            sample_packet(variation.keys, frame, track_at, incoming);
+            bool independent = true;
+            bool translated = true;
+            for (int i = 0; i < width; ++i)
+            {
+                const auto& bound = track_at(i);
+                incoming[i] = bound.corrected(incoming[i], variation.fits);
+                current[i] = rig.get_bone_pose(bound.bone);
+                translated = translated && incoming[i].basis == Basis() && current[i].basis == Basis();
+                for (int j = 0; j < i; ++j)
+                    independent &= bound.bone != track_at(j).bone;
+            }
+
+            if (!independent || translated)
+            {
+                for (int i = 0; i < width; ++i)
+                    apply_variation(track_at(i), incoming[i]);
+
+                continue;
+            }
+
+            simd::pose_packet::crossfade(current, incoming, weight);
+            for (int i = 0; i < width; ++i)
+                rig.set_bone_pose(track_at(i).bone, current[i]);
+        }
+
+        for (; index < variation.count; ++index)
+        {
+            auto& bound = variation.tracks[index];
+            apply_variation(bound, sample(bound, variation.keys, frame, variation.fits));
+        }
     }
 
     int32_t apply(request& input)
@@ -302,8 +369,7 @@ namespace
                     sample_packet(input.outgoing.keys, outgoing_frame, track_at, poses);
 
                     for (int i = 0; i < count; ++i)
-                        if (outgoing[i]->fitted)
-                            poses[i] = aa::compose(poses[i], outgoing[i]->fit);
+                        poses[i] = outgoing[i]->corrected(poses[i], input.outgoing.fits);
 
                     simd::pose_packet::crossfade(poses, incoming, fade_weight);
                     for (int i = 0; i < count; ++i)
@@ -313,7 +379,7 @@ namespace
                 {
                     for (int i = 0; i < count; ++i)
                     {
-                        const auto pose = sample(*outgoing[i], input.outgoing.keys, outgoing_frame);
+                        const auto pose = sample(*outgoing[i], input.outgoing.keys, outgoing_frame, input.outgoing.fits);
                         pending[slots[i]] = pose.interpolate_with(incoming[i], fade_weight);
                     }
                 }
@@ -356,7 +422,7 @@ namespace
                 {
                     const int mapped = input.outgoing_by_bone[bound.bone];
                     if (mapped > 0)
-                        pose = sample(input.outgoing.tracks[mapped - 1], input.outgoing.keys, outgoing_frame).interpolate_with(pose, fade_weight);
+                        pose = sample(input.outgoing.tracks[mapped - 1], input.outgoing.keys, outgoing_frame, input.outgoing.fits).interpolate_with(pose, fade_weight);
                 }
 
                 rig->set_bone_pose(bound.bone, pose);
@@ -378,29 +444,18 @@ namespace
         float relative = frame - timing.main.start;
         blend(*rig, input.first, recovery ? timing.override_frame : std::clamp(relative + timing.first.start, timing.first.start, timing.first.end), variation * axis);
         blend(*rig, input.second, recovery ? timing.override_frame : std::clamp(relative + timing.second.start, timing.second.start, timing.second.end), variation * (1 - axis));
-        input.head_delta = rig->get_bone_global_pose(input.neck) * input.neck_inverse;
+        if (input.piece_count)
+            aa::place_head(rig->get_bone_global_pose(input.neck) * input.neck_inverse, input.head, input.piece_count, input.reset);
 
         return 1;
     }
 
-    struct loop_clock
+    void advance(aa::loop_clock& clock, const clip& motion, double elapsed)
     {
-        double absolute, elapsed;
-        int32_t boundary, finished;
-    };
-
-    void advance(loop_clock& clock, const clip& motion, double elapsed)
-    {
-        double previous = clock.elapsed;
-        clock.elapsed += std::max(0.0, elapsed - clock.absolute);
-        clock.absolute = elapsed;
-        float limit = motion.duration * motion.cycles;
-        clock.boundary = motion.duration > 0 && previous > 0 && (motion.cycles == 0 || previous <= limit)
-                && std::ceil(clock.elapsed / motion.duration) > std::ceil(previous / motion.duration);
-        clock.finished = motion.duration > 0 && motion.cycles > 0 && clock.elapsed > limit;
+        aa::advance_loop(clock, motion.duration, motion.cycles, elapsed);
     }
 
-    static_assert(sizeof(request) == 392 && sizeof(binding) == 84 && sizeof(keyframe) == 44);
+    static_assert(sizeof(request) == 392 && sizeof(binding) == 36 && sizeof(keyframe) == 44);
 
     struct bindings
     {
@@ -454,33 +509,6 @@ namespace
         return matches;
     }
 
-    int loop_cycles(int loop_flag, int limit, int successor)
-    {
-        if (loop_flag != 1)
-            return 1;
-
-        return successor ? std::max(1, limit) : 0;
-    }
-
-    struct finish_input
-    {
-        double elapsed;
-        float fade, relative_frame, end, mouth_origin;
-        int fading;
-    };
-
-    static_assert(sizeof(finish_input) == 32);
-
-    int finished(const finish_input& input)
-    {
-        return (!input.fading || input.elapsed >= input.fade) && input.relative_frame >= input.end - input.mouth_origin;
-    }
-
-    int reset_due(double elapsed, float fade, int previous_tracks)
-    {
-        return !previous_tracks || elapsed >= fade;
-    }
-
     struct api
     {
         decltype(&frame_at) frame = frame_at;
@@ -490,9 +518,6 @@ namespace
         decltype(&advance) tick = advance;
         decltype(&reset_tracks) reset = reset_tracks;
         decltype(&bind_fade) fade = bind_fade;
-        decltype(&loop_cycles) cycles = loop_cycles;
-        decltype(&finished) at_end = finished;
-        decltype(&reset_due) reset_physics = reset_due;
         decltype(&decode_keys) decode = decode_keys;
     };
 }

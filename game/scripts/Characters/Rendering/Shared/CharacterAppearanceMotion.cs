@@ -226,7 +226,7 @@ internal static class CharacterAppearanceMotion
         return target.Vertices;
     }
 
-    public static Dictionary<string, Transform3D>? AdjustHair(IEnumerable<XxFrame> frames, byte[]? motion, byte lengthPercent)
+    internal static HairLength? BindHair(IEnumerable<XxFrame> frames, byte[]? motion)
     {
         if (motion is null)
             return null;
@@ -236,8 +236,10 @@ internal static class CharacterAppearanceMotion
         foreach (XxFrame frame in frames)
             byName.TryAdd(frame.Name, frame);
 
-        var locals = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
         Dictionary<string, Dictionary<int, BoneKey>> keys = ReadKeys(motion, byName.ContainsKey);
+        var names = new string[keys.Count];
+        var scales = new NativeFace.HairScale[keys.Count];
+        var count = 0;
 
         foreach ((string name, Dictionary<int, BoneKey> track) in keys)
         {
@@ -245,12 +247,11 @@ internal static class CharacterAppearanceMotion
             if (!track.TryGetValue(1, out BoneKey first) || !track.TryGetValue(9, out BoneKey last))
                 continue;
 
-            Transform3D local = byName[name].Transform;
-            NativeFace.Adjust(ref local, [new NativeFace.Adjustment(first, last, lengthPercent, Scale)]);
-            locals[name] = local;
+            names[count] = name;
+            scales[count++] = new NativeFace.HairScale(byName[name].Transform, first.Scale, last.Scale);
         }
 
-        return locals;
+        return count == 0 ? null : new HairLength(names, scales, count);
     }
 
     private static Dictionary<string, Dictionary<int, BoneKey>> ReadKeys(byte[] bytes, Func<string, bool> includesName)
@@ -279,7 +280,6 @@ internal static class CharacterAppearanceMotion
             Eyes = expressionState?.Eyes ?? 0,
             Mouth = expressionState?.Mouth ?? 0,
             Brow = expressionState?.Brow ?? 0,
-            Restore = expressionState?.UseRestoredCardBrow == true ? 1 : 0,
             EyeOpening = eyeOpenness ?? MaximumOpenness,
             EyeLimit = expressionState?.EyeOpenness ?? MaximumOpenness,
             MouthOpening = mouthOpenness ?? 0,
@@ -307,7 +307,7 @@ internal static class CharacterAppearanceMotion
 
                     if (!animationKeys!.TryGetValue(sourceKey, out CharacterFaceAnimation.MorphKey? animationKey))
                     {
-                        animationKey = new CharacterFaceAnimation.MorphKey(MorphVectors(reader, sourceKey, false).ToArray(), MorphVectors(reader, sourceKey, true).ToArray());
+                        animationKey = new CharacterFaceAnimation.MorphKey(MorphVectors(reader, sourceKey, false), MorphVectors(reader, sourceKey, true));
                         animationKeys.Add(sourceKey, animationKey);
                     }
 
@@ -345,6 +345,9 @@ internal static class CharacterAppearanceMotion
             if (interval.First < 0)
                 continue;
 
+            if (mode == CharacterMorphMode.Brows && expressionState?.UseRestoredCardBrow == true && interval.First != interval.Last)
+                interval = RestoreBrow(scratch[..count], interval, browStyle);
+
             MorphKey lower = keys[references[interval.First]];
             MorphKey upper = keys[references[interval.Last]];
             XxSurface surface = meshFrame.Surfaces[0];
@@ -373,6 +376,28 @@ internal static class CharacterAppearanceMotion
         }
     }
 
+    private static NativeFace.AppearanceSelection RestoreBrow(ReadOnlySpan<NativeFace.AppearanceKey> keys, NativeFace.AppearanceSelection interval, int style)
+    {
+        // Restored cards apply the style twice with byte wraparound, keeping the cover interval's blend.
+        int block = unchecked((byte)(2 * style * BrowExpressionsPerStyle));
+        float time = block * ChannelSampleCount + interval.EyeCoordinate;
+
+        for (var index = 0; index + 1 < keys.Length; index++)
+        {
+            NativeFace.AppearanceKey first = keys[index];
+            NativeFace.AppearanceKey last = keys[index + 1];
+
+            if (first.Time % ChannelSampleCount == 0 && first.Time <= time && time <= last.Time && first.Available != 0 && last.Available != 0)
+                return interval with
+                {
+                    First = first.Time,
+                    Last = last.Time
+                };
+        }
+
+        return interval;
+    }
+
     private static Vector3? SamplePosition(Dictionary<int, BoneKey> track, float time)
     {
         if (track.Count == 0)
@@ -394,6 +419,21 @@ internal static class CharacterAppearanceMotion
             keys[index++] = new NativePlayback.Key(frame, pose);
 
         keys.Sort(static (left, right) => left.Frame.CompareTo(right.Frame));
+    }
+
+    internal sealed class HairLength(string[] names, NativeFace.HairScale[] scales, int count)
+    {
+        private readonly Dictionary<string, Transform3D> _pose = new(count, StringComparer.Ordinal);
+
+        internal Dictionary<string, Transform3D> Sample(byte percent)
+        {
+            NativeFace.ScaleHair(scales.AsSpan(0, count), percent);
+
+            for (var index = 0; index < count; index++)
+                _pose[names[index]] = scales[index].Pose;
+
+            return _pose;
+        }
     }
 
     private readonly record struct AdjustmentSource(int FirstKeyIndex, int Last, int CardFieldOffset, NativeFace.AdjustmentMode Mode);
@@ -437,12 +477,28 @@ internal static class CharacterAppearanceMotion
 
         internal int Index(string name) => Array.IndexOf(_names, name);
 
-        internal ReadOnlySpan<Transform3D> Sample(float coordinate)
+        internal unsafe void ApplyTongue(ref NativeFace.Tongue tongue, NativeFace.MouthInput input, NativeFace.MouthExpression* selection, NativeFace.TongueBatch batch)
         {
-            if (_tracks.Length != 0)
-                NativePlayback.Sample(_tracks, _keys, _poses, coordinate);
+            fixed (NativePlayback.Track* bindings = _tracks)
+            {
+                fixed (NativePlayback.Key* keys = _keys)
+                {
+                    fixed (Transform3D* poses = _poses)
+                    {
+                        NativeFace.TongueBatch request = batch with
+                        {
+                            Motion = new NativePlayback.Appearance((nint)bindings, (nint)keys, (nint)poses, _tracks.Length, 0)
+                        };
 
-            return _poses;
+                        NativeFace.Runtime->ApplyTongue(ref tongue, input, selection, &request);
+                    }
+                }
+            }
+        }
+
+        internal void PlaceItem(ulong model, int track, float coordinate)
+        {
+            NativePlayback.PlaceItem(model, _keys, _tracks[track], coordinate);
         }
     }
 }

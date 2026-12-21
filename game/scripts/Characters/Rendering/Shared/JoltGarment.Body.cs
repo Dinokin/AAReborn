@@ -5,20 +5,41 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class JoltGarment
 {
     private const string Marker = "a01_J_SK_";
+    private const string AuxiliaryMarker = "a01_N_SK_";
+    private const int FirstSimulatedRow = 3;
 
-    internal static bool IsSkirt(string name) => name.Contains(Marker, StringComparison.Ordinal) || name.Contains("a01_N_SK_", StringComparison.Ordinal);
+    internal static bool IsSkirt(string name) => name.Contains(Marker, StringComparison.Ordinal) || name.Contains(AuxiliaryMarker, StringComparison.Ordinal);
 
     private Limb FindLimb(char side) => new(_rig.FindBone($"a01_J_Upleg{side}_010"), _rig.FindBone($"a01_J_Leg{side}_01"), _rig.FindBone($"a01_J_Foot{side}_01"));
 
     private static int Row(string name) => int.TryParse(name.AsSpan(name.LastIndexOf('_') + 1), out int row) ? row : 0;
 
-    private Joint Classify(string name)
+    private Joint Classify(string name, Dictionary<string, int> prefixes)
     {
-        if (HoldFront && name.Contains("_SK_F", StringComparison.Ordinal))
-            return new Joint(Role.None, 0);
+        int start = name.IndexOf(Marker, StringComparison.Ordinal);
+        bool held = HoldFront && name.Contains("_SK_F", StringComparison.Ordinal);
 
-        if (IsSkirt(name))
-            return new Joint(Role.Row, Row(name));
+        if (start >= 0 || name.Contains(AuxiliaryMarker, StringComparison.Ordinal))
+        {
+            int row = Row(name);
+            var group = (int)SkinRole.ShortChain;
+
+            if (start >= 0 && row >= FirstSimulatedRow)
+            {
+                string prefix = name[..(start + Marker.Length)];
+
+                if (!prefixes.TryGetValue(prefix, out group))
+                {
+                    group = prefixes.Count + 1;
+                    prefixes.Add(prefix, group);
+                }
+            }
+
+            return new Joint(held ? Role.None : Role.Row, held ? 0 : row, group);
+        }
+
+        if (held)
+            return new Joint(Role.None, 0);
 
         if (name.Contains("_Leg") || name.Contains("_Foot"))
             return new Joint(Role.LowerLeg, 0);
@@ -43,7 +64,7 @@ internal sealed partial class JoltGarment
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Joint(Role Role, int Row);
+    private readonly record struct Joint(Role Role, int Row, int Group = (int)SkinRole.Body);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Limb(int Hip, int Knee, int Foot)

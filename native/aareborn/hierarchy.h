@@ -5,6 +5,27 @@
 
 namespace aa
 {
+    struct pose_components
+    {
+        Quaternion rotation;
+        Vector3 scale, origin;
+
+        void assign(const Transform3D& pose)
+        {
+            origin = pose.origin;
+            if (pose.basis == Basis())
+            {
+                rotation = Quaternion();
+                scale = Vector3(1, 1, 1);
+            }
+            else
+            {
+                rotation = pose.basis.get_rotation_quaternion();
+                scale = pose.basis.get_scale();
+            }
+        }
+    };
+
     // Reparenting a catalog slot can put its new parent after it in storage.
     template <class Local, class Matrix>
     class bone_hierarchy
@@ -16,9 +37,6 @@ namespace aa
             int sibling = -1;
             bool pose_dirty = true;
             bool rest_dirty = true;
-            uint64_t revision = 0;
-            Matrix rest;
-            Matrix global_rest;
             Matrix global;
         };
 
@@ -28,7 +46,11 @@ namespace aa
             Local pose;
         };
 
+        // Skin publication scans revisions without reading the transforms of unchanged joints.
+        std::vector<uint64_t> revisions_;
         std::vector<bone_joint> joints_;
+        std::vector<Matrix> rest_;
+        std::vector<Matrix> global_rest_;
         std::vector<saved_pose> touched_;
         bool modifying_ = false;
         uint64_t revision_ = 0;
@@ -43,7 +65,7 @@ namespace aa
 
             dirty = true;
             if constexpr (!Rest)
-                joint.revision = ++revision_;
+                revisions_[index] = ++revision_;
             for (int child = joint.child; child >= 0; child = joints_[child].sibling)
                 invalidate<Rest>(child);
         }
@@ -60,31 +82,36 @@ namespace aa
             void clear_joints()
             {
                 // Live skins can outlast a rig rebuild, so keep the revision monotonic.
+                revisions_.clear();
                 joints_.clear();
+                rest_.clear();
+                global_rest_.clear();
                 poses.clear();
                 touched_.clear();
                 modifying_ = false;
             }
 
-            bool pose_changed(int index, uint64_t published) const { return joints_[index].revision > published; }
+            bool pose_changed(int index, uint64_t published) const { return revisions_[index] > published; }
 
             int add()
             {
                 int index = get_bone_count();
-                joints_.emplace_back().revision = ++revision_;
+                revisions_.push_back(++revision_);
+                joints_.emplace_back();
+                rest_.emplace_back();
                 poses.emplace_back();
 
                 return index;
             }
 
-            bool matches(const bone_hierarchy& source, int count) const
+            bool matches(const bone_hierarchy& source, int count, bool compare_rest) const
             {
                 if (count < 0 || count > get_bone_count() || count > source.get_bone_count())
                     return false;
 
                 for (auto i = 0; i < count; ++i)
                 {
-                    if (joints_[i].parent != source.joints_[i].parent || joints_[i].rest != source.joints_[i].rest)
+                    if (joints_[i].parent != source.joints_[i].parent || (compare_rest && rest_[i] != source.rest_[i]))
                         return false;
                 }
 
@@ -113,9 +140,9 @@ namespace aa
                 if (count <= get_bone_count())
                     return;
 
-                bone_joint added {};
-                added.revision = ++revision_;
-                joints_.resize(count, added);
+                revisions_.resize(count, ++revision_);
+                joints_.resize(count);
+                rest_.resize(count);
                 poses.resize(count);
             }
 
@@ -176,11 +203,11 @@ namespace aa
                 touched_.clear();
             }
 
-            const Matrix& rest(int index) const { return joints_[index].rest; }
+            const Matrix& rest(int index) const { return rest_[index]; }
 
             void set_rest(int index, const Matrix& rest)
             {
-                joints_[index].rest = rest;
+                rest_[index] = rest;
                 invalidate<true>(index);
             }
 
@@ -188,17 +215,21 @@ namespace aa
 
             void set_bone_pose(int index, const Matrix& pose)
             {
-                const bool identity = pose.basis == decltype(pose.basis)();
-                const auto rotation = identity ? decltype(poses[index].rotation)() : pose.basis.get_rotation_quaternion();
-                const auto scale = identity ? decltype(poses[index].scale)(1, 1, 1) : pose.basis.get_scale();
+                pose_components components;
+                components.assign(pose);
+                set_components(index, components);
+            }
+
+            void set_components(int index, const pose_components& pose)
+            {
                 const auto& current = poses[index];
-                if (current.local.origin == pose.origin && current.rotation == rotation && current.scale == scale)
+                if (current.local.origin == pose.origin && current.rotation == pose.rotation && current.scale == pose.scale)
                     return;
 
                 auto& updated = modify(index);
                 updated.local.origin = pose.origin;
-                updated.rotation = rotation;
-                updated.scale = scale;
+                updated.rotation = pose.rotation;
+                updated.scale = pose.scale;
                 updated.dirty = true;
             }
 
@@ -207,10 +238,16 @@ namespace aa
             {
                 bone_joint& joint = joints_[index];
                 bool& dirty = Rest ? joint.rest_dirty : joint.pose_dirty;
-                Matrix& result = Rest ? joint.global_rest : joint.global;
+                if constexpr (Rest)
+                {
+                    if (global_rest_.size() < joints_.size())
+                        global_rest_.resize(joints_.size());
+                }
+
+                Matrix& result = Rest ? global_rest_[index] : joint.global;
                 if (dirty)
                 {
-                    const Matrix& local = Rest ? joint.rest : get_bone_pose(index);
+                    const Matrix& local = Rest ? rest_[index] : get_bone_pose(index);
                     result = joint.parent < 0 ? local : compose(world<Rest>(joint.parent), local);
                     dirty = false;
                 }

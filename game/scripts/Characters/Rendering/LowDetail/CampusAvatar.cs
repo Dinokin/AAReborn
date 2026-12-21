@@ -68,7 +68,9 @@ public partial class CampusAvatar : Node3D
     private Gait _gait;
     private int _gender;
     private CampusGesture? _gesture;
+    private CampusHairPhysics.Hair[] _hairBindings = [];
     private CharacterMount _head = null!;
+    private CampusMotion.Head _headBinding;
 
     private CampusMotion _motion = null!;
     private int? _motionActivity;
@@ -78,6 +80,7 @@ public partial class CampusAvatar : Node3D
     private OutfitFootwear _outfitFootwear = null!;
     private int _roomId = -1;
     internal bool UsesRosterClock { get; set; }
+    internal bool InTree { get; private set; }
 
     internal CharacterAppearanceState Appearance { get; private init; }
 
@@ -291,6 +294,7 @@ public partial class CampusAvatar : Node3D
 
             rig.AddChild(head);
             avatar._head = head;
+            avatar._headBinding = new CampusMotion.Head(head.GetInstanceId(), head.Bind(rig));
             Node3D faceNode = StaticBranch(prepared.Face, prepared.Palette, frame => avatar.BuildFaceMesh(prepared, frame));
             faceNode.Name = "Face";
             head.AddChild(faceNode);
@@ -365,45 +369,47 @@ public partial class CampusAvatar : Node3D
         }
     }
 
+    public override void _EnterTree()
+    {
+        InTree = true;
+    }
+
+    public override void _ExitTree()
+    {
+        InTree = false;
+    }
+
     public override void _Ready()
     {
         PlayMotion();
         AdvanceBodyMotion(0);
+        _hairBindings = GC.AllocateArray<CampusHairPhysics.Hair>(_hairPhysics.Count, true);
+
+        for (var index = 0; index < _hairBindings.Length; index++)
+            _hairBindings[index] = _hairPhysics[index].Binding();
 
         foreach (CampusHairPhysics physics in _hairPhysics)
             physics.Initialize();
 
-        ProcessPriority = SecondaryMotionProcessPriority;
+        if (UsesRosterClock)
+            SetProcess(false);
+        else
+            ProcessPriority = SecondaryMotionProcessPriority;
     }
 
     public override void _Process(double delta)
     {
-        if (UsesRosterClock)
-            return;
-
-        uint milliseconds = NativePlayback.CampusMilliseconds(ref _motionTimeRemainder, delta);
-        AdvanceBodyMotion(milliseconds);
-        AdvanceHairMotion(milliseconds);
+        uint milliseconds = CampusMotion.ElapsedMilliseconds(ref _motionTimeRemainder, delta);
+        CampusMotion.Submit([PrepareBodyMotion()], milliseconds);
+        GC.KeepAlive(this);
     }
 
-    internal void AdvanceHairMotion(uint elapsedMilliseconds)
-    {
-        foreach (CampusHairPhysics physics in _hairPhysics)
-            physics.Step(elapsedMilliseconds);
-    }
-
-    internal CampusMotion.FrameRequest PrepareBodyMotion(uint elapsedMilliseconds) => _motion.Advance(elapsedMilliseconds, _animationRate);
+    internal CampusMotion.FrameRequest PrepareBodyMotion() => _motion.Request(_animationRate, _headBinding, _hairBindings);
 
     private void AdvanceBodyMotion(uint elapsedMilliseconds)
     {
-        CampusMotion.Submit([PrepareBodyMotion(elapsedMilliseconds)]);
-        UpdateHead();
-    }
-
-    internal void UpdateHead()
-    {
-        // Update the head before KYS reads it.
-        _head.OnSkeletonUpdate();
+        CampusMotion.Submit([_motion.Request(_animationRate, _headBinding, [])], elapsedMilliseconds);
+        GC.KeepAlive(this);
     }
 
     internal void KeepStandingPhase(CampusAvatar previous)

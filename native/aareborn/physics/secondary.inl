@@ -8,7 +8,7 @@ namespace tty
     enum class operation : int32_t
     {
         fit = 0,
-        advance = 1,
+        schedule = 1,
         mask = 2,
         chest_animation = 3
     };
@@ -49,19 +49,19 @@ namespace tty
 
     struct endpoint
     {
-        const float* parameters;
+        float values[sizeof(parameters) / sizeof(float)];
         float translation, upward, rotation, correction;
         int correct, suppress;
     };
 
-    static_assert(sizeof(endpoint) == 32);
+    static_assert(sizeof(endpoint) == 168);
 
     void blend_chain(chain& result, const endpoint& first, const endpoint& last, float weight)
     {
         constexpr unsigned count = sizeof(parameters) / sizeof(float);
         float blended[count];
         for (unsigned i = 0; i < count; ++i)
-            blended[i] = first.parameters[i] + (last.parameters[i] - first.parameters[i]) * weight;
+            blended[i] = first.values[i] + (last.values[i] - first.values[i]) * weight;
 
         std::memcpy(&result.spring, blended, sizeof(blended));
         result.translation = first.translation + (last.translation - first.translation) * weight;
@@ -71,22 +71,27 @@ namespace tty
         result.suppress_positive = uint8_t(first.suppress);
     }
 
+    struct chest_binding;
+    struct schedule;
+
     struct binding
     {
         const chain* chains;
         int32_t count, mask;
         parameters animated;
+        const chest_binding* animation;
+        schedule* playback;
     };
 
-    struct tick
+    struct schedule
     {
-        Transform3D world;
-        double seconds;
+        uint64_t owner, driver;
+        int32_t priority, enabled;
     };
 
     static_assert(sizeof(parameters) == 144 && offsetof(parameters, mass) == 124);
     static_assert(sizeof(chain) == 312 && offsetof(chain, translation) == 280);
-    static_assert(sizeof(binding) == 160 && sizeof(tick) == 56);
+    static_assert(sizeof(binding) == 176 && sizeof(schedule) == 24);
 
     struct sample
     {
@@ -293,9 +298,10 @@ namespace tty
         int32_t sides;
         float weight;
         std::array<std::array<chest_track, chest_chains>, 2> tracks;
+        int32_t glutes;
     };
 
-    static_assert(sizeof(chest_binding) == 104);
+    static_assert(sizeof(chest_binding) == 108);
 
     struct state
     {

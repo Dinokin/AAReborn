@@ -93,16 +93,24 @@ namespace
         int32_t parent_bone;
     };
 
+    struct IndexedBone;
+    struct PhotoJoint;
+
     struct Submission
     {
         uint64_t skeleton;
-        Frame* frames;
-        Bone* bones;
-        int32_t count;
+        const Bone* bones;
+        const IndexedBone* skirt;
+        const Transform3D* samples;
+        PhotoJoint* photo;
+        const aa::HeadPiece* pieces;
+        Transform3D neck_inverse, head_adjustment;
+        int32_t count, skirt_count, photo_count, piece_count;
+        int32_t first, neck, neck_bone, reset;
     };
 
     static_assert(sizeof(Key) == 52 && sizeof(Track) == 44 && sizeof(Sampling) == 40);
-    static_assert(sizeof(Frame) == 156 && sizeof(LocalSlot) == 52 && sizeof(Bone) == 16 && sizeof(Submission) == 32);
+    static_assert(sizeof(Frame) == 156 && sizeof(LocalSlot) == 52 && sizeof(Bone) == 16 && sizeof(Submission) == 176);
 
     // XA keys follow variable-length names and are not necessarily aligned.
     int32_t key_frame(const uint8_t* keys, int index)
@@ -284,6 +292,10 @@ namespace
             request->tracks[active++] = track;
         }
 
+        // Each track writes its original destination, so mixed encodings can share full packets.
+        if (active >= int(simd::width))
+            std::partition(request->tracks, request->tracks + active, [](const Track& track) { return track.encoding == Encoding::Quaternion; });
+
         return active;
     }
 
@@ -309,7 +321,10 @@ namespace
         packet.evaluate<true>(output);
     }
 
-    void sample(const Sampling* request)
+    struct Scatter;
+    void scatter(const Scatter& input, const Transform3D* samples);
+
+    void sample(const Sampling* request, const Scatter* output)
     {
         int index = 0;
         while (index < request->count)
@@ -351,11 +366,13 @@ namespace
                 request->poses[track.destination] = pose;
             }
         }
+
+        if (output)
+            scatter(*output, request->poses);
     }
 
     struct Scatter
     {
-        const Transform3D* samples;
         const int32_t* slots;
         LocalSlot* output;
         const Frame* frames;
@@ -363,12 +380,12 @@ namespace
         int32_t count, ribbon, alternate;
     };
 
-    static_assert(sizeof(Scatter) == 56);
+    static_assert(sizeof(Scatter) == 48);
 
-    void scatter(const Scatter& input)
+    void scatter(const Scatter& input, const Transform3D* samples)
     {
         for (int i = 0; i < input.count; ++i)
-            input.output[input.slots[i]] = { input.samples[i], 1 };
+            input.output[input.slots[i]] = { samples[i], 1 };
 
         if (!input.rotations)
             return;
@@ -410,7 +427,7 @@ namespace
     struct Mapping
     {
         Frame* frames;
-        const LocalSlot* locals;
+        LocalSlot* locals;
         int32_t count, first, waist;
         Vector3 scale;
     };
@@ -457,17 +474,90 @@ namespace
         return aa::compose(parent, local.active ? local.pose : frame.rest);
     }
 
-    void resolve_frame(const Mapping& input, int index, Transform3D* output)
+    struct View
     {
-        *output = resolve(input.frames, input.locals, index);
-        output->basis = output->basis.scaled_local(input.scale);
+        uint64_t model, body;
+        double delta;
+        int32_t spine, slot, reference, write_spine;
+    };
+
+    using aa::Neck;
+
+    static_assert(sizeof(Neck) == 64 && sizeof(View) == 40);
+
+    int update_view(const Mapping& input, const View& view, aa::BreathClock* state, const Neck* neck)
+    {
+        aa::CameraView camera;
+        if (!aa::camera_target(view.model, &camera))
+            return 0;
+
+        auto frame = [&input](int index)
+        {
+            if (index < 0)
+                return Transform3D();
+
+            auto pose = resolve(input.frames, input.locals, index);
+            if (index == input.waist)
+                pose.basis = pose.basis.scaled_local(input.scale);
+
+            return pose;
+        };
+
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(view.body));
+        if (!rig)
+            return 0;
+
+        if (view.reference >= 0)
+        {
+            const aa::Breath breath {view.delta, camera.position, frame(view.reference).origin, camera.world};
+            auto spine = view.slot >= 0 && input.locals[view.slot].active ? input.locals[view.slot].pose : rig->rest(view.spine);
+            aa::breathe(*state, breath, spine);
+            if (view.write_spine)
+                input.locals[view.slot] = {spine, 1};
+        }
+
+        if (!neck)
+            return 0;
+
+        // The neck must see the current breath before the remaining skeleton is mapped.
+        Transform3D poses[2];
+        poses[1] = frame(neck->parent);
+        if (neck->neck >= 0 && neck->neck != input.waist && neck->parent != input.waist && input.frames[neck->neck].parent == neck->parent)
+        {
+            const auto& joint = input.frames[neck->neck];
+            if (joint.slot < 0)
+                poses[0] = poses[1];
+            else
+            {
+                const auto& local = input.locals[joint.slot];
+                poses[0] = aa::compose(poses[1], local.active ? local.pose : joint.rest);
+            }
+        }
+        else
+            poses[0] = frame(neck->neck);
+
+        if (neck->parent < 0 && neck->parent_bone >= 0)
+            poses[1] = rig->get_bone_global_pose(neck->parent_bone);
+
+        Vector3 target;
+        if (neck->base)
+        {
+            const auto anchor = neck->anchor >= 0 && neck->anchor == neck->parent ? poses[1] : frame(neck->anchor);
+            target = aa::compose(aa::compose(anchor, *neck->base), *neck->offset).origin;
+        }
+        else if (neck->camera)
+            target = camera.local();
+
+        aa::apply_neck(*neck, poses, target);
+        if (neck->write_neck)
+            input.locals[neck->neck] = {poses[0], 1};
+
+        return 1;
     }
 
-    void head_delta(const Transform3D& neck, const Transform3D& inverse, const Transform3D* adjustment, Transform3D* output)
+    void compose_frame(const Transform3D& parent, const Transform3D& local, int relative, Transform3D& output)
     {
-        *output = aa::compose(neck, inverse);
-        if (adjustment)
-            *output = aa::compose(*output, *adjustment);
+        output = aa::compose(relative ? parent.affine_inverse() : parent, local);
     }
 
     void rotate_photo(Transform3D& joint, Transform3D* mirror, const Vector3& radians)
@@ -496,33 +586,31 @@ namespace
             rig->set_bone_pose(bindings[i].bone, samples[bindings[i].track]);
     }
 
-    void submit(const Submission* request)
+    void submit_body(AACharacterRig& rig, const Submission& request, const Frame* frames)
     {
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request->skeleton));
-        ERR_FAIL_NULL(rig);
         int previous = -1;
         Transform3D inverse;
-        for (auto i = 0; i < request->count; i++)
+        for (auto i = 0; i < request.count; i++)
         {
-            const Bone& bone = request->bones[i];
-            Transform3D pose = request->frames[bone.frame].global;
+            const Bone& bone = request.bones[i];
+            Transform3D pose = frames[bone.frame].global;
 
             if (bone.parent_frame >= 0)
             {
                 if (previous != bone.parent_frame)
                 {
                     previous = bone.parent_frame;
-                    inverse = request->frames[previous].global.affine_inverse();
+                    inverse = frames[previous].global.affine_inverse();
                 }
 
                 pose = aa::compose(inverse, pose);
             }
             else if (bone.parent_bone >= 0)
             {
-                pose = aa::compose(rig->get_bone_global_pose(bone.parent_bone).affine_inverse(), pose);
+                pose = aa::compose(rig.get_bone_global_pose(bone.parent_bone).affine_inverse(), pose);
             }
 
-            rig->set_bone_pose(bone.index, pose);
+            rig.set_bone_pose(bone.index, pose);
         }
     }
 
@@ -539,34 +627,33 @@ namespace
         }
     }
 
-    struct HeadPiece
-    {
-        uint64_t instance;
-        int32_t bone;
-        Transform3D rest;
-    };
+    using aa::HeadPiece;
+    using aa::place_head;
 
-    struct HeadBinding
-    {
-        uint64_t body;
-        Transform3D inverse_neck;
-        int32_t neck;
-    };
+    using aa::HeadBinding;
+    using aa::move_head;
 
     static_assert(sizeof(HeadPiece) == 64 && sizeof(HeadBinding) == 64);
 
-    void move_head(const HeadBinding* binding, const HeadPiece* pieces, int count, int reset)
+}
+
+namespace aa
+{
+    void place_head(const Transform3D& delta, const HeadPiece* pieces, int count, int reset)
     {
-        auto* body = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding->body));
-        ERR_FAIL_NULL(body);
-        ERR_FAIL_INDEX(binding->neck, body->get_bone_count());
-        const auto delta = aa::compose(body->get_bone_global_pose(binding->neck), binding->inverse_neck);
         uint64_t previous = 0;
         AACharacterRig* rig = nullptr;
 
         for (int i = 0; i < count; ++i)
         {
             const auto& piece = pieces[i];
+
+            constexpr int live_roots = -2;
+            if (piece.bone == live_roots)
+            {
+                attach(piece.instance, &delta, reset);
+                continue;
+            }
 
             if (piece.bone < 0)
             {
@@ -590,6 +677,54 @@ namespace
             ERR_FAIL_INDEX(piece.bone, rig->get_bone_count());
             rig->set_bone_pose(piece.bone, aa::compose(delta, piece.rest));
         }
+    }
+
+    void move_head(const HeadBinding& binding, const HeadPiece* pieces, int count, int reset)
+    {
+        auto* body = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding.body));
+        ERR_FAIL_NULL(body);
+        ERR_FAIL_INDEX(binding.neck, body->get_bone_count());
+        const auto delta = aa::compose(body->get_bone_global_pose(binding.neck), binding.inverse_neck);
+        place_head(delta, pieces, count, reset);
+    }
+
+}
+
+namespace
+{
+    struct HeadOrigin
+    {
+        Transform3D reference;
+        uint64_t rig;
+        int bone, inverted;
+    };
+
+    struct HeadPlacement
+    {
+        const HeadPiece* pieces;
+        int count, reset;
+    };
+
+    void submit_head(const HeadPlacement& placement, const Transform3D& pose, const HeadOrigin* origin)
+    {
+        Transform3D delta = pose;
+        if (origin)
+        {
+            auto inverse = origin->inverted ? origin->reference : origin->reference.affine_inverse();
+            if (origin->rig)
+            {
+                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(origin->rig));
+                ERR_FAIL_NULL(rig);
+                ERR_FAIL_INDEX(origin->bone, rig->get_bone_count());
+                delta = aa::compose(aa::compose(rig->get_bone_global_pose(origin->bone), inverse), pose);
+            }
+            else
+            {
+                delta = aa::compose(pose, inverse);
+            }
+        }
+
+        place_head(delta, placement.pieces, placement.count, placement.reset);
     }
 
     enum class PhotoPhase : int32_t { Adjust = 0, Apply = 1, Restore = 2 };
@@ -663,6 +798,33 @@ namespace
         return changed;
     }
 
+    int submit(const Submission& request, const Mapping& mapping, Transform3D& authored)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request.skeleton));
+        ERR_FAIL_NULL_V(rig, 0);
+        map_frames(mapping, authored);
+        submit_body(*rig, request, mapping.frames);
+
+        if (request.skirt_count)
+            submit_indexed(request.skeleton, request.skirt, request.samples, request.skirt_count);
+
+        int extra = 0;
+        if (request.photo_count)
+        {
+            const PhotoUpdate update{request.skeleton, request.photo, nullptr, request.photo_count, PhotoPhase::Apply};
+            extra = adjust_photo(&update);
+        }
+
+        if (request.neck >= 0 && request.piece_count)
+        {
+            const auto neck = extra && request.neck_bone >= 0 ? rig->get_bone_global_pose(request.neck_bone) : mapping.frames[request.neck].global;
+            const auto delta = aa::compose(aa::compose(neck, request.neck_inverse), request.head_adjustment);
+            place_head(delta, request.pieces, request.piece_count, request.reset);
+        }
+
+        return extra;
+    }
+
     int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length) { return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD); }
 
     constexpr int midpoint = 50;
@@ -708,10 +870,19 @@ namespace
         rotations[1] = Basis(Vector3(1, 0, 0), Math::deg_to_rad(alternate));
     }
 
-    void fit_chest(Transform3D& first, const Transform3D& last, int size)
+    struct ChestRange
+    {
+        Transform3D first, last;
+        int present;
+    };
+
+    void fit_chest(ChestRange* ranges, int count, int size)
     {
         const int offset = size > midpoint ? midpoint : 0;
-        first = first.interpolate_with(last, (std::min(size, 100) - offset) * half_range);
+        const float weight = (std::min(size, 100) - offset) * half_range;
+        for (int i = 0; i < count; ++i)
+            if (ranges[i].present)
+                ranges[i].first = ranges[i].first.interpolate_with(ranges[i].last, weight);
     }
 
     struct SkinBind
@@ -722,14 +893,14 @@ namespace
 
     static_assert(sizeof(SkinBind) == 208);
 
-    void bind_skin(uint64_t id, SkinBind* bindings, int count)
+    void bind_skin(uint64_t id, SkinBind* bindings, int count, const int* frame_bone)
     {
         auto* skin = id ? ObjectDB::get_instance<Skin>(ObjectID(id)) : nullptr;
         int next = 0;
         if (skin)
         {
             next = skin->get_bind_count();
-            int end = next;
+            int end = next + (frame_bone != nullptr);
             for (int i = 0; i < count; ++i)
                 end += bindings[i].joint >= 0;
             if (end != next)
@@ -750,6 +921,12 @@ namespace
                 skin->set_bind_pose(next, bind);
                 ++next;
             }
+        }
+
+        if (skin && frame_bone)
+        {
+            skin->set_bind_bone(next, *frame_bone);
+            skin->set_bind_pose(next, Transform3D());
         }
     }
 
@@ -851,19 +1028,66 @@ namespace
         frame = frame.affine_inverse();
     }
 
-    void place_attachment(uint64_t id, const Transform3D& delta, const Transform3D* offset)
+    struct ModelFrame
     {
-        if (auto* node = ObjectDB::get_instance<Node3D>(ObjectID(id)))
-            node->set_transform(offset ? aa::compose(delta, *offset) : delta);
+        Transform3D pose;
+        int parent;
+    };
+
+    static_assert(sizeof(ModelFrame) == 52);
+
+    void compose_hierarchy(ModelFrame* frames, int count)
+    {
+        for (int index = 1; index < count; ++index)
+        {
+            auto& frame = frames[index];
+            if (frame.parent >= 0)
+                frame.pose = aa::compose(frames[frame.parent].pose, frame.pose);
+        }
+    }
+
+    struct SliderChange
+    {
+        SliderTransform adjustment;
+        int target;
+        SliderOperation operation;
+    };
+
+    struct SliderTarget
+    {
+        SliderTransform combined;
+        Transform3D pose;
+    };
+
+    static_assert(sizeof(SliderChange) == 44 && sizeof(SliderTarget) == 84);
+
+    struct SliderLayout
+    {
+        int count, frame;
+    };
+
+    int slider_modifiers(const SliderChange* changes, int count, SliderTarget* targets, SliderLayout layout)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& change = changes[i];
+            if (unsigned(change.target) >= unsigned(layout.count) || !adjust_slider(targets[change.target].combined, change.adjustment, change.operation))
+                return 0;
+        }
+
+        for (int i = 0; i < layout.count; ++i)
+            compose_slider(targets[i].combined, layout.frame, targets[i].pose);
+
+        return 1;
     }
 
     struct Api
     {
         decltype(&bind_motion) bind = bind_motion;
         decltype(&sample) sample_tracks = sample;
-        decltype(&map_frames) map = map_frames;
+        decltype(&update_view) view = update_view;
         decltype(&submit) submit_bones = submit;
-        decltype(&attach) attach_roots = attach;
+        decltype(&submit_head) place_head_pieces = submit_head;
         decltype(&aa::joint_command) joint = aa::joint_command;
         const void* simulation = aa::simulation_api();
         decltype(&decode_zstd) decode = decode_zstd;
@@ -877,8 +1101,7 @@ namespace
         decltype(&submit_indexed) indexed = submit_indexed;
         decltype(&move_head) head = move_head;
         decltype(&adjust_photo) photo = adjust_photo;
-        decltype(&resolve_frame) resolve_pose = resolve_frame;
-        decltype(&head_delta) head_transform = head_delta;
+        decltype(&compose_frame) compose = compose_frame;
         decltype(&rotate_photo) rotate_joint = rotate_photo;
         decltype(&initial_pose) initial = initial_pose;
         decltype(&fit_head) head_fit = fit_head;
@@ -887,12 +1110,13 @@ namespace
         decltype(&fit_chest) chest_fit = fit_chest;
         decltype(&bind_skin) skin = bind_skin;
         decltype(&inverse_frame) inverse = inverse_frame;
-        decltype(&place_attachment) place = place_attachment;
+        decltype(&compose_hierarchy) hierarchy = compose_hierarchy;
         decltype(&bind_rest) rest = bind_rest;
         decltype(&adjust_slider) adjust = adjust_slider;
         decltype(&compose_slider) compose_srt = compose_slider;
         decltype(&preview_slider) preview_srt = preview_slider;
         decltype(&aa::read_opus) opus = aa::read_opus;
+        decltype(&slider_modifiers) modifiers = slider_modifiers;
     };
 
     const Api api;
@@ -910,7 +1134,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 34;
+            constexpr int64_t api_version = 39;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };
@@ -924,6 +1148,8 @@ void initialize_aareborn_module(ModuleInitializationLevel level)
 
     GDREGISTER_INTERNAL_CLASS(AACharacterRig);
     aa::register_prop_collision();
+    aa::register_mosaic();
+    aa::register_body_playback();
     GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
     aa::jobs = new aa::job_queue;
     runtime = memnew(AARemakeAnimation);

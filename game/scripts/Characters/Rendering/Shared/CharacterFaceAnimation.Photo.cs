@@ -75,27 +75,19 @@ internal sealed partial class CharacterFaceAnimation
         _weights = default;
     }
 
-    private unsafe void ApplyPhoto(float left, float right, float mouth)
+    private void BindPhotoWeights()
     {
-        Span<float> pose = stackalloc float[3 * ChannelSampleCount];
-
-        var request = new NativeFace.Morph(left, mouth, 0, 0, 0)
-        {
-            RightEye = right
-        };
-
-        if (!SampleWeights(request, NativeFace.SamplingMode.Photo, pose))
-            return;
-
         foreach (SkinnedSurface surface in _skinnedSurfaces)
         {
             var offset = 0;
+            ulong instance = surface.Instance.GetInstanceId();
 
             foreach (CharacterMorphChannel channel in surface.Ordinary.Channels)
             {
-                ReadOnlySpan<float> weights = channel == CharacterMorphChannel.Mouth ? pose[ChannelBlendShapeCount..] : pose[..ChannelBlendShapeCount];
-                NativeFace.SetWeights(surface.Instance, offset, weights);
-                offset += weights.Length;
+                bool mouth = channel == CharacterMorphChannel.Mouth;
+                int count = mouth ? ChannelSampleCount : ChannelBlendShapeCount;
+                _bindings.Add(new NativeFace.WeightBinding(instance, offset, mouth ? ChannelBlendShapeCount : 0, count, NativeFace.DirectWeights));
+                offset += count;
             }
         }
     }

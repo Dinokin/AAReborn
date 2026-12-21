@@ -143,17 +143,20 @@ namespace
 
             void advance(motion& body, float duration, JPH::Body& owner, JPH::PhysicsSystem& world) const
             {
-                if (packets.empty())
-                {
-                    body.CustomUpdate(duration, owner, world);
-                    return;
-                }
-
                 // Each worker has exclusive access to its sheet and kinematic colliders.
                 JPH::SoftBodyUpdateContext context;
                 body.InitializeUpdateContext(duration, owner, world, context);
-                body.DetermineCollidingShapes(context, world, world.GetBodyLockInterface());
+                collect_contacts(body, context, world);
                 const auto& settings = world.GetPhysicsSettings();
+                if (packets.empty())
+                {
+                    // Use Jolt's stock solver for sheets without bend packets.
+                    while (body.ParallelUpdate(context, settings) == motion::EStatus::DidWork)
+                        continue;
+
+                    return;
+                }
+
                 if (!generate_planes(targets, body, context))
                 {
                     using state = JPH::SoftBodyUpdateContext::EState;
@@ -162,7 +165,6 @@ namespace
                 }
 
                 solve_constraints(*this, body, context, settings);
-                body.UpdateRigidBodyVelocities(context, world.GetBodyInterface());
             }
         };
 

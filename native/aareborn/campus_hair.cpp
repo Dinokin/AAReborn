@@ -13,6 +13,7 @@ namespace
     constexpr float slow_root_transfer = 0.2f;
     constexpr float fast_root_transfer = 0.5f;
     constexpr float maximum_displacement = 0.5f;
+    constexpr float maximum_displacement_squared = maximum_displacement * maximum_displacement;
     constexpr float short_frame_ms = 16.f;
     constexpr float frame_damping_slope = 0.011904762f;
 
@@ -123,7 +124,7 @@ namespace
         return 1;
     }
 
-    bool write_frame(Node3D& frame, const bone& current, bone& next, bool root)
+    bool write_frame(Node3D& frame, const bone& current, bone& next, const Node3D* previous)
     {
         auto* parent_node = Object::cast_to<Node3D>(frame.get_parent());
         if (!parent_node)
@@ -148,10 +149,13 @@ namespace
         reference.origin = current.position;
         Transform3D local = aa::compose(parent.affine_inverse(), reference);
 
-        if (root)
+        if (!previous)
             local.origin = current.rest.origin;
 
-        frame.set_transform(local);
+        // A direct parent write has already propagated to this subtree.
+        if (previous != parent_node || frame.get_transform() != local || frame.is_set_as_top_level() || frame.is_local_transform_notification_enabled() || frame.is_physics_interpolated_and_enabled())
+            frame.set_transform(local);
+
         // 5B92E0 feeds the constrained frame into the next simulated position.
         next.position = frame.get_global_transform().xform(next.rest.origin);
 
@@ -214,10 +218,10 @@ namespace
                 squared = sum(squared, product_of(delta[axis], delta[axis]));
             }
 
-            lane length = square_root(squared);
-            lane limit = splat(maximum_displacement);
-            if (!all_lanes(less_equal(length, limit)))
+            if (!all_lanes(less_equal(squared, splat(maximum_displacement_squared))))
             {
+                lane length = square_root(squared);
+                lane limit = splat(maximum_displacement);
                 lane exceeded = greater(length, limit);
                 lane divisor = select(exceeded, length, splat(1));
                 for (auto& component : delta)
@@ -242,11 +246,13 @@ namespace
             Vector3 direction = guide ? guide->get_global_basis().get_column(1).normalized() : Vector3(0, 1, 0);
 
             // DEVIATION: 5B89B0 advances CRT random state for zero force; campus hair omits those unused draws. Reason: zero-force impulses have no effect.
-            int packed = strand.count - strand.count % int(simd::width);
+            const int packed = strand.count - strand.count % int(simd::width);
+            // Root position comes from the scene. Keep its lane only in an otherwise full packet.
+            const int first = packed != strand.count;
             if (packed > 0)
-                integrate(bones, packed, direction, milliseconds);
+                integrate(bones + first, packed, direction, milliseconds);
 
-            for (int index = packed; index < strand.count; ++index)
+            for (int index = packed + first; index < strand.count; ++index)
             {
                 auto& current = bones[index];
                 current.position += direction * (current.gravity_scale * milliseconds * gravity);
@@ -299,11 +305,14 @@ namespace
             }
 
             // 5B89B0 leaves the terminal frame's authored attachment intact.
+            Node3D* previous = nullptr;
             for (int index = 0; index + 1 < strand.count; ++index)
             {
                 auto* frame = index == 0 ? root : ObjectDB::get_instance<Node3D>(ObjectID(bones[index].frame));
-                if (!frame || !write_frame(*frame, bones[index], bones[index + 1], index == 0))
+                if (!frame || !write_frame(*frame, bones[index], bones[index + 1], previous))
                     return 0;
+
+                previous = frame;
             }
 
             if (packed > 0)
@@ -314,7 +323,9 @@ namespace
                 auto& current = bones[index];
                 Vector3 past = current.history(milliseconds);
                 float damping = current.short_frame_damping + (current.long_frame_damping - current.short_frame_damping) * (milliseconds - short_frame_ms) * frame_damping_slope;
-                current.displacement = ((current.position - past) * damping).limit_length(maximum_displacement);
+                current.displacement = (current.position - past) * damping;
+                if (current.displacement.length_squared() > maximum_displacement_squared)
+                    current.displacement = current.displacement.limit_length(maximum_displacement);
                 current.previous_position = current.position;
             }
         }
@@ -325,7 +336,6 @@ namespace
     struct hair_api
     {
         decltype(&initialize) bind = initialize;
-        decltype(&step) update = step;
     };
 }
 
@@ -333,4 +343,14 @@ const void* aa::campus_hair_api()
 {
     static const hair_api functions;
     return &functions;
+}
+
+bool aa::step_campus_hair(const void* bindings, int count, uint32_t milliseconds)
+{
+    const auto* strands = static_cast<const hair*>(bindings);
+    for (int i = 0; i < count; ++i)
+        if (!step(strands[i], milliseconds))
+            return false;
+
+    return true;
 }

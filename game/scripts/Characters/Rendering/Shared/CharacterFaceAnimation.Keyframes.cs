@@ -10,8 +10,8 @@ internal sealed partial class CharacterFaceAnimation
     private sealed class KeyframeMesh
     {
         private readonly KeyframeTrack[] _ordinary;
+        private readonly int _shapeCount;
         private readonly KeyframeTrack[] _timed;
-        private readonly float[] _weights;
         private KeyframeTrack[] _active = [];
 
         private KeyframeMesh(ArrayMesh mesh, KeyframeTrack[] ordinary, KeyframeTrack[] timed, int shapeCount)
@@ -19,12 +19,12 @@ internal sealed partial class CharacterFaceAnimation
             Mesh = mesh;
             _ordinary = ordinary;
             _timed = timed;
-            _weights = new float[shapeCount];
+            _shapeCount = shapeCount;
         }
 
         internal ArrayMesh Mesh { get; }
 
-        internal static KeyframeMesh? Create(SkinnedSurface surface, int browStyle)
+        internal static KeyframeMesh? Create(SkinnedSurface surface, CharacterFaceAnimation animation)
         {
             if (!surface.Ordinary.Channels.SequenceEqual(surface.Timed.Channels) || !surface.Ordinary.VertexOwners.SequenceEqual(surface.Timed.VertexOwners))
                 return null;
@@ -52,7 +52,7 @@ internal sealed partial class CharacterFaceAnimation
                 {
                     ReadOnlySpan<MorphKey> block = track.Samples.AsSpan(range);
 
-                    if (block.IsEmpty || (track.MorphMode == CharacterMorphMode.Brows && track.Times[range.Start] / ChannelSampleCount / BrowExpressionsPerStyle != browStyle))
+                    if (block.IsEmpty || (track.MorphMode == CharacterMorphMode.Brows && track.Times[range.Start] / ChannelSampleCount / BrowExpressionsPerStyle != animation._browStyle))
                         continue;
 
                     MorphKey first = block[0];
@@ -60,7 +60,7 @@ internal sealed partial class CharacterFaceAnimation
                     foreach (MorphKey entry in block)
                     {
                         // Normalizing between different authored normals makes the path curved. Keep the sampled mesh for those tracks.
-                        if (surface.Source.MorphNormals && entry != first && !entry.Normals.AsSpan().SequenceEqual(first.Normals))
+                        if (surface.Source.MorphNormals && entry != first && !entry.Normals.SequenceEqual(first.Normals))
                             return null;
 
                         if (slots.TryAdd(entry, sources.Count))
@@ -94,14 +94,23 @@ internal sealed partial class CharacterFaceAnimation
 
             var shapes = new Array<Array>();
 
-            var positions = new Vector3[surface.Positions.Length];
-            Vector3[] normals = surface.Source.MorphNormals ? new Vector3[surface.Normals.Length] : surface.Normals;
+            var series = new ShapeSeries(surface, surface.Ordinary, shapes, PhotoSide.Playback);
+            var keys = new NativeFace.MorphSource[sources.Count];
 
-            foreach (ShapeSource source in sources)
+            for (var first = 0; first < sources.Count;)
             {
-                keyMesh.AddBlendShape($"NativeKey{shapes.Count}");
-                using Array shape = BuildShape(surface, source, positions, normals);
-                shapes.Add(shape);
+                MorphTrack track = sources[first].Track;
+                int end = first;
+
+                do
+                {
+                    keys[end] = sources[end].Key.Source;
+                    keyMesh.AddBlendShape($"NativeKey{end}");
+                    end++;
+                } while (end < sources.Count && ReferenceEquals(sources[end].Track, track));
+
+                animation.CompileSeries(series, [track], end - first, keys.AsSpan(first, end - first));
+                first = end;
             }
 
             keyMesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
@@ -111,25 +120,6 @@ internal sealed partial class CharacterFaceAnimation
             return new KeyframeMesh(keyMesh, System.Array.ConvertAll(surface.Ordinary.Groups, FindTrack), System.Array.ConvertAll(surface.Timed.Groups, FindTrack), sources.Count);
 
             KeyframeTrack FindTrack(ChannelTracks group) => tracks[group.Tracks[0]];
-        }
-
-        private static Array BuildShape(SkinnedSurface surface, ShapeSource source, Vector3[] positions, Vector3[] normals)
-        {
-            (MorphTrack track, MorphKey key) = source;
-            surface.Positions.CopyTo(positions, 0);
-
-            if (surface.Source.MorphNormals)
-                surface.Normals.CopyTo(normals, 0);
-
-            var target = new MorphTarget(positions, normals, surface.Ordinary.VertexOwners, surface.Source.MorphNormals);
-            WriteInterval(track, new MorphInterval(key, key, 0), target);
-
-            var shape = new Array();
-            shape.Resize((int)Godot.Mesh.ArrayType.Max);
-            shape[(int)Godot.Mesh.ArrayType.Vertex] = positions;
-            shape[(int)Godot.Mesh.ArrayType.Normal] = normals;
-
-            return shape;
         }
 
         internal bool Select(CharacterFaceAnimation animation)
@@ -145,14 +135,15 @@ internal sealed partial class CharacterFaceAnimation
             return true;
         }
 
-        internal void Apply(MeshInstance3D instance, ReadOnlySpan<float> pose)
+        internal void Bind(CharacterFaceAnimation animation, ulong instance)
         {
-            System.Array.Clear(_weights);
+            if (animation._scratch.Length < _shapeCount)
+                animation._scratch = new float[_shapeCount];
+
+            animation._bindings.Add(new NativeFace.WeightBinding(instance, 0, animation._tracks.Count, _shapeCount, _active.Length));
 
             foreach (KeyframeTrack track in _active)
-                track.Accumulate(_weights, pose);
-
-            NativeFace.SetWeights(instance, 0, _weights);
+                animation._tracks.Add(track.Binding);
         }
 
         private readonly record struct ShapeSource(MorphTrack Track, MorphKey Key);
@@ -160,10 +151,10 @@ internal sealed partial class CharacterFaceAnimation
         private sealed class KeyframeTrack(MorphTrack track, System.Collections.Generic.Dictionary<MorphKey, int> slots)
         {
             private readonly CharacterMorphChannel _channel = Channel(track.MorphMode);
-            private readonly NativeFace.Key[] _samples = new NativeFace.Key[ChannelBlendShapeCount];
+            internal NativeFace.WeightTrack Binding;
             private ChannelExpression? _selection;
 
-            internal bool Select(CharacterFaceAnimation animation)
+            internal unsafe bool Select(CharacterFaceAnimation animation)
             {
                 if (_channel == CharacterMorphChannel.Brows && (animation._expression.Brow is < 0 or >= BrowExpressionsPerStyle || animation._expression.PreviousBrow >= BrowExpressionsPerStyle))
                     return false;
@@ -175,42 +166,47 @@ internal sealed partial class CharacterFaceAnimation
 
                 _selection = null;
 
-                for (var knot = 0; knot < ChannelSampleCount; knot++)
+                NativeFace.ExpressionRequest request = animation.TransitionRequest(track);
+                NativeFace.Key* keys = stackalloc NativeFace.Key[ChannelBlendShapeCount];
+
+                fixed (int* times = track.Times)
                 {
-                    float coordinate = _channel == CharacterMorphChannel.Mouth ? animation.MouthCoordinate(animation._mouthSamples[knot]) : Coordinate(animation._eyeSamples[knot], animation._expression.EyeOpenness);
-
-                    for (var endpoint = 0; endpoint < TransitionEndpointCount; endpoint++)
+                    fixed (float* openness = _channel == CharacterMorphChannel.Mouth ? animation._mouthSamples : animation._eyeSamples)
                     {
-                        int sample = endpoint * ChannelSampleCount + knot;
-
-                        if (animation.TransitionKeys(track, coordinate, endpoint == 0) is not { } interval)
+                        var sampling = new NativeFace.ChannelSampling
                         {
-                            _samples[sample] = new NativeFace.Key(-1, -1, 0);
+                            Times = times,
+                            Openness = openness,
+                            Request = request,
+                            Count = track.Times.Length,
+                            Length = ChannelBlendShapeCount
+                        };
 
-                            continue;
-                        }
-
-                        if (!slots.TryGetValue(interval.First, out int first) || !slots.TryGetValue(interval.Last, out int last))
-                            return false;
-
-                        _samples[sample] = new NativeFace.Key(first, last, interval.Blend);
+                        NativeFace.Runtime->SampleChannel(sampling, keys, null, null);
                     }
                 }
 
+                for (var sample = 0; sample < ChannelBlendShapeCount; sample++)
+                {
+                    NativeFace.Key key = keys[sample];
+
+                    if (key.First < 0)
+                    {
+                        Binding.Samples[sample] = key;
+
+                        continue;
+                    }
+
+                    if (!slots.TryGetValue(track.Samples[key.First], out int first) || !slots.TryGetValue(track.Samples[key.Last], out int last))
+                        return false;
+
+                    Binding.Samples[sample] = new NativeFace.Key(first, last, key.Fraction);
+                }
+
+                Binding.ChannelOffset = ChannelOffset(_channel);
                 _selection = selection;
 
                 return true;
-            }
-
-            internal unsafe void Accumulate(float[] weights, ReadOnlySpan<float> pose)
-            {
-                fixed (NativeFace.Key* samples = _samples)
-                {
-                    fixed (float* channel = pose, output = weights)
-                    {
-                        NativeFace.Runtime->Accumulate(samples, channel + ChannelOffset(_channel), output);
-                    }
-                }
             }
         }
     }

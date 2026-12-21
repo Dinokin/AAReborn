@@ -1,4 +1,5 @@
 #include "sequence.h"
+#include "encounter.h"
 #include "rig.h"
 #include "transform_simd.h"
 #include "pose_simd.h"
@@ -7,22 +8,22 @@
 #include <limits>
 #include "core/object/class_db.h"
 #include <vector>
-#include "core/config/engine.h"
-#include "scene/audio/audio_stream_player.h"
-#include "servers/audio/audio_server.h"
+#include <utility>
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/resources/3d/skin.h"
 #include "scene/resources/3d/concave_polygon_shape_3d.h"
 #include "core/math/face3.h"
 #include "scene/3d/camera_3d.h"
-#include "scene/resources/camera_attributes.h"
-#include "scene/resources/environment.h"
-#include "scene/resources/sky.h"
-#include "scene/resources/material.h"
-#include "servers/rendering/rendering_server.h"
-#include "core/io/image.h"
-#include "scene/3d/light_3d.h"
 #include "scene/3d/physics/ray_cast_3d.h"
+
+namespace aa
+{
+    struct sequence_poses
+    {
+        std::vector<Transform3D> base, underlying, full;
+        bool distinct_full = false;
+    };
+}
 
 namespace
 {
@@ -32,20 +33,42 @@ namespace
         Transform3D inverse;
     };
 
+    struct Palette
+    {
+        ObjectID skeleton, skin;
+        std::vector<Bind> binds;
+        std::vector<Transform3D> bones;
+        std::vector<uint8_t> changed;
+        std::vector<int> active;
+
+        Palette(Skeleton3D& rig, const Skin& resource) :
+            skeleton(rig.get_instance_id()), skin(resource.get_instance_id()),
+            binds(resource.get_bind_count()), bones(binds.size()), changed(binds.size())
+        {
+        }
+
+        void update()
+        {
+            auto* rig = ObjectDB::get_instance<Skeleton3D>(skeleton);
+            for (int index : active)
+            {
+                const Bind& bind = binds[index];
+                const Transform3D pose = rig && bind.bone >= 0 ? aa::compose(rig->get_bone_global_pose(bind.bone), bind.inverse) : Transform3D();
+                changed[index] = pose != bones[index];
+                if (changed[index])
+                    bones[index] = pose;
+            }
+        }
+    };
+
     struct Surface
     {
-        uint64_t skeleton;
         Transform3D transform;
-        Transform3D* previous;
-        const Bind* binds;
-        Transform3D* bones;
+        const Transform3D* bones;
         const Vector3* vertices;
         const int32_t* joints;
         const float* weights;
-        const int32_t* indices;
-        Vector3* posed;
-        Vector3* triangles;
-        int32_t bone_count, vertex_count, index_count, stride;
+        int32_t bone_count, vertex_count, stride;
     };
 
     Vector3 skin(const Surface& surface, int vertex)
@@ -103,60 +126,29 @@ namespace
             output[vertex] = surface.transform.xform(skin(surface, vertex));
     }
 
-    int32_t deform(Surface* surface, bool initialize, Vector<Vector3>& triangles, int offset)
-    {
-        bool changed = initialize || *surface->previous != surface->transform;
-        *surface->previous = surface->transform;
-
-        if (surface->bone_count)
-        {
-            auto* skeleton = ObjectDB::get_instance<Skeleton3D>(ObjectID(surface->skeleton));
-
-            for (int i = 0; i < surface->bone_count; ++i)
-            {
-                const Bind& bind = surface->binds[i];
-                const Transform3D pose = skeleton && bind.bone >= 0 ? aa::compose(skeleton->get_bone_global_pose(bind.bone), bind.inverse) : Transform3D();
-                changed |= pose != surface->bones[i];
-                surface->bones[i] = pose;
-            }
-        }
-
-        if (!changed)
-            return 0;
-
-        surface->triangles = triangles.ptrw() + offset;
-        transform_vertices(*surface, surface->index_count ? surface->posed : surface->triangles);
-
-        for (int i = 0; i < surface->index_count; ++i)
-            surface->triangles[i] = surface->posed[surface->indices[i]];
-
-        return 1;
-    }
-
     struct PropSurface
     {
-        ObjectID instance, skeleton;
+        ObjectID instance;
+        int palette = -1;
+        std::vector<int> influences;
         Transform3D previous;
         Vector<Vector3> vertices;
         Vector<int> indices, joints;
         Vector<float> weights;
-        std::vector<Bind> binds;
-        std::vector<Transform3D> bones;
         std::vector<Vector3> posed;
         int stride = 0;
         int offset = 0;
         bool initialized = false;
 
-        bool bind(MeshInstance3D& node, const Array& arrays, Skeleton3D* rig, int start)
+        bool bind(MeshInstance3D& node, const Array& arrays, Skeleton3D* rig, std::vector<Palette>& palettes)
         {
             instance = node.get_instance_id();
-            offset = start;
             vertices = arrays[Mesh::ARRAY_VERTEX];
             indices = arrays[Mesh::ARRAY_INDEX];
             if (count() % 3)
                 return false;
 
-            for (int index : indices)
+            for (int index : std::as_const(indices))
                 if (unsigned(index) >= unsigned(vertices.size()))
                     return false;
 
@@ -177,13 +169,38 @@ namespace
                 return false;
 
             stride = weights.size() / vertices.size();
-            skeleton = rig->get_instance_id();
-            binds.resize(skin->get_bind_count());
-            bones.resize(binds.size());
-            for (int i = 0; i < skin->get_bind_count(); ++i)
+            palette = 0;
+            while (palette < int(palettes.size()) && (palettes[palette].skin != skin->get_instance_id() || palettes[palette].skeleton != rig->get_instance_id()))
+                ++palette;
+
+            if (palette == int(palettes.size()))
+                palettes.emplace_back(*rig, *skin.ptr());
+
+            auto& shared = palettes[palette];
+            std::vector<uint8_t> used(shared.binds.size());
+            const auto* indices_read = joints.ptr();
+            const auto* weights_read = weights.ptr();
+            for (int i = 0; i < joints.size(); ++i)
             {
+                const int joint = indices_read[i];
+                if (weights_read[i] != 0 && unsigned(joint) < used.size())
+                    used[joint] = true;
+            }
+
+            for (int i = 0; i < int(used.size()); ++i)
+            {
+                if (!used[i])
+                    continue;
+
+                influences.push_back(i);
+                // Before the first update the change mask marks binds already resolved by another surface.
+                if (shared.changed[i])
+                    continue;
+
+                shared.changed[i] = true;
+                shared.active.push_back(i);
                 const auto name = skin->get_bind_name(i);
-                binds[i] = { name == StringName() ? skin->get_bind_bone(i) : rig->find_bone(name), skin->get_bind_pose(i) };
+                shared.binds[i] = { name == StringName() ? skin->get_bind_bone(i) : rig->find_bone(name), skin->get_bind_pose(i) };
             }
 
             return true;
@@ -194,19 +211,40 @@ namespace
             return indices.is_empty() ? vertices.size() : indices.size();
         }
 
-        bool write(const Transform3D& local, Vector<Vector3>& triangles)
+        bool write(const Transform3D& local, Vector<Vector3>& triangles, const std::vector<Palette>& palettes)
         {
             auto* mesh = ObjectDB::get_instance<MeshInstance3D>(instance);
             if (!mesh || !count())
                 return false;
 
-            Surface surface{ uint64_t(skeleton), aa::compose(local, mesh->get_global_transform()), &previous, binds.data(), bones.data(),
-                vertices.ptr(), joints.ptr(), weights.ptr(), indices.ptr(), posed.data(), nullptr,
-                int(binds.size()), int(vertices.size()), int(indices.size()), stride };
-            const bool changed = deform(&surface, !initialized, triangles, offset);
-            initialized = true;
+            const auto transform = aa::compose(local, mesh->get_global_transform());
+            const auto* shared = palette >= 0 ? &palettes[palette] : nullptr;
+            if (initialized && previous == transform)
+            {
+                bool changed = false;
+                for (int index : influences)
+                {
+                    if (shared->changed[index])
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
 
-            return changed;
+                if (!changed)
+                    return false;
+            }
+
+            previous = transform;
+            initialized = true;
+            Surface surface{ transform, shared ? shared->bones.data() : nullptr, vertices.ptr(), joints.ptr(), weights.ptr(),
+                shared ? int(shared->bones.size()) : 0, int(vertices.size()), stride };
+            Vector3* output = triangles.ptrw() + offset;
+            transform_vertices(surface, indices.is_empty() ? output : posed.data());
+            for (int i = 0; i < indices.size(); ++i)
+                output[i] = posed[indices[i]];
+
+            return true;
         }
     };
 }
@@ -221,6 +259,7 @@ protected:
 public:
     ObjectID pivot, shape;
     Transform3D mesh_space;
+    std::vector<Palette> palettes;
     std::vector<PropSurface> surfaces;
     Vector<Vector3> triangles;
     int count = 0;
@@ -243,7 +282,8 @@ public:
                         continue;
 
                     auto& surface = surfaces.emplace_back();
-                    if (!surface.bind(*instance, mesh->surface_get_arrays(i), rig, count) || surface.count() > INT32_MAX - count)
+                    surface.offset = count;
+                    if (!surface.bind(*instance, mesh->surface_get_arrays(i), rig, palettes) || surface.count() > INT32_MAX - count)
                         return false;
 
                     count += surface.count();
@@ -290,9 +330,12 @@ public:
             return;
 
         const auto local = aa::compose(mesh_space, root->get_global_transform().affine_inverse());
+        for (auto& palette : palettes)
+            palette.update();
+
         bool changed = false;
         for (auto& surface : surfaces)
-            changed |= surface.write(local, triangles);
+            changed |= surface.write(local, triangles, palettes);
 
         if (changed)
             collision->set_faces(triangles);
@@ -357,10 +400,11 @@ namespace
         return 1;
     }
 
-    void update_prop(uint64_t binding)
+    void update_props(const uint64_t* bindings, int count)
     {
-        if (auto* prop = ObjectDB::get_instance<AAPropCollision>(ObjectID(binding)))
-            prop->update();
+        for (int i = 0; i < count; ++i)
+            if (auto* prop = ObjectDB::get_instance<AAPropCollision>(ObjectID(bindings[i])))
+                prop->update();
     }
 
     enum class Interpolation : int32_t { Linear = 0, Step = 1, Cubic = 2 };
@@ -383,20 +427,31 @@ namespace
         int32_t index;
     };
 
-    struct Source
-    {
-        uint64_t rig;
-        Transform3D rest;
-        const Transform3D* parents;
-        int count, human;
-    };
-
-    static_assert(sizeof(Source) == 72);
-
     enum class BindResult : int { success, invalid_height, incompatible };
 
-    BindResult bind_target(Target& target, const Source& source)
+    struct Source
     {
+        Transform3D rest;
+        int start, count, human, parent;
+        BindResult result;
+    };
+
+    struct Ancestors
+    {
+        const Transform3D* poses;
+        int target_count;
+    };
+
+    static_assert(sizeof(Source) == 68 && sizeof(Ancestors) == 16);
+
+    BindResult bind_target(Target& target, Source& source, AACharacterRig* rig, const Transform3D* parents)
+    {
+        if (rig)
+        {
+            target.rest = rig->rest(target.index);
+            source.parent = rig->get_bone_parent(target.index);
+        }
+
         const auto orientation = source.rest.basis.get_rotation_quaternion();
         const auto scale = source.rest.basis.get_scale();
         target.origin = source.rest.origin;
@@ -408,22 +463,17 @@ namespace
         target.axes = Quaternion();
         if (!source.human)
         {
-            if (std::abs(target.orientation.dot(orientation)) < .999f || (!source.rig && (target.rest.origin.distance_to(source.rest.origin) > .001f || target.size.distance_to(scale) > .001f)))
+            if (std::abs(target.orientation.dot(orientation)) < .999f || (!rig && (target.rest.origin.distance_to(source.rest.origin) > .001f || target.size.distance_to(scale) > .001f)))
                 return BindResult::incompatible;
 
             return BindResult::success;
         }
 
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(source.rig));
-        if (!rig || unsigned(target.index) >= unsigned(rig->get_bone_count()))
-            return BindResult::incompatible;
-
         Transform3D parent;
         for (int i = 0; i < source.count; ++i)
-            parent = aa::compose(source.parents[i], parent);
+            parent = aa::compose(parents[source.start + i], parent);
 
-        const int index = rig->get_bone_parent(target.index);
-        const auto rest = index < 0 ? Basis() : rig->get_bone_global_rest(index).basis;
+        const auto rest = source.parent < 0 ? Basis() : rig->get_bone_global_rest(source.parent).basis;
         target.axes = rest.get_rotation_quaternion().inverse() * parent.basis.get_rotation_quaternion();
         if (target.position.count)
         {
@@ -438,11 +488,18 @@ namespace
         return BindResult::success;
     }
 
-    struct Pose
+    void bind_targets(uint64_t id, Target* targets, Source* sources, const Ancestors& ancestors)
     {
-        int32_t index;
-        Transform3D local;
-    };
+        auto* rig = id ? ObjectDB::get_instance<AACharacterRig>(ObjectID(id)) : nullptr;
+        for (int i = 0; i < ancestors.target_count; ++i)
+        {
+            auto& source = sources[i];
+            if ((id || source.human) && (!rig || unsigned(targets[i].index) >= unsigned(rig->get_bone_count())))
+                source.result = BindResult::incompatible;
+            else
+                source.result = bind_target(targets[i], source, rig, ancestors.poses);
+        }
+    }
 
     struct Clip
     {
@@ -671,7 +728,9 @@ namespace
             {
                 auto* node = ObjectDB::get_instance<Node3D>(ObjectID(target.spatial));
                 ERR_FAIL_NULL(node);
-                node->set_transform(pose);
+                if (node->get_transform() != pose)
+                    node->set_transform(pose);
+
                 previous = 0;
                 continue;
             }
@@ -697,13 +756,12 @@ namespace
     {
         const JointRange* ranges;
         const Transform3D* base;
-        Pose* output;
         int32_t count;
         float weight, influence;
         int32_t add_from, add_to;
     };
 
-    void blend(const Layer* layer)
+    void blend(AACharacterRig& rig, const Layer* layer)
     {
         int i = 0;
         constexpr int width = simd::width;
@@ -733,7 +791,7 @@ namespace
 
                 const auto* poses = layer->influence == 1 ? targets : bases;
                 for (int slot = 0; slot < width; ++slot)
-                    layer->output[i + slot] = { layer->ranges[i + slot].index, poses[slot] };
+                    rig.set_bone_pose(layer->ranges[i + slot].index, poses[slot]);
             }
         }
 
@@ -749,44 +807,139 @@ namespace
                 target = target.interpolate_with(end, layer->weight);
             }
 
-            layer->output[i] = { joint.index, layer->influence == 1 ? target : base.interpolate_with(target, layer->influence) };
+            rig.set_bone_pose(joint.index, layer->influence == 1 ? target : base.interpolate_with(target, layer->influence));
         }
     }
 
-    static_assert(sizeof(Surface) == 144 && sizeof(Bind) == 52);
-    static_assert(sizeof(Target) == 232 && sizeof(Pose) == 52 && sizeof(Clip) == 48);
-    static_assert(sizeof(Face) == 64 && sizeof(AvatarPose) == 28 && sizeof(AvatarCurve) == 20 && sizeof(JointRange) == 100 && sizeof(Layer) == 48);
+    static_assert(sizeof(Target) == 232 && sizeof(Clip) == 48);
+    static_assert(sizeof(Face) == 64 && sizeof(AvatarPose) == 28 && sizeof(AvatarCurve) == 20 && sizeof(JointRange) == 100 && sizeof(Layer) == 40);
+
+    enum class Snapshot : int { bind, save, restore, read_underlying, read_full, release };
+
+    int snapshot(uint64_t id, Snapshot action, int count, Transform3D* output)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
+        if (action == Snapshot::release)
+        {
+            if (rig)
+                rig->sequence.reset();
+
+            return 1;
+        }
+
+        if (!rig || rig->get_bone_count() != count)
+            return 0;
+
+        if (action == Snapshot::bind)
+        {
+            rig->sequence = std::make_shared<aa::sequence_poses>();
+            rig->sequence->base.resize(count);
+        }
+
+        if (!rig->sequence || int(rig->sequence->base.size()) != count)
+            return 0;
+
+        auto& poses = *rig->sequence;
+        switch (action)
+        {
+            case Snapshot::bind:
+            case Snapshot::save:
+                for (int i = 0; i < count; ++i)
+                    poses.base[i] = rig->get_bone_pose(i);
+                break;
+            case Snapshot::restore:
+                for (int i = 0; i < count; ++i)
+                    rig->set_bone_pose(i, poses.base[i]);
+                break;
+            case Snapshot::read_underlying:
+            case Snapshot::read_full:
+            {
+                const auto& source = action == Snapshot::read_full && poses.distinct_full ? poses.full : poses.underlying;
+                if (int(source.size()) != count)
+                    return 0;
+
+                std::copy(source.begin(), source.end(), output);
+                break;
+            }
+            default:
+                return 0;
+        }
+
+        return 1;
+    }
 
     struct LayerTarget
     {
+        aa::HeadBinding head;
+        const aa::HeadPiece* pieces;
+        const JointRange* ranges;
         uint64_t rig;
-        Transform3D* full_pose;
-        int count, is_pose, full_pose_active;
+        int piece_count, bone_count;
     };
 
-    int apply_layer(const LayerTarget& target, Layer& layer)
+    struct ActiveLayer
     {
-        if (layer.influence == 0)
-            return target.full_pose_active;
+        int first, count, is_pose;
+        float weight, influence;
+        int add_from, add_to;
+    };
 
+    static_assert(sizeof(LayerTarget) == 96 && sizeof(ActiveLayer) == 28);
+
+    int apply_layers(const LayerTarget& target, const ActiveLayer* layers, int count)
+    {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(target.rig));
-        if (!rig || rig->get_bone_count() != target.count)
+        if (!rig || rig->get_bone_count() != target.bone_count || !rig->sequence)
             return -1;
 
-        if (!target.is_pose && target.full_pose_active)
-            layer.base = target.full_pose;
+        auto& poses = *rig->sequence;
+        poses.underlying.resize(target.bone_count);
+        for (int i = 0; i < target.bone_count; ++i)
+            poses.underlying[i] = rig->get_bone_pose(i);
 
-        blend(&layer);
-        for (int i = 0; i < layer.count; ++i)
-            rig->set_bone_pose(layer.output[i].index, layer.output[i].local);
+        bool full = false;
+        bool changed = false;
+        bool pending = false;
+        poses.distinct_full = false;
+        auto capture_full = [&]()
+        {
+            poses.full.resize(target.bone_count);
+            for (int i = 0; i < target.bone_count; ++i)
+                poses.full[i] = rig->get_bone_pose(i);
 
-        if (!target.is_pose)
-            return target.full_pose_active;
+            poses.distinct_full = true;
+            pending = false;
+            changed = false;
+        };
 
-        for (int i = 0; i < target.count; ++i)
-            target.full_pose[i] = rig->get_bone_pose(i);
+        for (int slot = 0; slot < count; ++slot)
+        {
+            const auto& active = layers[slot];
+            if (active.count)
+            {
+                if (!active.is_pose && pending)
+                    capture_full();
 
-        return 1;
+                const auto& basis = !active.is_pose && poses.distinct_full ? poses.full : poses.underlying;
+                const Layer layer{target.ranges + active.first, basis.data(), active.count, active.weight, active.influence, active.add_from, active.add_to};
+                blend(*rig, &layer);
+                changed = true;
+            }
+
+            if (active.is_pose)
+            {
+                pending |= changed;
+                full = true;
+            }
+        }
+
+        if (pending)
+            capture_full();
+
+        if (target.piece_count)
+            aa::move_head(target.head, target.pieces, target.piece_count, 0);
+
+        return full;
     }
 
     struct VectorRange
@@ -804,7 +957,7 @@ namespace
     {
         uint64_t node;
         VectorRange position, rotation, scale, shear;
-        int32_t rotating;
+        int32_t rotating, visible;
     };
 
     static_assert(sizeof(Placement) == 128);
@@ -824,7 +977,11 @@ namespace
             const auto scale = placement.scale.sample();
             const auto shear = placement.shear.sample();
             const Basis stretch(scale.x, shear.x, shear.y, 0, scale.y, shear.z, 0, 0, scale.z);
-            node->set_transform(Transform3D(rotation * stretch, placement.position.sample()));
+            const Transform3D transform(rotation * stretch, placement.position.sample());
+            if (node->get_transform() != transform)
+                node->set_transform(transform);
+
+            node->set_visible(placement.visible != 0);
         }
     }
 
@@ -846,7 +1003,7 @@ namespace
 
     enum class FaceChannel : uint8_t
     {
-        eyes = 15, lips = 16, gaze = 17, blush = 30, lines = 31, tears = 32, shimmer = 33,
+        face = 4, eyes = 15, lips = 16, gaze = 17, blush = 30, lines = 31, tears = 32, shimmer = 33,
         eye_expression = 34, left_eye = 35, right_eye = 36, yaw = 37, pitch = 38, brow = 39, mouth_expression = 40
     };
 
@@ -899,6 +1056,9 @@ namespace
             blend_face(key.first.features, key.last, key.weight, features);
             switch (key.channel)
             {
+                case FaceChannel::face:
+                    std::copy_n(features, 8, pose.features);
+                    break;
                 case FaceChannel::eyes:
                     pose.features[left] = features[left];
                     pose.features[right] = features[right];
@@ -999,15 +1159,19 @@ namespace
         int last = first + 1;
         if (last < count && keys[last].time <= limit)
         {
-            first = last;
-            last = count;
-            while (first + 1 < last)
+            first = last++;
+            if (last < count && keys[last].time <= limit)
             {
-                const int middle = first + (last - first) / 2;
-                if (keys[middle].time <= limit)
-                    first = middle;
-                else
-                    last = middle;
+                first = last;
+                last = count;
+                while (first + 1 < last)
+                {
+                    const int middle = first + (last - first) / 2;
+                    if (keys[middle].time <= limit)
+                        first = middle;
+                    else
+                        last = middle;
+                }
             }
         }
 
@@ -1034,29 +1198,16 @@ namespace
 
     static_assert(sizeof(SceneCurve) == 24);
 
-    int sample_group(const Key* keys, SceneCurve* curves, int count, const Timeline& timeline)
+    void sample_group(const Key* keys, SceneCurve* curves, int count, const Timeline& timeline)
     {
-        bool active = false;
         for (int i = 0; i < count; ++i)
         {
             auto& curve = curves[i];
-            auto& sample = curve.sample;
-            sample = sample_keys(keys + curve.offset, curve.count, timeline, sample.first - curve.offset);
-            if (sample.first < 0)
-            {
-                if (i)
-                    sample = curves[0].sample;
-
-                continue;
-            }
-
-            sample.first += curve.offset;
-            sample.last += curve.offset;
-            active = true;
+            curve.sample = sample_keys(keys + curve.offset, curve.count, timeline, curve.sample.first);
         }
-
-        return active;
     }
+
+    using Performer = aa::camera_performer;
 
     struct Sightlines
     {
@@ -1064,32 +1215,42 @@ namespace
         Vector3* points;
         Vector3 fallback;
         int count, performers;
+        const Performer* actors;
+        int actor_count;
     };
 
-    struct Performer
+    void collect_points(Sightlines& view, const Performer& actor, Camera3D& camera, Vector<Plane>& planes)
     {
-        uint64_t rig;
-        Transform3D world;
-        const int* bones;
-        int count;
-    };
-
-    void collect_points(Sightlines& view, const Performer& actor)
-    {
-        auto* camera = ObjectDB::get_instance<Camera3D>(ObjectID(view.camera));
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(actor.rig));
-        if (!camera || !rig || actor.count < 2)
+        if (!actor.clearance)
             return;
 
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(actor.rig));
+        auto* node = ObjectDB::get_instance<Node3D>(ObjectID(actor.node));
+        if (!rig || !node)
+            return;
+
+        const auto& world = node->get_global_transform();
         const int start = view.count;
-        for (int i = 0; i < actor.count; ++i)
+        for (const int bone : actor.bones)
         {
-            const int bone = actor.bones[i];
             if (bone < 0)
                 continue;
 
-            const auto point = actor.world.xform(rig->get_bone_global_pose(bone).origin);
-            if (camera->is_position_in_frustum(point))
+            const auto point = world.xform(rig->get_bone_global_pose(bone).origin);
+            if (planes.is_empty())
+                planes = camera.get_frustum();
+
+            bool inside = true;
+            for (int i = 0; i < planes.size(); ++i)
+            {
+                if (planes[i].is_point_over(point))
+                {
+                    inside = false;
+                    break;
+                }
+            }
+
+            if (inside)
                 view.points[view.count++] = point;
         }
 
@@ -1100,7 +1261,7 @@ namespace
         const int spine = actor.bones[1];
         const int first = neck >= 0 ? neck : spine;
         const int second = spine >= 0 ? spine : first;
-        view.fallback += first < 0 ? view.points[start] : actor.world.xform((rig->get_bone_global_pose(first).origin + rig->get_bone_global_pose(second).origin) * .5f);
+        view.fallback += first < 0 ? view.points[start] : world.xform((rig->get_bone_global_pose(first).origin + rig->get_bone_global_pose(second).origin) * .5f);
         ++view.performers;
     }
 
@@ -1119,7 +1280,7 @@ namespace
         float source, scale;
     };
 
-    static_assert(sizeof(CameraRequest) == 56 && sizeof(CameraState) == 24 && sizeof(Sightlines) == 40 && sizeof(Performer) == 72);
+    static_assert(sizeof(CameraRequest) == 56 && sizeof(CameraState) == 24 && sizeof(Sightlines) == 56 && sizeof(Performer) == 88);
 
     struct Clearance
     {
@@ -1133,8 +1294,12 @@ namespace
 
         bool blocked(const Vector3& point, const Vector3& ray) const
         {
-            sight.set_position(point);
-            sight.set_target_position(ray);
+            if (sight.get_position() != point)
+                sight.set_position(point);
+
+            if (sight.get_target_position() != ray)
+                sight.set_target_position(ray);
+
             sight.force_raycast_update();
 
             return sight.is_colliding();
@@ -1162,8 +1327,14 @@ namespace
         {
             constexpr float minimum_normal = .7f;
             const float reach = clearance / minimum_normal;
-            floor.set_position(eye + Vector3(0, 2 * reach, 0));
-            floor.set_target_position(Vector3(0, -3 * reach, 0));
+            const auto start = eye + Vector3(0, 2 * reach, 0);
+            const Vector3 ray(0, -3 * reach, 0);
+            if (floor.get_position() != start)
+                floor.set_position(start);
+
+            if (floor.get_target_position() != ray)
+                floor.set_target_position(ray);
+
             floor.force_raycast_update();
             if (floor.is_colliding())
             {
@@ -1304,13 +1475,17 @@ namespace
         }
     };
 
-    void clear_camera(CameraState& state, const CameraRequest& shot, const Sightlines& view)
+    void clear_camera(CameraState& state, const CameraRequest& shot, Sightlines& view)
     {
         auto* camera = ObjectDB::get_instance<Camera3D>(ObjectID(view.camera));
         auto* sight = ObjectDB::get_instance<RayCast3D>(ObjectID(shot.sight));
         auto* floor = ObjectDB::get_instance<RayCast3D>(ObjectID(shot.floor));
         if (!camera || !sight || !floor)
             return;
+
+        Vector<Plane> planes;
+        for (int i = 0; i < view.actor_count; ++i)
+            collect_points(view, view.actors[i], *camera, planes);
 
         const auto authored = camera->get_position();
         const Clearance clearance{ *camera, *sight, *floor, view, camera->get_transform().basis.get_column(2), camera->get_near(), camera->get_projection() == Camera3D::PROJECTION_PERSPECTIVE };
@@ -1330,248 +1505,6 @@ namespace
             const auto& range = ranges[i];
             output[i] = range.first + (range.last - range.first) * range.weight;
         }
-    }
-
-    struct AmbientLight
-    {
-        uint64_t pivot;
-        Color tint;
-        float intensity;
-    };
-
-    struct SkySettings
-    {
-        float brightness, rotation, bloom;
-    };
-
-    struct Celestial
-    {
-        uint64_t sky, light, density, flare;
-        float azimuth, elevation, diameter, cover, strength, rotation, brightness, twinkle, lens_flare;
-        bool night, shadows, update_disc, update_twinkle;
-    };
-
-    static_assert(sizeof(AmbientLight) == 32 && sizeof(SkySettings) == 12 && sizeof(Celestial) == 72);
-
-    void ambient(uint64_t id, const AmbientLight* lights, int count, float default_energy)
-    {
-        auto* environment = ObjectDB::get_instance<Environment>(ObjectID(id));
-        if (!environment)
-            return;
-
-        double red = 0, green = 0, blue = 0;
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& light = lights[i];
-            auto* pivot = ObjectDB::get_instance<Node3D>(ObjectID(light.pivot));
-            if (!pivot || !pivot->is_visible_in_tree())
-                continue;
-
-            const auto color = light.tint.srgb_to_linear();
-            red += double(color.r) * light.intensity;
-            green += double(color.g) * light.intensity;
-            blue += double(color.b) * light.intensity;
-        }
-
-        constexpr double maximum = std::numeric_limits<float>::max();
-        const auto energy = std::max({ 0., red, green, blue });
-        const Color tint = energy > 0 ? Color(std::max(red, 0.) / energy, std::max(green, 0.) / energy, std::max(blue, 0.) / energy) : Color(1, 1, 1);
-        environment->set_ambient_light_color(tint.linear_to_srgb());
-        environment->set_ambient_light_energy(count ? float(std::min(energy, maximum)) : default_energy);
-        const Vector3 intensity = count ? Vector3(tint.r, tint.g, tint.b) * float(std::min(energy / default_energy, maximum)) : Vector3(1, 1, 1);
-        RenderingServer::get_singleton()->global_shader_parameter_set(SNAME("poser_ambient_light"), intensity);
-    }
-
-    void background(uint64_t id, const SkySettings& settings)
-    {
-        auto* environment = ObjectDB::get_instance<Environment>(ObjectID(id));
-        if (!environment)
-            return;
-
-        constexpr float threshold = 1.12f;
-        const bool has_sky = environment->get_sky().is_valid();
-        environment->set_background(has_sky ? Environment::BG_SKY : Environment::BG_COLOR);
-        environment->set_bg_energy_multiplier(has_sky ? settings.brightness : 1);
-        environment->set_sky_rotation(Vector3(0, Math::deg_to_rad(settings.rotation), 0));
-        environment->set_glow_enabled(settings.bloom > 0);
-        environment->set_glow_intensity(settings.bloom);
-        environment->set_glow_blend_mode(Environment::GLOW_BLEND_MODE_ADDITIVE);
-        environment->set_glow_hdr_bleed_threshold(threshold);
-    }
-
-    float cloud_opacity(const Vector3& direction, const Celestial& settings)
-    {
-        if (settings.cover == 0)
-            return 0;
-
-        auto* image = ObjectDB::get_instance<Image>(ObjectID(settings.density));
-        if (!image || image->is_empty())
-            return 0;
-
-        // Repeat the sky shader's bilinear density lookup at the centre of the disc.
-        const int width = image->get_width();
-        const int height = image->get_height();
-        const float scale = .115f / (.13f + direction.y);
-        const float x = direction.x * scale * width - .5f;
-        const float y = direction.z * scale * height - .5f;
-        const int left = int(Math::posmod(int(std::floor(x)), width));
-        const int top = int(Math::posmod(int(std::floor(y)), height));
-        const int right = (left + 1) % width;
-        const int bottom = (top + 1) % height;
-        const auto upper = Math::lerp(image->get_pixel(left, top).r, image->get_pixel(right, top).r, x - std::floor(x));
-        const auto lower = Math::lerp(image->get_pixel(left, bottom).r, image->get_pixel(right, bottom).r, x - std::floor(x));
-        const auto density = Math::lerp(upper, lower, y - std::floor(y));
-        const float threshold = 1.02f - settings.cover * 1.28f;
-
-        return Math::smoothstep(threshold - .055f, threshold + .19f, density) * Math::lerp(Math::smoothstep(0.f, .055f, direction.y), 1.f, settings.cover);
-    }
-
-    void celestial(const Celestial& settings)
-    {
-        auto* sky = ObjectDB::get_instance<ShaderMaterial>(ObjectID(settings.sky));
-        auto* light = ObjectDB::get_instance<DirectionalLight3D>(ObjectID(settings.light));
-        if (!sky || !light)
-            return;
-
-        const float azimuth = Math::deg_to_rad(settings.azimuth);
-        const float elevation = Math::deg_to_rad(settings.elevation);
-        const Vector3 horizontal(std::sin(azimuth), 0, -std::cos(azimuth));
-        const Vector3 right(-horizontal.z, 0, horizontal.x);
-        const Vector3 up(0, 1, 0);
-        const Vector3 direction = horizontal * std::cos(elevation) + up * std::sin(elevation);
-        const float radius = 2 * std::sin(Math::deg_to_rad(settings.diameter) * .25f);
-
-        if (settings.update_disc)
-        {
-            sky->set_shader_parameter(SNAME("disc_direction"), direction);
-            sky->set_shader_parameter(SNAME("disc_right"), right);
-            sky->set_shader_parameter(SNAME("disc_radius"), radius);
-            sky->set_shader_parameter(SNAME("cover"), settings.cover);
-        }
-
-        if (settings.update_twinkle)
-            sky->set_shader_parameter(SNAME("twinkle"), settings.twinkle);
-
-        const float clear = 1 - cloud_opacity(direction, settings);
-        const Basis orientation = Basis(-right, right.cross(direction), direction).rotated(up, Math::deg_to_rad(settings.rotation));
-        const Color tint = settings.night ? Color::hex(0xbed3ffff) : Color::hex(0xfff0dbff).lerp(Color::hex(0xffca9aff), 1 - Math::smoothstep(0.f, 30.f, settings.elevation));
-        light->set_basis(orientation);
-        light->set_color(tint);
-        light->set_param(Light3D::PARAM_ENERGY, settings.strength * Math::lerp(.14f, 1.f, clear));
-        light->set_visible(settings.strength > 0);
-        light->set_shadow(settings.shadows);
-
-        auto* flare = ObjectDB::get_instance<MeshInstance3D>(ObjectID(settings.flare));
-        if (!flare)
-            return;
-
-        const float strength = clear * settings.lens_flare * std::min(settings.brightness, 1.f) * (settings.night ? .48f : 1.f);
-        flare->set_visible(strength > 0);
-        if (strength <= 0)
-            return;
-
-        Ref<ShaderMaterial> material = flare->get_material_override();
-        material->set_shader_parameter(SNAME("source_direction"), orientation.get_column(2));
-        material->set_shader_parameter(SNAME("source_radius"), radius);
-        material->set_shader_parameter(SNAME("flare_tint"), tint);
-        material->set_shader_parameter(SNAME("strength"), strength);
-    }
-
-    void advance_stars(double& phase, double delta)
-    {
-        phase += delta;
-        RenderingServer::get_singleton()->global_shader_parameter_set(SNAME("poser_star_phase"), float(phase));
-    }
-
-    struct Lens
-    {
-        float fov, focus, blur;
-    };
-
-    void apply_lens(uint64_t id, uint64_t pivot, const Lens& lens)
-    {
-        auto* camera = ObjectDB::get_instance<Camera3D>(ObjectID(id));
-        if (!camera)
-            return;
-
-        if (pivot)
-        {
-            auto* source = ObjectDB::get_instance<Node3D>(ObjectID(pivot));
-            if (!source)
-                return;
-
-            camera->set_global_transform(source->get_global_transform().orthonormalized());
-        }
-
-        camera->set_projection(Camera3D::PROJECTION_PERSPECTIVE);
-        camera->set_keep_aspect_mode(Camera3D::KEEP_HEIGHT);
-        camera->set_fov(lens.fov);
-        if (lens.blur == 0)
-        {
-            camera->set_attributes(Ref<CameraAttributes>());
-            return;
-        }
-
-        constexpr float sharp_half_width = .05f;
-        constexpr float transition = .25f;
-        Ref<CameraAttributesPractical> attributes = camera->get_attributes();
-        if (attributes.is_null())
-        {
-            attributes.instantiate();
-            attributes->set_dof_blur_near_enabled(true);
-            attributes->set_dof_blur_far_enabled(true);
-        }
-
-        attributes->set_dof_blur_near_distance(lens.focus * (1 - sharp_half_width));
-        attributes->set_dof_blur_far_distance(lens.focus * (1 + sharp_half_width));
-        attributes->set_dof_blur_near_transition(lens.focus * transition);
-        attributes->set_dof_blur_far_transition(lens.focus * transition);
-        attributes->set_dof_blur_amount(lens.blur);
-        camera->set_attributes(attributes);
-    }
-
-    void restore_camera(uint64_t id, uint64_t editor, int clear_lens)
-    {
-        auto* camera = ObjectDB::get_instance<Camera3D>(ObjectID(id));
-        if (!camera)
-            return;
-
-        if (clear_lens)
-            camera->set_attributes(Ref<CameraAttributes>());
-
-        if (auto* source = ObjectDB::get_instance<Camera3D>(ObjectID(editor)))
-        {
-            camera->set_global_transform(source->get_global_transform());
-            camera->set_projection(source->get_projection());
-            camera->set_fov(source->get_fov());
-        }
-    }
-
-    struct Light
-    {
-        Color color;
-        float intensity, range, fov;
-        int shadows;
-    };
-
-    static_assert(sizeof(Light) == 32);
-
-    void illuminate(uint64_t id, const Light& settings, int shadows_enabled)
-    {
-        auto* light = ObjectDB::get_instance<Light3D>(ObjectID(id));
-        if (!light)
-            return;
-
-        light->set_color(settings.color);
-        light->set_negative(settings.intensity < 0);
-        light->set_param(Light3D::PARAM_ENERGY, std::abs(settings.intensity));
-        const bool spot = Object::cast_to<SpotLight3D>(light) != nullptr;
-        if (spot || Object::cast_to<OmniLight3D>(light))
-            light->set_param(Light3D::PARAM_RANGE, settings.range);
-
-        light->set_shadow(shadows_enabled && settings.shadows);
-        if (spot)
-            light->set_param(Light3D::PARAM_SPOT_ANGLE, settings.fov * .5f);
     }
 
     constexpr double time_tolerance = 1e-9;
@@ -1612,71 +1545,11 @@ namespace
         gaze = 8
     };
 
-    struct PerformanceState
-    {
-        double end;
-        bool holding, running, pending_hold, needs_reset, before_body;
-    };
-
-    struct TrackEnd
-    {
-        double duration;
-        int last_frame;
-    };
-
-    static_assert(sizeof(PerformanceState) == 16 && sizeof(TrackEnd) == 16);
-
-    void performance_end(PerformanceState& state, const TrackEnd* tracks, int count)
-    {
-        state.end = 0;
-        for (int i = 0; i < count; ++i)
-            state.end = std::max(state.end, tracks[i].duration < 0 ? double(tracks[i].last_frame) : tracks[i].duration * frame_rate);
-    }
-
-    enum class PerformanceAction : int
-    {
-        bind = 0, seek = 1, finish = 2, physics = 3, running = 4, body = 5
-    };
-
-    int performance_step(PerformanceState& state, PerformanceAction action, double frame, int enabled)
-    {
-        switch (action)
-        {
-            case PerformanceAction::bind:
-                state.holding = frame >= state.end;
-                return 0;
-            case PerformanceAction::seek:
-                state.holding = frame >= state.end;
-                state.needs_reset = !enabled && !state.holding;
-                return enabled && !state.holding;
-            case PerformanceAction::finish:
-                if (frame < state.end)
-                    return 0;
-
-                state.holding = true;
-                state.pending_hold = state.running;
-                return state.pending_hold;
-            case PerformanceAction::physics:
-                return enabled && frame < state.end;
-            case PerformanceAction::running:
-                state.running = enabled != 0;
-                state.pending_hold = false;
-                return 0;
-            case PerformanceAction::body:
-            {
-                const bool sample = frame >= 0 || enabled || !state.before_body;
-                state.before_body = frame < 0;
-                return sample;
-            }
-        }
-
-        return -1;
-    }
-
     struct MotionTrack
     {
         Timing timing;
         uint8_t channels;
+        int encounter;
     };
 
     struct MotionSample
@@ -1693,19 +1566,25 @@ namespace
 
     struct MotionRequest
     {
-        double time;
+        double time, scene_time;
         int final_frame, previous;
+        uint64_t rig;
+        int bone_count;
     };
 
-    static_assert(sizeof(MotionTrack) == 56 && sizeof(MotionSelection) == 36 && sizeof(MotionRequest) == 16);
+    static_assert(sizeof(MotionTrack) == 56 && sizeof(MotionSelection) == 36 && sizeof(MotionRequest) == 40);
 
-    void select_motions(const MotionTrack* tracks, int count, const MotionRequest& request, MotionSelection& selection)
+    int select_motions(const MotionTrack* tracks, int count, const MotionRequest& request, MotionSelection& selection)
     {
+        if (request.rig && !snapshot(request.rig, Snapshot::restore, request.bone_count, nullptr))
+            return 0;
+
         selection = {};
+        const bool final_frame = request.final_frame && request.time == request.scene_time;
         for (int i = 0; i < count; ++i)
         {
             const auto& track = tracks[i];
-            if (!track.channels || !contains(track.timing, request.time, request.final_frame))
+            if (!track.channels || !contains(track.timing, request.time, final_frame))
                 continue;
 
             auto choose = [&](MotionChannel channel, MotionSample& sample)
@@ -1721,14 +1600,31 @@ namespace
         }
 
         selection.restore = request.previous == selection.body.index ? -1 : request.previous;
-        for (auto* sample : { &selection.body, &selection.lips, &selection.expression, &selection.gaze })
-            if (sample->index >= 0)
-                sample->time = float(tracks[sample->index].timing.sample(request.time));
-    }
+        MotionSample* channels[] = { &selection.body, &selection.lips, &selection.expression, &selection.gaze };
+        for (auto* sample : channels)
+        {
+            if (sample->index < 0)
+                continue;
 
-    double sample_time(const Timing& clip, double seconds)
-    {
-        return clip.sample(seconds);
+            auto** previous = channels;
+            while (*previous != sample && (*previous)->index != sample->index)
+                ++previous;
+
+            if (*previous != sample)
+            {
+                sample->time = (*previous)->time;
+                continue;
+            }
+
+            const auto& track = tracks[sample->index];
+            // Freezing one role changes its selection, but a paired encounter follows the scene clock.
+            if (track.encounter && request.time != request.scene_time)
+                sample->time = contains(track.timing, request.scene_time, request.final_frame) ? float(track.timing.sample(request.scene_time)) : std::numeric_limits<float>::quiet_NaN();
+            else
+                sample->time = float(track.timing.sample(request.time));
+        }
+
+        return 1;
     }
 
     float source_frame(const Timing& clip, double seconds)
@@ -1736,207 +1632,56 @@ namespace
         return seconds + time_tolerance < clip.start ? -1.f : float(clip.sample(seconds) * frame_rate);
     }
 
-    struct Clock
+    double source_time(const Timing& clip, double seconds)
     {
-        double frame, boundary, origin, rate, latency, audio_speed, motion_end, end;
-    };
-
-    struct Tick
-    {
-        uint64_t player;
-        double delta, speed, last, start, end;
-        int loop;
-    };
-
-    struct Music
-    {
-        uint64_t player;
-        double length, speed;
-        int enabled;
-    };
-
-    enum class Event : int { advance, seek, resync, finish, music, resync_finish, resync_music };
-
-    static_assert(sizeof(Timing) == 48 && sizeof(Tick) == 56 && sizeof(Music) == 32 && sizeof(Clock) == 64);
-
-    void seek(Clock& clock, double frame, double last)
-    {
-        clock.frame = std::clamp(frame, 0., last);
+        return clip.sample(seconds);
     }
 
-    struct ClipSpan
+    struct PerformerTracks
     {
-        double start, length;
+        Timing body, lips, expression, gaze;
     };
 
-    struct PlaybackLength
+    struct PerformerFrames
     {
-        TrackEnd camera;
-        double sequence, audio;
-        int playing;
+        float body, lips, expression, gaze;
     };
 
-    static_assert(sizeof(PlaybackLength) == 40 && sizeof(ClipSpan) == 16);
+    static_assert(sizeof(Timing) == 48 && sizeof(PerformerTracks) == 192 && sizeof(PerformerFrames) == 16);
 
-    double sequence_end(double duration, double last_key, const ClipSpan* clips, int count)
+    void sample_frames(const PerformerTracks& tracks, double frame, PerformerFrames& result)
     {
-        double end = std::max(duration, last_key);
-        for (int i = 0; i < count; ++i)
-            end = std::max(end, clips[i].start + clips[i].length);
-
-        return end;
-    }
-
-    Event update_duration(Clock& clock, const PlaybackLength& input, const double* performers, int count)
-    {
-        double camera = input.camera.duration < 0 ? double(input.camera.last_frame) : input.camera.duration * frame_rate;
-        clock.motion_end = std::max(camera, input.sequence * frame_rate);
-        for (int i = 0; i < count; ++i)
-            clock.motion_end = std::max(clock.motion_end, performers[i]);
-
-        clock.end = std::max(input.audio * frame_rate, clock.motion_end);
-        if (clock.frame > clock.end)
-            seek(clock, clock.end, clock.end);
-
-        return input.playing && clock.frame >= clock.end ? Event::finish : Event::advance;
-    }
-
-    double resume_frame(const Clock& clock, double start, double end)
-    {
-        return clock.frame >= end || clock.frame < start ? start : clock.frame;
-    }
-
-    int motion_active(const Clock& clock)
-    {
-        return clock.frame < clock.motion_end;
-    }
-
-    int sync_music(Clock& clock, const Music& music, const Timing* clip)
-    {
-        clock.boundary = std::numeric_limits<double>::infinity();
-        auto* player = ObjectDB::get_instance<AudioStreamPlayer>(ObjectID(music.player));
-        if (!player)
-            return 0;
-
-        player->stop();
-        if (!music.enabled || player->get_stream().is_null())
-            return 0;
-
-        const double seconds = clock.frame / frame_rate;
-        if (clip && seconds + time_tolerance < clip->start)
+        const double seconds = frame / frame_rate;
+        auto sample = [&](const Timing& timing)
         {
-            clock.boundary = clip->start;
-            return 0;
-        }
+            return timing.speed > 0 ? source_frame(timing, seconds) : float(frame);
+        };
 
-        double end = music.length;
-        if (clip)
-        {
-            end = clip->start + clip->length;
-            if (!clip->repeat)
-                end = std::min(end, clip->start + (clip->out - clip->in) / clip->speed);
-        }
-
-        if (seconds + time_tolerance >= end)
-            return 0;
-
-        const double sample = clip ? clip->sample(seconds) : seconds;
-        clock.audio_speed = clip ? clip->speed : 1.;
-        clock.origin = seconds - sample / clock.audio_speed;
-        clock.boundary = std::min(end, clock.origin + (clip ? clip->out : music.length) / clock.audio_speed);
-        if (sample >= music.length)
-            return 0;
-
-        clock.latency = AudioServer::get_singleton()->get_output_latency();
-        clock.rate = music.speed;
-        player->set_pitch_scale(float(music.speed * clock.audio_speed));
-        player->play(float(sample));
-        return 1;
-    }
-
-    Event tick(Clock& clock, const Tick& step)
-    {
-        const double seconds = clock.frame / frame_rate;
-        double next = seconds + step.delta * step.speed;
-        bool resync = false;
-        auto* player = next < clock.boundary ? ObjectDB::get_instance<AudioStreamPlayer>(ObjectID(step.player)) : nullptr;
-        if (player && player->is_playing())
-        {
-            const double audible = clock.origin + player->get_playback_position() / clock.audio_speed + (AudioServer::get_singleton()->get_time_since_last_mix() - clock.latency) * step.speed;
-            const double position = std::clamp(audible, 0., clock.boundary);
-            next = seconds + step.delta * clock.rate;
-            const double error = position - next;
-            constexpr double resync_seconds = .5;
-            resync = error > resync_seconds;
-            if (resync)
-            {
-                next = position;
-                clock.rate = step.speed;
-            }
-            else if (step.delta > 0)
-            {
-                constexpr double response_seconds = .10;
-                const double response = 1 - std::exp(-step.delta / response_seconds);
-                next += response * error;
-                clock.rate = std::clamp(clock.rate + response * response * error / (4 * step.delta), 0., double(Engine::get_singleton()->get_max_physics_steps_per_frame()));
-            }
-
-            next = std::max(next, seconds);
-        }
-
-        const double frame = next * frame_rate;
-        if (step.loop && step.end > step.start && (frame < step.start || frame >= step.end))
-        {
-            clock.frame = frame < step.start ? step.start : step.start + std::fmod(frame - step.end, step.end - step.start);
-            return Event::seek;
-        }
-
-        clock.frame = std::min(frame, step.last);
-        if (clock.frame >= step.last)
-            return resync ? Event::resync_finish : Event::finish;
-        if (clock.frame / frame_rate + time_tolerance >= clock.boundary)
-            return resync ? Event::resync_music : Event::music;
-
-        return resync ? Event::resync : Event::advance;
+        result.body = sample(tracks.body);
+        result.lips = sample(tracks.lips);
+        result.expression = sample(tracks.expression);
+        result.gaze = sample(tracks.gaze);
     }
 
     struct SequenceApi
     {
         decltype(&bind_prop) collision = bind_prop;
-        decltype(&update_prop) update = update_prop;
+        decltype(&update_props) update = update_props;
         decltype(&sample_clip) motion = sample_clip;
-        decltype(&blend) layer = blend;
         decltype(&expressions) face = expressions;
         decltype(&place) placements = place;
-        decltype(&blend_face) features = blend_face;
         decltype(&select_keys) select = select_keys;
-        decltype(&collect_points) collect = collect_points;
         decltype(&clear_camera) clear = clear_camera;
         decltype(&sample_scalars) scalars = sample_scalars;
-        decltype(&illuminate) illuminate_light = illuminate;
-        decltype(&contains) contains_time = contains;
-        decltype(&sample_time) sample = sample_time;
         decltype(&source_frame) source = source_frame;
-        decltype(&seek) position = seek;
-        decltype(&sync_music) music = sync_music;
-        decltype(&tick) advance = tick;
-        decltype(&bind_target) bind = bind_target;
+        decltype(&source_time) time = source_time;
+        decltype(&sample_frames) frames = sample_frames;
+        decltype(&bind_targets) bind = bind_targets;
         decltype(&select_motions) motions = select_motions;
-        decltype(&apply_lens) lens = apply_lens;
-        decltype(&restore_camera) restore = restore_camera;
         decltype(&resolve_face) face_overrides = resolve_face;
-        decltype(&performance_end) duration = performance_end;
-        decltype(&performance_step) perform = performance_step;
-        decltype(&ambient) ambient_light = ambient;
-        decltype(&background) sky_settings = background;
-        decltype(&celestial) celestial_light = celestial;
-        decltype(&advance_stars) stars = advance_stars;
-        decltype(&apply_layer) apply_joint_layer = apply_layer;
+        decltype(&apply_layers) apply_joint_layers = apply_layers;
         decltype(&sample_group) group = sample_group;
-        decltype(&sequence_end) authored_end = sequence_end;
-        decltype(&update_duration) length = update_duration;
-        decltype(&resume_frame) resume = resume_frame;
-        decltype(&motion_active) active = motion_active;
+        decltype(&snapshot) poses = snapshot;
     };
 }
 

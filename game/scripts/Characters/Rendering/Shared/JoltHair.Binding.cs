@@ -1,5 +1,4 @@
-﻿using System.Runtime.InteropServices;
-using AAReborn.Formats.Original.Models;
+﻿using AAReborn.Formats.Original.Models;
 using Godot;
 using static AAReborn.Characters.Rendering.Shared.CharacterPhysics;
 
@@ -8,7 +7,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class JoltHair
 {
     private const int SupportedJointType = 0;
-    private readonly List<WindBody> _windBodies = [];
+
+    internal bool AcceptsWind => !_dirty && _enabled == true;
 
     private static bool HasLimits(BpsBody definition)
     {
@@ -21,7 +21,7 @@ internal sealed partial class JoltHair
         return false;
     }
 
-    private static int FindBone(CharacterSkeleton rig, BpsModel model, int index)
+    private static int FindBone(CharacterSkeleton rig, BpsModel model, int index, ref int[]? parents)
     {
         BpsBody definition = model.Bodies[index];
         int bone = rig.FindBone(definition.Name);
@@ -40,7 +40,13 @@ internal sealed partial class JoltHair
             if (child < 0)
                 continue;
 
-            int parent = rig.GetBoneParent(child);
+            if (parents is null)
+            {
+                parents = new int[rig.GetBoneCount()];
+                rig.ReadParentIndices(parents);
+            }
+
+            int parent = parents[child];
 
             if (parent < 0 || (bone >= 0 && bone != parent))
                 return -1;
@@ -51,23 +57,9 @@ internal sealed partial class JoltHair
         return bone;
     }
 
-    internal unsafe void ApplyWind(Vector3 direction, float strength)
-    {
-        if (_dirty || _enabled != true || _windBodies.Count == 0)
-            return;
-
-        Span<WindBody> impulses = CollectionsMarshal.AsSpan(_windBodies);
-
-        fixed (WindBody* targets = impulses)
-        {
-            var input = new WindInput((nint)targets, impulses.Length, direction, strength);
-            Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Wind, ref input);
-        }
-    }
-
     private unsafe void Bind()
     {
-        _windBodies.Clear();
+        var hasDynamicHair = false;
         var bodyCount = 0;
         var jointCount = 0;
         var largestPart = 0;
@@ -80,13 +72,14 @@ internal sealed partial class JoltHair
         }
 
         int capacity = bodyCount + (Colliders?.Bodies.Length ?? 0);
-        var bodies = new List<LiquidBody>(capacity);
-        var bones = new List<BoneBinding>(capacity);
-        var links = new List<Link>(jointCount);
+        var bodies = new LiquidBody[capacity];
+        var bones = new BoneBinding[capacity];
+        var links = new Link[jointCount];
+        var boundBodies = 0;
+        var boundLinks = 0;
         const int stackBodyLimit = 128;
         Span<int> indices = largestPart <= stackBodyLimit ? stackalloc int[largestPart] : new int[largestPart];
-        Span<Transform3D> anchors = largestPart <= stackBodyLimit ? stackalloc Transform3D[largestPart] : new Transform3D[largestPart];
-        Transform3D neck = body.GetBoneGlobalRest(body.FindBone("a01_J_Neck_03"));
+        Span<Transform3D> anchors = bodyCount <= stackBodyLimit ? stackalloc Transform3D[bodyCount] : new Transform3D[bodyCount];
         ushort groups = 0;
         ushort masks = 0;
 
@@ -95,11 +88,12 @@ internal sealed partial class JoltHair
             BpsModel model = part.Physics;
             CharacterSkeleton rig = part.Rig;
             part.Version = rig.GetVersion();
+            int[]? parents = null;
 
             for (var index = 0; index < model.Bodies.Length; index++)
             {
                 BpsBody definition = model.Bodies[index];
-                int bone = FindBone(rig, model, index);
+                int bone = FindBone(rig, model, index, ref parents);
 
                 if (bone < 0 || !SupportedShape(definition.Shape))
                 {
@@ -108,14 +102,11 @@ internal sealed partial class JoltHair
                     continue;
                 }
 
-                indices[index] = bodies.Count;
+                indices[index] = boundBodies;
+                anchors[boundBodies] = part.Reference[bone];
+                Motion motion = ShapeFlags(definition);
 
-                // AA2 binds joints before head and length adjustments, but scales collision shapes after fitting.
-                anchors[index] = NativeCharacter.HairAnchor(neck, part.Reference[bone], definition.Local);
-                var spec = LiquidBody.Create(definition, rig.GetBoneGlobalRest(bone));
-                Motion motion = definition.Name == "A00_J_kamiBtop" && spec.Mass == 0 ? Motion.BackAnchor : Motion.None;
-
-                if (spec.Mass > 0)
+                if (definition.Mass > 0 && definition.MotionState != BpsMotionState.Kinematic)
                 {
                     if (definition.Writeback)
                         motion |= Motion.Write;
@@ -129,13 +120,17 @@ internal sealed partial class JoltHair
                     if (definition.Revision && HasLimits(definition))
                         motion |= Motion.Revise;
 
-                    _windBodies.Add(new WindBody(bodies.Count, spec.LinearFactor));
-                    groups |= spec.Group;
-                    masks |= spec.Mask;
+                    hasDynamicHair = true;
+                    groups |= definition.Group;
+                    masks |= definition.CollidesWith;
+                }
+                else if (definition.Name == "A00_J_kamiBtop")
+                {
+                    motion |= Motion.BackAnchor;
                 }
 
-                bodies.Add(spec);
-                bones.Add(new BoneBinding(rig.Handle, bone, motion, definition.Local, definition.Gravity, definition.RevisionLower, definition.RevisionUpper, definition.PositionLower, definition.PositionUpper));
+                bodies[boundBodies] = LiquidBody.FromDefinition(definition);
+                bones[boundBodies++] = new BoneBinding(rig.Handle, bone, motion, definition.Local, definition.Gravity, definition.RevisionLower, definition.RevisionUpper, definition.PositionLower, definition.PositionUpper);
             }
 
             foreach (BpsJoint joint in model.Joints)
@@ -149,19 +144,19 @@ internal sealed partial class JoltHair
                 if (first < 0 || second < 0)
                     continue;
 
-                var link = Link.Hair(joint, anchors, first, second);
-
                 // AA2Edit 0x64fa70 extracts the opposite signed angles from the relative joint basis.
-                links.Add(link with
+                links[boundLinks++] = Link.Create(joint, first, second) with
                 {
                     AngularLower = -joint.AngularUpper,
                     AngularUpper = -joint.AngularLower
-                });
+                };
             }
         }
 
-        if (_windBodies.Count == 0)
+        if (!hasDynamicHair)
             return;
+
+        int hairCount = boundBodies;
 
         if (Colliders is not null)
             foreach (BpsBody definition in Colliders.Bodies)
@@ -174,26 +169,39 @@ internal sealed partial class JoltHair
                 if (bone < 0 || !SupportedShape(definition.Shape))
                     continue;
 
-                bodies.Add(LiquidBody.Create(definition, body.GetBoneGlobalRest(bone)) with
-                {
-                    Mass = 0
-                });
+                Motion collider = ShapeFlags(definition);
 
-                Motion collider = definition.Name == "a01_J_Kosi_010" && definition.Shape == BpsShape.Capsule ? Motion.Hip : Motion.None;
-                bones.Add(new BoneBinding(body.Handle, bone, collider, definition.Local, 0, default, default, default, default));
+                if (definition.Name == "a01_J_Kosi_010" && definition.Shape == BpsShape.Capsule)
+                    collider |= Motion.Hip;
+
+                bodies[boundBodies] = LiquidBody.FromDefinition(definition);
+                bones[boundBodies++] = new BoneBinding(body.Handle, bone, collider, definition.Local, 0, default, default, default, default);
             }
 
-        fixed (LiquidBody* shapes = CollectionsMarshal.AsSpan(bodies))
+        fixed (LiquidBody* shapes = bodies)
         {
-            fixed (BoneBinding* bindings = CollectionsMarshal.AsSpan(bones))
+            fixed (BoneBinding* bindings = bones)
             {
-                fixed (Link* joints = CollectionsMarshal.AsSpan(links))
+                fixed (Link* joints = links)
                 {
-                    var input = new Chains((nint)shapes, (nint)bindings, (nint)joints, bodies.Count, links.Count);
-                    Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Chains, ref input);
+                    fixed (Transform3D* references = anchors)
+                    {
+                        var input = new Chains((nint)shapes, (nint)bindings, (nint)joints, (nint)references, boundBodies, boundLinks, hairCount, body.FindBone("a01_J_Neck_03"));
+                        Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Chains, ref input);
+                    }
                 }
             }
         }
+    }
+
+    private static Motion ShapeFlags(BpsBody definition)
+    {
+        Motion flags = definition.ScaleShape ? Motion.ScaleShape : Motion.None;
+
+        if (definition.MotionState == BpsMotionState.Kinematic)
+            flags |= Motion.Kinematic;
+
+        return flags;
     }
 
     private static bool SupportedShape(BpsShape shape)
@@ -214,18 +222,16 @@ internal sealed partial class JoltHair
         LocalGravity = 4,
         Revise = 8,
         BackAnchor = 16,
-        Hip = 32
+        Hip = 32,
+        ScaleShape = 128,
+        Kinematic = 256
     }
 
     private readonly record struct BoneBinding(ulong Rig, int Bone, Motion Motion, Transform3D Local, float Gravity, Vector3 AngleMin, Vector3 AngleMax, Vector3 PositionMin, Vector3 PositionMax);
-    private readonly record struct Chains(nint Bodies, nint Bones, nint Links, int BodyCount, int LinkCount);
-
-    private readonly record struct WindInput(nint Impulses, int Count, Vector3 Direction, float Strength);
-    private readonly record struct WindBody(int Index, Vector3 LinearFactor);
+    private readonly record struct Chains(nint Bodies, nint Bones, nint Links, nint Anchors, int BodyCount, int LinkCount, int HairCount, int Neck);
 
     private enum Operation
     {
-        Chains = 2,
-        Wind = 3
+        Chains = 2
     }
 }

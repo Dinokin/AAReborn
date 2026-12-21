@@ -41,8 +41,8 @@ internal sealed unsafe class CampusHairPhysics
         foreach (KysHairDescriptor.Chain chain in decoded.Chains)
             count += chain.Bones.Length;
 
-        var bones = new Bone[count];
-        var chains = new Chain[decoded.Chains.Length];
+        Bone[] bones = GC.AllocateArray<Bone>(count, true);
+        Chain[] chains = GC.AllocateArray<Chain>(decoded.Chains.Length, true);
         var offset = 0;
 
         for (var index = 0; index < chains.Length; index++)
@@ -70,31 +70,25 @@ internal sealed unsafe class CampusHairPhysics
         return new CampusHairPhysics(bones, chains, decoded.Coupling);
     }
 
-    internal void Initialize()
+    internal Hair Binding()
     {
-        Simulate(null);
-    }
-
-    internal void Step(uint milliseconds)
-    {
-        Simulate(milliseconds);
-    }
-
-    private void Simulate(uint? milliseconds)
-    {
-        var api = (HairApi*)NativeAnimation.CampusHair;
-
         fixed (Bone* bones = _bones)
         {
             fixed (Chain* chains = _chains)
             {
-                var hair = new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0);
-                int applied = milliseconds is { } duration ? api->Step(hair, duration) : api->Initialize(hair);
-
-                if (applied == 0)
-                    throw new InvalidOperationException("Campus hair frame is unavailable.");
+                return new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0);
             }
         }
+    }
+
+    internal void Initialize()
+    {
+        var api = (HairApi*)NativeAnimation.CampusHair;
+
+        if (api->Initialize(Binding()) == 0)
+            throw new InvalidOperationException("Campus hair frame is unavailable.");
+
+        GC.KeepAlive(this);
     }
 
     internal CampusHairCheckpoint CaptureCheckpoint()
@@ -137,10 +131,9 @@ internal sealed unsafe class CampusHairPhysics
     private struct HairApi
     {
         internal delegate* unmanaged[Cdecl]<in Hair, int> Initialize;
-        internal delegate* unmanaged[Cdecl]<in Hair, uint, int> Step;
     }
 
-    private readonly record struct Hair(nint Bones, nint Chains, int Count, int First, int Last, int IncludeEnds);
+    internal readonly record struct Hair(nint Bones, nint Chains, int Count, int First, int Last, int IncludeEnds);
     private readonly record struct Chain(ulong Direction, int Offset, int Count);
 
     [InlineArray(HistoryLength)]

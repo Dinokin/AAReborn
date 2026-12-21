@@ -10,7 +10,6 @@ struct Vertex {
     vec4 weights;
     vec4 offset;
     vec4 normal;
-    vec4 tangent;
 };
 
 layout(set = 0, binding = 0, std430) readonly buffer Bindings { Vertex vertices[]; };
@@ -23,7 +22,7 @@ layout(push_constant, std430) uniform Params {
     float units;
     uint pairs;
     uint palette;
-    uint reserved0;
+    uint hip;
     uint reserved1;
     uint reserved2;
 } params;
@@ -63,8 +62,7 @@ mat3x4 jointTransform(uint joint) {
     uint start = params.palette + joint * 12u;
     mat3x4 pose;
     for (uint j = 0; j < 3u; ++j) {
-        pose[j] = vec4(positions[start], positions[start+1], positions[start+2], positions[start+3]);
-        start += 4u;
+        pose[j] = vec4(particle(start / 3u + j), positions[start + 9u + j]);
     }
     return pose;
 }
@@ -118,7 +116,7 @@ void main() {
     Vertex v = vertices[index];
     precise vec3 point = v.offset.xyz;
     precise vec3 normal = v.normal.xyz;
-    precise vec3 tangent = v.tangent.xyz;
+    precise vec3 tangent = vec3(v.weights.w, v.offset.w, v.normal.w);
     if (v.face.x != 0xffffffffu) {
         vec3 a = particle(v.face.x);
         vec3 b = particle(v.face.y);
@@ -128,7 +126,8 @@ void main() {
         normal = rotation * normal;
         tangent = rotation * tangent;
     }
-    mat3x4 skin = skinMatrix(index);
+    // An unmapped dynamic vertex still has its original influence in weights.x.
+    mat3x4 skin = (v.face.x != 0xffffffffu || v.weights.x > 0.0) ? jointTransform(params.hip) : skinMatrix(index);
     point = vec4(point, 1.0) * skin;
     normal = normalize(vec4(decodeDirection(packDirection(normal, 0.0), false), 0.0) * skin);
     tangent = normalize(vec4(decodeDirection(packDirection(tangent, v.signBit), true), 0.0) * skin);

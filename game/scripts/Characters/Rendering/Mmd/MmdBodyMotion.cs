@@ -13,7 +13,6 @@ internal sealed unsafe partial class MmdBodyMotion
     private readonly Body _body;
     private readonly Channel[] _channels;
     private readonly CharacterSkeleton _rig;
-    private readonly Joint _root;
     private readonly SampledChannel[] _samples;
     private readonly List<VmdMotion.IkTrack> _switches = [];
     private readonly Channel _waist;
@@ -22,29 +21,38 @@ internal sealed unsafe partial class MmdBodyMotion
     {
         _rig = skeleton;
         var channels = new Dictionary<VmdMotion.Track, Channel>();
-        _root = new Joint(skeleton, "a01_N_Zentai_010");
-        var hip = new Joint(skeleton, "a01_J_Hip_010");
+
+        var core = new CoreJoints
+        {
+            Root = new Joint(skeleton, "a01_N_Zentai_010"),
+            Hip = Bone("Hip_010"),
+            LowerBody = Bone("Kosi_010"),
+            Spine = Bone("Spin_010"),
+            Chest = Bone("Spin_020"),
+            UpperChest = OptionalBone("Spin_021"),
+            Neck = Bone("Neck_01"),
+            Head = Bone("Neck_03")
+        };
+
+        if (VmdMotion.Native->Joints(skeleton.Handle, &core, sizeof(CoreJoints) / sizeof(Joint)) == 0)
+            throw new InvalidOperationException("Missing MMD rig joint.");
+
         Channel parent = Read("全ての親");
         Channel center = Read("センター");
         Channel groove = Read("グルーブ");
         _waist = Read("腰");
-        var lowerBody = new Joint(skeleton, "a01_J_Kosi_010");
         Channel lowerBodyMotion = Read("下半身");
-        Bind(lowerBody, lowerBodyMotion);
-        Joint spine = Bone("Spin_010");
-        Joint chest = Bone("Spin_020");
+        Bind(core.LowerBody, lowerBodyMotion);
         Channel spineMotion = Read("上半身");
         Channel chestMotion = Read("上半身2", "上半身２");
-        Joint? upperChest = OptionalBone("Spin_021");
+        Joint? upperChest = core.UpperChest.Optional;
         Channel upperSpine = upperChest is null ? Channel.Neutral : Read("上半身3", "上半身３");
         bool hasLowerBodyRotation = lowerBodyMotion.HasMotion(false);
-        bool fitWaist = chest.Parent == spine.Index && (hasLowerBodyRotation || spineMotion.HasMotion(false)) && !chestMotion.HasMotion(true) && !upperSpine.HasMotion(true);
+        bool fitWaist = core.Chest.Parent == core.Spine.Index && (hasLowerBodyRotation || spineMotion.HasMotion(false)) && !chestMotion.HasMotion(true) && !upperSpine.HasMotion(true);
 
         if (upperSpine != Channel.Neutral)
             Bind(upperChest, upperSpine);
 
-        Joint neck = Bone("Neck_01");
-        Joint head = Bone("Neck_03");
         Channel neckMotion = Read("首");
         Channel headMotion = Read("頭");
         var left = new Side("左", "L", 1);
@@ -67,12 +75,12 @@ internal sealed unsafe partial class MmdBodyMotion
 
         _body = new Body
         {
-            Root = _root,
-            Hip = hip,
-            Spine = spine,
-            Chest = chest,
-            Neck = neck,
-            Head = head,
+            Root = core.Root,
+            Hip = core.Hip,
+            Spine = core.Spine,
+            Chest = core.Chest,
+            Neck = core.Neck,
+            Head = core.Head,
             Parent = parent.Index,
             Center = center.Index,
             Groove = groove.Index,
@@ -94,7 +102,7 @@ internal sealed unsafe partial class MmdBodyMotion
         {
             fixed (Binding* bindings = CollectionsMarshal.AsSpan(_bindings))
             {
-                VmdMotion.Native->Calibrate(body, lowerBody.Origin, bindings, _bindings.Count);
+                VmdMotion.Native->Calibrate(body, core.LowerBody.Origin, bindings, _bindings.Count);
             }
         }
 
@@ -129,55 +137,56 @@ internal sealed unsafe partial class MmdBodyMotion
             Channel upperTwist = Read(side.Japanese + "腕捩", side.Japanese + "腕捻");
             Channel elbow = Read(side.Japanese + "ひじ", side.Japanese + "肘");
             Channel wristTwist = Read(side.Japanese + "手捩", side.Japanese + "手捻");
-            Joint arm = Bone($"Arm{side.Native}_01");
-            Joint forearm = Bone($"Ude{side.Native}_01");
-            Joint? elbowSkin = OptionalBone($"Hiji{side.Native}_01");
-            Joint hand = Bone($"Hand{side.Native}_01");
-            Joint? indexFinger = OptionalBone($"Hito{side.Native}_01");
-            Joint? middleFinger = OptionalBone($"Naka{side.Native}_01");
-            Joint? littleFinger = OptionalBone($"Ko{side.Native}_01");
 
-            var fit = new VmdMotion.ArmFit
+            var joints = new ArmJoints
             {
-                Arm = arm.Origin,
-                Elbow = forearm.Origin,
-                Wrist = hand.Origin,
-                Side = side.LateralSign,
-                Index = indexFinger?.Origin ?? default,
-                Middle = middleFinger?.Origin ?? default,
-                Little = littleFinger?.Origin ?? default,
-                HasPalm = indexFinger.HasValue && middleFinger.HasValue && littleFinger.HasValue ? 1 : 0
+                Arm = Bone($"Arm{side.Native}_01"),
+                Forearm = Bone($"Ude{side.Native}_01"),
+                ElbowSkin = OptionalBone($"Hiji{side.Native}_01"),
+                Hand = Bone($"Hand{side.Native}_01"),
+                Collar = Bone($"Arm{side.Native}_00"),
+                ShoulderSkin = OptionalBone($"Kata{side.Native}_01"),
+                UpperArmSkin = OptionalBone($"Arm{side.Native}_02"),
+                ForearmSkin = OptionalBone($"Ude{side.Native}_02"),
+                WristSkin = OptionalBone($"Tekubi{side.Native}_01"),
+                Thumb = Finger("Oya"),
+                Index = Finger("Hito"),
+                Middle = Finger("Naka"),
+                Ring = Finger("Kusuri"),
+                Little = Finger("Ko")
             };
 
-            VmdMotion.Native->Arm(ref fit);
+            var fit = new VmdMotion.ArmFit();
 
-            Joint collar = Bone($"Arm{side.Native}_00");
+            if (VmdMotion.Native->Arm(_rig.Handle, &joints, side.LateralSign, ref fit) == 0)
+                throw new InvalidOperationException("Missing MMD rig joint.");
+
             // The neck and shoulder skin already descend from the upper chest, but the arm sockets are its siblings.
             PivotMotion? collarSpine = upperChest is { } pivotChest && upperSpine != Channel.Neutral ? new PivotMotion(upperSpine, pivotChest.Origin) : null;
-            _bindings.Add(new Binding(collar, new Calibration(Quaternion.Identity, Quaternion.Identity), [shoulderParent, shoulder], collarSpine));
-            Bind(OptionalBone($"Kata{side.Native}_01"), shoulderParent, shoulder);
-            Bind(arm, new Calibration(Quaternion.Identity, fit.Upper), new Influence(shoulderParent, -1f), shoulderChild, upperArm, upperTwist);
+            _bindings.Add(new Binding(joints.Collar, new Calibration(Quaternion.Identity, Quaternion.Identity), [shoulderParent, shoulder], collarSpine));
+            Bind(joints.ShoulderSkin.Optional, shoulderParent, shoulder);
+            Bind(joints.Arm, new Calibration(Quaternion.Identity, fit.Upper), new Influence(shoulderParent, -1f), shoulderChild, upperArm, upperTwist);
             var calibratedUpper = new Calibration(fit.Upper, fit.Upper);
             var calibratedForearm = new Calibration(fit.Forearm, fit.Forearm);
             var calibratedElbow = new Calibration(fit.Upper, fit.Forearm);
 
-            if (OptionalBone($"Arm{side.Native}_02") is { } upperArmSkin)
+            if (joints.UpperArmSkin.Optional is { } upperArmSkin)
                 Bind(upperArmSkin, calibratedUpper, new Influence(upperTwist, -0.5f), Read(side.Japanese + "腕捩2", side.Japanese + "腕捻2"));
 
-            Bind(forearm, calibratedElbow, elbow);
-            Bind(elbowSkin, new Calibration(fit.Upper, fit.Skin), new Influence(elbow, 0.5f));
+            Bind(joints.Forearm, calibratedElbow, elbow);
+            Bind(joints.ElbowSkin.Optional, new Calibration(fit.Upper, fit.Skin), new Influence(elbow, 0.5f));
 
-            if (OptionalBone($"Ude{side.Native}_02") is { } forearmSkin)
+            if (joints.ForearmSkin.Optional is { } forearmSkin)
                 Bind(forearmSkin, calibratedForearm, new Influence(wristTwist, 0.5f), Read(side.Japanese + "手捩2", side.Japanese + "手捻2"));
 
-            if (OptionalBone($"Tekubi{side.Native}_01") is { } wristSkin)
+            if (joints.WristSkin.Optional is { } wristSkin)
                 Bind(wristSkin, calibratedForearm, new Influence(wristTwist, 0.5f), Read(side.Japanese + "手捩3", side.Japanese + "手捻3"));
 
-            Bind(hand, new Calibration(fit.Forearm, fit.Hand), wristTwist, Read(side.Japanese + "手首"));
+            Bind(joints.Hand, new Calibration(fit.Forearm, fit.Hand), wristTwist, Read(side.Japanese + "手首"));
             // mmd_tools_helper names the root-level two-link wrist target after the last link, the elbow.
             var armTarget = $"elbow_IK_{side.Native}";
             Channel target = Read(armTarget);
-            var chain = new ArmChain(collar, arm, forearm, hand, elbowSkin ?? Joint.Missing);
+            var chain = new ArmChain(joints.Collar, joints.Arm, joints.Forearm, joints.Hand, joints.ElbowSkin);
 
             if (target != Channel.Neutral)
             {
@@ -194,28 +203,36 @@ internal sealed unsafe partial class MmdBodyMotion
                 };
             }
 
-            BindFinger("親指", "Oya", 0);
-            BindFinger("人指", "Hito", 1, true);
-            BindFinger("中指", "Naka", 1);
-            BindFinger("薬指", "Kusuri", 1);
-            BindFinger("小指", "Ko", 1);
+            BindFinger("親指", joints.Thumb, 0);
+            BindFinger("人指", joints.Index, 1, true);
+            BindFinger("中指", joints.Middle, 1);
+            BindFinger("薬指", joints.Ring, 1);
+            BindFinger("小指", joints.Little, 1);
 
             return chain;
 
-            void BindFinger(string finger, string native, int firstSegment, bool splayWithCurl = false)
+            FingerJoints Finger(string native) => new()
+            {
+                First = OptionalBone($"{native}{side.Native}_01"),
+                Second = OptionalBone($"{native}{side.Native}_02"),
+                Third = OptionalBone($"{native}{side.Native}_03"),
+                Correction = default
+            };
+
+            void BindFinger(string finger, in FingerJoints segments, int firstSegment, bool splayWithCurl = false)
             {
                 const string fullWidthDigits = "０１２３";
                 string name = side.Japanese + finger;
-                Joint? first = OptionalBone($"{native}{side.Native}_01");
-                Joint? second = OptionalBone($"{native}{side.Native}_02");
-                Joint? third = OptionalBone($"{native}{side.Native}_03");
+                Joint? first = segments.First.Optional;
+                Joint? second = segments.Second.Optional;
+                Joint? third = segments.Third.Optional;
                 Channel firstMotion = ReadSegment(first, firstSegment);
                 Channel secondMotion = ReadSegment(second, firstSegment + 1);
                 Channel thirdMotion = ReadSegment(third, firstSegment + 2);
                 Quaternion correction = fit.Hand;
 
-                if (firstSegment != 0 && first is { } knuckle && second is not null && third is { } distal && (firstMotion.HasMotion(false) || secondMotion.HasMotion(false) || thirdMotion.HasMotion(false)))
-                    VmdMotion.Native->Finger(fit, knuckle.Origin, distal.Origin, ref correction);
+                if (firstSegment != 0 && first is not null && second is not null && third is not null && (firstMotion.HasMotion(false) || secondMotion.HasMotion(false) || thirdMotion.HasMotion(false)))
+                    correction = segments.Correction;
 
                 var calibratedKnuckle = new Calibration(fit.Hand, correction);
 
@@ -243,10 +260,12 @@ internal sealed unsafe partial class MmdBodyMotion
         var shin = new Joint(rig, "a01_J_LegL_01");
         Joint foot = Ankle(rig, "L");
 
-        return VmdMotion.Native->Scale(thigh.Origin, shin.Origin, foot.Origin);
+        float scale = VmdMotion.Native->Scale(rig.Handle, thigh.Index, shin.Index, foot.Index);
+
+        return scale < 0 ? throw new InvalidOperationException("Missing MMD rig joint.") : scale;
     }
 
-    internal void Apply(float frame, RayCast3D? stageSupport)
+    internal void Apply(float frame, RayCast3D? stageSupport, in NativeAnimation.BoundHead head = default, bool reset = false)
     {
         fixed (Body* body = &_body)
         {
@@ -254,23 +273,30 @@ internal sealed unsafe partial class MmdBodyMotion
             {
                 fixed (Binding* bindings = CollectionsMarshal.AsSpan(_bindings))
                 {
-                    fixed (int* byBone = _bindingByBone)
+                    fixed (NativeAnimation.HeadPiece* pieces = head.Pieces)
                     {
-                        var playback = new Playback
+                        fixed (int* byBone = _bindingByBone)
                         {
-                            Rig = _rig.Handle,
-                            Support = stageSupport?.GetInstanceId() ?? 0,
-                            Skeleton = stageSupport is null ? 0 : _rig.GetInstanceId(),
-                            Body = body,
-                            Channels = samples,
-                            Bindings = bindings,
-                            ByBone = byBone,
-                            ChannelCount = _samples.Length,
-                            BindingCount = _bindings.Count
-                        };
+                            var playback = new Playback
+                            {
+                                Rig = _rig.Handle,
+                                Support = stageSupport?.GetInstanceId() ?? 0,
+                                Skeleton = stageSupport is null ? 0 : _rig.GetInstanceId(),
+                                Body = body,
+                                Channels = samples,
+                                Bindings = bindings,
+                                ByBone = byBone,
+                                ChannelCount = _samples.Length,
+                                BindingCount = _bindings.Count,
+                                Head = head.Binding,
+                                Pieces = pieces,
+                                PieceCount = head.Pieces?.Length ?? 0,
+                                ResetHead = reset ? 1 : 0
+                            };
 
-                        VmdMotion.Native->Body(&playback, frame);
-                        GC.KeepAlive(this);
+                            VmdMotion.Native->Body(&playback, frame);
+                            GC.KeepAlive(this);
+                        }
                     }
                 }
             }
@@ -279,18 +305,13 @@ internal sealed unsafe partial class MmdBodyMotion
 
     private Joint Bone(string native) => new(_rig, "a01_J_" + native);
 
-    private Joint? OptionalBone(string native)
-    {
-        int index = _rig.FindBone("a01_J_" + native);
-
-        return index < 0 ? null : new Joint(_rig, index);
-    }
+    private Joint OptionalBone(string native) => new(_rig.FindBone("a01_J_" + native));
 
     private static Joint Ankle(CharacterSkeleton rig, string suffix)
     {
         int index = rig.FindBone($"a01_J_Foot{suffix}_02");
 
-        return index < 0 ? new Joint(rig, $"a01_J_Foot{suffix}_01") : new Joint(rig, index);
+        return index < 0 ? new Joint(rig, $"a01_J_Foot{suffix}_01") : new Joint(index);
     }
 
     private void Bind(Joint? joint, params ReadOnlySpan<Influence> influences)
@@ -312,6 +333,9 @@ internal sealed unsafe partial class MmdBodyMotion
         internal Binding* Bindings;
         internal int* ByBone;
         internal int ChannelCount, BindingCount;
+        internal NativeAnimation.HeadBinding Head;
+        internal NativeAnimation.HeadPiece* Pieces;
+        internal int PieceCount, ResetHead;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -330,7 +354,6 @@ internal sealed unsafe partial class MmdBodyMotion
     {
         internal VmdMotion.TrackView Track;
         internal VmdMotion.BonePose Pose;
-        internal int Cursor;
     }
 
     private readonly record struct Side(string Japanese, string Native, int LateralSign);
@@ -400,14 +423,13 @@ internal sealed unsafe partial class MmdBodyMotion
         internal readonly int Index;
         internal readonly int Parent;
         internal readonly Vector3 Origin;
-        internal readonly Basis WorldRest;
         private readonly Vector3 _restPosition;
         private readonly Basis _parentInverse;
         private readonly Quaternion _parentInverseRotation;
         private readonly Quaternion _restRotation;
         private readonly Quaternion _restInverseRotation;
 
-        internal Joint(CharacterSkeleton rig, string name) : this(rig, RequiredIndex(rig, name))
+        internal Joint(CharacterSkeleton rig, string name) : this(RequiredIndex(rig, name))
         {
         }
 
@@ -421,19 +443,26 @@ internal sealed unsafe partial class MmdBodyMotion
             return index;
         }
 
-        internal Joint(CharacterSkeleton rig, int index)
-        {
-            Joint joint;
+        internal Joint(int index) => Index = index;
 
-            if (VmdMotion.Native->Joint(rig.Handle, index, &joint) == 0)
-                throw new InvalidOperationException("Missing MMD rig joint.");
+        internal Joint? Optional => Index < 0 ? null : this;
+    }
 
-            this = joint;
-        }
+    private struct CoreJoints
+    {
+        internal Joint Root, Hip, LowerBody, Spine, Chest, UpperChest, Neck, Head;
+    }
 
-        public Joint() => Index = -1;
+    private struct ArmJoints
+    {
+        internal Joint Arm, Forearm, ElbowSkin, Hand, Collar, ShoulderSkin, UpperArmSkin, ForearmSkin, WristSkin;
+        internal FingerJoints Thumb, Index, Middle, Ring, Little;
+    }
 
-        internal static Joint Missing => new();
+    private struct FingerJoints
+    {
+        internal Joint First, Second, Third;
+        internal Quaternion Correction;
     }
 
     private readonly record struct ArmChain(Joint Collar, Joint Arm, Joint Elbow, Joint Wrist, Joint ElbowSkin)

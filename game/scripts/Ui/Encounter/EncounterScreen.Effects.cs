@@ -122,12 +122,11 @@ public partial class EncounterScreen
             Offset = shot.Elevation,
             ElevationRange = definition.ElevationRandom,
             RollRange = definition.RollRandom,
-            Speed = shot.Speed,
-            Count = emitter.Assets.Length
+            Speed = shot.Speed
         };
 
-        launch.Prepare();
-        LiquidAsset asset = emitter.Assets[launch.Asset];
+        int assetIndex = launch.Prepare(emitter.Assets.Length);
+        LiquidAsset asset = emitter.Assets[assetIndex];
         var effect = CharacterLiquidEffect.Launch(new CharacterLiquidEffect.State(asset.Mesh, asset.Physics, emitter.Condom), targetModel, _liquidMember.Liquid, new CharacterLiquidEffect.Shot(launch.Local, launch.Velocity, definition, OnLiquidHit));
         targetModel.GetNode<Node3D>(CharacterLiquidState.EffectsName).AddChild(effect);
     }

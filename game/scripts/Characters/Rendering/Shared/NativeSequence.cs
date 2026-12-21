@@ -1,6 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Mmd;
+using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -11,6 +12,14 @@ internal static unsafe class NativeSequence
 {
     internal static readonly Api* Runtime = (Api*)NativeAnimation.Sequence;
 
+    internal static void UpdateProps(ReadOnlySpan<ulong> bindings)
+    {
+        fixed (ulong* first = bindings)
+        {
+            Runtime->UpdateProps(first, bindings.Length);
+        }
+    }
+
     internal static void Place(Placement[] placements)
     {
         fixed (Placement* first = placements)
@@ -19,21 +28,13 @@ internal static unsafe class NativeSequence
         }
     }
 
-    internal static Features BlendFace(in Features first, in Features last, float weight)
-    {
-        Features result = default;
-        Runtime->BlendFace(first, last, weight, ref result);
-
-        return result;
-    }
-
-    internal static bool SampleGroup(Key[] keys, SceneCurve[] curves, double seconds)
+    internal static void SampleGroup(Key[] keys, SceneCurve[] curves, double seconds)
     {
         fixed (Key* timeline = keys)
         {
             fixed (SceneCurve* channels = curves)
             {
-                return Runtime->SampleGroup(timeline, channels, curves.Length, new Timeline(seconds, PoserSequence.TimeTolerance)) != 0;
+                Runtime->SampleGroup(timeline, channels, curves.Length, new Timeline(seconds, PoserSequence.TimeTolerance));
             }
         }
     }
@@ -50,34 +51,23 @@ internal static unsafe class NativeSequence
         return interval;
     }
 
-    internal static MotionSelection SelectMotions(ReadOnlySpan<MotionTrack> tracks, double time, bool final, int previous = -1)
+    internal static MotionSelection SelectMotions(ReadOnlySpan<MotionTrack> tracks, in MotionRequest request)
     {
+        if (tracks.IsEmpty && request.Rig == 0)
+            return new MotionSelection(new MotionSample(-1, 0), new MotionSample(-1, 0), new MotionSample(-1, 0), new MotionSample(-1, 0))
+            {
+                Restore = request.Previous
+            };
+
         MotionSelection selection;
 
         fixed (MotionTrack* entries = tracks)
         {
-            Runtime->Motions(entries, tracks.Length, new MotionRequest(time, final ? 1 : 0, previous), &selection);
+            if (Runtime->Motions(entries, tracks.Length, request, &selection) == 0)
+                throw new InvalidOperationException("The bound sequence rig changed during playback.");
         }
 
         return selection;
-    }
-
-    internal static void AdvanceStars(ref double phase, double delta)
-    {
-        Runtime->Stars(ref phase, delta);
-    }
-
-    internal static void ApplyAmbient(ulong environment, ReadOnlySpan<AmbientLight> lights, float defaultEnergy)
-    {
-        fixed (AmbientLight* entries = lights)
-        {
-            Runtime->Ambient(environment, entries, lights.Length, defaultEnergy);
-        }
-    }
-
-    internal static void RestoreCamera(Camera3D camera, Camera3D? editor, bool clearLens = true)
-    {
-        Runtime->RestoreCamera(camera.GetInstanceId(), editor?.GetInstanceId() ?? 0, clearLens ? 1 : 0);
     }
 
     internal static void SampleScalars(ReadOnlySpan<ScalarRange> ranges, Span<float> result)
@@ -94,44 +84,38 @@ internal static unsafe class NativeSequence
         }
     }
 
+    internal static PerformerFrames SampleFrames(PoserPerformerTracks tracks, double frame)
+    {
+        if (tracks.BodyTiming is null && tracks.LipsTiming is null && tracks.ExpressionTiming is null && tracks.GazeTiming is null)
+            return new PerformerFrames((float)frame, new MmdFaceMotion.Frames((float)frame, (float)frame, (float)frame));
+
+        var timing = new PerformerTracks(tracks.BodyTiming?.Timing ?? default, tracks.LipsTiming?.Timing ?? default, tracks.ExpressionTiming?.Timing ?? default, tracks.GazeTiming?.Timing ?? default);
+        PerformerFrames frames;
+        Runtime->Frames(&timing, frame, &frames);
+
+        return frames;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct Api
     {
         internal delegate* unmanaged[Cdecl]<ref Prop, int> BindProp;
-        internal delegate* unmanaged[Cdecl]<ulong, void> UpdateProp;
+        internal delegate* unmanaged[Cdecl]<ulong*, int, void> UpdateProps;
         internal delegate* unmanaged[Cdecl]<in Clip, void> Sample;
-        internal delegate* unmanaged[Cdecl]<in Layer, void> Blend;
         internal delegate* unmanaged[Cdecl]<in Face, ref AvatarPose, void> Expressions;
         internal delegate* unmanaged[Cdecl]<Placement*, int, void> Place;
-        internal delegate* unmanaged[Cdecl]<in Features, in Features, float, ref Features, void> BlendFace;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<Key*, int, in Timeline, Interval*, void> Select;
-        internal delegate* unmanaged[Cdecl]<ref Sightlines, in Performer, void> Collect;
-        internal delegate* unmanaged[Cdecl]<ref CameraState, in CameraRequest, in Sightlines, void> ClearCamera;
+        internal delegate* unmanaged[Cdecl]<ref CameraState, in CameraRequest, ref Sightlines, void> ClearCamera;
         internal delegate* unmanaged[Cdecl]<ScalarRange*, float*, int, void> Scalars;
-        internal delegate* unmanaged[Cdecl]<ulong, in Light, int, void> Illuminate;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, int, int> Contains;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, double> SampleTime;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, float> SourceFrame;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref Clock, double, double, void> Seek;
-        internal delegate* unmanaged[Cdecl]<ref Clock, in Music, Timing*, int> SyncMusic;
-        internal delegate* unmanaged[Cdecl]<ref Clock, in Tick, Event> Advance;
-        internal delegate* unmanaged[Cdecl]<ref Target, in Source, BindResult> BindTarget;
-        internal delegate* unmanaged[Cdecl]<MotionTrack*, int, in MotionRequest, MotionSelection*, void> Motions;
-        internal delegate* unmanaged[Cdecl]<ulong, ulong, in Lens, void> ApplyLens;
-        internal delegate* unmanaged[Cdecl]<ulong, ulong, int, void> RestoreCamera;
+        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, double> SourceTime;
+        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<PerformerTracks*, double, PerformerFrames*, void> Frames;
+        internal delegate* unmanaged[Cdecl]<ulong, Target*, Source*, in Ancestors, void> BindTargets;
+        internal delegate* unmanaged[Cdecl]<MotionTrack*, int, in MotionRequest, MotionSelection*, int> Motions;
         internal delegate* unmanaged[Cdecl]<FaceState*, FaceInput*, FaceOverride*, int, void> ResolveFace;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<PerformanceState*, TrackEnd*, int, void> Duration;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<PerformanceState*, PerformanceAction, double, int, int> Perform;
-        internal delegate* unmanaged[Cdecl]<ulong, AmbientLight*, int, float, void> Ambient;
-        internal delegate* unmanaged[Cdecl]<ulong, in SkySettings, void> Background;
-        internal delegate* unmanaged[Cdecl]<Celestial*, void> CelestialLight;
-        internal delegate* unmanaged[Cdecl]<ref double, double, void> Stars;
-        internal delegate* unmanaged[Cdecl]<in LayerTarget, ref Layer, int> ApplyLayer;
-        internal delegate* unmanaged[Cdecl]<Key*, SceneCurve*, int, in Timeline, int> SampleGroup;
-        internal delegate* unmanaged[Cdecl]<double, double, ClipSpan*, int, double> SequenceEnd;
-        internal delegate* unmanaged[Cdecl]<ref Clock, in PlaybackLength, double*, int, Event> UpdateDuration;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Clock, double, double, double> Resume;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Clock, int> MotionActive;
+        internal delegate* unmanaged[Cdecl]<in LayerTarget, Layer*, int, int> ApplyLayers;
+        internal delegate* unmanaged[Cdecl]<Key*, SceneCurve*, int, in Timeline, void> SampleGroup;
+        internal delegate* unmanaged[Cdecl]<ulong, Snapshot, int, Transform3D*, int> Poses;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -141,9 +125,20 @@ internal static unsafe class NativeSequence
         internal Vector3* Points;
         internal Vector3 Fallback;
         internal int Count, Performers;
+        internal Performer* Actors;
+        internal int ActorCount;
     }
 
-    internal readonly record struct Performer(ulong Rig, Transform3D World, nint Bones, int Count);
+    internal struct Performer
+    {
+        internal const int SightlineCount = 7;
+        internal ulong Rig, Node, Pivot;
+        internal Vector3 Offset, Reference;
+        internal VmdMotion.FocusGroup FocusGroup;
+        internal int HasReference;
+        internal fixed int Bones[SightlineCount];
+        internal int Clearance;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct CameraState
@@ -172,68 +167,17 @@ internal static unsafe class NativeSequence
     internal readonly record struct Key(double Time, float Amount);
     internal readonly record struct Interval(int First, int Last, float Weight, float Amount);
 
-    internal enum Event
+    internal readonly record struct PerformerTracks(Timing Body, Timing Lips, Timing Expression, Timing Gaze);
+    internal readonly record struct PerformerFrames(float Body, MmdFaceMotion.Frames Face);
+
+    internal readonly record struct MotionTrack(Timing Timing, MotionChannels Channels, int Encounter);
+
+    internal readonly record struct MotionRequest(double Time, double SceneTime, int FinalFrame, int Previous)
     {
-        Advance = 0,
-        Seek = 1,
-        Resync = 2,
-        Finish = 3,
-        Music = 4,
-        ResyncFinish = 5,
-        ResyncMusic = 6
+        internal ulong Rig { get; init; }
+        internal int BoneCount { get; init; }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct Clock
-    {
-        internal double Frame;
-        private double _boundary, _origin, _rate, _latency, _audioSpeed, _motionEnd;
-        internal double End;
-        internal readonly bool MotionActive => Runtime->MotionActive(this) != 0;
-    }
-
-    internal enum PerformanceAction
-    {
-        Bind = 0,
-        Seek = 1,
-        Finish = 2,
-        Physics = 3,
-        Running = 4,
-        Body = 5
-    }
-
-    internal readonly record struct ClipSpan(double Start, double Length);
-    internal readonly record struct PlaybackLength(TrackEnd Camera, double Sequence, double Audio, int Playing);
-    internal readonly record struct TrackEnd(double Duration, int LastFrame);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct PerformanceState
-    {
-        internal double End;
-        internal bool Holding, Running, PendingHold, NeedsReset, BeforeBody;
-
-        internal void SetDuration(ReadOnlySpan<TrackEnd> tracks)
-        {
-            fixed (PerformanceState* state = &this)
-            {
-                fixed (TrackEnd* entries = tracks)
-                {
-                    Runtime->Duration(state, entries, tracks.Length);
-                }
-            }
-        }
-
-        internal bool Step(PerformanceAction action, double frame, bool enabled = false)
-        {
-            fixed (PerformanceState* state = &this)
-            {
-                return Runtime->Perform(state, action, frame, enabled ? 1 : 0) != 0;
-            }
-        }
-    }
-
-    internal readonly record struct MotionTrack(Timing Timing, MotionChannels Channels);
-    internal readonly record struct MotionRequest(double Time, int FinalFrame, int Previous);
     internal readonly record struct MotionSample(int Index, float Time);
 
     internal readonly record struct MotionSelection(MotionSample Body, MotionSample Lips, MotionSample Expression, MotionSample Gaze)
@@ -247,38 +191,11 @@ internal static unsafe class NativeSequence
         internal int Repeat { get; init; }
     }
 
-    internal readonly record struct Music(ulong Player, double Length, double Speed, int Enabled);
-
-    internal readonly record struct Tick(ulong Player, double Delta, double Speed, double Last)
-    {
-        internal double Start { get; init; }
-        internal double End { get; init; }
-        internal int Loop { get; init; }
-    }
-
     internal readonly record struct ScalarRange(float First, float Last, float Weight)
     {
         internal ScalarRange(float constant) : this(constant, constant, 0)
         {
         }
-    }
-
-    internal readonly record struct AmbientLight(ulong Pivot, Color Tint, float Intensity);
-    internal readonly record struct SkySettings(float Brightness, float Rotation, float Bloom);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct Celestial
-    {
-        internal ulong Sky, Light, Density, Flare;
-        internal float Azimuth, Elevation, Diameter, Cover, Strength, Rotation, Brightness, Twinkle, LensFlare;
-        internal bool Night, Shadows, UpdateDisc, UpdateTwinkle;
-    }
-
-    internal readonly record struct Lens(float Fov, float Focus, float Blur);
-
-    internal readonly record struct Light(Color Color, float Intensity, float Range, float Fov)
-    {
-        internal int Shadows { get; init; }
     }
 
     internal readonly record struct VectorRange(Vector3 First, Vector3 Last, float Weight);
@@ -290,7 +207,7 @@ internal static unsafe class NativeSequence
         internal VectorRange Rotation;
         internal VectorRange Scale;
         internal VectorRange Shear;
-        internal int Rotating;
+        internal int Rotating, Visible;
     }
 
     internal readonly record struct FaceInput(bool Manual, bool Lips, bool Eyes, bool Brows)
@@ -396,9 +313,13 @@ internal static unsafe class NativeSequence
         Incompatible = 2
     }
 
-    internal readonly record struct Source(ulong Rig, Transform3D Rest, nint Parents, int Count)
+    internal readonly record struct Ancestors(nint Poses, int TargetCount);
+
+    internal struct Source
     {
-        internal int Human { get; init; }
+        internal Transform3D Rest;
+        internal int Start, Count, Human, Parent;
+        internal BindResult Result;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -465,19 +386,30 @@ internal static unsafe class NativeSequence
 
     internal readonly record struct JointRange(int Index, Transform3D From, Transform3D To);
 
-    internal struct LayerTarget
+    internal enum Snapshot
     {
-        internal ulong Rig;
-        internal Transform3D* FullPose;
-        internal int Count, IsPose, FullPoseActive;
+        Bind = 0,
+        Save = 1,
+        Restore = 2,
+        ReadUnderlying = 3,
+        ReadFull = 4,
+        Release = 5
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LayerTarget
+    {
+        internal NativeAnimation.HeadBinding Head;
+        internal NativeAnimation.HeadPiece* Pieces;
+        internal JointRange* Ranges;
+        internal ulong Rig;
+        internal int PieceCount, BoneCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Layer
     {
-        internal JointRange* Ranges;
-        internal Transform3D* Basis;
-        internal CharacterSkeleton.JointPose* Output;
-        internal int Count;
+        internal int First, Count, IsPose;
         internal float Weight;
         internal float Influence;
         internal int AddFrom;

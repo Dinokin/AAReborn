@@ -48,12 +48,12 @@ internal sealed class CharacterRig
 
     internal bool MatchesPrefix(CharacterRig other, int count, bool refit)
     {
-        if (!refit && !Skeleton.Matches(other.Skeleton, count))
+        if (!Skeleton.Matches(other.Skeleton, count, refit))
             return false;
 
         for (var bone = 0; bone < count; bone++)
         {
-            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone) || (refit && Skeleton.GetBoneParent(bone) != other.Skeleton.GetBoneParent(bone)))
+            if (Skeleton.GetBoneName(bone) != other.Skeleton.GetBoneName(bone))
                 return false;
         }
 
@@ -77,14 +77,27 @@ internal sealed class CharacterRig
         var frames = new List<CharacterSkeleton.FittedJoint>();
         List<SliderFrame>? sliders = null;
         Register(root, NoBone, origin ?? Transform3D.Identity);
-        Skeleton.Fit(CollectionsMarshal.AsSpan(frames));
 
-        if (sliders is not null)
+        if (sliders is null)
+        {
+            Skeleton.Fit(CollectionsMarshal.AsSpan(frames), []);
+        }
+        else
+        {
+            const int stackLimit = 96;
+            Span<CharacterSkeleton.JointPose> parents = sliders.Count <= stackLimit ? stackalloc CharacterSkeleton.JointPose[sliders.Count] : new CharacterSkeleton.JointPose[sliders.Count];
+
+            for (var i = 0; i < sliders.Count; i++)
+                parents[i] = new CharacterSkeleton.JointPose(sliders[i].Frame, sliders[i].Parent);
+
+            Skeleton.Fit(CollectionsMarshal.AsSpan(frames), parents);
+
             foreach (SliderFrame slider in sliders)
             {
                 CharacterSkeleton.FittedJoint fitted = frames[slider.Frame];
-                slider.Transform.AddFrame(Skeleton, fitted.Index, NativeAnimation.Compose(fitted.Frame, slider.Parent));
+                slider.Transform.AddFrame(Skeleton, fitted.Index, fitted.Frame);
             }
+        }
 
         void Register(XxFrame frame, int parentBoneIndex, Transform3D parentFrame)
         {

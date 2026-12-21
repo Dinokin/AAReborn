@@ -19,6 +19,7 @@ internal sealed class PhotoJointMarkers
     private static readonly string[] FingerBones = ["Hito", "Naka", "Kusuri", "Ko", "Oya"];
     private readonly List<PhotoMarker> _jointMarkers = [];
     private int _hoveredMarker = -1;
+    private CharacterSkeleton.JointPose[] _markerPoses = [];
     private CharacterSkeleton? _markerRig;
     private string? _markerSelection;
     private ulong _markerVersion;
@@ -59,13 +60,8 @@ internal sealed class PhotoJointMarkers
 
     private void CollectPhotoMarkers(CharacterSkeleton rig, string selected)
     {
-        ulong version = rig.GetVersion();
-
-        if (rig == _markerRig && version == _markerVersion && (ShowAll || selected == _markerSelection))
-            return;
-
         _markerRig = rig;
-        _markerVersion = version;
+        _markerVersion = rig.GetVersion();
         _markerSelection = selected;
         _jointMarkers.Clear();
 
@@ -106,12 +102,31 @@ internal sealed class PhotoJointMarkers
         }
     }
 
+    private void ProjectMarkers(CharacterSkeleton rig, MarkerView view, string selected)
+    {
+        if (rig != _markerRig || rig.GetVersion() != _markerVersion || (!ShowAll && selected != _markerSelection))
+        {
+            CollectPhotoMarkers(rig, selected);
+
+            if (_markerPoses.Length < _jointMarkers.Count)
+                _markerPoses = new CharacterSkeleton.JointPose[_jointMarkers.Count];
+
+            for (var i = 0; i < _jointMarkers.Count; i++)
+                _markerPoses[i] = new CharacterSkeleton.JointPose(_jointMarkers[i].Index, default);
+        }
+
+        Span<PhotoMarker> markers = CollectionsMarshal.AsSpan(_jointMarkers);
+        rig.ReadGlobals(_markerPoses.AsSpan(0, markers.Length));
+
+        for (var i = 0; i < markers.Length; i++)
+            markers[i].Center = view.Project(_markerPoses[i].Local.Origin);
+    }
+
     private static MarkerView PhotoMarkerView(CharacterSkeleton rig, Camera3D camera, Vector2 size) => new(camera.GetCameraTransform().AffineInverse() * rig.GlobalTransform, camera.GetCameraProjection(), size / 2, camera.Near);
 
     internal void Draw(Control canvas, CharacterSkeleton rig, Camera3D camera, string selected)
     {
-        CollectPhotoMarkers(rig, selected);
-        MarkerView view = PhotoMarkerView(rig, camera, canvas.Size);
+        ProjectMarkers(rig, PhotoMarkerView(rig, camera, canvas.Size), selected);
         _hoveredMarker = -1;
         float nearest = float.PositiveInfinity;
         int selectedMarker = -1;
@@ -122,8 +137,7 @@ internal sealed class PhotoJointMarkers
         for (var index = 0; index < markers.Length; index++)
         {
             ref PhotoMarker marker = ref markers[index];
-            Vector2 center = view.Project(rig, marker.Index);
-            marker.Center = center;
+            Vector2 center = marker.Center;
 
             if (!center.IsFinite())
                 continue;
@@ -199,11 +213,7 @@ internal sealed class PhotoJointMarkers
 
     internal string? Pick(Vector2 point, CharacterSkeleton rig, View viewArea, string selected)
     {
-        CollectPhotoMarkers(rig, selected);
-        MarkerView view = PhotoMarkerView(rig, viewArea.Camera, viewArea.Size);
-
-        foreach (ref PhotoMarker marker in CollectionsMarshal.AsSpan(_jointMarkers))
-            marker.Center = view.Project(rig, marker.Index);
+        ProjectMarkers(rig, PhotoMarkerView(rig, viewArea.Camera, viewArea.Size), selected);
 
         int nearest = NearestMarker(point);
 
@@ -259,9 +269,9 @@ internal sealed class PhotoJointMarkers
 
     private readonly record struct MarkerView(Transform3D RigToCamera, Projection CameraToClip, Vector2 HalfSize, float Near)
     {
-        internal Vector2 Project(CharacterSkeleton rig, int index)
+        internal Vector2 Project(Vector3 origin)
         {
-            Vector3 point = RigToCamera * rig.GetBoneGlobalPose(index).Origin;
+            Vector3 point = RigToCamera * origin;
 
             if (-point.Z < Near)
                 return Vector2.Inf;

@@ -1,4 +1,3 @@
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
@@ -10,6 +9,23 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private const uint OpticsLayer = 1u << 17;
+    private const float GlowThreshold = 1.12f;
+    private const float OvercastLight = 0.14f;
+    private const float MoonFlareScale = 0.48f;
+    private const float WarmLightElevation = 30;
+    private static readonly Color Moonlight = new(0xbed3ffffu);
+    private static readonly Color Daylight = new(0xfff0dbffu);
+    private static readonly Color Sunset = new(0xffca9affu);
+    private static readonly StringName PoserStarPhase = "poser_star_phase";
+    private static readonly StringName DiscDirection = "disc_direction";
+    private static readonly StringName DiscRight = "disc_right";
+    private static readonly StringName DiscRadius = "disc_radius";
+    private static readonly StringName CloudCover = "cover";
+    private static readonly StringName StarTwinkle = "twinkle";
+    private static readonly StringName FlareDirection = "source_direction";
+    private static readonly StringName FlareRadius = "source_radius";
+    private static readonly StringName FlareTint = "flare_tint";
+    private static readonly StringName FlareStrength = "strength";
     private DirectionalLight3D? _celestialLight;
     private Image? _cloudDensity;
     private MeshInstance3D? _lensFlare;
@@ -114,11 +130,19 @@ public partial class PoserScreen
             });
     }
 
-    private unsafe void ApplySkyLighting(PoserEnvironment settings, Environment environment, bool skyChanged)
+    private void ApplySkyLighting(PoserEnvironment settings, Environment environment, bool skyChanged)
     {
-        NativeSequence.Runtime->Background(environment.GetInstanceId(), new NativeSequence.SkySettings(settings.Brightness, settings.RotationDegrees, settings.Bloom));
+        Sky? background = environment.Sky;
+        float rotation = Mathf.DegToRad(settings.RotationDegrees);
+        environment.BackgroundMode = background is null ? Environment.BGMode.Color : Environment.BGMode.Sky;
+        environment.BackgroundEnergyMultiplier = background is null ? 1 : settings.Brightness;
+        environment.SkyRotation = new Vector3(0, rotation, 0);
+        environment.GlowEnabled = settings.Bloom > 0;
+        environment.GlowIntensity = settings.Bloom;
+        environment.GlowBlendMode = Environment.GlowBlendModeEnum.Additive;
+        environment.GlowHdrThreshold = GlowThreshold;
 
-        if (!settings.IsPreset || environment.Sky?.SkyMaterial is not ShaderMaterial sky)
+        if (!settings.IsPreset || background?.SkyMaterial is not ShaderMaterial sky)
         {
             if (_celestialLight is not null)
             {
@@ -168,27 +192,80 @@ public partial class PoserScreen
             _stage.AddChild(_lensFlare);
         }
 
-        var lighting = new NativeSequence.Celestial
-        {
-            Sky = sky.GetInstanceId(),
-            Light = _celestialLight.GetInstanceId(),
-            Density = _cloudDensity?.GetInstanceId() ?? 0,
-            Flare = _lensFlare?.GetInstanceId() ?? 0,
-            Azimuth = body.Azimuth,
-            Elevation = body.Elevation,
-            Diameter = body.Diameter,
-            Cover = body.Cover,
-            Strength = body.Strength,
-            Rotation = settings.RotationDegrees,
-            Brightness = settings.Brightness,
-            Twinkle = settings.StarTwinkle,
-            LensFlare = settings.LensFlare,
-            Night = settings.Sky == PoserSkyKind.Night,
-            Shadows = GameSettings.ShadowsEnabled,
-            UpdateDisc = skyChanged || body != _environment.Celestial,
-            UpdateTwinkle = skyChanged || settings.StarTwinkle != _environment.StarTwinkle
-        };
+        float azimuth = Mathf.DegToRad(body.Azimuth);
+        float elevation = Mathf.DegToRad(body.Elevation);
+        var horizontal = new Vector3(Mathf.Sin(azimuth), 0, -Mathf.Cos(azimuth));
+        var right = new Vector3(-horizontal.Z, 0, horizontal.X);
+        Vector3 direction = horizontal * Mathf.Cos(elevation) + Vector3.Up * Mathf.Sin(elevation);
+        float radius = 2 * Mathf.Sin(Mathf.DegToRad(body.Diameter) / 4);
 
-        NativeSequence.Runtime->CelestialLight(&lighting);
+        // Updating a sky material invalidates its radiance map, even for a camera-only edit.
+        if (skyChanged || body != _environment.Celestial)
+        {
+            sky.SetShaderParameter(DiscDirection, direction);
+            sky.SetShaderParameter(DiscRight, right);
+            sky.SetShaderParameter(DiscRadius, radius);
+            sky.SetShaderParameter(CloudCover, body.Cover);
+        }
+
+        if (skyChanged || settings.StarTwinkle != _environment.StarTwinkle)
+            sky.SetShaderParameter(StarTwinkle, settings.StarTwinkle);
+
+        float clear = 1 - CloudOpacity(direction, body.Cover);
+        Basis orientation = new Basis(-right, right.Cross(direction), direction).Rotated(Vector3.Up, rotation);
+        bool night = settings.Sky == PoserSkyKind.Night;
+        Color tint = night ? Moonlight : Daylight.Lerp(Sunset, 1 - Mathf.SmoothStep(0, WarmLightElevation, body.Elevation));
+        _celestialLight.Basis = orientation;
+        _celestialLight.LightColor = tint;
+        _celestialLight.LightEnergy = body.Strength * Mathf.Lerp(OvercastLight, 1, clear);
+        _celestialLight.Visible = body.Strength > 0;
+        _celestialLight.ShadowEnabled = GameSettings.ShadowsEnabled;
+
+        if (_lensFlare is null)
+            return;
+
+        float strength = clear * settings.LensFlare * Math.Min(settings.Brightness, 1) * (night ? MoonFlareScale : 1);
+        _lensFlare.Visible = strength > 0;
+
+        if (strength <= 0)
+            return;
+
+        var material = (ShaderMaterial)_lensFlare.MaterialOverride;
+        material.SetShaderParameter(FlareDirection, orientation.Z);
+        material.SetShaderParameter(FlareRadius, radius);
+        material.SetShaderParameter(FlareTint, tint);
+        material.SetShaderParameter(FlareStrength, strength);
+    }
+
+    private float CloudOpacity(Vector3 direction, float cover)
+    {
+        if (cover == 0 || _cloudDensity is null || _cloudDensity.IsEmpty())
+            return 0;
+
+        // Match the repeating bilinear density lookup in poser_sky.gdshader at the centre of the disc.
+        const float textureScale = 0.115f;
+        const float horizonOffset = 0.13f;
+        const float clearThreshold = 1.02f;
+        const float coverScale = 1.28f;
+        const float lowerFade = 0.055f;
+        const float upperFade = 0.19f;
+        const float horizonFade = 0.055f;
+        int width = _cloudDensity.GetWidth();
+        int height = _cloudDensity.GetHeight();
+        float scale = textureScale / (horizonOffset + direction.Y);
+        float x = direction.X * scale * width - 0.5f;
+        float y = direction.Z * scale * height - 0.5f;
+        int column = Mathf.FloorToInt(x);
+        int row = Mathf.FloorToInt(y);
+        int left = Mathf.PosMod(column, width);
+        int top = Mathf.PosMod(row, height);
+        int right = (left + 1) % width;
+        int bottom = (top + 1) % height;
+        float topDensity = Mathf.Lerp(_cloudDensity.GetPixel(left, top).R, _cloudDensity.GetPixel(right, top).R, x - column);
+        float bottomDensity = Mathf.Lerp(_cloudDensity.GetPixel(left, bottom).R, _cloudDensity.GetPixel(right, bottom).R, x - column);
+        float density = Mathf.Lerp(topDensity, bottomDensity, y - row);
+        float threshold = clearThreshold - cover * coverScale;
+
+        return Mathf.SmoothStep(threshold - lowerFade, threshold + upperFade, density) * Mathf.Lerp(Mathf.SmoothStep(0, horizonFade, direction.Y), 1, cover);
     }
 }

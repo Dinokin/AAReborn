@@ -97,7 +97,7 @@ namespace aa
         void grow(unsigned limit)
         {
             unsigned count = std::min(limit, concurrency_ - 1);
-            pool_.reserve(count);
+            pool_.reserve(std::min(maximum_workers, concurrency_ - 1));
             while (pool_.size() < count)
                 pool_.emplace_back(&job_queue::worker, this, pool_.size() >= primary_workers);
         }
@@ -130,9 +130,7 @@ namespace aa
                     return;
                 }
 
-                if (pool_.empty())
-                    grow(primary_workers);
-
+                unsigned workers;
                 bool expand;
                 {
                     std::lock_guard lock(mutex_);
@@ -144,14 +142,15 @@ namespace aa
                     expand = !expanded_ && garments_ >= large_backlog && concurrency_ > primary_workers + 1;
                     if (expand)
                         expanded_ = true;
+
+                    workers = expanded_ ? maximum_workers : std::min(outstanding_, primary_workers);
                 }
+                if (pool_.size() < workers)
+                    grow(workers);
+
                 work_.notify_one();
                 if (expand)
-                {
-                    if (pool_.size() == primary_workers)
-                        grow(maximum_workers);
                     overflow_.notify_all();
-                }
             }
 
             void finish(worker_job& job)
@@ -171,8 +170,9 @@ namespace aa
                     return;
                 }
 
-                if (pool_.empty())
-                    grow(primary_workers);
+                unsigned workers = std::min(static_cast<unsigned>(actors.size() - 1), primary_workers);
+                if (pool_.size() < workers)
+                    grow(workers);
 
                 // Insert the whole pose batch ahead of deferred garments and keep the last pose for the caller.
                 std::unique_lock lock(mutex_);
@@ -185,7 +185,12 @@ namespace aa
                 }
 
                 lock.unlock();
-                work_.notify_all();
+                if (workers >= std::min(primary_workers, static_cast<unsigned>(pool_.size())))
+                    work_.notify_all();
+                else
+                    for (unsigned i = 0; i < workers; ++i)
+                        work_.notify_one();
+
                 run(actors.back());
                 lock.lock();
 
@@ -217,6 +222,7 @@ namespace aa
     };
 
     extern job_queue* jobs;
+    void register_body_playback();
     const void* simulation_api();
     void flush_garments();
     void shutdown_simulation();

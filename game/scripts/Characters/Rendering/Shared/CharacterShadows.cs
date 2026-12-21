@@ -42,6 +42,8 @@ internal sealed partial class CharacterShadows : Node
     private readonly System.Collections.Generic.Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
     private readonly List<ShaderMaterial> _receivers = [];
     private Camera3D? _lightCamera;
+    private CharacterLighting? _lighting;
+    private Node3D? _model;
     private Vector3 _shadowDirection = LightDirection;
     private NativeFace.ShadowPair[] _shadowPairs = [];
 
@@ -57,6 +59,8 @@ internal sealed partial class CharacterShadows : Node
 
         _casters.Clear();
         _shadowPairs = [];
+        _lighting = null;
+        _model = null;
     }
 
     internal void RefreshSettings()
@@ -71,7 +75,7 @@ internal sealed partial class CharacterShadows : Node
             return;
 
         if (enabled)
-            SynchronizeCasters(GetParent<Node3D>());
+            SynchronizeCasters();
 
         ConfigureShadowMap(_lightCamera.GetParent<SubViewport>(), shadowMapPixels);
         SetProcess(enabled && _casters.Count > 0);
@@ -139,13 +143,8 @@ internal sealed partial class CharacterShadows : Node
 
     private void Initialize()
     {
-        if (_lightCamera is not null || !IsInstanceValid(this) || !IsInsideTree() || GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
-            return;
-
-        Vector3 direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
-        int shadowMapPixels = GameSettings.EnabledShadowMapSize;
-        Attach(model, camera, direction, shadowMapPixels);
-        SetProcess(shadowMapPixels > 0 && _casters.Count > 0);
+        if (_lightCamera is null && IsInstanceValid(this))
+            RefreshClothing();
     }
 
     internal void RefreshClothing()
@@ -153,16 +152,15 @@ internal sealed partial class CharacterShadows : Node
         if (!IsInsideTree() || GetParent() is not Node3D model || GetViewport().GetCamera3D() is not { } camera)
             return;
 
-        Vector3 direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
         int shadowMapPixels = GameSettings.EnabledShadowMapSize;
-        Attach(model, camera, direction, shadowMapPixels);
+        Attach(model, camera, null, shadowMapPixels);
         SetProcess(shadowMapPixels > 0 && _casters.Count > 0);
     }
 
     public override void _Process(double delta)
     {
-        if (GetParent() is Node3D model && model.IsVisibleInTree())
-            SynchronizeCasters(model);
+        if (_model?.IsVisibleInTree() == true)
+            SynchronizeCasters();
     }
 
     internal static void RebindGarment(MeshInstance3D source, Mesh geometry, Skin skin)
@@ -183,9 +181,9 @@ internal sealed partial class CharacterShadows : Node
         }
     }
 
-    private void SynchronizeCasters(Node3D model)
+    private void SynchronizeCasters()
     {
-        Vector3 direction = CharacterLighting.ForModel(model)?.ShadowDirection ?? LightDirection;
+        Vector3 direction = _lighting?.ShadowDirection ?? LightDirection;
 
         if (!direction.IsEqualApprox(_shadowDirection))
             UpdateProjection(direction);
@@ -193,8 +191,11 @@ internal sealed partial class CharacterShadows : Node
         NativeFace.SyncCasters(_shadowPairs);
     }
 
-    internal void Attach(Node3D model, Camera3D viewCamera, Vector3 lightDirection, int shadowMapPixels)
+    internal void Attach(Node3D model, Camera3D viewCamera, Vector3? direction, int shadowMapPixels)
     {
+        _model = model;
+        _lighting = CharacterLighting.ForModel(model);
+        Vector3 lightDirection = direction ?? _lighting?.ShadowDirection ?? LightDirection;
         _receivers.Clear();
         _appearanceCopies.Clear();
         bool shadowsEnabled = shadowMapPixels > 0;
@@ -359,8 +360,8 @@ internal sealed partial class CharacterShadows : Node
 
     internal void RefreshMeshes()
     {
-        if (_lightCamera is not null && GetParent() is Node3D model)
-            RefreshMeshes(model, CharacterModel.Meshes(model).ToArray());
+        if (_lightCamera is not null && _model is not null)
+            RefreshMeshes(_model, CharacterModel.Meshes(_model).ToArray());
     }
 
     private void RefreshMeshes(Node3D model, MeshInstance3D[] meshes)

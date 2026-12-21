@@ -215,6 +215,8 @@ internal static class CharacterPose
         internal uint FadeMilliseconds { get; init; }
 
         internal byte Easing { get; init; }
+
+        internal bool StandingSway { get; init; }
     }
 
     internal readonly record struct QuaternionKey(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);

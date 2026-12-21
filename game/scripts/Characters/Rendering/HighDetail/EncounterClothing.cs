@@ -140,8 +140,7 @@ internal sealed partial class EncounterClothing : Node
         // The staged skins use the staged skeleton's exact bone order.
         Rig.CopyLayout(next.Rig, 0);
         next.Rig = Rig;
-        physics.Secondary.Refit();
-        physics.Hair.Refit();
+        physics.Refit();
         Garment skirt = next._skirts[next._active.Skirt];
         physics.Cloth?.SetSkirt(skirt.Meshes, skirt.Raised);
 

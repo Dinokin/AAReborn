@@ -1,11 +1,10 @@
-using System.Runtime.InteropServices;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
 using Godot;
+using Environment = Godot.Environment;
 
 namespace AAReborn.Ui.Poser;
 
@@ -15,7 +14,7 @@ public partial class PoserScreen
     private const double AnimatedPreviewInterval = 1.0 / 12;
     private const float DefaultAmbientEnergy = 0.8f;
     private const float MaximumIntensitySlider = 1000;
-    private readonly List<NativeSequence.AmbientLight> _ambientLights = [];
+    private static readonly StringName PoserAmbientLight = "poser_ambient_light";
 
     private readonly Camera3D _shotCamera = new()
     {
@@ -107,6 +106,13 @@ public partial class PoserScreen
 
     private void RefreshGraphics(string group, string key)
     {
+        if (group == "sound" && key is "bgm_enabled" or "bgm_volume")
+        {
+            ApplySequenceVolume();
+
+            return;
+        }
+
         if (GameSettings.IsShadowSetting(group, key))
         {
             bool shadows = GameSettings.ShadowsEnabled;
@@ -117,7 +123,7 @@ public partial class PoserScreen
             foreach (SceneEntry entry in _byId.Values)
             {
                 if (entry.Visual is Light3D light)
-                    light.ShadowEnabled = shadows && entry.Item.CastShadows;
+                    light.ShadowEnabled = shadows && (entry.PreviewSettings ?? entry.Item).CastShadows;
             }
         }
         else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
@@ -275,10 +281,52 @@ public partial class PoserScreen
         }
     }
 
-    private static unsafe void ApplyCameraLens(Camera3D camera, PoserItem item, Node3D? pivot = null)
+    private static void ApplyCameraLens(Camera3D camera, PoserItem item, Node3D? pivot = null)
     {
-        var lens = new NativeSequence.Lens(item.Fov, item.FocusDistance, item.BlurStrength);
-        NativeSequence.Runtime->ApplyLens(camera.GetInstanceId(), pivot?.GetInstanceId() ?? 0, lens);
+        if (pivot is not null)
+            camera.GlobalTransform = pivot.GlobalTransform.Orthonormalized();
+
+        camera.Projection = Camera3D.ProjectionType.Perspective;
+        camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
+        camera.Fov = item.Fov;
+
+        if (item.BlurStrength == 0)
+        {
+            camera.Attributes = null;
+
+            return;
+        }
+
+        const float sharpHalfWidthRatio = 0.05f;
+        const float blurTransitionRatio = 0.25f;
+
+        CameraAttributesPractical lens = camera.Attributes as CameraAttributesPractical ??
+            new CameraAttributesPractical
+            {
+                DofBlurNearEnabled = true,
+                DofBlurFarEnabled = true
+            };
+
+        float transition = item.FocusDistance * blurTransitionRatio;
+        lens.DofBlurNearDistance = item.FocusDistance * (1 - sharpHalfWidthRatio);
+        lens.DofBlurFarDistance = item.FocusDistance * (1 + sharpHalfWidthRatio);
+        lens.DofBlurNearTransition = transition;
+        lens.DofBlurFarTransition = transition;
+        lens.DofBlurAmount = item.BlurStrength;
+        camera.Attributes = lens;
+    }
+
+    private static void RestoreCamera(Camera3D camera, Camera3D? editor, bool clearLens = true)
+    {
+        if (clearLens)
+            camera.Attributes = null;
+
+        if (editor is null)
+            return;
+
+        camera.GlobalTransform = editor.GlobalTransform;
+        camera.Projection = editor.Projection;
+        camera.Fov = editor.Fov;
     }
 
     private void UpdatePreview()
@@ -480,10 +528,12 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCone(SpotLight3D spot, float fov)
+    private static void ApplyCone(SpotLight3D spot, float fov, bool updateGuide = true)
     {
         spot.SpotAngle = fov / 2;
-        spot.GetChild<MeshInstance3D>(0).Mesh = BeamGuide(PoserLightKind.Spot, fov);
+
+        if (updateGuide)
+            spot.GetChild<MeshInstance3D>(0).Mesh = BeamGuide(PoserLightKind.Spot, fov);
     }
 
     private static void ApplyLight(Light3D light, PoserItem item)
@@ -501,18 +551,33 @@ public partial class PoserScreen
     private void UpdateAmbientLight()
     {
         _ambientDirty = false;
-        _ambientLights.Clear();
+        double red = 0, green = 0, blue = 0;
+        var authored = false;
 
         foreach (SceneEntry entry in _byId.Values)
         {
             if (entry.Item.Kind != PoserItemKind.Light || entry.Item.LightKind != PoserLightKind.Environment)
                 continue;
 
+            authored = true;
+
+            if (!entry.Pivot.IsVisibleInTree())
+                continue;
+
             PoserItem settings = entry.PreviewSettings ?? entry.Item;
-            _ambientLights.Add(new NativeSequence.AmbientLight(entry.Pivot.GetInstanceId(), settings.LightColor, settings.Intensity));
+            Color color = settings.LightColor.SrgbToLinear();
+            red += (double)color.R * settings.Intensity;
+            green += (double)color.G * settings.Intensity;
+            blue += (double)color.B * settings.Intensity;
         }
 
-        NativeSequence.ApplyAmbient(_stage.World3D.Environment.GetInstanceId(), CollectionsMarshal.AsSpan(_ambientLights), DefaultAmbientEnergy);
+        double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
+        Color tint = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)) : Colors.White;
+        Environment environment = _stage.World3D.Environment;
+        environment.AmbientLightColor = tint.LinearToSrgb();
+        environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
+        Vector3 characterAmbient = authored ? new Vector3(tint.R, tint.G, tint.B) * (float)Math.Min(energy / DefaultAmbientEnergy, float.MaxValue) : Vector3.One;
+        RenderingServer.GlobalShaderParameterSet(PoserAmbientLight, characterAmbient);
         _previewPending = true;
     }
 

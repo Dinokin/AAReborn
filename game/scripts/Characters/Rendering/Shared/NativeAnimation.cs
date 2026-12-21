@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Buffers;
+using System.Runtime.InteropServices;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original;
 using Godot;
@@ -7,7 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 34;
+    private const int ApiVersion = 39;
 
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
@@ -63,44 +64,53 @@ internal static unsafe class NativeAnimation
     internal static Dictionary<string, Transform3D> InitialPose(byte[] animation, CharacterPose.Track[] tracks, float frame)
     {
         var poses = new Dictionary<string, Transform3D>(tracks.Length, StringComparer.Ordinal);
-        const int batchSize = 64;
-        InitialTrack* samples = stackalloc InitialTrack[batchSize];
 
-        fixed (byte* bytes = animation)
+        if (tracks.Length == 0)
+            return poses;
+
+        const int stackLimit = 64;
+        InitialTrack[]? rented = null;
+        Span<InitialTrack> samples = tracks.Length <= stackLimit ? stackalloc InitialTrack[tracks.Length] : rented = ArrayPool<InitialTrack>.Shared.Rent(tracks.Length);
+
+        try
         {
-            for (var start = 0; start < tracks.Length; start += batchSize)
+            for (var i = 0; i < tracks.Length; i++)
             {
-                int count = Math.Min(batchSize, tracks.Length - start);
+                samples[i].Offset = tracks[i].KeysByteOffset;
+                samples[i].Count = tracks[i].KeyCount;
+            }
 
-                for (var i = 0; i < count; i++)
+            fixed (byte* bytes = animation)
+            {
+                fixed (InitialTrack* first = samples)
                 {
-                    samples[i].Offset = tracks[start + i].KeysByteOffset;
-                    samples[i].Count = tracks[start + i].KeyCount;
-                }
-
-                Runtime->Initial(bytes, samples, count, frame);
-
-                for (var i = 0; i < count; i++)
-                {
-                    string name = tracks[start + i].Name;
-
-                    switch (samples[i].Result)
-                    {
-                        case PoseResult.Sample:
-                            poses[name] = samples[i].Pose;
-
-                            break;
-                        case PoseResult.Fallback:
-                            poses.TryAdd(name, samples[i].Pose);
-
-                            break;
-                        case PoseResult.Missing:
-                            break;
-                        default:
-                            throw new InvalidOperationException();
-                    }
+                    Runtime->Initial(bytes, first, tracks.Length, frame);
                 }
             }
+
+            for (var i = 0; i < tracks.Length; i++)
+            {
+                switch (samples[i].Result)
+                {
+                    case PoseResult.Sample:
+                        poses[tracks[i].Name] = samples[i].Pose;
+
+                        break;
+                    case PoseResult.Fallback:
+                        poses.TryAdd(tracks[i].Name, samples[i].Pose);
+
+                        break;
+                    case PoseResult.Missing:
+                        break;
+                    default:
+                        throw new InvalidOperationException();
+                }
+            }
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<InitialTrack>.Shared.Return(rented);
         }
 
         return poses;
@@ -130,18 +140,20 @@ internal static unsafe class NativeAnimation
         return rotations;
     }
 
-    internal static Transform3D FitChest(Transform3D first, in Transform3D last, int size)
+    internal static void FitChest(Span<ChestRange> ranges, int size)
     {
-        Runtime->FitChest(ref first, last, size);
-
-        return first;
+        fixed (ChestRange* entries = ranges)
+        {
+            Runtime->FitChest(entries, ranges.Length, size);
+        }
     }
 
-    internal static void BindSkin(Skin? skin, Span<SkinBind> bindings)
+    internal static void BindSkin(Skin? skin, Span<SkinBind> bindings, int? frameBone)
     {
         fixed (SkinBind* entries = bindings)
         {
-            Runtime->BindSkin(skin?.GetInstanceId() ?? 0, entries, bindings.Length);
+            int joint = frameBone.GetValueOrDefault();
+            Runtime->BindSkin(skin?.GetInstanceId() ?? 0, entries, bindings.Length, frameBone.HasValue ? &joint : null);
         }
     }
 
@@ -184,76 +196,43 @@ internal static unsafe class NativeAnimation
         return frame;
     }
 
-    internal static void PlaceAttachment(Node3D node, in Transform3D delta, Transform3D? offset = null)
+    internal static void ComposeHierarchy(Span<ModelFrame> frames)
     {
-        Transform3D rest = offset.GetValueOrDefault();
-        Runtime->PlaceAttachment(node.GetInstanceId(), delta, offset.HasValue ? &rest : null);
+        fixed (ModelFrame* start = frames)
+        {
+            Runtime->ComposeHierarchy(start, frames.Length);
+        }
     }
 
-    internal static void Map(in PoseFrames pose, bool first, Waist waist, ref Transform3D authored)
+    internal static void SliderModifiers(ReadOnlySpan<SliderChange> changes, Span<SliderTarget> targets, bool frame)
+    {
+        fixed (SliderChange* input = changes)
+        {
+            fixed (SliderTarget* output = targets)
+            {
+                if (Runtime->SliderModifiers(input, changes.Length, output, new SliderLayout(targets.Length, frame ? 1 : 0)) == 0)
+                    throw new InvalidOperationException("Invalid slider adjustment.");
+            }
+        }
+    }
+
+    internal static bool UpdateView(in PoseFrames pose, Waist waist, in View view, in ViewState state)
     {
         fixed (Frame* frames = pose.Frames)
         {
             fixed (LocalSlot* locals = pose.Locals)
             {
-                var mapping = new Mapping((nint)frames, (nint)locals, pose.Frames.Length, first ? 1 : 0, waist);
-                Runtime->Map(mapping, ref authored);
+                var mapping = new Mapping((nint)frames, (nint)locals, pose.Frames.Length, 0, waist);
+
+                return Runtime->UpdateView(mapping, view, state.Presentation, state.Neck) != 0;
             }
         }
     }
 
-    internal static void Scatter(ReadOnlySpan<Transform3D> sampled, int[] slots, in PoseFrames pose, in Ribbons ribbons)
-    {
-        CharacterModel.RibbonFit rotations = ribbons.Rotations.GetValueOrDefault();
-
-        fixed (Transform3D* samples = sampled)
-        {
-            fixed (int* destinations = slots)
-            {
-                fixed (LocalSlot* locals = pose.Locals)
-                {
-                    fixed (Frame* frames = pose.Frames)
-                    {
-                        var request = new ScatterRequest((nint)samples, (nint)destinations, (nint)locals, (nint)frames, ribbons.Rotations.HasValue ? (nint)(&rotations) : 0, sampled.Length, ribbons.Regular, ribbons.Alternate);
-                        Runtime->Scatter(request);
-                    }
-                }
-            }
-        }
-    }
-
-    internal static Transform3D Resolve(Frame[] frames, LocalSlot[] locals, int index, Vector3 scale)
-    {
-        Transform3D pose;
-
-        fixed (Frame* input = frames)
-        {
-            fixed (LocalSlot* slots = locals)
-            {
-                var mapping = new Mapping((nint)input, (nint)slots, frames.Length, 0, new Waist(-1, scale));
-                Runtime->Resolve(mapping, index, &pose);
-            }
-        }
-
-        return pose;
-    }
-
-    internal static Transform3D HeadDelta(in Transform3D neck, in Transform3D inverse, in Transform3D adjustment)
+    internal static Transform3D Compose(in Transform3D parent, in Transform3D local, bool relative = false)
     {
         Transform3D delta;
-
-        fixed (Transform3D* offset = &adjustment)
-        {
-            Runtime->HeadDelta(neck, inverse, offset, &delta);
-        }
-
-        return delta;
-    }
-
-    internal static Transform3D Compose(in Transform3D parent, in Transform3D local)
-    {
-        Transform3D delta;
-        Runtime->HeadDelta(parent, local, null, &delta);
+        Runtime->Compose(parent, local, relative ? 1 : 0, &delta);
 
         return delta;
     }
@@ -271,9 +250,15 @@ internal static unsafe class NativeAnimation
 
     internal static long Joint(in CharacterSkeleton.Request request) => Runtime->Joint(request);
 
-    internal static void Attach(CharacterSkeleton rig, in Transform3D delta, bool reset)
+    internal static void PlaceHead(ReadOnlySpan<HeadPiece> pieces, in Transform3D pose, bool reset, HeadOrigin? origin = null)
     {
-        Runtime->Attach(rig.Handle, delta, reset ? 1 : 0);
+        HeadOrigin source = origin.GetValueOrDefault();
+
+        fixed (HeadPiece* first = pieces)
+        {
+            var placement = new HeadPlacement((nint)first, pieces.Length, reset ? 1 : 0);
+            Runtime->PlaceHead(placement, pose, origin.HasValue ? &source : null);
+        }
     }
 
     internal static void MoveHead(in HeadBinding binding, HeadPiece[] pieces, bool reset)
@@ -311,22 +296,37 @@ internal static unsafe class NativeAnimation
         }
     }
 
-    internal static void Submit(CharacterSkeleton rig, Span<Bone> bones, Frame[] frames)
+    internal static bool Submit(ref Submission submission, in PoseFrames pose, Waist waist, ref Transform3D authored)
     {
-        fixed (Frame* input = frames)
+        fixed (Frame* frames = pose.Frames)
         {
-            fixed (Bone* output = bones)
+            fixed (LocalSlot* locals = pose.Locals)
             {
-                Runtime->Submit(new Submission
+                fixed (Submission* input = &submission)
                 {
-                    Skeleton = rig.Handle,
-                    Frames = input,
-                    Bones = output,
-                    Count = bones.Length
-                });
+                    var mapping = new Mapping((nint)frames, (nint)locals, pose.Frames.Length, submission.First, waist);
+
+                    return Runtime->Submit(input, mapping, ref authored) != 0;
+                }
             }
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct ChestRange(Transform3D First, Transform3D Last, int Present);
+
+    internal readonly record struct ModelFrame(Transform3D Pose, int Parent);
+    internal readonly record struct SliderChange(AauSrt Adjustment, int Target, AauSliderOperation Operation);
+    internal readonly record struct SliderTarget(AauSrt Combined, Transform3D Pose = default);
+    private readonly record struct SliderLayout(int Count, int Frame);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct HeadOrigin(Transform3D Reference, ulong Rig = 0, int Bone = -1, int Inverted = 0);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct HeadPlacement(nint Pieces, int Count, int Reset);
+
+    internal readonly record struct BoundHead(HeadBinding Binding, HeadPiece[] Pieces);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly struct OpusSource(byte* bytes, int length, bool soundtrack)
@@ -376,7 +376,7 @@ internal static unsafe class NativeAnimation
     private readonly record struct Mapping(nint Frames, nint Locals, int Count, int First, Waist Waist);
 
     internal readonly record struct Ribbons(int Regular, int Alternate, CharacterModel.RibbonFit? Rotations);
-    private readonly record struct ScatterRequest(nint Samples, nint Slots, nint Output, nint Frames, nint Rotations, int Count, int Ribbon, int Alternate);
+    private readonly record struct ScatterRequest(nint Slots, nint Output, nint Frames, nint Rotations, int Count, int Ribbon, int Alternate);
 
     internal readonly record struct PoseFrames(Frame[] Frames, LocalSlot[] Locals);
 
@@ -409,10 +409,10 @@ internal static unsafe class NativeAnimation
     private struct Api
     {
         internal delegate* unmanaged[Cdecl]<in Sampling, int> Bind;
-        internal delegate* unmanaged[Cdecl]<in Sampling, void> Sample;
-        internal delegate* unmanaged[Cdecl]<in Mapping, ref Transform3D, void> Map;
-        internal delegate* unmanaged[Cdecl]<in Submission, void> Submit;
-        internal delegate* unmanaged[Cdecl]<ulong, in Transform3D, int, void> Attach;
+        internal delegate* unmanaged[Cdecl]<in Sampling, ScatterRequest*, void> Sample;
+        internal delegate* unmanaged[Cdecl]<in Mapping, in View, NativePlayback.BreathClock*, Neck*, int> UpdateView;
+        internal delegate* unmanaged[Cdecl]<Submission*, in Mapping, ref Transform3D, int> Submit;
+        internal delegate* unmanaged[Cdecl]<in HeadPlacement, in Transform3D, HeadOrigin*, void> PlaceHead;
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
         internal nint Simulation;
         internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, long> DecodeZstd;
@@ -422,26 +422,26 @@ internal static unsafe class NativeAnimation
         internal nint Encounter;
         internal nint PlaybackApi;
         internal nint Sequence;
-        internal delegate* unmanaged[Cdecl]<in ScatterRequest, void> Scatter;
+        internal delegate* unmanaged[Cdecl]<in ScatterRequest, Transform3D*, void> Scatter;
         internal delegate* unmanaged[Cdecl]<ulong, IndexedBone*, Transform3D*, int, void> SubmitIndexed;
         internal delegate* unmanaged[Cdecl]<in HeadBinding, HeadPiece*, int, int, void> MoveHead;
         internal delegate* unmanaged[Cdecl]<in PhotoUpdate, int> Photo;
-        internal delegate* unmanaged[Cdecl]<in Mapping, int, Transform3D*, void> Resolve;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Transform3D, in Transform3D, Transform3D*, Transform3D*, void> HeadDelta;
+        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Transform3D, in Transform3D, int, Transform3D*, void> Compose;
         internal delegate* unmanaged[Cdecl]<Transform3D*, Transform3D*, in Vector3, void> RotatePhoto;
         internal delegate* unmanaged[Cdecl]<byte*, InitialTrack*, int, float, void> Initial;
         internal delegate* unmanaged[Cdecl]<ref Transform3D, int, int, Transform3D*, void> FitHead;
         internal delegate* unmanaged[Cdecl]<int, int, Vector3*, void> FitWaist;
         internal delegate* unmanaged[Cdecl]<int, int, int, CharacterModel.RibbonFit*, void> FitRibbons;
-        internal delegate* unmanaged[Cdecl]<ref Transform3D, in Transform3D, int, void> FitChest;
-        internal delegate* unmanaged[Cdecl]<ulong, SkinBind*, int, void> BindSkin;
+        internal delegate* unmanaged[Cdecl]<ChestRange*, int, int, void> FitChest;
+        internal delegate* unmanaged[Cdecl]<ulong, SkinBind*, int, int*, void> BindSkin;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref Transform3D, void> Inverse;
-        internal delegate* unmanaged[Cdecl]<ulong, in Transform3D, Transform3D*, void> PlaceAttachment;
+        internal delegate* unmanaged[Cdecl]<ModelFrame*, int, void> ComposeHierarchy;
         internal delegate* unmanaged[Cdecl]<ulong, RestBind*, int, void> BindRest;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<AauSrt*, in AauSrt, AauSliderOperation, int> AdjustSlider;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in AauSrt, int, Transform3D*, void> ComposeSlider;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in SliderPreview, SliderResult*, void> PreviewSlider;
         internal delegate* unmanaged[Cdecl]<in OpusSource, short*, int, OpusLength> ReadOpus;
+        internal delegate* unmanaged[Cdecl]<SliderChange*, int, SliderTarget*, SliderLayout, int> SliderModifiers;
     }
 
     internal readonly record struct Segment(int Frame, int Lower, int Upper);
@@ -499,12 +499,35 @@ internal static unsafe class NativeAnimation
         internal Playback Playback;
     }
 
-    private struct Submission
+    internal readonly record struct View(ulong Model, ulong Body, double Delta, int Spine, int Slot, int Reference, int WriteSpine);
+
+    internal readonly struct ViewState(NativePlayback.BreathClock* presentation, Neck* neck)
+    {
+        internal readonly NativePlayback.BreathClock* Presentation = presentation;
+        internal readonly Neck* Neck = neck;
+    }
+
+    internal struct Neck
+    {
+        internal NativeFace.Clock* Clock;
+        internal NativeFace.Controller* Controller;
+        internal NativeFace.GazeInput* Input;
+        internal Transform3D* Base;
+        internal Transform3D* Offset;
+        internal int Index, Parent, ParentBone, Anchor, WriteNeck, Camera;
+    }
+
+    internal struct Submission
     {
         internal ulong Skeleton;
-        internal Frame* Frames;
         internal Bone* Bones;
-        internal int Count;
+        internal IndexedBone* Skirt;
+        internal Transform3D* Samples;
+        internal PhotoJoint* Photo;
+        internal HeadPiece* Pieces;
+        internal Transform3D NeckInverse, HeadAdjustment;
+        internal int Count, SkirtCount, PhotoCount, PieceCount;
+        internal int First, Neck, NeckBone, Reset;
     }
 
     internal sealed class Motion
@@ -544,44 +567,68 @@ internal static unsafe class NativeAnimation
             }
         }
 
-        internal ReadOnlySpan<Transform3D> Sample(Playback playback)
+        internal void Scatter(Playback playback, int[] slots, in PoseFrames pose, in Ribbons ribbons)
         {
-            if (_active != 0 && _lastSample != playback)
+            CharacterModel.RibbonFit rotations = ribbons.Rotations.GetValueOrDefault();
+
+            fixed (int* destinations = slots)
             {
-                if (_previousSample == playback)
+                fixed (LocalSlot* locals = pose.Locals)
                 {
-                    if (_previousPoses is not null)
-                        return _previousPoses;
-
-                    // Allocate a second sample only when two interleaved phases actually repeat.
-                    _previousPoses = (Transform3D[])_poses.Clone();
-                }
-
-                if (_previousPoses is not null)
-                    (_poses, _previousPoses) = (_previousPoses, _poses);
-
-                _previousSample = _lastSample;
-
-                fixed (byte* bytes = _bytes)
-                {
-                    fixed (Track* bindings = _tracks)
+                    fixed (Frame* frames = pose.Frames)
                     {
-                        fixed (Transform3D* poses = _poses)
-                        {
-                            Runtime->Sample(new Sampling
-                            {
-                                Bytes = bytes,
-                                Tracks = bindings,
-                                Poses = poses,
-                                Count = _active,
-                                Playback = playback
-                            });
-                        }
+                        var scatter = new ScatterRequest((nint)destinations, (nint)locals, (nint)frames, ribbons.Rotations.HasValue ? (nint)(&rotations) : 0, slots.Length, ribbons.Regular, ribbons.Alternate);
+                        Sample(playback, &scatter);
                     }
                 }
-
-                _lastSample = playback;
             }
+        }
+
+        internal ReadOnlySpan<Transform3D> Sample(Playback playback) => Sample(playback, null);
+
+        private ReadOnlySpan<Transform3D> Sample(Playback playback, ScatterRequest* scatter)
+        {
+            if (_active == 0 || _lastSample == playback || (_previousSample == playback && _previousPoses is not null))
+            {
+                Transform3D[] cached = _lastSample != playback && _previousSample == playback ? _previousPoses! : _poses;
+
+                if (scatter != null)
+                    fixed (Transform3D* poses = cached)
+                    {
+                        Runtime->Scatter(*scatter, poses);
+                    }
+
+                return cached;
+            }
+
+            // Allocate a second sample only when two interleaved phases actually repeat.
+            if (_previousSample == playback)
+                _previousPoses = (Transform3D[])_poses.Clone();
+
+            if (_previousPoses is not null)
+                (_poses, _previousPoses) = (_previousPoses, _poses);
+
+            _previousSample = _lastSample;
+
+            fixed (byte* bytes = _bytes)
+            {
+                fixed (Track* bindings = _tracks)
+                {
+                    fixed (Transform3D* poses = _poses)
+                    {
+                        Runtime->Sample(new Sampling
+                        {
+                            Bytes = bytes,
+                            Tracks = bindings,
+                            Poses = poses,
+                            Count = _active,
+                            Playback = playback
+                        }, scatter);
+                    }
+                }
+            }
+
+            _lastSample = playback;
 
             return _poses;
         }

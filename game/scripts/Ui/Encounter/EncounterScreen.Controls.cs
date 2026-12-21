@@ -1,5 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Ui.Campus;
@@ -671,11 +672,8 @@ public partial class EncounterScreen
             _speedHighlighted = highlighted;
         }
 
-        // Match the encounter clock's change_speed bounds in playback.cpp.
-        const float minimumSpeed = .5f;
-        const float maximumSpeed = 3.5f;
         const int chevronCount = 9;
-        int lit = 1 + Mathf.RoundToInt(Mathf.InverseLerp(minimumSpeed, maximumSpeed, _clock.Speed) * (chevronCount - 1));
+        int lit = 1 + Mathf.RoundToInt(Mathf.InverseLerp(NativePlayback.EncounterClock.MinimumSpeed, NativePlayback.EncounterClock.MaximumSpeed, _clock.Speed) * (chevronCount - 1));
 
         if (_litChevrons == lit)
             return;

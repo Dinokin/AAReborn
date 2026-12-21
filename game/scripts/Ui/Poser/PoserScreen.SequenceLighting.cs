@@ -1,4 +1,3 @@
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Settings;
@@ -34,6 +33,17 @@ public partial class PoserScreen
             KeySpan? resize = Sample(id, SequenceChannel.Scale) ?? group;
             ref NativeSequence.Placement placement = ref _placements[slot++];
             placement.Node = entry.Pivot.GetInstanceId();
+            player.Enabled = Sample(id, SequenceChannel.Enabled)?.First.Amount != 0;
+            bool visible = Sample(id, SequenceChannel.Visible) is { } visibility ? visibility.First.Amount != 0 : !entry.Item.Hidden;
+            bool shown = player.Enabled && visible;
+            placement.Visible = shown ? 1 : 0;
+
+            if (player.Visible != shown)
+            {
+                player.Visible = shown;
+                _ambientDirty = true;
+            }
+
             placement.Position = movement is { } move ? new NativeSequence.VectorRange(move.First.Item!.Position, move.Last.Item!.Position, move.Weight) : new NativeSequence.VectorRange(item.Position, item.Position, 0);
             placement.Rotation = turn is { } rotation ? new NativeSequence.VectorRange(rotation.First.Item!.Rotation, rotation.Last.Item!.Rotation, rotation.Weight) : new NativeSequence.VectorRange(item.Rotation, item.Rotation, 0);
             placement.Rotating = turn.HasValue ? 1 : 0;
@@ -47,20 +57,26 @@ public partial class PoserScreen
 
     private void SampleOptics(SequencePlayer player, SceneEntry entry)
     {
+        if (player.Optics is not { } optics)
+            return;
+
+        if (!optics.Update() && ReferenceEquals(player.OpticsSource, entry.Item) && entry.PreviewSettings is not null)
+            return;
+
+        player.OpticsSource = entry.Item;
         bool light = entry.Item.Kind == PoserItemKind.Light;
+        float previousFov = (entry.PreviewSettings ?? entry.Item).Fov;
         PoserItem current = entry.Item;
-        SceneCurves? optics = player.Optics;
-        optics?.Sample(Seconds);
-        KeySpan? fov = optics?.At(SequenceChannel.Fov);
+        KeySpan? fov = optics.At(SequenceChannel.Fov);
 
         ScalarRange angle = fov is { } lens ? new ScalarRange(lens.First.Item!.Fov, lens.Last.Item!.Fov, lens.Weight) : new ScalarRange(current.Fov);
 
         if (light)
         {
-            KeySpan? color = optics?.At(SequenceChannel.LightColor);
-            KeySpan? intensity = optics?.At(SequenceChannel.Intensity);
-            KeySpan? range = optics?.At(SequenceChannel.LightRange);
-            KeySpan? shadows = optics?.At(SequenceChannel.CastShadows);
+            KeySpan? color = optics.At(SequenceChannel.LightColor);
+            KeySpan? intensity = optics.At(SequenceChannel.Intensity);
+            KeySpan? range = optics.At(SequenceChannel.LightRange);
+            KeySpan? shadows = optics.At(SequenceChannel.CastShadows);
 
             if (color.HasValue || intensity.HasValue || range.HasValue || shadows.HasValue || fov.HasValue)
             {
@@ -69,6 +85,8 @@ public partial class PoserScreen
                 float weight = color?.Weight ?? 0;
                 Span<float> sampled = stackalloc float[7];
 
+                bool cast = shadows?.First.Item!.CastShadows ?? current.CastShadows;
+
                 NativeSequence.SampleScalars(
                     [new ScalarRange(first.R, last.R, weight), new ScalarRange(first.G, last.G, weight), new ScalarRange(first.B, last.B, weight), new ScalarRange(first.A, last.A, weight), intensity is { } energy ? new ScalarRange(energy.First.Item!.Intensity, energy.Last.Item!.Intensity, energy.Weight) : new ScalarRange(current.Intensity), range is { } radius ? new ScalarRange(radius.First.Item!.LightRange, radius.Last.Item!.LightRange, radius.Weight) : new ScalarRange(current.LightRange), angle],
                     sampled);
@@ -76,7 +94,7 @@ public partial class PoserScreen
                 current = current with
                 {
                     LightColor = new Color(sampled[0], sampled[1], sampled[2], sampled[3]),
-                    CastShadows = shadows?.First.Item!.CastShadows ?? current.CastShadows,
+                    CastShadows = cast,
                     Intensity = sampled[4],
                     LightRange = sampled[5],
                     Fov = sampled[6]
@@ -85,8 +103,8 @@ public partial class PoserScreen
         }
         else
         {
-            KeySpan? focus = optics?.At(SequenceChannel.FocusDistance);
-            KeySpan? blur = optics?.At(SequenceChannel.BlurStrength);
+            KeySpan? focus = optics.At(SequenceChannel.FocusDistance);
+            KeySpan? blur = optics.At(SequenceChannel.BlurStrength);
 
             if (focus.HasValue || blur.HasValue || fov.HasValue)
             {
@@ -105,45 +123,33 @@ public partial class PoserScreen
         entry.PreviewSettings = current;
 
         if (entry.Visual is Light3D node)
-            ApplySequenceLight(node, current);
+            ApplySequenceLight(node, current, previousFov != current.Fov);
 
         if (light && current.LightKind == PoserLightKind.Environment)
             _ambientDirty = true;
     }
 
-    private static unsafe void ApplySequenceLight(Light3D light, PoserItem item)
+    private static void ApplySequenceLight(Light3D light, PoserItem item, bool updateGuide = true)
     {
-        var settings = new NativeSequence.Light(item.LightColor, item.Intensity, item.LightRange, item.Fov)
-        {
-            Shadows = item.CastShadows ? 1 : 0
-        };
-
-        NativeSequence.Runtime->Illuminate(light.GetInstanceId(), settings, GameSettings.ShadowsEnabled ? 1 : 0);
+        ApplyLight(light, item);
+        light.ShadowEnabled = GameSettings.ShadowsEnabled && item.CastShadows;
 
         if (light is SpotLight3D spot)
-            spot.GetChild<MeshInstance3D>(0).Mesh = BeamGuide(PoserLightKind.Spot, item.Fov);
-    }
-
-    private static PhotoFaceSettings BlendFace(KeySpan span)
-    {
-        PhotoFaceSettings a = span.First.Item!.Pose.Face;
-        PhotoFaceSettings b = span.Last.Item!.Pose.Face;
-        NativeSequence.Features features = NativeSequence.BlendFace(NativeSequence.Features.From(a), NativeSequence.Features.From(b), span.Weight);
-
-        CharacterFaceExpression expression = a.Expression with
-        {
-            Blush = features.Blush,
-            BlushLines = features.Lines,
-            PhotoGazeDegrees = features.Gaze
-        };
-
-        return new PhotoFaceSettings(expression, features.LeftEye, features.RightEye, features.Mouth, features.Tongue);
+            ApplyCone(spot, item.Fov, updateGuide);
     }
 
     private PoserEnvironment? SampleSky()
     {
-        if (_skyCurves is not { } skyCurves || !skyCurves.Sample(Seconds))
+        if (_skyCurves is not { } skyCurves)
             return null;
+
+        bool changed = skyCurves.Update();
+
+        if (!skyCurves.Active)
+            return null;
+
+        if (!changed && _skyBaseline is not null && ReferenceEquals(_environment, skyCurves.Sky))
+            return _environment;
 
         PoserEnvironment baseline = _skyBaseline ?? _environment;
         PoserEnvironment backdrop = skyCurves.At(SequenceChannel.Backdrop)?.First.Sky ?? baseline;
@@ -169,7 +175,7 @@ public partial class PoserScreen
             SkyRange(SequenceChannel.MoonStrength, static sky => sky.Moon.Strength)
         ], sampled);
 
-        return backdrop with
+        skyCurves.Sky = backdrop with
         {
             RotationDegrees = sampled[0],
             Brightness = sampled[1],
@@ -194,57 +200,58 @@ public partial class PoserScreen
             }
         };
 
+        return skyCurves.Sky;
+
         ScalarRange SkyRange(SequenceChannel channel, Func<PoserEnvironment, float> select) => skyCurves.At(channel) is { } span ? new ScalarRange(select(span.First.Sky!), select(span.Last.Sky!), span.Weight) : new ScalarRange(select(baseline));
     }
 
-    private sealed class SceneCurves(SequenceChannel[] channels, int count)
+    private sealed class SceneCurves(PoserScreen screen, SequenceChannel[] channels)
     {
-        private readonly NativeSequence.SceneCurve[] _curves = new NativeSequence.SceneCurve[channels.Length];
-        private readonly SequenceKey[] _keys = new SequenceKey[count];
-        private readonly NativeSequence.Key[] _samples = new NativeSequence.Key[count];
+        private readonly SequenceCurve?[] _channels = new SequenceCurve?[channels.Length];
 
-        internal static SceneCurves? Bind(Dictionary<SequenceTrack, SequenceCurve> curves, Guid role, SequenceChannel[] channels)
+        private readonly NativeSequence.Interval[] _previous = new NativeSequence.Interval[channels.Length];
+        internal PoserEnvironment? Sky { get; set; }
+        internal bool Active { get; private set; }
+
+        internal bool Update()
         {
-            var count = 0;
+            var changed = false;
+            Active = false;
 
-            foreach (SequenceChannel channel in channels)
+            for (var i = 0; i < _channels.Length; i++)
             {
-                if (curves.TryGetValue(new SequenceTrack(role, channel), out SequenceCurve? source))
-                    count += source.Keys.Length;
+                if (_channels[i] is not { } curve)
+                    continue;
+
+                NativeSequence.Interval sample = screen._timelineCurves[curve.Index].Sample;
+                Active |= sample.First >= 0;
+
+                if (_previous[i] == sample)
+                    continue;
+
+                _previous[i] = sample;
+                changed = true;
             }
 
-            if (count == 0)
-                return null;
+            return changed;
+        }
 
-            var group = new SceneCurves(channels, count);
-            var offset = 0;
+        internal static SceneCurves? Bind(PoserScreen screen, Guid role, SequenceChannel[] channels)
+        {
+            SceneCurves? group = null;
 
             for (var i = 0; i < channels.Length; i++)
             {
-                if (!curves.TryGetValue(new SequenceTrack(role, channels[i]), out SequenceCurve? source))
+                if (!screen._curves.TryGetValue(new SequenceTrack(role, channels[i]), out SequenceCurve? source))
                     continue;
 
-                group._curves[i] = new NativeSequence.SceneCurve
-                {
-                    Offset = offset,
-                    Count = source.Keys.Length
-                };
-
-                source.Samples.CopyTo(group._samples, offset);
-                source.Keys.CopyTo(group._keys, offset);
-                offset += source.Keys.Length;
+                group ??= new SceneCurves(screen, channels);
+                group._channels[i] = source;
             }
 
             return group;
         }
 
-        internal bool Sample(double seconds) => NativeSequence.SampleGroup(_samples, _curves, seconds);
-
-        internal KeySpan? At(SequenceChannel channel)
-        {
-            NativeSequence.Interval interval = _curves[Array.IndexOf(channels, channel)].Sample;
-
-            return interval.First < 0 ? null : new KeySpan(_keys[interval.First], _keys[interval.Last], interval.Weight, interval.Amount);
-        }
+        internal KeySpan? At(SequenceChannel channel) => screen.At(_channels[Array.IndexOf(channels, channel)]) ?? screen.At(_channels[0]);
     }
 }

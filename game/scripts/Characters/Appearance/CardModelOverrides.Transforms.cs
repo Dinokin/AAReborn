@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
@@ -14,6 +16,7 @@ internal sealed partial class CardModelOverrides
     private const char HairModelPrefix = 'S';
     private const char SkeletonModelSuffix = 'h';
     private readonly List<SliderValue> _sliderValues = [];
+    private ModifierBatch? _liveModifiers;
     private Dictionary<ModelTransform, Dictionary<string, AauSliderTransform>>? _liveSliderTransforms;
     internal bool HasLiveSliders => _liveSliderTransforms is not null;
 
@@ -29,10 +32,11 @@ internal sealed partial class CardModelOverrides
 
         foreach ((ModelTransform target, Dictionary<string, AauSliderTransform> transforms) in _liveSliderTransforms!)
         {
-            Dictionary<string, Transform3D> modifiers = GetModifiers(target);
+            _liveModifiers ??= new ModifierBatch();
+            EvaluateModifiers(target, _liveModifiers);
 
             foreach ((string name, AauSliderTransform transform) in transforms)
-                rigChanged |= transform.Update(modifiers.GetValueOrDefault(name, Transform3D.Identity));
+                rigChanged |= transform.Update(_liveModifiers.Pose(name));
         }
 
         return rigChanged;
@@ -280,41 +284,54 @@ internal sealed partial class CardModelOverrides
 
     private Dictionary<string, Transform3D> GetModifiers(ModelTransform model)
     {
+        if (_sliderValues.Count == 0 && _metadata.FrameTransformRules.Count == 0 && _metadata.BoneTransformRules.Count == 0)
+            return new Dictionary<string, Transform3D>(StringComparer.Ordinal);
+
+        var batch = new ModifierBatch();
+        EvaluateModifiers(model, batch);
+        var modifiers = new Dictionary<string, Transform3D>(batch.Indices.Count, StringComparer.Ordinal);
+
+        foreach ((string name, int index) in batch.Indices)
+            modifiers.Add(name, batch.Targets[index].Pose);
+
+        return modifiers;
+    }
+
+    private void EvaluateModifiers(ModelTransform model, ModifierBatch batch)
+    {
+        batch.Indices.Clear();
+        batch.Changes.Clear();
+        batch.Targets.Clear();
         IReadOnlyDictionary<AauTransformSelector, List<AauSrt>> rules = model.Target == AauTransformTarget.Frame ? _metadata.FrameTransformRules : _metadata.BoneTransformRules;
-        var adjustments = new Dictionary<string, AauSrt>(StringComparer.Ordinal);
 
         foreach ((AauTransformSelector selector, List<AauSrt> sequence) in rules)
         {
-            bool wildcard = selector.Model.Length == 0;
-
-            if (wildcard ? !model.IncludeWildcard : selector.Model != model.Model)
+            if (selector.Model.Length == 0)
+            {
+                if (!model.IncludeWildcard || (model.Model.Length != 0 && rules.ContainsKey(new AauTransformSelector(model.Model, selector.Name))))
+                    continue;
+            }
+            else if (selector.Model != model.Model)
+            {
                 continue;
+            }
 
-            AauSrt combined = AauSrt.Identity;
+            int index = batch.Index(selector.Name);
 
             foreach (AauSrt adjustment in sequence)
-                combined = combined.Adjust(adjustment, AauSliderOperation.Add);
-
-            if (wildcard)
-                adjustments.TryAdd(selector.Name, combined);
-            else
-                adjustments[selector.Name] = combined;
+                batch.Changes.Add(new NativeAnimation.SliderChange(adjustment, index, AauSliderOperation.Add));
         }
 
         foreach (SliderValue slider in _sliderValues)
         {
             SliderDefinition definition = slider.Definition;
 
-            if (slider.Group != model.Group || (definition.Target & model.Target) == 0)
-                continue;
-
-            AauSrt current = adjustments.GetValueOrDefault(definition.Name, AauSrt.Identity);
-            adjustments[definition.Name] = current.Adjust(slider.Adjustment, definition.Operation);
+            if (slider.Group == model.Group && (definition.Target & model.Target) != 0)
+                batch.Changes.Add(new NativeAnimation.SliderChange(slider.Adjustment, batch.Index(definition.Name), definition.Operation));
         }
 
-        bool keepFrameInvertible = HasLiveSliders && model.Target == AauTransformTarget.Frame;
-
-        return adjustments.ToDictionary(pair => pair.Key, pair => pair.Value.Transform(keepFrameInvertible), StringComparer.Ordinal);
+        if (batch.Targets.Count != 0)
+            NativeAnimation.SliderModifiers(CollectionsMarshal.AsSpan(batch.Changes), CollectionsMarshal.AsSpan(batch.Targets), HasLiveSliders && model.Target == AauTransformTarget.Frame);
     }
 
     private static AauModelGroup ModelGroup(string model)
@@ -352,6 +369,28 @@ internal sealed partial class CardModelOverrides
             2 when bodyType == 0 => AauModelGroup.Skirt,
             _ => AauModelGroup.Invalid
         };
+    }
+
+    private sealed class ModifierBatch
+    {
+        internal readonly List<NativeAnimation.SliderChange> Changes = [];
+        internal readonly Dictionary<string, int> Indices = new(StringComparer.Ordinal);
+        internal readonly List<NativeAnimation.SliderTarget> Targets = [];
+
+        internal int Index(string name)
+        {
+            ref int index = ref CollectionsMarshal.GetValueRefOrAddDefault(Indices, name, out bool exists);
+
+            if (!exists)
+            {
+                index = Targets.Count;
+                Targets.Add(new NativeAnimation.SliderTarget(AauSrt.Identity));
+            }
+
+            return index;
+        }
+
+        internal Transform3D Pose(string name) => Indices.TryGetValue(name, out int index) ? Targets[index].Pose : Transform3D.Identity;
     }
 
     private readonly record struct ModelTransform(string Model, AauModelGroup Group, AauTransformTarget Target, bool IncludeWildcard);

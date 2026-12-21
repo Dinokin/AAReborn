@@ -111,12 +111,12 @@ struct fit_surface
         if ((stride != 0 && stride != 4 && stride != 8) || bones.size() != stride * vertices.size())
             return false;
 
-        for (int bone : bones)
+        for (int bone : std::as_const(bones))
         {
             if (static_cast<unsigned>(bone) >= static_cast<unsigned>(bind_count))
                 return false;
         }
-        for (int index : indices)
+        for (int index : std::as_const(indices))
         {
             if (static_cast<unsigned>(index) >= static_cast<unsigned>(vertices.size()))
                 return false;
@@ -125,21 +125,3 @@ struct fit_surface
         return true;
     }
 };
-
-bool fit_skin(AACharacterRig& rig, const Skin& skin, std::vector<Transform3D>& fitted)
-{
-    auto valid = false;
-    fitted.resize(skin.get_bind_count());
-    for (auto i = 0; i < skin.get_bind_count(); ++i)
-    {
-        int bone = skin.get_bind_bone(i);
-        if (static_cast<unsigned>(bone) < static_cast<unsigned>(rig.get_bone_count()))
-        {
-            fitted[i] = rig.world<true>(bone) * skin.get_bind_pose(i);
-            valid = true;
-        }
-        else { fitted[i] = Transform3D(); }
-    }
-
-    return valid;
-}

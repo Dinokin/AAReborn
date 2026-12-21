@@ -6,7 +6,6 @@ using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
 using Godot;
-using PerformanceAction = AAReborn.Characters.Rendering.Shared.NativeSequence.PerformanceAction;
 
 namespace AAReborn.Ui.Poser;
 
@@ -33,13 +32,12 @@ public partial class PoserScreen
     private readonly AudioStreamPlayer _soundtrack = new();
     private readonly Dictionary<TrackSlot, string> _trackErrors = [];
     private readonly Dictionary<TrackSlot, PoserTrackAsset> _tracks = [];
+    private double _frame, _lastFrame, _lastMotionFrame, _sequenceEndFrame;
     private Performer? _pausedFacePreview;
     private PoserPerformance? _performance;
     private bool _playing, _scrubbing, _watchCamera;
     private double _soundLength;
-    private double _lastFrame => _clock.End;
-    private double _frame => _clock.Frame;
-    private bool AnimationRunning => _playing && !_scrubbing && !_capturing && _clock.MotionActive;
+    private bool AnimationRunning => _playing && !_scrubbing && !_capturing && _frame < _lastMotionFrame;
     private VmdMotion.CameraTrack? CameraTrack => _tracks.GetValueOrDefault(CameraSlot)?.Motion?.Camera;
 
     private void AssignTrack(Guid owner, PerformanceTrack track, string path)
@@ -233,6 +231,7 @@ public partial class PoserScreen
         ResetSequencePreview();
         PoserPerformance? previous = _performance;
         _performance = next;
+        _sequenceEndFrame = Sequence.End() * VmdMotion.FramesPerSecond;
         PrepareSequence();
 
         if (_cameraOnlyColliders && (next?.AvoidObstructions != true || next.CameraMotion.Length == 0))
@@ -371,7 +370,7 @@ public partial class PoserScreen
         if (newRig)
         {
             body = face = true;
-            performer.SightlineBones = BindCameraSightlines(rig.Body);
+            performer.CameraBinding = BindCameraSightlines(performer.Entry, rig.Body);
         }
 
         if (body)
@@ -444,49 +443,47 @@ public partial class PoserScreen
                 SamplePerformer(performer, false);
         }
 
-        performer.Playback.Step(PerformanceAction.Bind, _frame);
+        performer.Holding = _frame >= performer.EndFrame;
     }
+
+    private static double TrackEndFrame(AssignmentTiming? timing, int? lastFrame) => timing?.End * VmdMotion.FramesPerSecond ?? lastFrame ?? 0;
 
     private void UpdatePerformerEnd(Performer performer)
     {
         PoserPerformerTracks tracks = performer.Tracks;
-        double sequenceEnd = 0;
+        double body = TrackEndFrame(tracks.BodyTiming, performer.Body?.LastFrame);
+        double lips = TrackEndFrame(tracks.LipsTiming, performer.Face?.LipLastFrame);
+        double expression = TrackEndFrame(tracks.ExpressionTiming, performer.Face?.ExpressionLastFrame);
+        double gaze = TrackEndFrame(tracks.GazeTiming, performer.Face?.GazeLastFrame);
+        performer.EndFrame = Math.Max(Math.Max(body, lips), Math.Max(expression, gaze));
 
         foreach (SequenceRole role in Sequence.Roles.Values)
         {
             if (role.Target != performer.Entry.Item.Id)
                 continue;
 
-            sequenceEnd = Sequence.End();
+            performer.EndFrame = Math.Max(performer.EndFrame, _sequenceEndFrame);
 
             break;
         }
-
-        performer.Playback.SetDuration([new NativeSequence.TrackEnd(tracks.BodyTiming?.End ?? -1, performer.Body?.LastFrame ?? 0), new NativeSequence.TrackEnd(tracks.LipsTiming?.End ?? -1, performer.Face?.LipLastFrame ?? 0), new NativeSequence.TrackEnd(tracks.ExpressionTiming?.End ?? -1, performer.Face?.ExpressionLastFrame ?? 0), new NativeSequence.TrackEnd(tracks.GazeTiming?.End ?? -1, performer.Face?.GazeLastFrame ?? 0), new NativeSequence.TrackEnd(sequenceEnd, 0)]);
     }
 
-    private unsafe void UpdateDuration()
+    private void UpdateDuration()
     {
-        const int stackLimit = 256;
-        Span<double> ends = _performers.Count <= stackLimit ? stackalloc double[_performers.Count] : new double[_performers.Count];
-        var count = 0;
+        _lastMotionFrame = Math.Max(TrackEndFrame(_performance?.CameraTiming, CameraTrack?.LastFrame), _sequenceEndFrame);
 
         foreach (Performer performer in _performers.Values)
         {
             if (performer.Eligible)
-                ends[count++] = performer.Playback.End;
+                _lastMotionFrame = Math.Max(_lastMotionFrame, performer.EndFrame);
         }
 
-        var camera = new NativeSequence.TrackEnd(_performance?.CameraTiming?.End ?? -1, CameraTrack?.LastFrame ?? 0);
-        var length = new NativeSequence.PlaybackLength(camera, Sequence.End(), _performance?.AudioTiming?.End ?? _soundLength, _playing ? 1 : 0);
-        NativeSequence.Event playback;
+        _lastFrame = Math.Max((_performance?.AudioTiming?.End ?? _soundLength) * VmdMotion.FramesPerSecond, _lastMotionFrame);
 
-        fixed (double* performers = ends)
-        {
-            playback = NativeSequence.Runtime->UpdateDuration(ref _clock, length, performers, count);
-        }
+        if (_frame > _lastFrame)
+            _frame = _lastFrame;
 
-        if (playback == NativeSequence.Event.Finish)
+        if (_playing && _frame >= _lastFrame)
             FinishPerformance();
     }
 
@@ -512,7 +509,7 @@ public partial class PoserScreen
                 performer.Coverage = [];
                 performer.FaceBound = false;
                 performer.HasBinding = false;
-                performer.Playback.Step(PerformanceAction.Running, _frame);
+                performer.SetRunning(false);
                 performer.Visible = visible;
 
                 if (visible)
@@ -534,7 +531,7 @@ public partial class PoserScreen
                     SetPerformerPhysics(performer, false);
                 }
             }
-            else if (performer.Eligible && performer.Actor is not null && !performer.Playback.Holding)
+            else if (performer.Eligible && performer.Actor is not null && !performer.Holding)
             {
                 if (previous.ParentId != branch.Item.ParentId)
                     SeekPerformer(performer);
@@ -599,7 +596,7 @@ public partial class PoserScreen
         {
             PoserCharacter still = BuildCharacter(performer.Entry.Item, actor.Document);
             InstallVisual(performer.Entry, still);
-            performer.SightlineBones = BindCameraSightlines(still.Rig);
+            performer.CameraBinding = BindCameraSightlines(performer.Entry, still.Rig);
         }
     }
 
@@ -609,7 +606,7 @@ public partial class PoserScreen
         StopProps();
         _playing = false;
         _scrubbing = false;
-        SetFrame(0);
+        _frame = 0;
         _clearance.Frame = double.NaN;
         _soundtrack.Stop();
         SetPhysicsProcess(false);
@@ -633,13 +630,16 @@ public partial class PoserScreen
         RefreshInspector();
     }
 
-    private unsafe void TogglePerformance()
+    private void TogglePerformance()
     {
         if (!ActivatePerformance() || _lastFrame <= 0)
             return;
 
         if (!_playing)
-            SeekPerformance(NativeSequence.Runtime->Resume(_clock, LoopStart, LoopEnd));
+        {
+            PlaybackRange range = CurrentRange();
+            SeekPerformance(_frame >= range.End || _frame < range.Start ? range.Start : _frame);
+        }
 
         _playing = !_playing;
         SetPhysicsProcess(_playing);
@@ -668,13 +668,13 @@ public partial class PoserScreen
 
         foreach (Performer performer in _performers.Values)
         {
-            if (performer.Actor is null || (finishCurrentTick && performer.Playback.PendingHold))
+            if (performer.Actor is null || (finishCurrentTick && performer.PendingHold))
                 continue;
 
-            bool running = performer.Playback.Step(PerformanceAction.Physics, _frame, advance && performer.Eligible);
+            bool running = advance && performer.Eligible && _frame < performer.EndFrame;
             SetPerformerPhysics(performer, running);
 
-            if (running && performer.Playback.NeedsReset)
+            if (running && performer.NeedsReset)
                 SeekPerformer(performer);
         }
     }
@@ -684,7 +684,7 @@ public partial class PoserScreen
         if (performer.Actor?.MotionRig is not { } rig)
             return;
 
-        performer.Playback.Step(PerformanceAction.Running, _frame, running);
+        performer.SetRunning(running);
         // CharacterSkeleton still publishes paused and scrubbed poses in _Process.
 
         rig.Physics.Secondary.SetRunning(running);
@@ -704,7 +704,7 @@ public partial class PoserScreen
 
         void CompleteHold()
         {
-            if (IsInsideTree() && performer.Playback.PendingHold)
+            if (IsInsideTree() && performer.PendingHold)
                 SetPerformerPhysics(performer, false);
         }
     }
@@ -714,7 +714,7 @@ public partial class PoserScreen
         if (!ActivatePerformance())
             return;
 
-        SetFrame(frame);
+        _frame = Math.Clamp(frame, 0, _lastFrame);
         _clearance.Frame = double.NaN;
 
         if (AnimationRunning)
@@ -737,11 +737,13 @@ public partial class PoserScreen
     private void SeekPerformer(Performer performer)
     {
         CharacterModel.MotionRig rig = performer.Actor!.MotionRig!;
-        bool rebuildPhysics = performer.Playback.Step(PerformanceAction.Seek, _frame, AnimationRunning);
+        bool running = AnimationRunning;
+        performer.Holding = _frame >= performer.EndFrame;
+        performer.NeedsReset = !running && !performer.Holding;
 
         if (_scrubbing)
             SamplePerformer(performer, false);
-        else if (rebuildPhysics)
+        else if (running && !performer.Holding)
             rig.Physics.RebuildForPose(ResetPose);
         else
             ResetPose();
@@ -768,30 +770,34 @@ public partial class PoserScreen
         return NativeSequence.Runtime->SourceFrame(timing.Timing, Seconds);
     }
 
-    private MmdFaceMotion.Frames FaceFrames(PoserPerformerTracks tracks) => new(SourceFrame(tracks.LipsTiming), SourceFrame(tracks.ExpressionTiming), SourceFrame(tracks.GazeTiming));
-
     private void SamplePerformer(Performer performer, bool reset)
     {
-        bool sampledBody = reset;
+        NativeSequence.PerformerFrames sample = NativeSequence.SampleFrames(performer.Tracks, _frame);
+        bool sampleBody = reset;
 
         if (performer.Body is { } body)
         {
-            float frame = SourceFrame(performer.Tracks.BodyTiming);
+            sampleBody |= sample.Body >= 0 || !performer.BeforeBody;
+            performer.BeforeBody = sample.Body < 0;
+            PoserCharacter actor = performer.Actor!;
 
-            sampledBody = performer.Playback.Step(PerformanceAction.Body, frame, reset);
+            if (sampleBody && !performer.BeforeBody)
+            {
+                body.Apply(sample.Body, _propsActive && !_cameraOnlyColliders ? _pelvisSupport : null, actor.MotionRig!.Head, reset);
+            }
+            else
+            {
+                if (sampleBody)
+                    actor.ApplyStillBody(performer.Entry.Item.Pose);
 
-            if (sampledBody && performer.Playback.BeforeBody)
-                performer.Actor!.ApplyStillBody(performer.Entry.Item.Pose);
-            else if (sampledBody)
-                body.Apply(frame, _propsActive && !_cameraOnlyColliders ? _pelvisSupport : null);
-
-            performer.Actor!.MotionRig!.MoveHead(reset);
+                actor.MotionRig!.MoveHead(reset);
+            }
         }
 
-        performer.Face?.Apply(FaceFrames(performer.Tracks), reset, performer == _pausedFacePreview);
+        performer.Face?.Apply(sample.Face, reset, performer == _pausedFacePreview);
 
-        if (sampledBody && performer.Entry.Player is { } player && player.Bound == performer.Actor && player.Base.Length != 0)
-            performer.Actor!.Rig.CopyPoses(player.Base);
+        if (sampleBody && performer.Entry.Player is { } player && player.Bound == performer.Actor && player.Rig != 0 && performer.Actor!.Rig.GetVersion() == player.Version && performer.Actor.Rig.Handle == player.Rig)
+            player.Snapshot(NativeSequence.Snapshot.Save);
 
         if (_previewImage is not null && (!_playing || reset))
             _previewPending = true;
@@ -808,12 +814,12 @@ public partial class PoserScreen
             return;
 
         if (_pausedFacePreview is { Eligible: true, Actor: not null } previous)
-            previous.Face?.Apply(FaceFrames(previous.Tracks));
+            previous.Face?.Apply(NativeSequence.SampleFrames(previous.Tracks, _frame).Face);
 
         _pausedFacePreview = preview;
 
         if (preview is not null)
-            preview.Face?.Apply(FaceFrames(preview.Tracks), previewDefault: true);
+            preview.Face?.Apply(NativeSequence.SampleFrames(preview.Tracks, _frame).Face, previewDefault: true);
     }
 
     private void RefreshPerformanceCamera()
@@ -856,14 +862,21 @@ public partial class PoserScreen
         internal readonly Dictionary<PerformanceTrack, MmdBindingUsage> TrackUsage = [];
         internal PoserCharacter? Actor;
         internal MmdBodyMotion? Body;
+        internal NativeSequence.Performer CameraBinding;
         internal string[] Coverage = [];
+        internal double EndFrame;
         internal MmdFaceMotion? Face;
         internal bool FaceBound, HasBinding, Visible;
         internal Vector3? FocusOffset;
         internal Vector3? FocusReferencePosition;
-        internal NativeSequence.PerformanceState Playback;
-        internal int[] SightlineBones = [];
+        internal bool Holding, Running, PendingHold, NeedsReset, BeforeBody;
         internal PoserPerformerTracks Tracks = null!;
         internal bool Eligible => Visible && HasBinding;
+
+        internal void SetRunning(bool running)
+        {
+            Running = running;
+            PendingHold = false;
+        }
     }
 }

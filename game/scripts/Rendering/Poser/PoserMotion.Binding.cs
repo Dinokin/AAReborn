@@ -94,15 +94,7 @@ internal sealed partial class PoserMotion
                     if (index < 0 || !bound.Add(index))
                         throw new InvalidDataException($"Missing or ambiguous character joint '{name}'.");
 
-                    var target = new Target(joint, index, null, _character.GetBoneRest(index));
-
-                    if (joint.Human is null)
-                    {
-                        int parent = _character.GetBoneParent(index);
-                        Validate(target, parent < 0 ? null : _character.GetBoneName(parent));
-                    }
-
-                    targets.Add(target);
+                    targets.Add(new Target(joint, index, null, default));
                 }
             }
             else
@@ -161,6 +153,8 @@ internal sealed partial class PoserMotion
             }
 
             _tracks = new NativeSequence.Target[targets.Count];
+            const int stackLimit = 64;
+            Span<NativeSequence.Source> bindingSources = targets.Count <= stackLimit ? stackalloc NativeSequence.Source[targets.Count] : new NativeSequence.Source[targets.Count];
             List<Transform3D> parents = [];
 
             for (var slot = 0; slot < targets.Count; slot++)
@@ -177,27 +171,44 @@ internal sealed partial class PoserMotion
                     Index = target.Index
                 };
 
-                parents.Clear();
+                int start = parents.Count;
 
                 if (target.Source.Human is not null)
                     for (Joint? parent = target.Source.Parent; parent is not null; parent = parent.Parent)
                         parents.Add(parent.Rest);
 
-                fixed (Transform3D* ancestors = CollectionsMarshal.AsSpan(parents))
+                bindingSources[slot] = new NativeSequence.Source
                 {
-                    var binding = new NativeSequence.Source(_character?.Handle ?? 0, target.Source.Rest, (nint)ancestors, parents.Count)
+                    Rest = target.Source.Rest,
+                    Start = start,
+                    Count = parents.Count - start,
+                    Human = target.Source.Human is null ? 0 : 1
+                };
+            }
+
+            fixed (Transform3D* ancestors = CollectionsMarshal.AsSpan(parents))
+            {
+                fixed (NativeSequence.Target* tracks = _tracks)
+                {
+                    fixed (NativeSequence.Source* input = bindingSources)
                     {
-                        Human = target.Source.Human is null ? 0 : 1
-                    };
-
-                    NativeSequence.BindResult result = NativeSequence.Runtime->BindTarget(ref _tracks[slot], binding);
-
-                    if (result == NativeSequence.BindResult.InvalidHeight)
-                        throw new InvalidDataException("VRMA hips must be above the ground.");
-
-                    if (result != NativeSequence.BindResult.Success)
-                        throw new InvalidDataException($"Incompatible rest transform for '{target.Source.Name}'. Check units and axes.");
+                        NativeSequence.Runtime->BindTargets(_character?.Handle ?? 0, tracks, input, new NativeSequence.Ancestors((nint)ancestors, targets.Count));
+                    }
                 }
+            }
+
+            for (var slot = 0; slot < targets.Count; slot++)
+            {
+                ref readonly NativeSequence.Source source = ref bindingSources[slot];
+
+                if (source.Result == NativeSequence.BindResult.InvalidHeight)
+                    throw new InvalidDataException("VRMA hips must be above the ground.");
+
+                if (source.Result != NativeSequence.BindResult.Success)
+                    throw new InvalidDataException($"Incompatible rest transform for '{targets[slot].Source.Name}'. Check units and axes.");
+
+                if (_character is not null && source.Human == 0)
+                    Validate(targets[slot], source.Parent < 0 ? null : _character.GetBoneName(source.Parent));
             }
         }
 

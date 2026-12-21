@@ -78,15 +78,14 @@ internal sealed unsafe class CharacterConversationGaze
     }
 
     // 0x50C780/0x50C940: target 0 uses supplied camera; 1/2 use another character's cached frame.
-    internal static Vector3 ResolveTarget(byte targetSourceId, Vector3 camera, in TargetAnchor anchor, Func<int, Vector3?> otherCharacterFrame)
+    private static Vector3? ResolveTarget(byte targetSourceId, Func<int, Vector3?> otherCharacterFrame)
     {
         return targetSourceId switch
         {
-            (byte)TargetSource.Camera => camera,
-            (byte)TargetSource.OtherEyes => otherCharacterFrame(OtherEyeFrame) ?? camera, // AS00_N_megane
-            (byte)TargetSource.OtherPelvis => otherCharacterFrame(OtherPelvisFrame) ?? camera, // a01_J_Kokan_010
-            >= FirstAuthoredTarget and <= LastAuthoredTarget => anchor.Resolve(targetSourceId - FirstAuthoredTarget),
-            _ => camera
+            (byte)TargetSource.Camera => null,
+            (byte)TargetSource.OtherEyes => otherCharacterFrame(OtherEyeFrame), // AS00_N_megane
+            (byte)TargetSource.OtherPelvis => otherCharacterFrame(OtherPelvisFrame), // a01_J_Kokan_010
+            _ => null
         };
     }
 
@@ -119,56 +118,75 @@ internal sealed unsafe class CharacterConversationGaze
         };
     }
 
-    internal Transform3D UpdateNeck(Transform3D global, Transform3D parent, Vector3 target, double delta)
+    internal void UpdateNeck(CharacterModel.ConversationPose pose, in NativeAnimation.View view, ref NativePlayback.ConversationState presentation, in NeckBinding binding)
     {
-        Transform3D* poses = stackalloc Transform3D[]
-        {
-            global, parent
-        };
+        Aim aim = binding.Aim;
+        NativeAnimation.Neck neck = binding.Joint;
+        Vector3? target = null;
+        Transform3D basis, offset;
 
-        var input = new NativeFace.GazeInput(delta, _neckLimits, _previousNeck, target, 0, 0, _neckChanged);
-
-        fixed (NativeFace.Controller* state = &_neckState)
+        if (UsesAnchor(aim.Source))
         {
-            NativeFace.Runtime->Neck(ref _neckClock, state, input, poses);
+            basis = aim.Targets.Base;
+            offset = aim.Targets.Offsets[aim.Source - FirstAuthoredTarget];
+            neck.Base = &basis;
+            neck.Offset = &offset;
+        }
+        else
+        {
+            target = ResolveTarget(aim.Source, aim.OtherFrame);
+            neck.Camera = target.HasValue ? 0 : 1;
         }
 
-        _neckChanged = 0;
+        var input = new NativeFace.GazeInput(view.Delta, _neckLimits, _previousNeck, target.GetValueOrDefault(), 0, 0, _neckChanged);
 
-        return poses[0];
+        fixed (NativeFace.Clock* clock = &_neckClock)
+        {
+            fixed (NativeFace.Controller* state = &_neckState)
+            {
+                neck.Clock = clock;
+                neck.Controller = state;
+                neck.Input = &input;
+
+                if (pose.UpdateView(view, ref presentation, &neck))
+                    _neckChanged = 0;
+            }
+        }
     }
 
-    internal EyePoses UpdateEyes(in EyeFrames frames, Vector3 target, double delta, float openness)
+    internal void UpdateEyes(NativeFace.EyeRig rig, in Aim aim, double delta, float openness)
     {
-        Transform3D* poses = stackalloc Transform3D[]
-        {
-            frames.Right, frames.Left, frames.RightParent, frames.LeftParent
-        };
+        Vector3? target = null;
+        Transform3D basis, offset;
 
-        var input = new NativeFace.GazeInput(delta, _cardEyeParameters ?? _eyeLimits, _previousEyes, target, _eyes.Convergence, openness, _eyesChanged);
+        if (UsesAnchor(aim.Source))
+        {
+            basis = aim.Targets.Base;
+            offset = aim.Targets.Offsets[aim.Source - FirstAuthoredTarget];
+            rig.Base = &basis;
+            rig.Offset = &offset;
+        }
+        else
+        {
+            target = ResolveTarget(aim.Source, aim.OtherFrame);
+            rig.Camera = target.HasValue ? 0 : 1;
+        }
+
+        var input = new NativeFace.GazeInput(delta, _cardEyeParameters ?? _eyeLimits, _previousEyes, target.GetValueOrDefault(), _eyes.Convergence, openness, _eyesChanged);
 
         fixed (NativeFace.Controller* state = _eyeState)
         {
-            NativeFace.Runtime->Eyes(ref _eyeClock, state, input, poses);
+            if (NativeFace.Runtime->Eyes(ref _eyeClock, state, ref input, rig) == 0)
+                return;
         }
 
         _eyesChanged = 0;
-
-        return new EyePoses(poses[0], poses[1]);
     }
 
-    internal readonly record struct TargetAnchor(LookTargets Targets, Transform3D Parent, Vector3 Center)
-    {
-        internal Vector3 Resolve(int index)
-        {
-            Transform3D anchor = Parent;
-            NativeFace.Runtime->Target(ref anchor, Targets.Base, Targets.Offsets[index], Center);
+    internal static bool UsesAnchor(byte source) => source is >= FirstAuthoredTarget and <= LastAuthoredTarget;
 
-            return anchor.Origin;
-        }
-    }
-
-    internal readonly record struct EyeFrames(Transform3D Right, Transform3D RightParent, Transform3D Left, Transform3D LeftParent);
+    internal readonly record struct Aim(byte Source, LookTargets Targets, Func<int, Vector3?> OtherFrame);
+    internal readonly record struct NeckBinding(NativeAnimation.Neck Joint, Aim Aim);
 
     private enum TargetSource : byte
     {
@@ -176,8 +194,6 @@ internal sealed unsafe class CharacterConversationGaze
         OtherEyes = 1,
         OtherPelvis = 2
     }
-
-    internal readonly record struct EyePoses(Transform3D Right, Transform3D Left);
 }
 
 internal sealed unsafe class EyeHighlightShimmer
@@ -189,10 +205,12 @@ internal sealed unsafe class EyeHighlightShimmer
         Clock = InitialClock
     };
 
+    internal ref NativeFace.Shimmer State => ref _state;
+
     internal void Restart()
     {
         _state.Clock = InitialClock;
     }
 
-    internal float Update(double delta) => NativeFace.Runtime->UpdateShimmer(ref _state, delta);
+    internal float Apply(double seconds, ulong rig, NativeFace.HighlightMode mode) => NativeFace.Runtime->UpdateShimmer(ref _state, seconds, rig, mode);
 }

@@ -220,10 +220,9 @@ public partial class EncounterScreen
             float mouth = 0;
             CharacterFaceExpression expression = face.State;
 
-            if (speaker is { Player.Playing: true, Mouth: not null })
+            if (speaker is { Mouth: not null } && speaker.Mouth.Sample(speaker.Player) is { } level)
             {
-                double cursor = speaker.Player.GetPlaybackPosition();
-                mouth = speaker.Mouth.Sample(cursor, true);
+                mouth = level;
                 expression = face.Voice ?? face.State;
             }
 
@@ -246,7 +245,7 @@ public partial class EncounterScreen
             face.Voice = face.Expressions.SelectVoice(voice.Id);
     }
 
-    private void TickEncounterEffects()
+    private void ApplyEncounterEffectVolumes()
     {
         foreach ((int slot, AudioStreamPlayer player) in _encounterEffects)
         {

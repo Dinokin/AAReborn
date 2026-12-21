@@ -115,11 +115,9 @@ public partial class CampusScreen
             bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             replacement.SetCarryingBag(carryingBag);
 
-            if (_world.HasAutoPlayer)
-            {
-                replacement.ApplyMotion(_world.Motion(_details.PlayerSeat));
-            }
-            else
+            _population.SetAutoPlayerAvatar(replacement);
+
+            if (!_world.HasAutoPlayer)
             {
                 replacement.SetAnimationRate(Travel.ManualMotion.Rate);
                 replacement.SetRunning(Travel.ManualMotion.Running);

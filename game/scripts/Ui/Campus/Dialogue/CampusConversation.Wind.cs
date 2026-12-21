@@ -20,10 +20,6 @@ internal sealed partial class CampusConversation
         if (!gust && !AmbientWindActive)
             return;
 
-        NativePlayback.WindSample sample = _wind.Sample(gust);
-        _preview.ApplyConversationWind(sample.Direction, sample.Strength);
-
-        if (!gust)
-            _interruptionPreview?.ApplyConversationWind(sample.Direction, sample.Strength);
+        NativeCharacter.ApplyWind(_wind, gust, _preview.ConversationWindTarget, gust ? default : _interruptionPreview?.ConversationWindTarget ?? default);
     }
 }

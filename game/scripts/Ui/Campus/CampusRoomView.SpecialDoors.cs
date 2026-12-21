@@ -6,6 +6,7 @@ namespace AAReborn.Ui.Campus;
 public partial class CampusRoomView
 {
     private readonly List<TextureButton> _specialDoorButtons = [];
+    private bool? _doorsAvailable;
 
     public override void _Process(double delta)
     {
@@ -19,11 +20,13 @@ public partial class CampusRoomView
 
         bool available = HasFollower?.Invoke() == true;
 
+        if (_doorsAvailable == available)
+            return;
+
+        _doorsAvailable = available;
+
         foreach (TextureButton button in _specialDoorButtons)
         {
-            if (button.Disabled == !available)
-                continue;
-
             button.Disabled = !available;
             button.Visible = available;
         }

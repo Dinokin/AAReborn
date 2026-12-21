@@ -217,12 +217,20 @@ public partial class PoserScreen
         }
     }
 
-    private void SampleEncounter(SequenceClip clip, float seconds)
+    private void SampleEncounter(in EncounterPair pair)
     {
-        SequencePlayer? first = _players.GetValueOrDefault(clip.Role);
-        SequencePlayer? second = _players.GetValueOrDefault(clip.Partner);
+        SequenceClip clip = pair.Clip;
+        SequencePlayer? first = pair.First;
+        SequencePlayer? second = pair.Second;
+        bool sampleFirst = first?.Previous == clip;
+        bool sampleSecond = second?.Previous == clip;
 
-        if (first?.Previous != clip && second?.Previous != clip)
+        if (!sampleFirst && !sampleSecond)
+            return;
+
+        float seconds = sampleFirst ? first!.BodyTime : second!.BodyTime;
+
+        if (float.IsNaN(seconds))
             return;
 
         SceneEntry? primary = first?.Entry;
@@ -251,11 +259,13 @@ public partial class PoserScreen
         if (binding.Segment == null)
             return;
 
-        if (second?.Previous == clip && rigs.Primary != null && rigs.Secondary != null)
+        if (sampleSecond && rigs.Primary != null && rigs.Secondary != null)
             secondary!.Pivot.GlobalTransform = primary!.Pivot.GlobalTransform;
 
-        binding.Segment.Sample(seconds, first?.Previous == clip, second?.Previous == clip);
+        binding.Segment.Sample(seconds, sampleFirst, sampleSecond);
     }
+
+    private readonly record struct EncounterPair(SequenceClip Clip, SequencePlayer? First, SequencePlayer? Second);
 
     private sealed record EncounterBinding(EncounterMotion.PositionRigs Rigs, EncounterMotion.PositionSegment? Segment);
 }

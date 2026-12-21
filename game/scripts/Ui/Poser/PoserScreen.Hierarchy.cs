@@ -146,6 +146,10 @@ public partial class PoserScreen
         }
 
         entry.Visual = null;
+
+        if (entry.Item.Kind == PoserItemKind.Light)
+            entry.PreviewSettings = null;
+
         entry.Error = "";
 
         try
@@ -466,7 +470,10 @@ public partial class PoserScreen
                 ApplyLight(light, item);
 
             if (light is SpotLight3D spot && item.Fov != previous.Fov)
+            {
                 ApplyCone(spot, item.Fov);
+                entry.PreviewSettings = null;
+            }
         }
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
         {
@@ -484,7 +491,12 @@ public partial class PoserScreen
             _ambientDirty = true;
 
         if (previous.Hidden != item.Hidden)
+        {
             entry.Pivot.Visible = !item.Hidden;
+
+            if (_players.TryGetValue(item.Id, out SequencePlayer? player))
+                player.Visible = !item.Hidden;
+        }
 
         if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
             RebuildPropBranch(entry);

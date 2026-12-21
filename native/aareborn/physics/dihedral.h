@@ -113,7 +113,9 @@ namespace
                 scatter(particles, indices, corrected);
                 #else
                 scatter<0>(particles, indices, corrected);
-                scatter<1>(particles, indices + width / 2, corrected);
+                // A repeated index across the midpoint means the entire upper half is padding.
+                if (indices[width / 2 - 1] != indices[width / 2])
+                    scatter<1>(particles, indices + width / 2, corrected);
                 #endif
             }
         };

@@ -9,5 +9,5 @@ internal sealed unsafe class CharacterMouthVariation
         Target = 1
     };
 
-    internal float Sample(double delta, float maximum, float minimum, float openness) => NativeFace.Runtime->UpdateMouth(ref _state, delta, new NativeFace.Width(maximum, minimum, openness));
+    internal float Apply(double delta, ref NativeFace.Shimmer light, ref NativeFace.ExpressionInput input) => NativeFace.Runtime->UpdateMouth(ref _state, delta, ref light, ref input);
 }

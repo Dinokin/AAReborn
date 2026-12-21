@@ -13,9 +13,9 @@ namespace tty
         Transform3D pose = c.output;
         if (c.reference >= 0 && source.correction != 0)
         {
-            auto reference = world.basis * rig.get_bone_global_pose(c.reference).basis;
-            float secondary = source.suppress_positive && reference[1].z > 0 ? 0 : reference[1].z;
-            float angle = source.correction * (1 - std::abs(reference[1].y)) * (-reference[1].x + (c.mirrored ? -secondary : secondary));
+            const auto reference = rig.get_bone_global_pose(c.reference).basis.xform_inv(world.basis[1]);
+            float secondary = source.suppress_positive && reference.z > 0 ? 0 : reference.z;
+            float angle = source.correction * (1 - std::abs(reference.y)) * (-reference.x + (c.mirrored ? -secondary : secondary));
             pose.basis *= Basis(Vector3(0, 1, 0), angle);
         }
 
@@ -45,6 +45,7 @@ namespace tty
                 body.springs[i].reset();
         }
 
+        body.mask = input.glutes;
         body.chest = input;
         return true;
     }
@@ -69,7 +70,7 @@ namespace tty
             {
                 int bone = tracks[i].target;
                 int parent = rig.get_bone_parent(bone);
-                rig.modify(bone).assign(parent < 0 ? poses[i] : rig.get_bone_global_pose(parent).affine_inverse() * poses[i]);
+                rig.modify(bone).assign(parent < 0 ? poses[i] : compose(rig.get_bone_global_pose(parent).affine_inverse(), poses[i]));
             }
         }
     }
@@ -104,13 +105,17 @@ namespace tty
             if (dt > 0 && (!animated || source.animated_root))
             {
                 Transform3D anchor = source.side || source.has_anchor ? source.anchor : rig.get_bone_pose(source.bone);
-                Transform3D parent = source.parent < 0 ? world : world * rig.get_bone_global_pose(source.parent);
-                Transform3D frame = parent * anchor;
+                Transform3D parent = source.parent < 0 ? world : compose(world, rig.get_bone_global_pose(source.parent));
+                Transform3D frame = compose(parent, anchor);
                 if (source.contact_tip >= 0)
                     spring.contact(source, rig, { frame.basis, world.basis }, static_cast<float>(dt));
 
                 spring.advance(frame, animated ? body.animated : source.spring, dt, source.side != 0);
             }
+
+            // Physics restores its temporary pose immediately. Only later groups can read it.
+            if (seconds > 0 && body.chains.back().source == static_cast<int>(i))
+                break;
 
             if (animated)
             {
@@ -155,7 +160,70 @@ namespace tty
             animate_chest(body.chest, rig);
     }
 
-    bool bind(character_state& character, const binding_input& input)
+    class AABodyPlayback : public Node
+    {
+        GDCLASS(AABodyPlayback, Node);
+
+        handle actor = 0;
+
+    protected:
+        static void _bind_methods() {}
+
+        void _notification(int what)
+        {
+            if (what != NOTIFICATION_INTERNAL_PHYSICS_PROCESS)
+                return;
+
+            // The scene node can outlive a simulation during a body replacement.
+            auto* character = scene ? scene->actors.find(actor) : nullptr;
+            if (!character)
+                return;
+
+            auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(character->body_rig));
+            auto* skeleton = Object::cast_to<Node3D>(get_parent()->get_parent());
+            ERR_FAIL_NULL(rig);
+            ERR_FAIL_NULL(skeleton);
+            temporary_pose scope(*rig);
+            apply(character->body, *rig, skeleton->get_global_transform(), get_physics_process_delta_time());
+        }
+
+    public:
+        static bool configure(handle id, schedule& input)
+        {
+            if (!input.driver && !input.enabled)
+                return true;
+
+            auto* owner = ObjectDB::get_instance<Node>(ObjectID(input.owner));
+            ERR_FAIL_NULL_V(owner, false);
+            auto* driver = input.driver ? ObjectDB::get_instance<AABodyPlayback>(ObjectID(input.driver)) : memnew(AABodyPlayback);
+            ERR_FAIL_NULL_V(driver, false);
+            driver->actor = id;
+            driver->set_physics_process_internal(input.enabled != 0);
+            if (!input.driver)
+            {
+                driver->set_physics_process_priority(input.priority);
+                owner->add_child(driver, false, Node::INTERNAL_MODE_BACK);
+                input.driver = driver->get_instance_id();
+            }
+
+            return true;
+        }
+    };
+
+    bool schedule_body(handle actor, character_state& character, schedule& request)
+    {
+        if (!AABodyPlayback::configure(actor, request))
+            return false;
+
+        if (!request.enabled)
+            character.body.reset();
+
+        character.modes.apply({ simulation_part::body, request.enabled ? change_action::run : change_action::suspend });
+
+        return true;
+    }
+
+    bool bind(handle actor, character_state& character, const binding_input& input)
     {
         auto rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));
         if (!rig || input.rig != character.body_rig)
@@ -165,7 +233,16 @@ namespace tty
         switch (static_cast<operation>(input.operation))
         {
             case operation::fit:
-                return input.size == sizeof(binding) && body.fit(*static_cast<const binding*>(input.payload), *rig);
+            {
+                if (input.size != sizeof(binding))
+                    return false;
+
+                const auto& fit = *static_cast<const binding*>(input.payload);
+                if (!body.fit(fit, *rig) || (fit.animation && !bind_chest(body, *fit.animation, rig->get_bone_count())))
+                    return false;
+
+                return !fit.playback || schedule_body(actor, character, *fit.playback);
+            }
             case operation::mask:
                 if (input.size != sizeof(int32_t))
                     return false;
@@ -173,16 +250,8 @@ namespace tty
                 return true;
             case operation::chest_animation:
                 return input.size == sizeof(chest_binding) && bind_chest(body, *static_cast<const chest_binding*>(input.payload), rig->get_bone_count());
-            case operation::advance:
-            {
-                if (input.size != sizeof(tick))
-                    return false;
-
-                const auto& step = *static_cast<const tick*>(input.payload);
-                temporary_pose scope(*rig);
-                apply(body, *rig, step.world, step.seconds);
-                return true;
-            }
+            case operation::schedule:
+                return input.size == sizeof(schedule) && schedule_body(actor, character, *static_cast<schedule*>(input.payload));
             default:
                 return false;
         }

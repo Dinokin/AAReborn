@@ -47,7 +47,11 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
     internal void Attach(CharacterSkeleton rig, BpsModel physics, XxFrame root)
     {
         var reference = new Transform3D[rig.GetBoneCount()];
-        Capture(root, Transform3D.Identity, true);
+
+        using (var hierarchy = new CharacterModel.FrameHierarchy(root, Transform3D.Identity))
+        {
+            hierarchy.CopyHairReferences(root, rig, reference);
+        }
 
         var part = new HairLockModifier
         {
@@ -60,18 +64,6 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         _parts.Add(part);
         rig.AddChild(part);
         Refit();
-
-        void Capture(XxFrame frame, Transform3D parent, bool isRoot)
-        {
-            Transform3D transform = isRoot && !frame.AauTransformParent ? parent : NativeAnimation.Compose(parent, frame.Transform);
-            int bone = rig.FindBone(frame.Name);
-
-            if (bone >= 0 && reference[bone] == default)
-                reference[bone] = transform;
-
-            foreach (XxFrame child in frame.Children)
-                Capture(child, transform, isRoot && frame.AauTransformParent);
-        }
     }
 
     internal void Detach(CharacterSkeleton rig)
@@ -93,12 +85,20 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         Runtime?.Change(Part.Hair, ActionKind.Reset);
     }
 
-    internal void Refit()
+    internal bool MarkDirty()
     {
-        if (!_dirty)
-            Runtime?.Change(Part.Hair, ActionKind.Invalidate);
+        if (_dirty)
+            return false;
 
         _dirty = true;
+
+        return true;
+    }
+
+    internal void Refit()
+    {
+        if (MarkDirty())
+            Runtime?.Change(Part.Hair, ActionKind.Invalidate);
     }
 
     internal void SetRunning(bool running)

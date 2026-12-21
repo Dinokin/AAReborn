@@ -125,6 +125,7 @@ internal partial class CampusSpeechBubbles : Control
     public override void _Process(double delta)
     {
         _occupied.Clear();
+        float width = Size.X;
 
         foreach ((int seat, Bubble bubble) in _bubbles)
         {
@@ -153,20 +154,35 @@ internal partial class CampusSpeechBubbles : Control
 
             if (speakerAnchor is null && !bubble.Invitation)
             {
-                bubble.Plate.Hide();
+                if (bubble.Shown)
+                {
+                    bubble.Plate.Hide();
+                    bubble.Shown = false;
+                }
 
                 continue;
             }
 
-            Vector2 head = speakerAnchor ?? new Vector2(Size.X * 0.5f, RoomMargin);
+            Vector2 head = speakerAnchor ?? new Vector2(width * 0.5f, RoomMargin);
             Vector2 plateSize = bubble.Plate.Size;
-            float left = Mathf.Clamp(head.X - plateSize.X * 0.5f, RoomMargin, Mathf.Max(RoomMargin, Size.X - plateSize.X - RoomMargin));
+            float left = Mathf.Clamp(head.X - plateSize.X * 0.5f, RoomMargin, Mathf.Max(RoomMargin, width - plateSize.X - RoomMargin));
             float top = Mathf.Max(RoomMargin, head.Y - plateSize.Y - HeadGap - SubtitlePlate.PointerHeight);
             Rect2 bounds = FitBubble(new Rect2(new Vector2(left, top), plateSize));
 
-            bubble.Plate.Position = bounds.Position;
+            if (bubble.Position != bounds.Position)
+            {
+                bubble.Plate.Position = bounds.Position;
+                bubble.Position = bounds.Position;
+            }
+
             bubble.Plate.AimPointer(speakerAnchor.HasValue ? head - bounds.Position - new Vector2(0, HeadGap) : Vector2.Zero);
-            bubble.Plate.Show();
+
+            if (!bubble.Shown)
+            {
+                bubble.Plate.Show();
+                bubble.Shown = true;
+            }
+
             _occupied.Add(bounds);
         }
     }
@@ -230,6 +246,8 @@ internal partial class CampusSpeechBubbles : Control
     private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate)
     {
         internal double? Remaining { get; set; }
+        internal bool Shown { get; set; }
+        internal Vector2 Position { get; set; }
         internal bool Invitation => Player is null && Remaining is null;
     }
 }

@@ -123,7 +123,7 @@ internal sealed partial class EncounterMotion
                     int bone = rig.FindBone(track.Name);
 
                     if (bone >= 0)
-                        tracks.Add(new BoundTrack(track.Keys, bone, 0, 0, default));
+                        tracks.Add(new BoundTrack(track.Keys, bone, 0, 0));
                 }
 
                 if (_neck < 0 || tracks.Count == 0)

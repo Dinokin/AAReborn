@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
 using Godot;
@@ -7,10 +8,12 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed class AauSliderTransform(Transform3D transform)
 {
+    private const int StackFrameLimit = 32;
     private static readonly ConditionalWeakTable<XxFrame, AauSliderTransform> FrameBindings = new();
     private static readonly ConditionalWeakTable<XxBone[], Dictionary<string, AauSliderTransform>> BoneBindings = new();
-    private readonly List<BindSlot> _binds = [];
+    private readonly List<CharacterSkeleton.SliderSlot> _binds = [];
     private readonly List<FrameSlot> _frames = [];
+    private CharacterSkeleton.SliderSlot[] _largeBatch = [];
 
     internal Transform3D Transform { get; private set; } = transform;
     internal bool IncludesWildcard { get; init; }
@@ -32,12 +35,12 @@ internal sealed class AauSliderTransform(Transform3D transform)
 
     internal void AddFrame(CharacterSkeleton skeleton, int bone, Transform3D origin)
     {
-        _frames.Add(new FrameSlot(skeleton.GetInstanceId(), bone, origin));
+        _frames.Add(new FrameSlot(skeleton.SliderOwner, bone, origin));
     }
 
     internal void AddBind(Skin skin, int index, Transform3D bind)
     {
-        _binds.Add(new BindSlot(skin.GetInstanceId(), index, bind));
+        _binds.Add(new CharacterSkeleton.SliderSlot(skin.GetInstanceId(), index, bind));
     }
 
     internal bool Update(Transform3D modifier)
@@ -47,31 +50,37 @@ internal sealed class AauSliderTransform(Transform3D transform)
 
         Transform = modifier;
 
+        if (!HasSlots)
+            return false;
+
+        if (_frames.Count > StackFrameLimit && _largeBatch.Length < _frames.Count)
+            _largeBatch = new CharacterSkeleton.SliderSlot[_frames.Count];
+
+        Span<CharacterSkeleton.SliderSlot> frames = _frames.Count <= StackFrameLimit ? stackalloc CharacterSkeleton.SliderSlot[_frames.Count] : _largeBatch.AsSpan(0, _frames.Count);
+        int first = _frames.Count;
+
         for (int index = _frames.Count - 1; index >= 0; index--)
         {
             FrameSlot frame = _frames[index];
 
-            if (GodotObject.InstanceFromId(frame.Skeleton) is not CharacterSkeleton skeleton)
+            if (!frame.Skeleton.TryGetTarget(out CharacterSkeleton? skeleton) || !GodotObject.IsInstanceValid(skeleton))
             {
                 _frames.RemoveAt(index);
 
                 continue;
             }
 
-            skeleton.SetSliderFrame(frame.Bone, frame.Origin, modifier);
+            frames[--first] = new CharacterSkeleton.SliderSlot(skeleton.Handle, frame.Bone, frame.Origin);
+            skeleton.InvalidateSliderFrame();
         }
 
-        for (int index = _binds.Count - 1; index >= 0; index--)
-        {
-            BindSlot bind = _binds[index];
+        int active = CharacterSkeleton.SetSliderSlots(frames[first..], CollectionsMarshal.AsSpan(_binds), modifier);
 
-            if (!CharacterSkeleton.SetSliderBind(bind.Skin, bind.Index, bind.Bind, modifier))
-                _binds.RemoveAt(index);
-        }
+        if (active != _binds.Count)
+            _binds.RemoveAll(static bind => bind.Handle == 0);
 
         return _frames.Count > 0;
     }
 
-    private readonly record struct FrameSlot(ulong Skeleton, int Bone, Transform3D Origin);
-    private readonly record struct BindSlot(ulong Skin, int Index, Transform3D Bind);
+    private readonly record struct FrameSlot(WeakReference<CharacterSkeleton> Skeleton, int Bone, Transform3D Origin);
 }

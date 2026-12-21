@@ -233,7 +233,7 @@ internal static partial class CharacterModel
         return arrays;
     }
 
-    internal static unsafe void PrepareVertices(XxVertex[] vertices, SurfacePose pose, SkinPalette palette, SurfaceOutput output)
+    internal static unsafe void PrepareVertices(ReadOnlySpan<XxVertex> vertices, SurfacePose pose, SkinPalette palette, SurfaceOutput output)
     {
         SurfaceArrays arrays = output.Arrays;
         SurfacePose closed = output.Closed;

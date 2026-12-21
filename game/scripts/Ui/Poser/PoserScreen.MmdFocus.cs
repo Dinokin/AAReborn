@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -41,29 +40,20 @@ public partial class PoserScreen
 
     private Basis FocusOffsetBasis(Performer performer, Performer? solo) => performer == solo ? MotionCameraPlacement().Basis : performer.Entry.Pivot.GlobalBasis;
 
-    private static unsafe CameraFocus? ResolveFocus(Performer performer, bool automatic = false, Basis? offsetBasis = null, CameraFocus? accumulated = null)
+    private static unsafe CameraFocus? ResolveFocus(Performer performer, Basis offsetBasis)
     {
-        Vector3? offset = automatic ? Vector3.Zero : performer.FocusOffset;
-
-        if (!performer.Eligible || offset is not { } local || performer.Entry.Visual is not PoserCharacter actor || performer.SightlineBones.Length == 0)
+        if (!performer.Eligible || performer.FocusOffset is not { } local || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0)
             return null;
 
-        int neck = performer.SightlineBones[0];
-        int spine = performer.SightlineBones[1];
+        NativeSequence.Performer binding = performer.CameraBinding;
+        int neck = binding.Bones[0];
+        int spine = binding.Bones[1];
 
         if (neck < 0 && spine < 0)
             return null;
 
         CharacterSkeleton rig = actor.Rig;
-        var request = new FocusRequest(rig.GlobalTransform, local == Vector3.Zero ? Basis.Identity : offsetBasis ?? performer.Entry.Pivot.GlobalBasis, local, accumulated.GetValueOrDefault());
-
-        if (accumulated.HasValue && performer.FocusReferencePosition is { } reference)
-            request = request with
-            {
-                Reference = reference,
-                Pivot = performer.Entry.Pivot.GlobalPosition
-            };
-
+        var request = new FocusRequest(rig.GlobalTransform, offsetBasis, local, default);
         rig.Send(CharacterSkeleton.Command.CameraFocus, neck, &request, spine);
 
         return request.Result;
@@ -91,19 +81,6 @@ public partial class PoserScreen
             {
                 Performers = performers
             };
-    }
-
-    private void ResolveGroupFocus(ref VmdMotion.CameraPlacement shot, bool automatic)
-    {
-        foreach (Performer performer in _performers.Values)
-        {
-            if (ResolveFocus(performer, automatic, accumulated: new CameraFocus(shot.Current, shot.Rest)) is not { } focus)
-                continue;
-
-            shot.Current = focus.Current;
-            shot.Rest = focus.Rest;
-            shot.Count++;
-        }
     }
 
     private void CameraFocusInspector(PoserPerformance performance)
@@ -326,7 +303,7 @@ public partial class PoserScreen
 
         foreach ((Guid actor, MeshInstance3D marker) in _focusMarkersByActor)
         {
-            if (_performers.TryGetValue(actor, out Performer? performer) && ResolveFocus(performer, offsetBasis: FocusOffsetBasis(performer, solo)) is { } focus)
+            if (_performers.TryGetValue(actor, out Performer? performer) && ResolveFocus(performer, FocusOffsetBasis(performer, solo)) is { } focus)
             {
                 marker.GlobalPosition = focus.Current;
                 marker.Show();

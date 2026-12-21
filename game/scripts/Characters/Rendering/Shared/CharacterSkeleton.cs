@@ -13,6 +13,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     private JoltHair? _hair;
     private ulong _mountVersion = ulong.MaxValue;
     private List<Mount>? _mounts;
+    private WeakReference<CharacterSkeleton>? _sliderOwner;
     private ulong _version;
 
     internal CharacterSkeleton()
@@ -20,6 +21,8 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Handle = (ulong)NativeAnimation.Joint(new Request(GetInstanceId(), Command.Create, -1, 0, 0));
         ProcessPriority = int.MaxValue;
     }
+
+    internal WeakReference<CharacterSkeleton> SliderOwner => _sliderOwner ??= new WeakReference<CharacterSkeleton>(this);
 
     internal ulong Handle { get; }
 
@@ -46,6 +49,42 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         fixed (Transform3D* start = poses)
         {
             Send(Command.RestorePoses, poses.Length, start);
+        }
+    }
+
+    internal void ReadParentIndices(Span<int> parents)
+    {
+        fixed (int* indices = parents)
+        {
+            Send(Command.ParentIndices, parents.Length, indices);
+        }
+    }
+
+    internal void AppendHeadRoots(List<NativeAnimation.HeadPiece> attachments)
+    {
+        const int rootCapacity = 16;
+        Span<NativeAnimation.HeadPiece> roots = stackalloc NativeAnimation.HeadPiece[rootCapacity];
+        int count;
+
+        fixed (NativeAnimation.HeadPiece* first = roots)
+        {
+            count = Send(Command.HeadRoots, roots.Length, first);
+        }
+
+        if (count > roots.Length)
+        {
+            var all = new NativeAnimation.HeadPiece[count];
+
+            fixed (NativeAnimation.HeadPiece* first = all)
+            {
+                Send(Command.HeadRoots, count, first);
+            }
+
+            attachments.AddRange(all);
+        }
+        else
+        {
+            attachments.AddRange(roots[..count]);
         }
     }
 
@@ -151,14 +190,18 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         _version++;
     }
 
-    internal void Fit(Span<FittedJoint> frames)
+    internal void Fit(Span<FittedJoint> frames, ReadOnlySpan<JointPose> parents)
     {
         if (frames.IsEmpty)
             return;
 
         fixed (FittedJoint* joints = frames)
         {
-            Send(Command.Fit, frames.Length, joints);
+            fixed (JointPose* sliders = parents)
+            {
+                var batch = new FitBatch((nint)joints, (nint)sliders);
+                Send(Command.Fit, frames.Length, &batch, parents.Length);
+            }
         }
 
         _version++;
@@ -183,7 +226,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
             _version++;
     }
 
-    internal bool Matches(CharacterSkeleton other, int count) => Send(Command.Matches, count, argument: (long)other.Handle) != 0;
+    internal bool Matches(CharacterSkeleton other, int count, bool refit) => Send(refit ? Command.MatchesLayout : Command.Matches, count, argument: (long)other.Handle) != 0;
 
     internal void Append(CharacterSkeleton source, int start)
     {
@@ -244,9 +287,9 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         return pose;
     }
 
-    internal void ApplyHairRoot(int index, Transform3D headDelta)
+    internal void ApplyHairRoot(int index, Transform3D headDelta, bool reset)
     {
-        Send(Command.HairRoot, index, &headDelta);
+        Send(Command.HairRoot, index, &headDelta, reset ? 1 : 0);
     }
 
     internal Transform3D GetBoneGlobalPose(int index)
@@ -262,26 +305,43 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Send(Command.SetGlobal, index, &pose);
     }
 
+    internal void CopyRests(int first, Span<Transform3D> rests)
+    {
+        fixed (Transform3D* output = rests)
+        {
+            Send(Command.Rest, first, output, rests.Length);
+        }
+    }
+
     internal Transform3D GetBoneRest(int index)
     {
         Transform3D pose;
-        Send(Command.Rest, index, &pose);
+        Send(Command.Rest, index, &pose, 1);
 
         return pose;
     }
 
-    internal void SetSliderFrame(int bone, Transform3D origin, Transform3D modifier)
+    internal void ReadGlobals(Span<JointPose> joints)
     {
-        var slider = new Slider(origin, modifier);
-        Send(Command.SliderFrame, bone, &slider);
+        fixed (JointPose* first = joints)
+        {
+            Send(Command.ReadGlobals, joints.Length, first);
+        }
+    }
+
+    internal void InvalidateSliderFrame()
+    {
         _version++;
     }
 
-    internal static bool SetSliderBind(ulong skin, int slot, Transform3D bind, Transform3D modifier)
+    internal static int SetSliderSlots(ReadOnlySpan<SliderSlot> frames, Span<SliderSlot> binds, Transform3D modifier)
     {
-        var slider = new Slider(bind, modifier);
+        fixed (SliderSlot* frame = frames, bind = binds)
+        {
+            var batch = new SliderSlots((nint)frame, (nint)bind, modifier);
 
-        return NativeAnimation.Joint(new Request(skin, Command.SliderBind, slot, 0, (nint)(&slider))) > 0;
+            return (int)NativeAnimation.Joint(new Request(0, Command.SliderSlots, frames.Length, binds.Length, (nint)(&batch)));
+        }
     }
 
     internal void SetBoneRest(int index, Transform3D pose)
@@ -290,12 +350,11 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         _version++;
     }
 
-    internal Transform3D GetBoneGlobalRest(int index)
+    internal Transform3D RestOffset(int index, Transform3D original)
     {
-        Transform3D pose;
-        Send(Command.GlobalRest, index, &pose);
+        Send(Command.RestOffset, index, &original);
 
-        return pose;
+        return original;
     }
 
     internal Vector3 GetBonePosePosition(int index)
@@ -332,11 +391,12 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         return pose;
     }
 
-    internal Vector3? Intersect(MeshInstance3D mesh, Vector3 start, Vector3 end)
+    internal static void Intersect(Span<PickCandidate> candidates)
     {
-        var ray = new Ray(start, end);
-
-        return Send(Command.Pick, fields: &ray, argument: (long)mesh.GetInstanceId()) == 1 ? ray.Point : null;
+        fixed (PickCandidate* entries = candidates)
+        {
+            NativeAnimation.Joint(new Request(0, Command.Pick, candidates.Length, 0, (nint)entries));
+        }
     }
 
     internal void Attach(MeshInstance3D mesh)
@@ -350,7 +410,12 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
             _mountVersion = ulong.MaxValue;
     }
 
-    private void RefreshMounts()
+    public override void _EnterTree()
+    {
+        RefreshMounts(Publication.PlaceMounts);
+    }
+
+    private void RefreshMounts(Publication publication)
     {
         _body = null;
         _garment = null;
@@ -383,17 +448,21 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
                     continue;
             }
 
+            mount.PlacedOnEntry = publication == Publication.PlaceMounts;
             int bone = mount.Bind(this);
 
             if (bone >= 0)
                 (_mounts ??= []).Add(new Mount(mount.GetInstanceId(), bone));
         }
 
-        Span<Mount> mounts = CollectionsMarshal.AsSpan(_mounts);
-
-        fixed (Mount* bindings = mounts)
+        if (_mounts is not null || publication == Publication.Publish)
         {
-            Send(Command.Publish, mounts.Length, bindings, 1);
+            Span<Mount> mounts = CollectionsMarshal.AsSpan(_mounts);
+
+            fixed (Mount* bindings = mounts)
+            {
+                Send(Command.Publish, mounts.Length, bindings, (long)publication);
+            }
         }
 
         _mountVersion = _version;
@@ -402,15 +471,15 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     internal void PublishPose()
     {
         if (_mountVersion != _version)
-            RefreshMounts();
-
-        Send(Command.Publish);
+            RefreshMounts(Publication.Publish);
+        else
+            Send(Command.Publish);
     }
 
     public override void _Process(double delta)
     {
         if (_mountVersion != _version)
-            RefreshMounts();
+            RefreshMounts(Publication.Register);
 
         NativeCharacter? runtime = _body?.Runtime ?? _garment?.Runtime ?? _hair?.Runtime;
 
@@ -423,7 +492,14 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
         _garment?.Prepare();
         _hair?.Prepare(delta);
-        runtime.Simulate(this, delta, _garment);
+        runtime.Simulate(this, delta);
+    }
+
+    private enum Publication
+    {
+        Publish = 0,
+        Register = 1,
+        PlaceMounts = 2
     }
 
     internal enum OffsetMode
@@ -454,7 +530,8 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         internal float Height;
     }
 
-    private readonly record struct Slider(Transform3D Origin, Transform3D Modifier);
+    internal readonly record struct SliderSlot(ulong Handle, int Index, Transform3D Origin);
+    private readonly record struct SliderSlots(nint Frames, nint Binds, Transform3D Modifier);
 
     internal readonly record struct ChainPose(Transform3D Parent, Transform3D Root, Vector3 Middle, Vector3 End);
     private readonly record struct ChainRequest(int Middle, int End, ChainPose Pose);
@@ -469,7 +546,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Pose = 5,
         Global = 6,
         Rest = 7,
-        GlobalRest = 8,
+        RestOffset = 8,
         HairRoot = 9,
         SetGlobal = 10,
         SetRest = 11,
@@ -494,7 +571,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         SetMotions = 43,
         SolveLimb = 44,
         BindExpressions = 45,
-        Expression = 46,
         Campus = 47,
         Thumbnail = 52,
         BindCampus = 53,
@@ -508,17 +584,22 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         CaptureJoints = 62,
         ResolveLimb = 63,
         ResetAdjustment = 64,
-        SliderFrame = 65,
-        SliderBind = 66,
-        StageLength = 67,
+        SliderSlots = 65,
+        ReadGlobals = 66,
         CameraFocus = 69,
         Mount = 70,
         EncounterFocus = 71,
-        CampusFrames = 72
+        CampusFrames = 72,
+        MatchesLayout = 73,
+        ParentIndices = 74,
+        HeadRoots = 75
     }
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct Request(ulong Id, Command Action, int Index, long Argument, nint Fields);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct FitBatch(nint Frames, nint Sliders);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct FittedJoint(Transform3D Frame, int Index, int Parent);
@@ -536,7 +617,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     internal readonly record struct JointMotion(int Index, Vector3 Position, Quaternion Rotation);
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct Ray(Vector3 Start, Vector3 End, Vector3 Point = default);
+    internal readonly record struct PickCandidate(ulong Rig, ulong Mesh, Transform3D World, Vector3 Start, Vector3 End, int Order, Vector3 Point = default, int Hit = 0);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Mount(ulong Instance, int Index);

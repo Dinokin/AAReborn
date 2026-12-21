@@ -36,6 +36,7 @@ internal static class WardrobePose
         var poses = new Dictionary<int, Dictionary<string, Transform3D>>();
         Transform3D initialNeckInverse = NativeAnimation.Inverse(initialNeck);
         int activeClip = initialClip;
+        NativeAnimation.HeadPiece[] pieces = CharacterModel.BindHead(headAttachments);
 
         return nextClip =>
         {
@@ -48,17 +49,16 @@ internal static class WardrobePose
                 poses.Add(nextClip, frames);
             }
 
-            physics.RebuildForPose(() => Apply(rig, frames, headAttachments, initialNeckInverse));
+            physics.RebuildForPose(() => Apply(rig, frames, pieces, initialNeckInverse));
             activeClip = nextClip;
             model.SetMeta("preview_clip", nextClip);
         };
     }
 
-    private static void Apply(CharacterSkeleton rig, Dictionary<string, Transform3D> frames, Node3D[] attachments, Transform3D initialNeckInverse)
+    private static void Apply(CharacterSkeleton rig, Dictionary<string, Transform3D> frames, NativeAnimation.HeadPiece[] attachments, Transform3D initialNeckInverse)
     {
         rig.ApplyModelPose(frames);
 
-        Transform3D neck = NativeAnimation.Compose(frames["a01_J_Neck_03"], initialNeckInverse);
-        CharacterModel.MoveHead(attachments, neck);
+        NativeAnimation.PlaceHead(attachments, frames["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(initialNeckInverse, Inverted: 1));
     }
 }

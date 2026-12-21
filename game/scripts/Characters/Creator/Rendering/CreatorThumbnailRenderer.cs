@@ -81,8 +81,10 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             AttachCamera(_viewport, camera);
             CharacterDrawOrder.PrepareThumbnail(model, camera);
 
+            Transform3D modelTransform = model.Transform;
+
             foreach (Node child in model.GetChildren())
-                AttachModel(child, model.Transform, preview.Permanent.Contains(child));
+                AttachModel(child, modelTransform, preview.Permanent.Contains(child));
 
             light = CharacterShadows.CreateLight();
             Transform3D? shadowTransform = CharacterShadows.DirectionalTransform(direction);
@@ -91,10 +93,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             if (shadowTransform is { } transform)
                 light.Transform = transform;
 
-            Rid lightInstance = light.GetInstance();
-            RenderingServer.InstanceSetScenario(lightInstance, _scenario);
-            RenderingServer.InstanceSetTransform(lightInstance, light.Transform);
-            RenderingServer.InstanceSetVisible(lightInstance, true);
+            AttachInstance(light.GetInstance(), light.Transform);
 
             foreach (Rid shadowViewport in _shadowViewports)
                 RenderingServer.ViewportSetUpdateMode(shadowViewport, RenderingServer.ViewportUpdateMode.Once);
@@ -507,20 +506,28 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         if (node is MeshInstance3D mesh)
         {
             Rid instance = mesh.GetInstance();
-            RenderingServer.InstanceSetScenario(instance, _scenario);
-            RenderingServer.InstanceSetTransform(instance, transform);
-            RenderingServer.InstanceSetVisible(instance, true);
-            AttachSkeleton(mesh, instance, permanent ? _baseSkeletons : _skeletons);
+            Rid skeleton = ThumbnailSkeleton(mesh, permanent ? _baseSkeletons : _skeletons);
+            AttachInstance(instance, transform);
+
+            if (skeleton.IsValid)
+                RenderingServer.InstanceAttachSkeleton(instance, skeleton);
         }
 
         foreach (Node child in node.GetChildren())
             AttachModel(child, transform, permanent);
     }
 
-    private static void AttachSkeleton(MeshInstance3D mesh, Rid instance, Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> bindings)
+    private void AttachInstance(Rid instance, Transform3D transform)
+    {
+        RenderingServer.InstanceSetScenario(instance, _scenario);
+        RenderingServer.InstanceSetTransform(instance, transform);
+        RenderingServer.InstanceSetVisible(instance, true);
+    }
+
+    private static Rid ThumbnailSkeleton(MeshInstance3D mesh, Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> bindings)
     {
         if (mesh.Skin is not { } skin || mesh.GetNodeOrNull<CharacterSkeleton>(mesh.Skeleton) is not { } rig)
-            return;
+            return default;
 
         if (!bindings.TryGetValue((rig, skin), out Rid skeleton))
         {
@@ -529,7 +536,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             rig.FillThumbnail(skeleton, skin);
         }
 
-        RenderingServer.InstanceAttachSkeleton(instance, skeleton);
+        return skeleton;
     }
 
     private static void ReleaseSkeletons(Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> bindings)

@@ -2,7 +2,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -110,13 +109,10 @@ public partial class CampusPopulation : Node3D
     {
         CampusAnimationPresentation presentation = _readAnimationPresentation?.Invoke() ?? default;
 
-        if (presentation.PlayerAvatar is { } player)
-            player.UsesRosterClock = true;
-
         if (_visibleActors is null || (_visibleActors.ProcessMode == ProcessModeEnum.Disabled && !presentation.AdvancesWhileRoomPaused))
             return;
 
-        uint elapsedMilliseconds = NativePlayback.CampusMilliseconds(ref _animationTimeRemainder, delta);
+        uint elapsedMilliseconds = CampusMotion.ElapsedMilliseconds(ref _animationTimeRemainder, delta);
         var count = 0;
 
         for (var seat = 0; seat < GameSession.SeatCount; seat++)
@@ -125,25 +121,25 @@ public partial class CampusPopulation : Node3D
                 continue;
 
             _animated[count] = avatar;
-            _frames[count++] = avatar.PrepareBodyMotion(elapsedMilliseconds);
+            _frames[count++] = avatar.PrepareBodyMotion();
         }
 
-        CampusMotion.Submit(_frames.AsSpan(0, count));
-
-        for (var index = 0; index < count; index++)
-            _animated[index].UpdateHead();
-
-        for (var index = 0; index < count; index++)
-            _animated[index].AdvanceHairMotion(elapsedMilliseconds);
-
-        Array.Clear(_animated, 0, count);
+        try
+        {
+            CampusMotion.Submit(_frames.AsSpan(0, count), elapsedMilliseconds);
+        }
+        finally
+        {
+            // Retain the owners of the pinned clock, clips and KYS state through submission.
+            Array.Clear(_animated, 0, count);
+        }
     }
 
     private CampusAvatar? AnimationAvatar(int seat, CampusAvatar? playerAvatar)
     {
         CampusAvatar? avatar = seat == _details.PlayerSeat ? playerAvatar : _avatars.GetValueOrDefault(seat);
 
-        return avatar is not null && avatar.IsInsideTree() ? avatar : null;
+        return avatar is { InTree: true } ? avatar : null;
     }
 
     public override void _ExitTree()

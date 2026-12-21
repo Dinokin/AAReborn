@@ -9,12 +9,9 @@ internal sealed partial class JoltGarment : Node
     private readonly List<MeshInstance3D> _sources = [];
     private int _captureCount;
     private bool _dirty = true;
-    private int _hip;
-    private float _legLength;
     private CharacterSkeleton _rig = null!;
     private bool _running = true;
-
-    private RayCast3D? _stage;
+    private ulong _stageRay;
     private ulong _version;
 
     internal NativeCharacter? Runtime
@@ -50,25 +47,16 @@ internal sealed partial class JoltGarment : Node
         }
     }
 
-    internal Stage StageBinding => _stage is null || !_running || _replacements.Count == 0 ? default : new Stage(_stage.GetInstanceId(), _rig.GetInstanceId(), _hip, _legLength);
-
     internal void EnableStage(uint layer)
     {
-        _stage = new RayCast3D
+        var ray = new RayCast3D
         {
             Enabled = false,
             CollisionMask = layer
         };
 
-        AddChild(_stage);
-    }
-
-    private unsafe float StageLength(int hip, int foot)
-    {
-        float length;
-        _rig.Send(CharacterSkeleton.Command.StageLength, hip, &length, foot);
-
-        return length;
+        AddChild(ray);
+        _stageRay = ray.GetInstanceId();
     }
 
     public override void _Ready()
@@ -95,13 +83,20 @@ internal sealed partial class JoltGarment : Node
             Refit();
     }
 
-    internal void Refit()
+    internal bool MarkDirty()
     {
         if (_dirty)
-            return;
+            return false;
 
         _dirty = true;
-        Runtime?.Change(Part.Garment, ActionKind.Invalidate);
+
+        return true;
+    }
+
+    internal void Refit()
+    {
+        if (MarkDirty())
+            Runtime?.Change(Part.Garment, ActionKind.Invalidate);
     }
 
     internal void SetRunning(bool running)
@@ -181,6 +176,4 @@ internal sealed partial class JoltGarment : Node
 
         _sources.Clear();
     }
-
-    internal readonly record struct Stage(ulong Ray, ulong Node, int Hip, float Length);
 }

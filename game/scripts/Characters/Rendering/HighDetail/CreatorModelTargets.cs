@@ -248,8 +248,12 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
         if (Anchor is not CharacterSkeleton skeleton)
             return NativeAnimation.Compose(Anchor.GlobalTransform, Offset);
 
-        Transform3D jointPose = skeleton.GetBoneGlobalPose(Joint);
-        Basis axes = AxesJoint == Joint ? jointPose.Basis : skeleton.GetBoneGlobalPose(AxesJoint).Basis;
+        Span<CharacterSkeleton.JointPose> joints = stackalloc CharacterSkeleton.JointPose[2];
+        joints[0] = new CharacterSkeleton.JointPose(Joint, default);
+        joints[1] = new CharacterSkeleton.JointPose(AxesJoint, default);
+        skeleton.ReadGlobals(joints[..(AxesJoint == Joint ? 1 : 2)]);
+        Transform3D jointPose = joints[0].Local;
+        Basis axes = AxesJoint == Joint ? jointPose.Basis : joints[1].Local.Basis;
         Basis correction = WrappedRoot && Adjustment.ModelBinding is { } wrapper ? wrapper.Transform.Basis.Inverse() : Offset.Basis;
 
         return Anchor.GlobalTransform * new Transform3D(axes * correction, jointPose * (Offset.Origin + _bindTranslation));

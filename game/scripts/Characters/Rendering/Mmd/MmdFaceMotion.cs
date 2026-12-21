@@ -215,19 +215,23 @@ internal sealed unsafe class MmdFaceMotion
                     Left = left
                 });
             else if (name.AsSpan() is [.., '_', 'O', '_', 'm', 'e', 'L' or 'R', >= '0' and <= '3'])
-                irises.Add(new IrisJoint(bone, rig.GetBoneRest(bone)));
+                irises.Add(new IrisJoint(bone, default));
         }
 
         _eyes = [.. eyes];
+        _irises = [.. irises];
         Basis gaze;
 
         fixed (EyeJoint* joints = _eyes)
         {
-            VmdMotion.Native->BindEyes(rig.Handle, joints, _eyes.Length, baseFace.Expression.PhotoGazeDegrees, &gaze);
+            fixed (IrisJoint* pupils = _irises)
+            {
+                var binding = new VmdMotion.EyeBinding(rig.Handle, (nint)joints, (nint)pupils, _eyes.Length, _irises.Length);
+                VmdMotion.Native->BindEyes(binding, baseFace.Expression.PhotoGazeDegrees, &gaze);
+            }
         }
 
         _baseGaze = gaze;
-        _irises = [.. irises];
     }
 
     internal int LipLastFrame { get; private set; }
@@ -544,15 +548,13 @@ internal sealed unsafe class MmdFaceMotion
         {
             fixed (FacePlayback* playback = &_playback)
             {
-                VmdMotion.Native->Mask(source, output, &channels, playback);
+                fixed (EyeJoint* eyes = _eyes)
+                {
+                    var gaze = new VmdMotion.GazeOverride(_rig.Handle, (nint)eyes, keyed.Gaze ? _eyes.Length : 0, face.Expression.PhotoGazeDegrees);
+                    VmdMotion.Native->Mask(source, output, &channels, playback, gaze);
+                }
             }
         }
-
-        if (keyed.Gaze)
-            fixed (EyeJoint* eyes = _eyes)
-            {
-                VmdMotion.Native->Gaze(_rig.Handle, eyes, _eyes.Length, face.Expression.PhotoGazeDegrees);
-            }
 
         if (keyed.Blush || keyed.Lines || keyed.Tears)
             _effects?.Apply(face.Expression, _sampledEffects, keyed);

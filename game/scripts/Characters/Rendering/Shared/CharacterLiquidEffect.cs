@@ -26,6 +26,9 @@ internal partial class CharacterLiquidEffect : Node3D
     private Node3D _target = null!;
     private Vector3 _velocity;
 
+    internal Transform3D TargetWorld => _target.GlobalTransform;
+    internal bool Synchronized { get; set; }
+
     internal static CharacterLiquidEffect Launch(State state, Node3D targetModel, CharacterLiquidState owner, Shot shot)
     {
         CharacterLiquidEffect effect = Restore(state, targetModel);
@@ -62,8 +65,10 @@ internal partial class CharacterLiquidEffect : Node3D
             return;
 
         var bodies = new LiquidBody[model.Bodies.Length];
-        _particles = new Particle[bodies.Length];
-        _bindings = new Binding[bodies.Length];
+        // The target submits all live streams together. Their buffers stay fixed for the stream lifetime.
+        _particles = GC.AllocateArray<Particle>(bodies.Length, true);
+        _bindings = GC.AllocateArray<Binding>(bodies.Length, true);
+        var sources = new LaunchSource[bodies.Length];
 
         Emitter emitter = _state.Initialized
             ? new Emitter
@@ -93,7 +98,6 @@ internal partial class CharacterLiquidEffect : Node3D
             if (bone < 0)
                 throw new InvalidDataException($"Missing liquid bone {definition.Name}.");
 
-            Transform3D rest = _rig.Skeleton.GetBoneGlobalRest(bone);
             ref readonly BodyState saved = ref _state.Bodies[i];
 
             var binding = new Binding
@@ -103,10 +107,10 @@ internal partial class CharacterLiquidEffect : Node3D
                 Attachment = saved.Attachment
             };
 
-            bodies[i] = LiquidBody.Create(definition, rest, &binding);
+            bodies[i] = LiquidBody.FromDefinition(definition);
+            sources[i] = new LaunchSource(definition.Local, saved.Pose, bone, definition.ScaleShape ? 1 : 0, definition.MotionState == BpsMotionState.Kinematic ? 1 : 0);
             _bindings[i] = binding;
             _particles[i] = new Particle(default, saved.Velocity, saved.Gravity, saved.AttachedBone is null ? 0 : 1, -1, default);
-            NativeCharacter.PrepareParticle(ref _particles[i], bodies[i], emitter, new LaunchSample(saved.Pose, i));
         }
 
         var links = new Link[model.Joints.Length];
@@ -115,20 +119,36 @@ internal partial class CharacterLiquidEffect : Node3D
         foreach (BpsJoint joint in model.Joints)
         {
             if (joint.Type == SupportedJointType)
-                links[count++] = Link.Create(joint, bodies, joint.BodyAIndex, joint.BodyBIndex);
+                links[count++] = Link.Create(joint, joint.BodyAIndex, joint.BodyBIndex);
         }
 
-        Array.Resize(ref links, count);
         BindAttachments(_physics.TargetSkeleton);
-        _stream = _physics.Launch(bodies, links, _particles);
+
+        fixed (LiquidBody* shapes = bodies)
+        {
+            fixed (LaunchSource* input = sources)
+            {
+                fixed (Particle* particles = _particles)
+                {
+                    fixed (Binding* bindings = _bindings)
+                    {
+                        var batch = new LaunchBatch(_rig.Skeleton.Handle, (nint)shapes, (nint)input, (nint)particles, (nint)bindings, bodies.Length);
+                        _stream = _physics.Launch(batch, emitter, links.AsSpan(0, count));
+                    }
+                }
+            }
+        }
+
+        _physics.RegisterLiquid(this);
     }
 
     public override void _ExitTree()
     {
         if (_stream != 0)
         {
-            _physics.RemoveLiquid(_stream);
+            _physics.RemoveLiquid(_stream, this);
             _stream = 0;
+            Synchronized = false;
         }
 
         RequestReady();
@@ -148,12 +168,9 @@ internal partial class CharacterLiquidEffect : Node3D
         if (_stream == 0)
             return;
 
-        CharacterSkeleton skeleton = _physics.TargetSkeleton;
+        if (!Synchronized)
+            _physics.Synchronize(this, delta);
 
-        if (_boundRig != skeleton.Handle || _boundVersion != skeleton.GetVersion())
-            BindAttachments(skeleton);
-
-        _physics.Synchronize(_stream, _particles, _bindings, new EffectFrame(_rig.Skeleton.Handle, _target.GlobalTransform, GlobalTransform));
         var firstHit = false;
 
         for (var i = 0; i < _particles.Length; i++)
@@ -189,6 +206,24 @@ internal partial class CharacterLiquidEffect : Node3D
         }
     }
 
+    internal bool CanSynchronize(double delta) => !Synchronized && _state.Active && (_state.Stored || _age + delta < MissLifetime) && CanProcess();
+
+    internal unsafe StreamFrame PrepareFrame(CharacterSkeleton skeleton)
+    {
+        if (_boundRig != skeleton.Handle || _boundVersion != skeleton.GetVersion())
+            BindAttachments(skeleton);
+
+        Synchronized = true;
+
+        fixed (Particle* particles = _particles)
+        {
+            fixed (Binding* bindings = _bindings)
+            {
+                return new StreamFrame(_stream, (nint)particles, _particles.Length, (nint)bindings, _rig.Skeleton.Handle, GlobalTransform);
+            }
+        }
+    }
+
     private void BindAttachments(CharacterSkeleton skeleton)
     {
         _boundRig = skeleton.Handle;
@@ -208,7 +243,8 @@ internal partial class CharacterLiquidEffect : Node3D
         internal int Attract, Restore, Count;
     }
 
-    internal readonly record struct LaunchSample(Transform3D Saved, int Index);
+    internal readonly record struct LaunchSource(Transform3D Local, Transform3D Saved, int Bone, int ScaleShape, int Kinematic);
+    internal readonly record struct LaunchBatch(ulong Rig, nint Bodies, nint Sources, nint Particles, nint Bindings, int Count);
 
     internal readonly record struct Shot(Transform3D Transform, Vector3 Velocity, OriginalEncounterCatalog.LiquidEmitterDefinition Emitter, Action Hit);
 

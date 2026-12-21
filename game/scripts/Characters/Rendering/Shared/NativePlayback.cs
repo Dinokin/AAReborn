@@ -10,14 +10,27 @@ internal static unsafe class NativePlayback
 {
     private static Api* Runtime => (Api*)NativeAnimation.PlaybackApi;
 
-    internal static uint CampusMilliseconds(ref double remainder, double seconds) => Runtime->Milliseconds(ref remainder, seconds);
+    internal static float MatchPhase(in CharacterPose.ClipFields clip, in CharacterPose.ClipFields source, float frame)
+    {
+        fixed (CharacterPose.ClipFields* targetClip = &clip, sourceClip = &source)
+        {
+            return Runtime->Match(targetClip, sourceClip, frame);
+        }
+    }
 
-    internal static float MatchPhase(in CharacterPose.ClipFields clip, in CharacterPose.ClipFields source, float frame) => Runtime->Match(clip, source, frame);
-
-    internal static void PlaceItem(Node3D model, Transform3D? pose)
+    internal static void PlaceItem(ulong model, Transform3D? pose)
     {
         Transform3D local = pose.GetValueOrDefault();
-        Runtime->PlaceItem(model.GetInstanceId(), pose.HasValue ? &local : null);
+        Runtime->PlaceItem(model, pose.HasValue ? &local : null, null);
+    }
+
+    internal static void PlaceItem(ulong model, Key[] keys, Track track, float coordinate)
+    {
+        fixed (Key* first = keys)
+        {
+            var motion = new Appearance((nint)(&track), (nint)first, 0, 1, coordinate);
+            Runtime->PlaceItem(model, null, &motion);
+        }
     }
 
     internal static void Sample(ReadOnlySpan<Track> tracks, ReadOnlySpan<Key> keys, Span<Transform3D> output, float coordinate)
@@ -43,37 +56,88 @@ internal static unsafe class NativePlayback
         }
     }
 
+    internal static void AdvanceConversation(ref Clock clock, CharacterPose.ClipFields[] clips, in ConversationTick tick)
+    {
+        fixed (Clock* body = &clock)
+        {
+            fixed (CharacterPose.ClipFields* source = clips)
+            {
+                Runtime->Step(body, source, tick);
+            }
+        }
+    }
+
+    internal static ulong BindMosaic(Node owner, ulong playback, ImageTexture texture, ReadOnlySpan<ulong> frames)
+    {
+        fixed (ulong* images = frames)
+        {
+            return Runtime->Texture(owner.GetInstanceId(), playback, texture.GetInstanceId(), images);
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
-    internal struct ConversationState
+    internal struct BreathClock
     {
         internal double Clock;
-        internal int Period, Clip;
+        internal int Period;
+    }
+
+    internal struct ConversationState
+    {
+        private enum Gesture
+        {
+            Show = 31,
+            Alternate = 32,
+            Gust = 36,
+            Lift = 37,
+            Fidget = 38
+        }
+
+        internal BreathClock Breath;
+        internal int Clip;
         internal bool Breathe, HoldFront, ShowItem;
 
         internal void Initialize(PlaybackMode mode)
         {
-            fixed (ConversationState* state = &this)
+            const int previewPeriod = 4000;
+
+            switch (mode)
             {
-                Runtime->SeedBreath(state, mode);
+                case PlaybackMode.Conversation:
+                    Runtime->SeedBreath(ref Breath);
+
+                    break;
+                case PlaybackMode.FixedPreview:
+                    Breath.Period = previewPeriod;
+                    Breath.Clock = Time.GetTicksMsec() % previewPeriod;
+
+                    break;
+                case PlaybackMode.Editor:
+                    Breath = default;
+
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(mode));
             }
         }
 
         internal void Configure(PlaybackMode mode, int clip)
         {
-            fixed (ConversationState* state = &this)
-            {
-                Runtime->ConfigureClip(state, mode, clip);
-            }
-        }
+            const int firstSuppressed = 1;
+            const int lastSuppressed = 42;
+            const int extraSuppressed = 44;
+            Clip = clip;
 
-        internal Transform3D Advance(in Breath breath, Transform3D spine)
-        {
-            fixed (ConversationState* state = &this)
+            Breathe = mode switch
             {
-                Runtime->Breathe(state, breath, &spine);
-            }
+                PlaybackMode.FixedPreview => true,
+                PlaybackMode.Editor => false,
+                PlaybackMode.Conversation => clip is not (>= firstSuppressed and <= lastSuppressed or extraSuppressed),
+                _ => throw new ArgumentOutOfRangeException(nameof(mode))
+            };
 
-            return spine;
+            ShowItem = (Gesture)clip is Gesture.Show or Gesture.Alternate;
+            HoldFront = (Gesture)clip is Gesture.Gust or Gesture.Lift or Gesture.Fidget;
         }
     }
 
@@ -105,17 +169,7 @@ internal static unsafe class NativePlayback
         {
             Runtime->Wind(ref this, seconds);
         }
-
-        internal readonly WindSample Sample(bool gust)
-        {
-            WindSample sample;
-            Runtime->SampleWind(this, gust ? 1 : 0, &sample);
-
-            return sample;
-        }
     }
-
-    internal readonly record struct WindSample(Vector3 Direction, float Strength);
 
     internal enum EncounterPhase
     {
@@ -135,8 +189,32 @@ internal static unsafe class NativePlayback
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct LoopClock
+    {
+        internal double Absolute;
+        internal double Elapsed;
+        internal int Boundary;
+        internal int Finished;
+    }
+
+    internal readonly record struct RoleTick(LoopClock Clock, float Duration, int Cycles);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct EncounterTick
+    {
+        internal Vector2 Durations;
+        internal RoleTick First;
+        internal RoleTick Second;
+        internal int Count;
+        internal float MinimumSpeed, SpeedRange;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct EncounterClock
     {
+        internal const float MinimumSpeed = .5f;
+        internal const float MaximumSpeed = 3.5f;
+
         internal double Elapsed;
         private double _cooldown;
         internal LoopAxis Amplitude;
@@ -161,12 +239,17 @@ internal static unsafe class NativePlayback
 
         internal void ChangeSpeed(float difference)
         {
-            Runtime->ChangeSpeed(ref this, difference);
+            float speed = Math.Clamp(Speed + difference, MinimumSpeed, MaximumSpeed);
+            _impulse += Math.Max(0, speed - Speed);
+            _changed = 1;
+            Speed = speed;
         }
 
-        internal void Advance(double seconds, EncounterPhase phase, Vector2 durations = default)
+        internal void Advance(double seconds, EncounterPhase phase, ref EncounterTick tick)
         {
-            Runtime->Encounter(ref this, seconds, phase, durations);
+            tick.MinimumSpeed = MinimumSpeed;
+            tick.SpeedRange = MaximumSpeed - MinimumSpeed;
+            Runtime->Encounter(ref this, seconds, phase, ref tick);
         }
     }
 
@@ -176,22 +259,17 @@ internal static unsafe class NativePlayback
         internal Transform3D Camera, Target;
         internal Vector3 Origin, Direction;
         internal float Yaw, YawRange, Elevation, Offset, ElevationRange, RollRange, Speed;
-        internal int Count;
         internal Transform3D Local;
         internal Vector3 Velocity;
-        internal int Asset;
 
-        internal void Prepare()
+        internal int Prepare(int assetCount)
         {
-            Runtime->Projectile(ref this);
-        }
-    }
+            // Keep the bounded draw after the three angle draws on the same native random stream.
+            var bound = (uint)assetCount;
+            uint threshold = unchecked(0u - bound) % bound;
 
-    internal enum Mode
-    {
-        Conversation,
-        Campus,
-        Restore
+            return (int)(Runtime->Projectile(ref this, threshold) % bound);
+        }
     }
 
     internal enum Command
@@ -234,67 +312,32 @@ internal static unsafe class NativePlayback
                 }
             }
         }
-
-        internal void Advance(CharacterPose.ClipFields[] clips, double delta, Mode mode, float rate = 1)
-        {
-            var tick = new Tick(delta, rate, mode, clips.Length);
-
-            fixed (CharacterPose.ClipFields* source = clips)
-            {
-                fixed (Clock* clock = &this)
-                {
-                    Runtime->Step(clock, source, &tick);
-                }
-            }
-        }
     }
 
-    internal readonly record struct Breath(double Seconds, Vector3 Camera, Vector3 Reference, Transform3D World);
+    internal readonly record struct ConversationTick(double Delta, int Count, nint SkirtClock, nint SkirtClips);
 
-    private readonly record struct Tick(double Delta, float Rate, Mode Mode, int Count);
 
     internal readonly record struct Key(int Frame, XaAppearance.BoneKey Pose);
     internal readonly record struct Track(int First, int Count);
-    private readonly record struct Appearance(nint Tracks, nint Keys, nint Output, int Count, float Coordinate);
+    internal readonly record struct Appearance(nint Tracks, nint Keys, nint Output, int Count, float Coordinate);
 
-    internal readonly record struct Voice(double Seconds, int Length, int Rate, int Channels, int EightBit, float Previous);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct Mosaic
-    {
-        private double _fraction;
-        private uint _elapsed;
-        internal int Phase;
-
-        internal bool Advance(double seconds, int count)
-        {
-            fixed (Mosaic* state = &this)
-            {
-                return Runtime->Texture(state, seconds, count) != 0;
-            }
-        }
-    }
+    internal readonly record struct Voice(ulong Player, int Length, int Rate, int Channels, int EightBit, float Previous);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Api
     {
-        internal delegate* unmanaged[Cdecl]<Clock*, CharacterPose.ClipFields*, Tick*, void> Step;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ConversationState*, in Breath, Transform3D*, void> Breathe;
+        internal delegate* unmanaged[Cdecl]<Clock*, CharacterPose.ClipFields*, in ConversationTick, void> Step;
         internal delegate* unmanaged[Cdecl]<Appearance*, void> Sample;
         internal delegate* unmanaged[Cdecl]<Voice*, byte*, float> Voice;
-        internal delegate* unmanaged[Cdecl]<Mosaic*, double, int, int> Texture;
+        internal delegate* unmanaged[Cdecl]<ulong, ulong, ulong, ulong*, ulong> Texture;
         internal delegate* unmanaged[Cdecl]<Clock*, CharacterPose.ClipFields*, Selection*, int> Select;
-        internal delegate* unmanaged[Cdecl]<in CharacterPose.ClipFields, in CharacterPose.ClipFields, float, float> Match;
+        internal delegate* unmanaged[Cdecl]<CharacterPose.ClipFields*, CharacterPose.ClipFields*, float, float> Match;
         internal delegate* unmanaged[Cdecl]<ref Turn, double, void> Turn;
         internal delegate* unmanaged[Cdecl]<ref Wind, double, void> Wind;
         internal delegate* unmanaged[Cdecl]<ref Wind, void> SeedWind;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Wind, int, WindSample*, void> SampleWind;
-        internal delegate* unmanaged[Cdecl]<ref EncounterClock, double, EncounterPhase, in Vector2, void> Encounter;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref EncounterClock, float, void> ChangeSpeed;
-        internal delegate* unmanaged[Cdecl]<ref Launch, void> Projectile;
-        internal delegate* unmanaged[Cdecl]<ConversationState*, PlaybackMode, void> SeedBreath;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ConversationState*, PlaybackMode, int, void> ConfigureClip;
-        internal delegate* unmanaged[Cdecl]<ulong, Transform3D*, void> PlaceItem;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref double, double, uint> Milliseconds;
+        internal delegate* unmanaged[Cdecl]<ref EncounterClock, double, EncounterPhase, ref EncounterTick, void> Encounter;
+        internal delegate* unmanaged[Cdecl]<ref Launch, uint, uint> Projectile;
+        internal delegate* unmanaged[Cdecl]<ref BreathClock, void> SeedBreath;
+        internal delegate* unmanaged[Cdecl]<ulong, Transform3D*, Appearance*, void> PlaceItem;
     }
 }

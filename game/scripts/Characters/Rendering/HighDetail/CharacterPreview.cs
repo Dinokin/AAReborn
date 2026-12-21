@@ -66,11 +66,12 @@ public partial class CharacterPreview : TextureRect
     private Action<float, float, double>? _animateFace;
     private TextureRect? _backdrop;
     private float _blinkClock;
-    private MeshInstance3D[] _blinkMeshes = [];
+    private ulong[] _blinkMeshes = [];
     private Action<int, CharacterFaceExpression?>? _changeConversationPose;
     private Func<int, bool>? _changeUseCase;
     private bool _conversation;
     private CharacterFaceExpression? _conversationFace;
+    private CharacterPhysics? _conversationPhysics;
     private ConversationWardrobe? _conversationWardrobe;
     private Sprite3D? _creatorPivot;
 
@@ -162,6 +163,8 @@ public partial class CharacterPreview : TextureRect
     internal Action<string?>? UpdateHairHighlight { get; private set; }
 
     internal CharacterModel.PreparedEncounterModels? PartnerModels { get; private set; }
+
+    internal NativeCharacter.WindTarget ConversationWindTarget => _conversationPhysics is not null && IsVisibleInTree() ? _conversationPhysics.WindTarget : default;
 
     internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets() => _ruleTargets;
 
@@ -595,6 +598,7 @@ public partial class CharacterPreview : TextureRect
     {
         SetGazeTargetModel(null);
         _model = built.Model;
+        _conversationPhysics = _conversation ? _model.GetNode<CharacterPhysics>("CharacterPhysics") : null;
         _ruleTargets = built.RuleTargets;
         _ruleOverrides = built.CreatorRuleOverrides;
         _wardrobeActions = built.WardrobeActions;
@@ -623,6 +627,7 @@ public partial class CharacterPreview : TextureRect
             _viewport.RemoveChild(_model);
             _model.QueueFree();
             _model = null;
+            _conversationPhysics = null;
         }
 
         _blinkMeshes = [];
@@ -693,9 +698,9 @@ public partial class CharacterPreview : TextureRect
         return true;
     }
 
-    private MeshInstance3D[] OrdinaryBlinkMeshes(Node3D model)
+    private ulong[] OrdinaryBlinkMeshes(Node3D model)
     {
-        return EditorInput || _conversation ? [] : model.GetChildren().OfType<MeshInstance3D>().Where(mesh => mesh.GetBlendShapeCount() > 0).ToArray();
+        return EditorInput || _conversation ? [] : model.GetChildren().OfType<MeshInstance3D>().Where(static mesh => mesh.GetBlendShapeCount() > 0).Select(static mesh => mesh.GetInstanceId()).ToArray();
     }
 
     private void RefreshEditorMeshes()
@@ -781,12 +786,6 @@ public partial class CharacterPreview : TextureRect
         _voice = voice;
         _voiceMouth = mouth;
         mouth?.Reset();
-    }
-
-    internal void ApplyConversationWind(Vector3 direction, float strength)
-    {
-        if (_conversation && IsVisibleInTree())
-            _model?.GetNode<CharacterPhysics>("CharacterPhysics").ApplyWind(direction, strength);
     }
 
     internal void PlaceConversationModel(float modelOffsetX, float yawDegrees)
@@ -914,15 +913,7 @@ public partial class CharacterPreview : TextureRect
             float mouth = 0;
 
             if (_voice is { } voice && IsInstanceValid(voice))
-            {
-                VoiceMouth? voiceMouth = _voiceMouth;
-
-                if (voiceMouth is not null)
-                {
-                    double playbackPosition = voice.GetPlaybackPosition();
-                    mouth = voiceMouth.Sample(playbackPosition, voice.Playing);
-                }
-            }
+                mouth = _voiceMouth?.Sample(voice) ?? 0;
 
             Action<float, float, double>? animateFace = _animateFace;
 
@@ -943,13 +934,7 @@ public partial class CharacterPreview : TextureRect
             return;
         }
 
-        float closure = NativeFace.PreviewBlink(ref _blinkClock, delta);
-
-        foreach (MeshInstance3D mesh in _blinkMeshes)
-        {
-            if (mesh.GetBlendShapeCount() > 0)
-                NativeFace.SetWeights(mesh, 0, [closure]);
-        }
+        NativeFace.PreviewBlink(ref _blinkClock, delta, _blinkMeshes);
     }
 
     public override bool _HasPoint(Vector2 point) => (CameraInputArea ?? new Rect2(Vector2.Zero, Size)).HasPoint(point);

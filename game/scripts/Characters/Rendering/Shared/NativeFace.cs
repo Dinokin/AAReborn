@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
 using Godot;
 using static AAReborn.Formats.Original.CharacterGazeFormat;
@@ -7,9 +8,16 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeFace
 {
+    internal const int DirectWeights = -1;
     internal static readonly Api* Runtime = (Api*)NativeAnimation.Face;
 
-    internal static float PreviewBlink(ref float clock, double delta) => Runtime->PreviewBlink(ref clock, (float)delta);
+    internal static void PreviewBlink(ref float clock, double delta, ulong[] meshes)
+    {
+        fixed (ulong* bindings = meshes)
+        {
+            Runtime->PreviewBlink(ref clock, (float)delta, bindings, meshes.Length);
+        }
+    }
 
     internal static void WriteVertices(XxVertex[] vertices, VertexMap map, MorphVectors first, MorphVectors last)
     {
@@ -43,6 +51,14 @@ internal static unsafe class NativeFace
         }
     }
 
+    internal static void ScaleHair(Span<HairScale> tracks, byte percent)
+    {
+        fixed (HairScale* start = tracks)
+        {
+            Runtime->ScaleHair(start, tracks.Length, percent);
+        }
+    }
+
     internal static void Adjust(ref Transform3D local, ReadOnlySpan<Adjustment> adjustments)
     {
         fixed (Adjustment* changes = adjustments)
@@ -72,31 +88,17 @@ internal static unsafe class NativeFace
         }
     }
 
-    internal static PaletteBinding BindPalette(MeshInstance3D instance, ArrayMesh mesh, List<int> slots)
-    {
-        var binding = new PaletteBinding(instance.GetInstanceId(), mesh.GetInstanceId());
-
-        fixed (int* sources = CollectionsMarshal.AsSpan(slots))
-        {
-            Runtime->BindPalette(binding, sources, slots.Count);
-        }
-
-        return binding;
-    }
-
-    internal static void SetWeights(MeshInstance3D mesh, int offset, ReadOnlySpan<float> weights)
-    {
-        fixed (float* samples = weights)
-        {
-            Runtime->Weights(mesh.GetInstanceId(), offset, samples, weights.Length);
-        }
-    }
-
-    internal static void UpdateTransforms(Span<DrawTransform> transforms)
+    internal static void UpdateTransforms(Span<DrawTransform> transforms, Span<DrawBounds> bounds, ulong camera, Vector3 eye)
     {
         fixed (DrawTransform* start = transforms)
         {
-            Runtime->UpdateTransforms(start, transforms.Length);
+            fixed (DrawBounds* entries = bounds)
+            {
+                int failed = Runtime->UpdateTransforms(start, transforms.Length, entries, new DrawView(camera, eye, bounds.Length));
+
+                if (failed >= 0)
+                    throw new InvalidOperationException($"Failed to resolve draw bounds for character joint {bounds[failed].Bone}.");
+            }
         }
     }
 
@@ -126,7 +128,7 @@ internal static unsafe class NativeFace
         return selection;
     }
 
-    internal static ExpressionSelection SelectChannels(in CharacterFaceExpression expression, int style)
+    internal static ExpressionSelection SelectChannels(in CharacterFaceExpression expression, int style, float[]? eyes, float[]? mouth)
     {
         var source = new ExpressionSource
         {
@@ -141,11 +143,15 @@ internal static unsafe class NativeFace
             MouthLimit = expression.MouthOpenness,
             MouthMinimum = expression.MouthMinimum,
             Start = expression.TimedMouthStart.GetValueOrDefault(),
-            Timed = expression.TimedMouthStart.HasValue ? 1 : 0
+            Cycle = expression.TimedMouthStart.HasValue ? CharacterFaceAnimation.TimedMouthCycleFrames : 0
         };
 
         ExpressionSelection selection;
-        Runtime->SelectChannels(source, &selection);
+
+        fixed (float* eyeTimes = eyes, mouthTimes = mouth)
+        {
+            Runtime->SelectChannels(source, &selection, eyeTimes, mouthTimes);
+        }
 
         return selection;
     }
@@ -162,52 +168,41 @@ internal static unsafe class NativeFace
     [StructLayout(LayoutKind.Sequential)]
     internal struct Api
     {
-        internal delegate* unmanaged[Cdecl]<ref Clock, Controller*, in GazeInput, Transform3D*, void> Neck;
-        internal delegate* unmanaged[Cdecl]<ref Clock, Controller*, in GazeInput, Transform3D*, void> Eyes;
+        internal delegate* unmanaged[Cdecl]<ref Clock, Controller*, ref GazeInput, in EyeRig, int> Eyes;
         internal delegate* unmanaged[Cdecl]<ref Blink, int, void> InitializeBlink;
         internal delegate* unmanaged[Cdecl]<ref Blink, double, float> UpdateBlink;
         internal delegate* unmanaged[Cdecl]<uint> InitializeMouth;
-        internal delegate* unmanaged[Cdecl]<ref Mouth, double, in Width, float> UpdateMouth;
-        internal delegate* unmanaged[Cdecl]<ref Shimmer, double, float> UpdateShimmer;
+        internal delegate* unmanaged[Cdecl]<ref Mouth, double, ref Shimmer, ref ExpressionInput, float> UpdateMouth;
+        internal delegate* unmanaged[Cdecl]<ref Shimmer, double, ulong, HighlightMode, float> UpdateShimmer;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref CharacterExpressionTransition, int, int, int, void> Select;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref CharacterExpressionTransition, double, in MouthTiming, void> AdvanceExpression;
-        internal delegate* unmanaged[Cdecl]<float, float, float, float> Coordinate;
+        internal delegate* unmanaged[Cdecl]<in ChannelSampling, Key*, ShapeMesh*, Mapping*, void> SampleChannel;
         internal delegate* unmanaged[Cdecl]<KeyValuePair<int, Vector3>*, int, in Brow, void> ApplyBrow;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<ref WeightState, in WeightRequest, float*, int> MorphWeights;
-        internal delegate* unmanaged[Cdecl]<in Vector3, float*, float*, float*, void> PhotoWeights;
-        internal delegate* unmanaged[Cdecl]<Key*, float*, float*, void> Accumulate;
-        internal delegate* unmanaged[Cdecl]<ref Transform3D, in Transform3D, in Transform3D, in Vector3, void> Target;
-        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, CharacterConversationGaze.EyePoses*, in Vector2, void> ApplyEyes;
-        internal delegate* unmanaged[Cdecl]<ref Tongue, in Basis, in Basis, Vector3*, void> BindTongue;
-        internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthInput, MouthExpression*, float> TongueFrame;
-        internal delegate* unmanaged[Cdecl]<ref Tongue, ulong, int, float, void> TongueWidth;
-        internal delegate* unmanaged[Cdecl]<ref Tongue, in TongueBatch, void> ApplyTongue;
-        internal delegate* unmanaged[Cdecl]<ref float, float, float> PreviewBlink;
-        internal delegate* unmanaged[Cdecl]<ulong, int, float*, int, void> Weights;
-        internal delegate* unmanaged[Cdecl]<PaletteBinding*, int, float*, int, void> Palette;
+        internal delegate* unmanaged[Cdecl]<ref WeightState, ref WeightRequest, in WeightBatch, in FaceFrame, void> MorphWeights;
+        internal delegate* unmanaged[Cdecl]<PhotoPalette*, in PaletteBatch, float*, void> PhotoPaletteWeights;
+        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in Vector2, void> ApplyEyes;
+        internal delegate* unmanaged[Cdecl]<ref Tongue, in TongueBinding, in Basis, void> BindTongue;
+        internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthInput, MouthExpression*, TongueBatch*, void> ApplyTongue;
+        internal delegate* unmanaged[Cdecl]<ref float, float, ulong*, int, void> PreviewBlink;
+        internal delegate* unmanaged[Cdecl]<in PaletteBatch, float*, int, void> Palette;
         internal delegate* unmanaged[Cdecl]<ulong, ulong, void> CopyWeights;
-        internal delegate* unmanaged[Cdecl]<float*, CharacterFaceAnimation.SequenceChannels*, void> Mask;
-        internal delegate* unmanaged[Cdecl]<in ShapeMesh, in Mapping, void> Interpolate;
         internal delegate* unmanaged[Cdecl]<in ShapeMesh, Vector3*, CharacterFaceAnimation.Side, int> Compose;
         internal delegate* unmanaged[Cdecl]<XxVertex*, in Mapping, in ShapeMesh, void> Vertices;
         internal delegate* unmanaged[Cdecl]<ref Transform3D, Adjustment*, int, void> Adjust;
+        internal delegate* unmanaged[Cdecl]<HairScale*, int, int, void> ScaleHair;
         internal delegate* unmanaged[Cdecl]<ref Transform3D, int, int, void> ScaleEye;
         internal delegate* unmanaged[Cdecl]<in Geometry, int, void> CopyGeometry;
         internal delegate* unmanaged[Cdecl]<in SurfaceInput, void> PrepareSurface;
         internal delegate* unmanaged[Cdecl]<XxVertex*, FigureSection*, int, int, void> FitSection;
-        internal delegate* unmanaged[Cdecl]<float*, float, float, Vector2*, void> SampleTimes;
-        internal delegate* unmanaged[Cdecl]<in PaletteBinding, int*, int, void> BindPalette;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<double, float> SeekShimmer;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<int*, int, in ExpressionRequest, Key*, void> ResolveExpression;
-        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in ExpressionSource, ExpressionSelection*, void> SelectChannels;
+        internal delegate* unmanaged[Cdecl]<in ChannelSampling, ref Mapping, in VertexSeries, void> SampleVertices;
+        internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in ExpressionSource, ExpressionSelection*, float*, float*, void> SelectChannels;
         internal delegate* unmanaged[Cdecl]<AppearanceKey*, int, in Appearance, AppearanceSelection*, void> SelectAppearance;
-        internal delegate* unmanaged[Cdecl]<CharacterFaceEffects.Overlay*, int, in CharacterFaceEffects.Appearance, void> ApplyEffects;
-        internal delegate* unmanaged[Cdecl]<CharacterFaceEffects.Overlay*, int, in CharacterFaceEffects.MotionEffects.EffectInput, ref CharacterFaceEffects.MotionEffects.EffectState, void> MotionEffects;
+        internal delegate* unmanaged[Cdecl]<MaterialUpdate*, int, in MaterialParameters, void> SubmitMaterials;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<int, float, float, float> BrowTime;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<float, float, float*, PhotoMouth*, void> PhotoMouth;
         internal delegate* unmanaged[Cdecl]<ShadowPair*, int, void> SyncCasters;
         internal delegate* unmanaged[Cdecl]<DrawBatch*, DrawCursor, DrawCursor> SubmitDraws;
-        internal delegate* unmanaged[Cdecl]<DrawTransform*, int, void> UpdateTransforms;
+        internal delegate* unmanaged[Cdecl]<DrawTransform*, int, DrawBounds*, in DrawView, int> UpdateTransforms;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -227,6 +222,21 @@ internal static unsafe class NativeFace
         internal int Count, Limit;
         internal CharacterMorphChannel Channel;
         internal CharacterFaceAnimation.Side Side;
+    }
+
+    internal readonly record struct MorphVertex(Vector3 Position, Vector3 Normal);
+
+    internal readonly record struct VertexSeries(nint Output, int Count, int Normals);
+
+    internal readonly record struct MorphSource(nint Positions, int Count);
+
+    internal struct ChannelSampling
+    {
+        internal int* Times;
+        internal MorphSource* Keys;
+        internal float* Openness;
+        internal ExpressionRequest Request;
+        internal int Count, First, Length;
     }
 
     internal readonly ref struct MorphVectors(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals)
@@ -249,6 +259,8 @@ internal static unsafe class NativeFace
         Scale = 4
     }
 
+    internal readonly record struct HairScale(Transform3D Rest, Vector3 First, Vector3 Last, Transform3D Pose = default);
+
     internal readonly record struct Adjustment(XaAppearance.BoneKey First, XaAppearance.BoneKey Last, int Percent, AdjustmentMode Mode);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -269,35 +281,68 @@ internal static unsafe class NativeFace
         internal int* Slots;
         internal Transform3D* Bones, Blink;
         internal int Count, Fallback;
+        internal MorphVertex* Sampled;
     }
 
     internal readonly record struct FigureSection(nint Indices, nint Normals, nint Uvs);
 
-    internal readonly record struct PaletteBinding(ulong Instance, ulong Geometry);
+    internal readonly record struct PaletteBinding(ulong Instance, ulong Geometry, int Offset, int Count);
+
+    internal readonly record struct PaletteBatch(nint Bindings, nint Slots, int Count);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct ShadowPair(ulong Source, ulong Caster);
 
-    internal readonly record struct DrawSurface(ulong Color, ulong Outline, ulong Material);
-    internal readonly record struct DrawSource(ulong Instance, ulong Mesh, ulong Skin, ulong Caster);
+    internal enum MaterialWrite
+    {
+        Visibility = 0,
+        Scalar = 1,
+        Vector = 2,
+        AlbedoAlpha = 3
+    }
+
+    internal readonly record struct MaterialParameters(nint Scalar, nint Vector, nint Secondary);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct MaterialUpdate
+    {
+        internal ulong Instance { get; }
+        internal ulong Material { get; init; }
+        internal ulong Secondary { get; init; }
+        internal int Visible { get; }
+        internal MaterialWrite Write { get; init; }
+        internal Vector4 Color { get; init; }
+
+        internal MaterialUpdate(ulong instance, bool visible)
+        {
+            Instance = instance;
+            Visible = visible ? 1 : 0;
+        }
+    }
+
+    internal readonly record struct DrawSurface(ulong FirstPass, ulong SecondPass, ulong Material);
+    internal readonly record struct DrawSource(ulong Instance, ulong Mesh, ulong Skin, ulong ShapeTarget);
     internal readonly record struct DrawCommand(DrawSource Source, int First, int Count, float Depth, int Shapes);
     internal readonly record struct DrawCursor(int Frame, int Offset);
 
-    internal enum DrawGroup
+    internal readonly record struct DrawView(ulong Camera, Vector3 Eye, int Count);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DrawBounds
     {
-        Early,
-        Stencil,
-        Camera
+        internal ulong Rig;
+        internal int Branch, Bone;
+        internal float Distance;
+        internal Transform3D World;
+        internal Vector3 Minimum, Maximum;
     }
 
-    internal readonly record struct DrawKey(DrawGroup Group, int Priority, float Distance);
-
-    internal readonly record struct DrawBounds(ulong Rig, int Bone, int Key, Transform3D World, Vector3 Minimum, Vector3 Maximum);
-
+    [StructLayout(LayoutKind.Sequential)]
     internal struct DrawTransform
     {
         internal ulong Instance;
-        internal int Parent, Visible;
+        internal int Parent, Visible, Drawable;
+        internal float Depth;
         internal Transform3D World;
     }
 
@@ -305,12 +350,8 @@ internal static unsafe class NativeFace
     {
         internal DrawCommand* Commands;
         internal DrawSurface* Surfaces;
-        internal DrawKey* Keys;
         internal int* Order;
-        internal DrawBounds* Bounds;
         internal int Count;
-        internal int BoundsCount;
-        internal Vector3 Eye;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -352,6 +393,22 @@ internal static unsafe class NativeFace
         internal float Previous, Target;
     }
 
+    internal enum HighlightMode
+    {
+        Clear = 0,
+        Advance = 1,
+        Seek = 2,
+        Hold = 3
+    }
+
+    internal struct ExpressionInput
+    {
+        internal ulong Rig;
+        internal Width Limits;
+        internal float EyeScale, Highlight;
+        internal HighlightMode Mode;
+    }
+
     internal readonly record struct Width(float Maximum, float Minimum, float Openness);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -376,17 +433,28 @@ internal static unsafe class NativeFace
         internal int Expression { get; init; }
     }
 
+    internal struct EyeRig(ulong rig, ulong model, Eyes joints, int center)
+    {
+        internal ulong Rig = rig, Model = model;
+        internal Eyes Joints = joints;
+        internal int Center = center, Camera;
+        internal Transform3D* Base, Offset;
+    }
+
     internal readonly record struct Eyes(int Right, int RightIris, int Left, int LeftIris);
     internal readonly record struct AppearanceKey(int Time, int Available);
 
     internal struct Appearance
     {
         internal CharacterMorphMode Mode;
-        internal int Style, Eyes, Mouth, Brow, Restore;
+        internal int Style, Eyes, Mouth, Brow;
         internal float EyeOpening, EyeLimit, MouthOpening, MouthLimit, MouthMinimum;
     }
 
-    internal readonly record struct AppearanceSelection(int First, int Last, float Blend, int Closed);
+    internal readonly record struct AppearanceSelection(int First, int Last, float Blend, int Closed)
+    {
+        internal float EyeCoordinate { get; init; }
+    }
 
     internal enum SamplingMode
     {
@@ -399,8 +467,38 @@ internal static unsafe class NativeFace
     internal struct WeightState
     {
         private Morph _last;
-        private SamplingMode _mode;
+        internal SamplingMode Mode;
     }
+
+    internal readonly record struct WeightBinding(ulong Mesh, int Offset, int Source, int Count, int Tracks);
+
+    internal readonly record struct FaceTick(double Delta, MouthTiming Timing, float Eyes);
+
+    internal struct FaceFrame
+    {
+        internal Brow Brow;
+        internal KeyValuePair<int, Vector3>* Keys;
+        internal CharacterExpressionTransition* Transition;
+        internal double Delta;
+        internal MouthTiming Timing;
+        internal int KeyCount;
+    }
+
+    internal readonly record struct WeightBatch(nint Bindings, nint Tracks, nint Scratch, int Count);
+
+    [InlineArray(CharacterFaceAnimation.ChannelBlendShapeCount)]
+    internal struct KeySamples
+    {
+        private Key _first;
+    }
+
+    internal struct WeightTrack
+    {
+        internal int ChannelOffset;
+        internal KeySamples Samples;
+    }
+
+    internal readonly record struct PhotoPalette(nint Eyes, nint Mouth, Vector3 Openness, CharacterFaceAnimation.SequenceChannels Channels, int MotionCount);
 
     internal readonly record struct WeightRequest(Morph Openness, SamplingMode Mode, nint Eyes, nint Mouth);
 
@@ -422,7 +520,7 @@ internal static unsafe class NativeFace
     {
         internal int Eyes, PreviousEyes, Mouth, PreviousMouth, Brow, PreviousBrow, Style;
         internal float EyeLimit, MouthLimit, MouthMinimum, Start;
-        internal int Timed;
+        internal float Cycle;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -447,11 +545,26 @@ internal static unsafe class NativeFace
         internal float Extension, Width;
         internal int HasMotion;
         private MouthExpression _expression;
-        private MouthInput _mouth;
+        internal MouthInput Mouth;
     }
 
+    internal readonly record struct TongueBinding(ulong Rig, nint Joints, int WidthBone, int Tip);
     internal readonly record struct TongueJoint(int Track, int Root, Transform3D Rest);
-    internal readonly record struct TongueBatch(ulong Rig, nint Joints, nint Samples, Transform3D Head, int Count, int WidthBone);
+
+    internal enum TongueMode
+    {
+        Playback = 0,
+        Photo = 1,
+        Authored = 2
+    }
+
+    internal readonly record struct TongueBatch(ulong Rig, nint Joints, int Count, int WidthBone)
+    {
+        internal NativePlayback.Appearance Motion { get; init; }
+        internal Transform3D Head { get; init; }
+        internal TongueMode Mode { get; init; }
+        internal float Sample { get; init; }
+    }
 
     internal readonly record struct PhotoMouth(float Openness, float Extension);
 

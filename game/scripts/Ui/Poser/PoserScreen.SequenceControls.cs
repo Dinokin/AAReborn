@@ -43,11 +43,22 @@ public partial class PoserScreen
     private SequencePage _sequencePage;
 
     private bool _trackEditor;
-    private bool RangeActive => _rangeToggle.ButtonPressed && _rangeOut.Value > _rangeIn.Value;
-    private double LoopStart => RangeActive ? _rangeIn.Value : 0;
-    private double LoopEnd => RangeActive ? _rangeOut.Value : _lastFrame;
     private double Seconds => _frame / VmdMotion.FramesPerSecond;
     private PoserSequence Sequence => _performance?.Sequence ?? PoserSequence.Empty;
+
+    private PlaybackRange CurrentRange()
+    {
+        if (_rangeToggle.ButtonPressed)
+        {
+            double start = _rangeIn.Value;
+            double end = _rangeOut.Value;
+
+            if (end > start)
+                return new PlaybackRange(start, end, true);
+        }
+
+        return new PlaybackRange(0, _lastFrame, Sequence.Loop);
+    }
 
     private void BuildRangeControls(VBoxContainer stack)
     {
@@ -809,7 +820,7 @@ public partial class PoserScreen
             }
 
             int jointCount = key.Item!.Pose.Joints.Count;
-            Span<CharacterSkeleton.JointPose> joints = player.Poses.Length >= jointCount ? player.Poses.AsSpan(0, jointCount) : new CharacterSkeleton.JointPose[jointCount];
+            Span<CharacterSkeleton.JointPose> joints = jointCount == 1 ? stackalloc CharacterSkeleton.JointPose[1] : new CharacterSkeleton.JointPose[jointCount];
             var count = 0;
 
             foreach ((string name, Transform3D local) in key.Item.Pose.Joints)
@@ -882,6 +893,8 @@ public partial class PoserScreen
             EditSequence(moved);
         }
     }
+
+    private readonly record struct PlaybackRange(double Start, double End, bool Loop);
 
     private enum SequencePage
     {

@@ -58,11 +58,6 @@ internal static unsafe class PoserObjectPhysics
 
     internal sealed class Deformation
     {
-        internal ulong Binding { private get; set; }
-
-        internal void Update()
-        {
-            NativeSequence.Runtime->UpdateProp(Binding);
-        }
+        internal ulong Binding { get; set; }
     }
 }

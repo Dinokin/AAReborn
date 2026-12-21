@@ -72,7 +72,7 @@ namespace aa::motion_math
 
     struct joint
     {
-        basis basis;
+        motion_math::basis basis;
         vector origin;
     };
 }

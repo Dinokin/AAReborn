@@ -62,13 +62,15 @@ internal sealed class VoiceMouth
         _previousLevel = 0;
     }
 
-    internal float Sample(double seconds, bool playing)
+    internal float? Sample(AudioStreamPlayer player)
     {
-        if (!playing)
-            return 0;
+        var voice = new NativePlayback.Voice(player.GetInstanceId(), _pcm.Length, _rate, _channels, _eightBit ? 1 : 0, _previousLevel);
+        float level = NativePlayback.SampleVoice(voice, _pcm);
 
-        var voice = new NativePlayback.Voice(seconds, _pcm.Length, _rate, _channels, _eightBit ? 1 : 0, _previousLevel);
-        _previousLevel = NativePlayback.SampleVoice(voice, _pcm);
+        if (level < 0)
+            return null;
+
+        _previousLevel = level;
 
         return _previousLevel;
     }

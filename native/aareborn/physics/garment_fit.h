@@ -174,10 +174,17 @@ namespace cloth
         static constexpr auto directions = 24, levels = 12;
         static constexpr auto band = .025f, clearance = .008f;
 
-        struct normal
+        static_assert(directions % simd::width == 0);
+
+        struct axes
         {
-            float x, z;
-            float dot(point3 p) const { return p.x * x + p.z * z; }
+            alignas(32) float x[directions], z[directions];
+
+            simd::lane project(point3 p, int i) const
+            {
+                using namespace simd;
+                return sum(product_of(splat(p.x), load_values(x + i)), product_of(splat(p.z), load_values(z + i)));
+            }
         };
 
         struct gap
@@ -186,27 +193,28 @@ namespace cloth
             float depth;
         };
 
-        std::array<float, directions * levels> limits;
+        alignas(32) std::array<float, directions * levels> limits;
         float top;
 
         explicit hip_envelope(float pivot) : top(pivot + levels * band * .5f) { limits.fill(-std::numeric_limits<float>::infinity()); }
 
-        static const std::array<normal, directions>& normals()
+        static const axes& normals()
         {
-            static const auto axes = []
+            static const auto support = []
             {
-                std::array<normal, directions> result;
+                axes result;
                 constexpr auto tau = 6.283185307179586f;
                 for (auto i = 0; i < directions; ++i)
                 {
                     float angle = tau * i / directions;
-                    result[i] = {std::cos(angle), std::sin(angle)};
+                    result.x[i] = std::cos(angle);
+                    result.z[i] = std::sin(angle);
                 }
 
                 return result;
             }();
 
-            return axes;
+            return support;
         }
 
         void sample(point3 p)
@@ -215,11 +223,14 @@ namespace cloth
             if (static_cast<unsigned>(level) >= levels)
                 return;
 
-            auto& axes = normals();
-            for (auto i = 0; i < directions; ++i)
+            using namespace simd;
+            const auto& support = normals();
+            for (int i = 0; i < directions; i += width)
             {
-                auto& limit = limits[level * directions + i];
-                limit = std::max(limit, axes[i].dot(p) + clearance);
+                auto* limit = limits.data() + level * directions + i;
+                auto prior = load_values(limit);
+                auto projected = sum(support.project(p, i), splat(clearance));
+                store_values(limit, select(less(prior, projected), projected, prior));
             }
         }
 
@@ -229,19 +240,28 @@ namespace cloth
             if (static_cast<unsigned>(level) >= levels)
                 return 0;
 
-            float depth = std::numeric_limits<float>::infinity();
+            using namespace simd;
+            constexpr float infinity = std::numeric_limits<float>::infinity();
+            auto nearest = splat(infinity);
             auto direction = point3 {p.x, 0, p.z}.normalized();
-            auto& axes = normals();
-            for (auto i = 0; i < directions; ++i)
+            const auto& support = normals();
+            for (int i = 0; i < directions; i += width)
             {
-                float gap = limits[level * directions + i] - axes[i].dot(p);
-                if (gap <= 0)
+                auto gap = difference(load_values(limits.data() + level * directions + i), support.project(p, i));
+                if (any_lane(less_equal(gap, zero_lane())))
                     return 0;
 
-                float alignment = axes[i].dot(direction);
-                if (alignment > 0)
-                    depth = std::min(depth, gap / alignment);
+                auto alignment = support.project(direction, i);
+                auto valid = greater(alignment, zero_lane());
+                auto candidate = quotient(gap, select(valid, alignment, splat(1)));
+                nearest = minimum(select(valid, candidate, splat(infinity)), nearest);
             }
+
+            alignas(32) float depths[width];
+            store_values(depths, nearest);
+            float depth = depths[0];
+            for (unsigned i = 1; i < width; ++i)
+                depth = std::min(depth, depths[i]);
 
             return std::isfinite(depth) ? depth : 0;
         }
@@ -440,7 +460,7 @@ namespace cloth
             constexpr auto grid = 10000.f;
             auto p = point(v.point) * grid;
             motion_key key {static_cast<int>(std::nearbyint(p.x)), static_cast<int>(std::nearbyint(p.y)), static_cast<int>(std::nearbyint(p.z))};
-            auto entry = weld.emplace(key, static_cast<uint32_t>(points.size()));
+            auto entry = weld.try_emplace(key, static_cast<uint32_t>(points.size()));
             if (!entry.second)
                 return entry.first->second;
 
@@ -467,15 +487,27 @@ namespace cloth
             if (candidates)
                 prepare_cells();
 
+            weld.reserve(weld.size() + vertices.size());
+            seen.reserve(seen.size() + count / 3);
+            std::vector<uint32_t> welded(vertices.size(), UINT32_MAX);
+            auto resolve = [&](int source)
+            {
+                auto& id = welded[source];
+                if (id == UINT32_MAX)
+                    id = index(vertices[source], candidates);
+
+                return id;
+            };
+
             for (auto i = 0; i < count; i += 3)
             {
                 auto &a = vertices[indices[i]], &b = vertices[indices[i + 1]], &c = vertices[indices[i + 2]];
                 if (a.influence + b.influence + c.influence <= 0)
                     continue;
 
-                uint32_t first = index(a, candidates);
-                uint32_t second = index(b, candidates);
-                uint32_t third = index(c, candidates);
+                uint32_t first = resolve(indices[i]);
+                uint32_t second = resolve(indices[i + 1]);
+                uint32_t third = resolve(indices[i + 2]);
                 if (first < preceding && second < preceding && third < preceding)
                     continue;
 
@@ -512,6 +544,11 @@ namespace cloth
 
         void reduce()
         {
+            decltype(weld)().swap(weld);
+            decltype(seen)().swap(seen);
+            decltype(cells)().swap(cells);
+            decltype(previous)().swap(previous);
+
             auto input = pattern();
             std::vector<uint32_t> reduced(faces.size());
             int count = aa_cloth_simplify(&input, reduced.data(), locks().data());
@@ -621,6 +658,9 @@ namespace cloth
                 for (auto i = offsets[id]; i < offsets[id + 1]; ++i)
                 {
                     auto neighbor = neighbors[i];
+                    if (distance[neighbor] <= length)
+                        continue;
+
                     float path = length + (point(points[id].rest) - point(points[neighbor].rest)).length();
                     if (path >= distance[neighbor])
                         continue;
@@ -670,19 +710,16 @@ namespace cloth
     struct panel
     {
         handle sheet = 0;
-        std::vector<surface_particle> rest;
-        std::vector<uint32_t> faces;
         std::vector<int> bones;
 
-        surface_pattern pattern() const { return {rest.data(), faces.data(), static_cast<int>(rest.size()), static_cast<int>(faces.size()), bones.empty()}; }
-
-        point3 capture(point3 target, const Float3* positions, float units) const
+        static point3 capture(point3 target, const simulation_sheet& sheet, float units)
         {
+            const auto& rest = sheet.simulation.topology().mVertices;
             size_t nearest = 0;
-            float distance = squared(target - point(rest[0].rest));
+            float distance = squared(target - point(rest[0].mPosition));
             for (size_t i = 1; i < rest.size(); ++i)
             {
-                float candidate = squared(target - point(rest[i].rest));
+                float candidate = squared(target - point(rest[i].mPosition));
                 if (candidate < distance)
                 {
                     distance = candidate;
@@ -690,7 +727,7 @@ namespace cloth
                 }
             }
 
-            return (point(positions[nearest]) - point(rest[nearest].rest)) / units;
+            return (point(sheet.positions[nearest]) - point(rest[nearest].mPosition)) / units;
         }
 
         Vector3 relative(size_t index, int parent, const joint_offset* offsets) const
@@ -707,6 +744,8 @@ struct garment_state
 {
     uint64_t rig = 0;
     uint64_t advanced = UINT64_MAX;
+    uint64_t stage_ray = 0;
+    float stage_length = 0;
     int hip = -1;
     float units = 0;
     point3 rest_hip {};
@@ -714,6 +753,16 @@ struct garment_state
     std::array<collider_fit, collider_count> fit {};
     std::vector<cloth::panel> panels;
     bool reset = false, has_pose = false, submitted = false, dirty = false;
+
+    bool advances(double elapsed, bool moved) const
+    {
+        return !has_pose || reset || moved || !(elapsed <= 0);
+    }
+
+    bool advances(const simulation_frame& frame) const
+    {
+        return advances(advanced == frame.frame ? 0 : frame.seconds, displaced(point(frame.world.origin)));
+    }
 
     bool displaced(point3 position) const
     {

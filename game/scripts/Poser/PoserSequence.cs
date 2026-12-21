@@ -113,10 +113,6 @@ internal sealed record SequenceClip(Guid Role, string Source, int Take, double S
         Speed = Speed,
         Repeat = Repeat ? 1 : 0
     };
-
-    internal unsafe bool Contains(double seconds, bool final) => NativeSequence.Runtime->Contains(Timing, seconds, final ? 1 : 0) != 0;
-
-    internal unsafe float SampleTime(double seconds) => (float)NativeSequence.Runtime->SampleTime(Timing, seconds);
 }
 
 internal readonly record struct SequenceTrack(Guid Role, SequenceChannel Channel, string Joint = "");
@@ -141,21 +137,14 @@ internal sealed record PoserSequence
     internal double Speed { get; init; } = 1;
     internal bool Loop { get; init; }
 
-    internal unsafe double End()
+    internal double End()
     {
-        const int stackLimit = 128;
-        Span<NativeSequence.ClipSpan> clips = Clips.Length <= stackLimit ? stackalloc NativeSequence.ClipSpan[Clips.Length] : new NativeSequence.ClipSpan[Clips.Length];
+        double end = Keys.IsEmpty ? Duration : Math.Max(Duration, Keys[^1].Time);
 
-        for (var index = 0; index < Clips.Length; index++)
-        {
-            SequenceClip clip = Clips[index];
-            clips[index] = new NativeSequence.ClipSpan(clip.Start, clip.Length);
-        }
+        foreach (SequenceClip clip in Clips)
+            end = Math.Max(end, clip.Start + clip.Length);
 
-        fixed (NativeSequence.ClipSpan* entries = clips)
-        {
-            return NativeSequence.Runtime->SequenceEnd(Duration, Keys.IsEmpty ? Duration : Keys[^1].Time, entries, clips.Length);
-        }
+        return end;
     }
 
     internal PoserSequence Put(SequenceKey key)

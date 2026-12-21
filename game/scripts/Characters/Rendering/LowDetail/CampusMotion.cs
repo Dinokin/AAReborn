@@ -73,7 +73,9 @@ internal sealed class CampusMotion
     private const float StaticPosePeriod = 0.001f;
 
     private readonly CharacterPose.ClipFields[] _clips;
-    private NativePlayback.Clock _clock;
+
+    // A roster submission borrows these pinned arrays until the synchronous batch returns.
+    private readonly NativePlayback.Clock[] _playback = GC.AllocateArray<NativePlayback.Clock>(1, true);
     private byte[] _digest;
     private CharacterPose.QuaternionKey[] _keys;
     private string[] _names;
@@ -122,6 +124,8 @@ internal sealed class CampusMotion
         _clock = new NativePlayback.Clock(new NativePlayback.Cursor(locomotion.Standing, clips[locomotion.Standing].InitialFrame));
     }
 
+    private ref NativePlayback.Clock _clock => ref _playback[0];
+
     internal float StandingPhaseDegrees
     {
         get => _clock.Phase;
@@ -131,15 +135,31 @@ internal sealed class CampusMotion
     internal OriginalCampusClips Locomotion { get; }
     internal int CurrentSlot => _clock.Current.Slot;
 
+    internal static uint ElapsedMilliseconds(ref double remainder, double seconds)
+    {
+        const int millisecondsPerSecond = 1000;
+        remainder += seconds * millisecondsPerSecond;
+        var elapsed = (uint)remainder;
+        remainder -= elapsed;
+
+        return elapsed;
+    }
+
     internal static CampusMotion Read(byte[] animationBytes, IReadOnlySet<string> boneNames, RosterMember member, int height)
     {
         if (!CharacterPose.IsAnimationOnly(animationBytes))
             throw new InvalidDataException("Unsupported campus avatar animation format.");
 
-        var clips = new CharacterPose.ClipFields[CharacterPose.ClipCount];
+        CharacterPose.ClipFields[] clips = GC.AllocateArray<CharacterPose.ClipFields>(CharacterPose.ClipCount, true);
+
+        const int firstStanding = 59;
+        const int lastStanding = 80;
 
         for (var slot = 0; slot < clips.Length; slot++)
-            clips[slot] = CharacterPose.ReadClip(animationBytes, slot);
+            clips[slot] = CharacterPose.ReadClip(animationBytes, slot) with
+            {
+                StandingSway = slot is >= firstStanding and <= lastStanding
+            };
 
         OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
         OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
@@ -223,15 +243,22 @@ internal sealed class CampusMotion
         _clock.Pending = checkpoint.Pending is { } pending ? new NativePlayback.Cursor(pending.Slot, pending.Frame, pending.Loops) : new NativePlayback.Cursor(-1, 0);
         _clock.Elapsed = checkpoint.FadeElapsedMilliseconds;
         StandingPhaseDegrees = checkpoint.StandingPhaseDegrees;
-        _clock.Advance(_clips, 0, NativePlayback.Mode.Restore);
-        Submit([PreparePose()]);
+        Submit([Request(1, default, [])], 0);
+        GC.KeepAlive(this);
     }
 
-    internal FrameRequest Advance(uint milliseconds, float rate)
+    internal unsafe FrameRequest Request(float rate, Head head, CampusHairPhysics.Hair[] hair)
     {
-        _clock.Advance(_clips, milliseconds, NativePlayback.Mode.Campus, rate);
-
-        return PreparePose();
+        fixed (NativePlayback.Clock* clock = _playback)
+        {
+            fixed (CharacterPose.ClipFields* clips = _clips)
+            {
+                fixed (CampusHairPhysics.Hair* parts = hair)
+                {
+                    return new FrameRequest(_rig, (nint)clock, (nint)clips, _clips.Length, rate, head.Node, head.Bone, hair.Length, (nint)parts);
+                }
+            }
+        }
     }
 
     internal float GestureDuration(CampusGesture gesture) => GestureDuration(_clips[(int)gesture]);
@@ -258,16 +285,14 @@ internal sealed class CampusMotion
         return HasBounds(clip) && clip.Duration == 0 && clip.StartFrame > 0 ? StaticPosePeriod : 0;
     }
 
-    private FrameRequest PreparePose() => new(_rig, _clock.Current.Frame, _clock.Pending.Frame, _clock.Weight, _clock.Offset, _clock.Pending.Slot >= 0 ? 1 : 0, _clock.Held);
-
-    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames)
+    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames, uint milliseconds)
     {
         if (frames.IsEmpty)
             return;
 
         fixed (FrameRequest* start = frames)
         {
-            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.Campus, frames.Length, 0, (nint)start)) < 0)
+            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.Campus, frames.Length, milliseconds, (nint)start)) < 0)
                 throw new InvalidOperationException("Invalid campus motion binding.");
         }
     }
@@ -275,5 +300,6 @@ internal sealed class CampusMotion
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
     private readonly record struct Track(int Start, int Count);
     private readonly record struct Binding(nint Keys, nint Tracks, nint Bones, nint Digest, int KeyCount, int Spine);
-    internal readonly record struct FrameRequest(ulong Rig, float Frame, float Incoming, float Weight, float Offset, int Blend, int Held);
+    internal readonly record struct Head(ulong Node, int Bone);
+    internal readonly record struct FrameRequest(ulong Rig, nint Clock, nint Clips, int Count, float Rate, ulong HeadNode, int HeadBone, int HairCount, nint Hair);
 }

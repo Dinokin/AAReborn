@@ -1,7 +1,9 @@
 #include "playback.h"
+#include "core/object/class_db.h"
+#include "scene/resources/image_texture.h"
 #include "runtime_random.h"
-#include "core/os/os.h"
 #include "scene/3d/node_3d.h"
+#include "scene/audio/audio_stream_player.h"
 #include "physics/lanes.h"
 #include "core/math/transform_3d.h"
 
@@ -22,6 +24,7 @@ namespace
         uint8_t reverse;
         uint32_t fade;
         Easing easing;
+        uint8_t standing_sway;
 
         bool valid() const
         {
@@ -168,10 +171,9 @@ namespace
 
         clock.held = clock.pending.slot < 0 && clip.start == clip.end;
         clock.offset = 0;
-        constexpr int first_standing = 59, last_standing = 80;
         constexpr float degrees_per_ms = 0.1f, amplitude = 0.05f;
 
-        if (clock.current.slot >= first_standing && clock.current.slot <= last_standing)
+        if (clip.standing_sway)
         {
             clock.phase += float(tick.delta) * degrees_per_ms;
 
@@ -232,115 +234,34 @@ namespace
         return clip.reverse ? Math::lerp(clip.end, clip.start, fraction) : Math::lerp(clip.start, clip.end, fraction);
     }
 
-    enum class ConversationMode : int { conversation = 0, editor = 1, fixed_preview = 2 };
-    enum class ConversationClip : int { show = 31, alternate = 32, gust = 36, lift = 37, fidget = 38 };
+    static_assert(sizeof(aa::BreathClock) == 16);
 
-    struct ConversationState
-    {
-        double clock;
-        int period, clip;
-        bool breathe, hold_front, show_item;
-    };
-
-    static_assert(sizeof(ConversationState) == 24);
-
-    void configure_clip(ConversationState& state, ConversationMode mode, int clip)
-    {
-        constexpr int first_suppressed = 1, last_suppressed = 42, extra_suppressed = 44;
-        const bool suppressed = (clip >= first_suppressed && clip <= last_suppressed) || clip == extra_suppressed;
-        state.clip = clip;
-        state.breathe = mode == ConversationMode::fixed_preview || (mode == ConversationMode::conversation && !suppressed);
-        state.hold_front = false;
-        state.show_item = false;
-        switch (ConversationClip(clip))
-        {
-            case ConversationClip::show:
-            case ConversationClip::alternate:
-                state.show_item = true;
-                break;
-            case ConversationClip::gust:
-            case ConversationClip::lift:
-            case ConversationClip::fidget:
-                state.hold_front = true;
-                break;
-            default:
-                break;
-        }
-    }
-
-    void seed_breath(ConversationState& state, ConversationMode mode)
-    {
-        constexpr int preview_period = 4000, minimum_period = 3000, range = 2001;
-        switch (mode)
-        {
-            case ConversationMode::fixed_preview:
-                state.period = preview_period;
-                state.clock = double(OS::get_singleton()->get_ticks_msec() % preview_period);
-                break;
-            case ConversationMode::conversation:
-                state.period = minimum_period + aa::runtime_random::draw() % range;
-                state.clock = minimum_period + aa::runtime_random::draw() % range;
-                break;
-            case ConversationMode::editor:
-                state.period = 0;
-                state.clock = 0;
-                break;
-        }
-    }
-
-    struct Breath
+    struct ConversationTick
     {
         double seconds;
-        Vector3 camera, reference;
-        Transform3D world;
-    };
-
-    void breathe(ConversationState& state, const Breath& breath, Transform3D& spine)
-    {
-        if (std::isfinite(breath.seconds) && breath.seconds > 0 && state.period)
-            state.clock = std::fmod(state.clock + breath.seconds * milliseconds_per_second, state.period);
-
-        if (!state.period)
-            return;
-
-        constexpr float near_distance = 5, range = 15, amplitude = 0.03f;
-        const float weight = (breath.camera.distance_to(breath.world.xform(breath.reference)) - near_distance) * (1.f / range);
-        const float phase = Math::deg_to_rad(float(state.clock / state.period) * 360.f);
-        spine.origin += spine.basis.get_column(1) * (amplitude * std::clamp(weight, 0.f, 1.f) * Math::cos(phase));
-    }
-
-    void place_item(uint64_t id, const Transform3D* pose)
-    {
-        if (auto* node = ObjectDB::get_instance<Node3D>(ObjectID(id)))
-        {
-            if (pose)
-                node->set_transform(*pose);
-
-            node->set_visible(pose != nullptr);
-        }
-    }
-
-    struct Key
-    {
-        int32_t frame;
-        Quaternion rotation;
-        Vector3 position, scale;
-    };
-
-    struct Track
-    {
-        int32_t first, count;
-    };
-
-    struct Appearance
-    {
-        const Track* tracks;
-        const Key* keys;
-        Transform3D* output;
         int32_t count;
-        float coordinate;
+        Clock* skirt;
+        const Clip* skirt_clips;
     };
 
+    static_assert(sizeof(ConversationTick) == 32);
+
+    void advance_conversation(Clock& clock, const Clip* clips, const ConversationTick& input)
+    {
+        const Tick tick{ input.seconds, 1, Mode::Conversation, input.count };
+        update(clock, clips, tick);
+        if (input.skirt_clips)
+            update(*input.skirt, input.skirt_clips, tick);
+    }
+
+    void seed_breath(aa::BreathClock& state)
+    {
+        constexpr int minimum_period = 3000, range = 2001;
+        state.period = minimum_period + aa::runtime_random::draw() % range;
+        state.clock = minimum_period + aa::runtime_random::draw() % range;
+    }
+
+    using Key = aa::AppearanceMotion::Key;
     static_assert(sizeof(Key) == 44);
 
     struct AppearanceSampler
@@ -373,19 +294,51 @@ namespace
         }
     };
 
-    void appearance(const Appearance& request)
+}
+
+void aa::breathe(BreathClock& state, const Breath& breath, Transform3D& spine)
+{
+    if (std::isfinite(breath.seconds) && breath.seconds > 0 && state.period)
+        state.clock = std::fmod(state.clock + breath.seconds * milliseconds_per_second, state.period);
+
+    if (!state.period)
+        return;
+
+    constexpr float near_distance = 5, range = 15, amplitude = 0.03f;
+    const float weight = (breath.camera.distance_to(breath.world.xform(breath.reference)) - near_distance) * (1.f / range);
+    const float phase = Math::deg_to_rad(float(state.clock / state.period) * 360.f);
+    spine.origin += spine.basis.get_column(1) * (amplitude * std::clamp(weight, 0.f, 1.f) * Math::cos(phase));
+}
+
+void aa::sample_appearance(const AppearanceMotion& request)
+{
+    AppearanceSampler sampler {request.coordinate};
+    for (int i = 0; i < request.count; ++i)
     {
-        AppearanceSampler sampler {request.coordinate};
-        for (int i = 0; i < request.count; ++i)
-        {
-            const Track& track = request.tracks[i];
-            request.output[i] = sampler.sample(request.keys + track.first, track.count);
-        }
+        const auto& track = request.tracks[i];
+        request.output[i] = sampler.sample(request.keys + track.first, track.count);
+    }
+}
+
+namespace
+{
+    void place_item(uint64_t id, const Transform3D* fallback, const aa::AppearanceMotion* motion)
+    {
+        auto* node = ObjectDB::get_instance<Node3D>(ObjectID(id));
+        if (!node)
+            return;
+
+        if (motion)
+            node->set_transform(AppearanceSampler{motion->coordinate}.sample(motion->keys + motion->tracks->first, motion->tracks->count));
+        else if (fallback)
+            node->set_transform(*fallback);
+
+        node->set_visible(motion || fallback);
     }
 
     struct Voice
     {
-        double seconds;
+        uint64_t player;
         int32_t length, rate, channels, eight_bit;
         float previous;
     };
@@ -442,7 +395,11 @@ namespace
     {
         constexpr int tail_bytes = 443, amplitude_divisor = 110, step = 512;
         constexpr float scale = 0.5f, response = 0.35f, maximum = 9;
-        double cursor = std::max(0.0, voice.seconds) * voice.rate * voice.channels;
+        auto* player = ObjectDB::get_instance<AudioStreamPlayer>(ObjectID(voice.player));
+        if (!player || !player->is_playing())
+            return -1;
+
+        double cursor = double(std::max(0.f, player->get_playback_position())) * voice.rate * voice.channels;
         int64_t length = voice.eight_bit ? int64_t(voice.length) * 2 : voice.length;
         int sum = 0;
 
@@ -456,9 +413,9 @@ namespace
 
     struct Mosaic
     {
-        double fraction;
-        uint32_t elapsed;
-        int32_t phase;
+        double fraction = 0;
+        uint32_t elapsed = 0;
+        int32_t phase = 0;
     };
 
     int32_t mosaic(Mosaic& state, double seconds, int32_t count)
@@ -479,6 +436,49 @@ namespace
         return 1;
     }
 
+    class AAMosaicPlayback : public Node
+    {
+        GDCLASS(AAMosaicPlayback, Node);
+
+        static constexpr int frame_count = 4;
+        Ref<Image> frames[frame_count];
+        Ref<ImageTexture> texture;
+        Mosaic clock;
+
+    protected:
+        static void _bind_methods() {}
+
+        void _notification(int what)
+        {
+            if (what == NOTIFICATION_INTERNAL_PROCESS && mosaic(clock, get_process_delta_time(), frame_count))
+                texture->update(frames[clock.phase]);
+        }
+
+    public:
+        static uint64_t bind(uint64_t owner_id, uint64_t playback_id, uint64_t texture_id, const uint64_t* images)
+        {
+            auto* owner = ObjectDB::get_instance<Node>(ObjectID(owner_id));
+            ERR_FAIL_NULL_V(owner, 0);
+            auto* playback = playback_id ? ObjectDB::get_instance<AAMosaicPlayback>(ObjectID(playback_id)) : memnew(AAMosaicPlayback);
+            ERR_FAIL_NULL_V(playback, 0);
+            playback->texture = ObjectDB::get_instance<ImageTexture>(ObjectID(texture_id));
+            for (int i = 0; i < frame_count; ++i)
+                playback->frames[i] = ObjectDB::get_instance<Image>(ObjectID(images[i]));
+
+            if (playback_id)
+            {
+                playback->texture->set_image(playback->frames[playback->clock.phase]);
+            }
+            else
+            {
+                playback->set_process_internal(true);
+                owner->add_child(playback, false, Node::INTERNAL_MODE_BACK);
+            }
+
+            return playback->get_instance_id();
+        }
+    };
+
     struct Turn
     {
         Quaternion from, to;
@@ -497,19 +497,7 @@ namespace
         turn.orientation = Basis(turn.from.slerp(turn.to, turn.progress));
     }
 
-    struct Wind
-    {
-        double elapsed;
-        float previous, target;
-        Vector3 direction;
-        float strength;
-    };
-
-    struct WindSample
-    {
-        Vector3 direction;
-        float strength;
-    };
+    using aa::Wind;
 
     void seed_wind(Wind& wind)
     {
@@ -519,12 +507,6 @@ namespace
         aa::runtime_random::draw();
         const float target = aa::runtime_random::unit();
         wind = { 0, target, target, direction == Vector3() ? Vector3(0, 0, 1) : direction.normalized(), 0 };
-    }
-
-    void sample_wind(const Wind& wind, int gust, WindSample& sample)
-    {
-        constexpr float gust_strength = 3;
-        sample = gust ? WindSample{ Vector3(0, 1, 0), gust_strength } : WindSample{ wind.direction, wind.strength };
     }
 
     void advance_wind(Wind& wind, double seconds)
@@ -565,7 +547,7 @@ namespace
         float current, rate, target;
     };
 
-    static_assert(sizeof(Turn) == 76 && sizeof(Wind) == 32 && sizeof(WindSample) == 16 && sizeof(LoopAxis) == 24);
+    static_assert(sizeof(Turn) == 76 && sizeof(Wind) == 32 && sizeof(LoopAxis) == 24);
 
     enum class EncounterPhase : int32_t { plain, loop, completion, recovery };
 
@@ -576,17 +558,6 @@ namespace
         float speed, impulse, weight;
         int32_t changed, second;
     };
-
-    constexpr float minimum_speed = 0.5f;
-    constexpr float maximum_speed = 3.5f;
-
-    void change_speed(EncounterClock& clock, float difference)
-    {
-        float speed = std::clamp(clock.speed + difference, minimum_speed, maximum_speed);
-        clock.impulse += std::max(0.f, speed - clock.speed);
-        clock.changed = 1;
-        clock.speed = speed;
-    }
 
     void advance_axis(LoopAxis& axis, double seconds)
     {
@@ -618,7 +589,7 @@ namespace
         clock.speed = axis.current;
     }
 
-    void variation(EncounterClock& clock, double seconds, bool completion)
+    void variation(EncounterClock& clock, double seconds, bool completion, float speed)
     {
         using namespace aa::runtime_random;
         constexpr float impulse_decay = 10;
@@ -654,7 +625,6 @@ namespace
             clock.cooldown = cooldown;
         }
 
-        const float speed = (clock.speed - minimum_speed) / (maximum_speed - minimum_speed);
         auto update_axis = [&](LoopAxis& axis)
         {
             if (sudden || axis.remaining <= 0)
@@ -731,7 +701,24 @@ namespace
         clock.weight = axis.target * (progress <= fade_start ? 1 : (1 - progress) / (1 - fade_start));
     }
 
-    void advance_encounter(EncounterClock& clock, double seconds, EncounterPhase phase, const Vector2& durations)
+    struct RoleTick
+    {
+        aa::loop_clock clock;
+        float duration;
+        int32_t cycles;
+    };
+
+    struct EncounterTick
+    {
+        Vector2 durations;
+        RoleTick roles[2];
+        int32_t count;
+        float minimum_speed, speed_range;
+    };
+
+    static_assert(sizeof(RoleTick) == 32 && sizeof(EncounterTick) == 88);
+
+    void advance_encounter(EncounterClock& clock, double seconds, EncounterPhase phase, EncounterTick& tick)
     {
         if (phase == EncounterPhase::completion)
             ending_speed(clock, seconds);
@@ -743,11 +730,17 @@ namespace
                 break;
             case EncounterPhase::loop:
             case EncounterPhase::completion:
-                variation(clock, seconds, phase == EncounterPhase::completion);
+                variation(clock, seconds, phase == EncounterPhase::completion, (clock.speed - tick.minimum_speed) / tick.speed_range);
                 break;
             case EncounterPhase::recovery:
-                recover(clock, seconds, durations);
+                recover(clock, seconds, tick.durations);
                 break;
+        }
+
+        for (int i = 0; i < tick.count; ++i)
+        {
+            auto& role = tick.roles[i];
+            aa::advance_loop(role.clock, role.duration, role.cycles, clock.elapsed);
         }
     }
 
@@ -756,15 +749,13 @@ namespace
         Transform3D camera, target;
         Vector3 origin, direction;
         float yaw, yaw_range, elevation, offset, elevation_range, roll_range, speed;
-        int32_t count;
         Transform3D local;
         Vector3 velocity;
-        int32_t asset;
     };
 
-    static_assert(sizeof(EncounterClock) == 112 && sizeof(Launch) == 216);
+    static_assert(sizeof(EncounterClock) == 112 && sizeof(Launch) == 208);
 
-    void launch(Launch& shot)
+    uint32_t launch(Launch& shot, uint32_t threshold)
     {
         using namespace aa::runtime_random;
         float yaw = shot.yaw + (fraction() * 2 - 1) * shot.yaw_range;
@@ -774,38 +765,29 @@ namespace
         Basis basis = Basis::looking_at(shot.direction, Vector3::UP, true) * Basis::from_euler(angles);
         shot.local = shot.target.affine_inverse() * Transform3D(basis, shot.camera.xform(shot.origin));
         shot.velocity = basis.get_column(2) * shot.speed;
-        shot.asset = range(0, shot.count);
-    }
 
-    uint32_t campus_milliseconds(double& remainder, double seconds)
-    {
-        remainder += seconds * milliseconds_per_second;
-        auto elapsed = static_cast<uint32_t>(remainder);
-        remainder -= elapsed;
+        uint32_t draw = next();
+        while (draw < threshold)
+            draw = next();
 
-        return elapsed;
+        return draw;
     }
 
     struct Api
     {
-        decltype(&update) step = update;
-        decltype(&breathe) breath = breathe;
-        decltype(&appearance) sample_tracks = appearance;
+        decltype(&advance_conversation) step = advance_conversation;
+        decltype(&aa::sample_appearance) sample_tracks = aa::sample_appearance;
         decltype(&mouth) voice = mouth;
-        decltype(&mosaic) texture = mosaic;
+        decltype(&AAMosaicPlayback::bind) texture = AAMosaicPlayback::bind;
         decltype(&select_clip) select = select_clip;
         decltype(&match_phase) match = match_phase;
         decltype(&advance_turn) turn = advance_turn;
         decltype(&advance_wind) wind = advance_wind;
         decltype(&seed_wind) initialize_wind = seed_wind;
-        decltype(&sample_wind) read_wind = sample_wind;
         decltype(&advance_encounter) encounter = advance_encounter;
-        decltype(&change_speed) speed = change_speed;
         decltype(&launch) projectile = launch;
         decltype(&seed_breath) seed = seed_breath;
-        decltype(&configure_clip) configure = configure_clip;
         decltype(&place_item) item = place_item;
-        decltype(&campus_milliseconds) milliseconds = campus_milliseconds;
     };
 }
 
@@ -813,4 +795,28 @@ const void* aa::playback_api()
 {
     static const Api api;
     return &api;
+}
+
+aa::campus_frame aa::advance_campus(const campus_request& input, uint32_t milliseconds)
+{
+    auto& clock = *static_cast<Clock*>(input.clock);
+    update(clock, static_cast<const Clip*>(input.clips), { double(milliseconds), input.rate, input.head ? Mode::Campus : Mode::Restore, input.count });
+
+    return { clock.current.frame, clock.pending.frame, clock.weight, clock.offset, clock.pending.slot >= 0, clock.held };
+}
+
+void aa::register_mosaic()
+{
+    GDREGISTER_INTERNAL_CLASS(AAMosaicPlayback);
+}
+
+void aa::advance_loop(loop_clock& clock, float duration, int32_t cycles, double elapsed)
+{
+    double previous = clock.elapsed;
+    clock.elapsed += std::max(0.0, elapsed - clock.absolute);
+    clock.absolute = elapsed;
+    float limit = duration * cycles;
+    clock.boundary = duration > 0 && previous > 0 && (cycles == 0 || previous <= limit)
+            && std::ceil(clock.elapsed / duration) > std::ceil(previous / duration);
+    clock.finished = duration > 0 && cycles > 0 && clock.elapsed > limit;
 }

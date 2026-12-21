@@ -37,14 +37,14 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 
     internal VmdMotion.MorphTrack? Morph(string name, string? alias = null, string? alternate = null)
     {
-        _morphs ??= new Catalog<VmdMotion.MorphTrack>(motion.Morphs, IsActive, SameMorph);
+        _morphs ??= new Catalog<VmdMotion.MorphTrack>(motion.Morphs, IsActive, VmdMotion.MorphTrack.Equivalent);
 
         return Find(_morphs, MmdChannelKind.Morph, new Names(name, alias, alternate, null));
     }
 
     internal VmdMotion.IkTrack? Ik(string name, string? alias = null, string? alternate = null)
     {
-        _ik ??= new Catalog<VmdMotion.IkTrack>(motion.Ik, IsActive, SameIk);
+        _ik ??= new Catalog<VmdMotion.IkTrack>(motion.Ik, IsActive, VmdMotion.IkTrack.Equivalent);
 
         return Find(_ik, MmdChannelKind.Ik, new Names(name, alias, alternate, EnglishBone(name)));
     }
@@ -326,40 +326,6 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
     }
 
     private static bool SamePose(VmdMotion.BonePose first, VmdMotion.BonePose second) => first.Position == second.Position && (first.Rotation == second.Rotation || first.Rotation == -second.Rotation);
-
-    private static bool SameMorph(VmdMotion.MorphTrack left, VmdMotion.MorphTrack right)
-    {
-        foreach (ref readonly VmdMotion.Key<float> key in left.Keys)
-        {
-            if (!Mathf.IsEqualApprox(key.Sample, right.Sample(key.Frame)))
-                return false;
-        }
-
-        foreach (ref readonly VmdMotion.Key<float> key in right.Keys)
-        {
-            if (!Mathf.IsEqualApprox(key.Sample, left.Sample(key.Frame)))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool SameIk(VmdMotion.IkTrack left, VmdMotion.IkTrack right)
-    {
-        foreach (ref readonly VmdMotion.Key<bool> key in left.Keys)
-        {
-            if (key.Sample != right.Sample(key.Frame))
-                return false;
-        }
-
-        foreach (ref readonly VmdMotion.Key<bool> key in right.Keys)
-        {
-            if (key.Sample != left.Sample(key.Frame))
-                return false;
-        }
-
-        return true;
-    }
 
     private readonly record struct Names(string Name, string? Alias, string? Alternate, string? English);
     private readonly record struct Candidate<T>(string Name, T Track, bool Active, int Next) where T : class;

@@ -368,6 +368,8 @@ public partial class EncounterScreen : Control
             foreach (EncounterSpeaker speaker in _encounterSpeakers)
                 ApplyEncounterVoiceVolume(speaker);
 
+            ApplyEncounterEffectVolumes();
+
             return;
         }
 
@@ -425,7 +427,6 @@ public partial class EncounterScreen : Control
         RefreshSpeedHint();
         ApplyModuleWardrobe();
         TickEncounterAudio();
-        TickEncounterEffects();
         TickPreferenceHearts(delta);
 
         if (Session.Ending || _paused)

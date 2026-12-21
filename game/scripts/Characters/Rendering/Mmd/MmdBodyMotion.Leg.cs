@@ -6,26 +6,21 @@ namespace AAReborn.Characters.Rendering.Mmd;
 
 internal sealed partial class MmdBodyMotion
 {
-    private LegBinding BindLeg(Side side, Func<string, string?, Channel> read, MmdTrackLookup lookup)
+    private unsafe LegBinding BindLeg(Side side, Func<string, string?, Channel> read, MmdTrackLookup lookup)
     {
-        Joint thigh = Bone($"Upleg{side.Native}_010");
-        Joint shin = Bone($"Leg{side.Native}_01");
-        Joint ankle = Ankle(_rig, side.Native);
-        Joint? toe = OptionalBone($"Toes{side.Native}_01");
         Channel parent = read(side.Japanese + "足IK親", side.Japanese + "足ＩＫ親");
         Channel foot = read(side.Japanese + "足ＩＫ", side.Japanese + "足IK");
         Channel ankleFk = read(side.Japanese + "足首", null);
 
         var leg = new LegBinding
         {
-            Thigh = thigh,
-            Shin = shin,
-            Ankle = ankle,
-            Toe = toe ?? Joint.Missing,
-            Kneecap = OptionalBone($"Hiza{side.Native}_01") ?? Joint.Missing,
-            UpperHip = OptionalBone($"UplegDD{side.Native}_010") ?? Joint.Missing,
-            OuterHip = OptionalBone($"UplegDD{side.Native}_020") ?? Joint.Missing,
-            ThighParentRest = _rig.GetBoneGlobalRest(thigh.Parent).Basis,
+            Thigh = Bone($"Upleg{side.Native}_010"),
+            Shin = Bone($"Leg{side.Native}_01"),
+            Ankle = Ankle(_rig, side.Native),
+            Toe = OptionalBone($"Toes{side.Native}_01"),
+            Kneecap = OptionalBone($"Hiza{side.Native}_01"),
+            UpperHip = OptionalBone($"UplegDD{side.Native}_010"),
+            OuterHip = OptionalBone($"UplegDD{side.Native}_020"),
             IkParent = parent.Index,
             FootIk = foot.Index,
             AnkleFk = ankleFk.Index,
@@ -37,11 +32,14 @@ internal sealed partial class MmdBodyMotion
             FootSwitch = Switch("足")
         };
 
-        Bind(thigh, new Influence(_waist, -1f), read("腰キャンセル" + side.Japanese, null), read(side.Japanese + "足", null));
-        Bind(shin, read(side.Japanese + "ひざ", side.Japanese + "膝"));
-        Bind(ankle, ankleFk);
+        if (VmdMotion.Native->Leg(_rig.Handle, &leg) == 0)
+            throw new InvalidOperationException("Missing MMD rig joint.");
 
-        if (toe is { } toes)
+        Bind(leg.Thigh, new Influence(_waist, -1f), read("腰キャンセル" + side.Japanese, null), read(side.Japanese + "足", null));
+        Bind(leg.Shin, read(side.Japanese + "ひざ", side.Japanese + "膝"));
+        Bind(leg.Ankle, ankleFk);
+
+        if (leg.Toe.Index >= 0)
         {
             leg.ToeIk = read(side.Japanese + "つま先ＩＫ", side.Japanese + "つま先IK").Index;
             leg.ToeSwitch = Switch("つま先");

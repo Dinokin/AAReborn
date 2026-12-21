@@ -8,8 +8,12 @@ internal static class EncounterSimpleBody
     private const string MeshOverrideMetadata = "ordinary_mesh_material";
     private const string SurfaceOverrideMetadata = "ordinary_surface_material";
 
+    internal static int Revision { get; private set; }
+
     internal static void Apply(Node model, Color? color)
     {
+        Revision++;
+
         if (color is not { } tint)
         {
             foreach (MeshInstance3D mesh in CharacterModel.Meshes(model))
@@ -67,12 +71,14 @@ internal static class EncounterSimpleBody
         }
     }
 
-    internal static Material? OrdinaryMaterial(MeshInstance3D mesh, int surface)
-    {
-        if (SimpleMaterial(mesh, surface) is { } simple)
-            return SavedMaterial(mesh, MeshOverrideMetadata) ?? SavedMaterial(simple, SurfaceOverrideMetadata) ?? mesh.Mesh.SurfaceGetMaterial(surface);
+    internal static Material? OrdinaryMaterial(MeshInstance3D mesh, int surface) => Materials(mesh, surface).Ordinary;
 
-        return mesh.GetActiveMaterial(surface);
+    internal static SurfaceMaterials Materials(MeshInstance3D mesh, int surface)
+    {
+        ShaderMaterial? simple = SimpleMaterial(mesh, surface);
+        Material? ordinary = simple is null ? mesh.GetActiveMaterial(surface) : SavedMaterial(mesh, MeshOverrideMetadata) ?? SavedMaterial(simple, SurfaceOverrideMetadata) ?? mesh.Mesh.SurfaceGetMaterial(surface);
+
+        return new SurfaceMaterials(ordinary, simple);
     }
 
     internal static void SetOrdinaryMaterial(MeshInstance3D mesh, int surface, Material material)
@@ -88,7 +94,7 @@ internal static class EncounterSimpleBody
         }
     }
 
-    private static ShaderMaterial? SimpleMaterial(MeshInstance3D mesh, int surface) => mesh.GetSurfaceOverrideMaterial(surface) is ShaderMaterial { Shader.ResourcePath: ShaderPath } simple ? simple : null;
+    internal static ShaderMaterial? SimpleMaterial(MeshInstance3D mesh, int surface) => mesh.GetSurfaceOverrideMaterial(surface) is ShaderMaterial { Shader.ResourcePath: ShaderPath } simple ? simple : null;
 
     private static Material? SavedMaterial(GodotObject owner, string key) => owner.HasMeta(key) ? owner.GetMeta(key).As<Material>() : null;
 
@@ -192,4 +198,6 @@ internal static class EncounterSimpleBody
         simple.SetShaderParameter("decal", sharpMask ? default : maskTexture);
         simple.SetShaderParameter("sharp_decal", sharpMask ? maskTexture : default);
     }
+
+    internal readonly record struct SurfaceMaterials(Material? Ordinary, ShaderMaterial? Simple);
 }

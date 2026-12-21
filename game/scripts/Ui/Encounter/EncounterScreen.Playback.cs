@@ -366,12 +366,12 @@ public partial class EncounterScreen
     {
         MotionPhase phase = CurrentMotionPhase();
         Vector2 durations = phase == MotionPhase.Recovery ? new Vector2(_motion.RecoveryVariationDuration(false), _motion.RecoveryVariationDuration(true)) : default;
-        _clock.Advance(delta, phase, durations);
+        _motion.Advance(ref _clock, delta, phase, durations);
 
         switch (phase)
         {
             case MotionPhase.Plain:
-                _motion.Sample(_clock.Elapsed);
+                _motion.Sample(_clock.Elapsed, false);
 
                 break;
             case MotionPhase.Loop:

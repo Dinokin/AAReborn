@@ -12,6 +12,7 @@ internal sealed partial class CharacterFaceAnimation
     private const int BrowOffset = MouthOffset + ChannelSampleCount;
     private const int SequenceWeightCount = BrowOffset + ChannelBlendShapeCount;
     private readonly List<NativeFace.PaletteBinding> _paletteBindings = [];
+    private readonly List<int> _paletteSlots = [];
     private bool[]? _boundShapes;
     private List<SkinnedSurface>? _paletteSurfaces;
     private MeshExpression? _sequenceSelection;
@@ -37,7 +38,7 @@ internal sealed partial class CharacterFaceAnimation
             (_paletteSurfaces ??= []).Add(surface);
 
         _boundShapes ??= new bool[palette.Length];
-        var slots = new List<int>(palette.Length + (_sequenceSelection is null ? 0 : SequenceWeightCount));
+        int firstSlot = _paletteSlots.Count;
         var neutral = new MorphTarget(surface.Positions, surface.Normals, layout.VertexOwners, surface.Source.MorphNormals);
 
         foreach (ChannelTracks group in layout.Groups)
@@ -86,7 +87,7 @@ internal sealed partial class CharacterFaceAnimation
                     break;
 
                 _boundShapes[slot] = true;
-                slots.Add(slot);
+                _paletteSlots.Add(slot);
                 mesh.AddBlendShape($"NativePose{slot}");
                 using var arrays = new Array();
                 arrays.Resize((int)Mesh.ArrayType.Max);
@@ -137,7 +138,7 @@ internal sealed partial class CharacterFaceAnimation
         shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
         surface.Instance.Mesh = mesh;
-        _paletteBindings.Add(NativeFace.BindPalette(surface.Instance, mesh, slots));
+        _paletteBindings.Add(new NativeFace.PaletteBinding(surface.Instance.GetInstanceId(), mesh.GetInstanceId(), firstSlot, _paletteSlots.Count - firstSlot));
 
         void AddSamples(ChannelTracks group, PhotoSide side, int offset)
         {
@@ -148,7 +149,7 @@ internal sealed partial class CharacterFaceAnimation
             foreach (Array sample in samples)
             {
                 _boundShapes[slot] = true;
-                slots.Add(slot);
+                _paletteSlots.Add(slot);
                 mesh.AddBlendShape($"PhotoPose{slot}");
                 shapes.Add(sample);
                 slot++;
@@ -179,7 +180,7 @@ internal sealed partial class CharacterFaceAnimation
         }
     }
 
-    private void SampleShape(ChannelTracks group, Shape shape, MorphTarget target)
+    private unsafe void SampleShape(ChannelTracks group, Shape shape, MorphTarget target)
     {
         var channel = new ChannelExpression(shape.Expression, 0, MaximumOpenness, 0);
 
@@ -190,8 +191,25 @@ internal sealed partial class CharacterFaceAnimation
 
         foreach (MorphTrack track in group.Tracks)
         {
-            if (Interval(track, request) is { } interval)
-                WriteInterval(track, interval, target);
+            if (track.Times.Length == 0)
+                continue;
+
+            fixed (int* times = track.Times)
+            {
+                fixed (NativeFace.MorphSource* keys = track.Sources)
+                {
+                    var sampling = new NativeFace.ChannelSampling
+                    {
+                        Times = times,
+                        Keys = keys,
+                        Request = request,
+                        Count = track.Times.Length,
+                        Length = 1
+                    };
+
+                    SampleShapes(track, target, default, sampling);
+                }
+            }
         }
     }
 
@@ -213,6 +231,7 @@ internal sealed partial class CharacterFaceAnimation
             int count = Palette.Length + SequenceWeightCount;
 
             _paletteBindings.Clear();
+            _paletteSlots.Clear();
 
             if (_boundShapes?.Length != count)
                 _boundShapes = new bool[count];
@@ -225,24 +244,26 @@ internal sealed partial class CharacterFaceAnimation
 
         Span<float> weights = stackalloc float[motion.Length + SequenceWeightCount];
         motion.CopyTo(weights);
-        Span<float> photo = weights[motion.Length..];
 
-        fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, samples = photo)
+        fixed (int* slots = CollectionsMarshal.AsSpan(_paletteSlots))
+        fixed (float* eyeTimes = _eyeSamples, mouthTimes = _mouthSamples, samples = weights)
         {
-            NativeFace.Runtime->PhotoWeights(new Vector3(face.LeftEye, face.RightEye, face.Mouth), eyeTimes, mouthTimes, samples);
-            NativeFace.Runtime->Mask(samples, &channels);
+            fixed (NativeFace.PaletteBinding* bindings = CollectionsMarshal.AsSpan(_paletteBindings))
+            {
+                var input = new NativeFace.PhotoPalette((nint)eyeTimes, (nint)mouthTimes, new Vector3(face.LeftEye, face.RightEye, face.Mouth), channels, motion.Length);
+                NativeFace.Runtime->PhotoPaletteWeights(&input, new NativeFace.PaletteBatch((nint)bindings, (nint)slots, _paletteBindings.Count), samples);
+            }
         }
-
-        ApplyPalette(weights);
     }
 
     internal unsafe void ApplyPalette(ReadOnlySpan<float> weights)
     {
+        fixed (int* slots = CollectionsMarshal.AsSpan(_paletteSlots))
         fixed (NativeFace.PaletteBinding* bindings = CollectionsMarshal.AsSpan(_paletteBindings))
         {
             fixed (float* samples = weights)
             {
-                NativeFace.Runtime->Palette(bindings, _paletteBindings.Count, samples, weights.Length);
+                NativeFace.Runtime->Palette(new NativeFace.PaletteBatch((nint)bindings, (nint)slots, _paletteBindings.Count), samples, weights.Length);
             }
         }
     }

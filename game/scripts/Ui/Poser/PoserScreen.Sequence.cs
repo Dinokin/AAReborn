@@ -16,6 +16,7 @@ public partial class PoserScreen
 
     private readonly Dictionary<string, VmdMotion> _bodySources = [];
     private readonly Dictionary<SequenceTrack, SequenceCurve> _curves = [];
+    private readonly List<EncounterPair> _encounterPairs = [];
     private readonly Dictionary<SequenceClip, PoserMotion> _motions = [];
     private readonly Dictionary<Guid, SequencePlayer> _players = [];
     private readonly Dictionary<SkySource, Sky?> _sequenceSkies = [];
@@ -23,24 +24,27 @@ public partial class PoserScreen
     private NativeSequence.Key[] _cuts = [];
     private bool _hasCuts;
     private NativeSequence.Placement[] _placements = [];
+    private ulong[] _propBindings = [];
 
     private bool _sequenceAudio = true;
     private float _sequenceVolume = 1;
     private SceneEntry[] _shots = [];
     private PoserEnvironment? _skyBaseline;
     private SceneCurves? _skyCurves;
+    private NativeSequence.SceneCurve[] _timelineCurves = [];
+    private NativeSequence.Key[] _timelineKeys = [];
 
-    private static KeySpan? At(SequenceCurve? curve, double seconds)
+    private KeySpan? At(SequenceCurve? curve)
     {
         if (curve is null)
             return null;
 
-        NativeSequence.Interval interval = NativeSequence.Select(curve.Samples, seconds, PoserSequence.TimeTolerance);
+        NativeSequence.Interval interval = _timelineCurves[curve.Index].Sample;
 
         return interval.First < 0 ? null : new KeySpan(curve.Keys[interval.First], curve.Keys[interval.Last], interval.Weight, interval.Amount);
     }
 
-    private KeySpan? Sample(Guid id, SequenceChannel channel) => At(_curves.GetValueOrDefault(new SequenceTrack(id, channel)), Seconds);
+    private KeySpan? Sample(Guid id, SequenceChannel channel) => At(_curves.GetValueOrDefault(new SequenceTrack(id, channel)));
 
     private void PrepareSequence()
     {
@@ -134,7 +138,26 @@ public partial class PoserScreen
             _hasCuts |= group.Key.Channel == SequenceChannel.Cut && Sequence.Roles[group.Key.Role].Target != Guid.Empty;
         }
 
-        _skyCurves = SceneCurves.Bind(_curves, Guid.Empty, SkyChannels);
+        _timelineKeys = new NativeSequence.Key[Sequence.Keys.Length];
+        _timelineCurves = new NativeSequence.SceneCurve[_curves.Count];
+        var offset = 0;
+        var index = 0;
+
+        foreach (SequenceCurve curve in _curves.Values)
+        {
+            curve.Index = index;
+
+            _timelineCurves[index++] = new NativeSequence.SceneCurve
+            {
+                Offset = offset,
+                Count = curve.Keys.Length
+            };
+
+            foreach (SequenceKey key in curve.Keys)
+                _timelineKeys[offset++] = new NativeSequence.Key(key.Time, key.Amount);
+        }
+
+        _skyCurves = SceneCurves.Bind(this, Guid.Empty, SkyChannels);
     }
 
     private void BeginSequencePreview()
@@ -170,9 +193,18 @@ public partial class PoserScreen
             }
 
             if (entry.Item.Kind is PoserItemKind.Light or PoserItemKind.Camera)
-                player.Optics = SceneCurves.Bind(_curves, id, entry.Item.Kind == PoserItemKind.Light ? LightChannels : LensChannels);
+                player.Optics = SceneCurves.Bind(this, id, entry.Item.Kind == PoserItemKind.Light ? LightChannels : LensChannels);
 
             player.Layers.Sort(static (a, b) => a.Channel.CompareTo(b.Channel));
+        }
+
+        if (_players.Count == 0)
+            return;
+
+        foreach (SequenceClip clip in Sequence.Clips)
+        {
+            if (clip.Kind == SequenceSource.Encounter)
+                _encounterPairs.Add(new EncounterPair(clip, _players.GetValueOrDefault(clip.Role), _players.GetValueOrDefault(clip.Partner)));
         }
 
         var cuts = new SortedDictionary<double, SceneEntry>();
@@ -199,7 +231,9 @@ public partial class PoserScreen
             _cuts[slot++] = new NativeSequence.Key(time, 1);
         }
 
+        _ambientDirty = true;
         _placements = new NativeSequence.Placement[_players.Count];
+        _propBindings = new ulong[_players.Count];
     }
 
     private void BindSequencePlayer(SequencePlayer player)
@@ -208,6 +242,7 @@ public partial class PoserScreen
         player.Bindings.Clear();
         player.Bodies.Clear();
         player.PreviousIndex = -1;
+        player.ReleasePoses();
         player.Bound = entry.Visual;
 
         if (entry.Visual is null)
@@ -219,14 +254,18 @@ public partial class PoserScreen
 
         if (entry.Visual is PoserCharacter actor)
         {
-            foreach (JointLayer layer in player.Layers)
-                layer.Bind(actor.Rig);
+            var rangeCount = 0;
 
-            player.Base = new Transform3D[actor.Rig.GetBoneCount()];
-            player.Poses = player.Layers.Count == 0 ? [] : new CharacterSkeleton.JointPose[player.Base.Length];
-            actor.Rig.CopyPoses(player.Base);
-            player.Underlying = new Transform3D[player.Base.Length];
-            player.FullPose = player.Layers.Count > 0 && player.Layers[0].Channel == SequenceChannel.Pose ? new Transform3D[player.Base.Length] : null;
+            foreach (JointLayer layer in player.Layers)
+                rangeCount = layer.Bind(actor.Rig, rangeCount);
+
+            player.Ranges = new NativeSequence.JointRange[rangeCount];
+            player.ActiveLayers = new NativeSequence.Layer[player.Layers.Count];
+
+            player.Rig = actor.Rig.Handle;
+            player.Version = actor.Rig.GetVersion();
+            player.BoneCount = actor.Rig.GetBoneCount();
+            player.Snapshot(NativeSequence.Snapshot.Bind);
         }
 
         if (player.Tracks.Length != player.Clips.Count)
@@ -266,7 +305,7 @@ public partial class PoserScreen
             if (clip.Kind == SequenceSource.Gltf && !player.Bindings.ContainsKey(clip))
                 channels = default;
 
-            player.Tracks[i] = new NativeSequence.MotionTrack(clip.Timing, channels & clip.Channels);
+            player.Tracks[i] = new NativeSequence.MotionTrack(clip.Timing, channels & clip.Channels, clip.Kind == SequenceSource.Encounter ? 1 : 0);
         }
     }
 
@@ -278,6 +317,7 @@ public partial class PoserScreen
         {
             SceneEntry entry = player.Entry;
 
+            player.ReleasePoses();
             entry.Player = null;
 
             if (!_byId.ContainsKey(entry.Item.Id))
@@ -311,10 +351,12 @@ public partial class PoserScreen
             }
         }
 
+        _encounterPairs.Clear();
         _players.Clear();
         _shots = [];
         _cuts = [];
         _placements = [];
+        _propBindings = [];
         _ambientDirty = true;
         _sequenceAudio = true;
         _sequenceVolume = 1;
@@ -330,17 +372,21 @@ public partial class PoserScreen
     private void SampleProps()
     {
         BeginSequencePreview();
+
+        if (_timelineCurves.Length > 0)
+            NativeSequence.SampleGroup(_timelineKeys, _timelineCurves, Seconds);
+
         SampleTransforms();
+        var count = 0;
 
         foreach ((Guid id, SequencePlayer player) in _players)
         {
             SceneEntry entry = player.Entry;
-            bool enabled = Sample(id, SequenceChannel.Enabled)?.First.Amount != 0;
-            bool visible = Sample(id, SequenceChannel.Visible) is { } visibility ? visibility.First.Amount != 0 : !entry.Item.Hidden;
-            entry.Pivot.Visible = enabled && visible;
 
             if (entry.Item.Kind != PoserItemKind.Object)
                 continue;
+
+            bool enabled = player.Enabled;
 
             if (enabled)
                 SampleActor(id, player);
@@ -360,8 +406,12 @@ public partial class PoserScreen
                 }
             }
 
-            entry.Deformation?.Update();
+            if (entry.Deformation is { } deformation)
+                _propBindings[count++] = deformation.Binding;
         }
+
+        if (count > 0)
+            NativeSequence.UpdateProps(_propBindings.AsSpan(0, count));
     }
 
     private void SampleSequence(bool seek = false)
@@ -390,29 +440,18 @@ public partial class PoserScreen
                 SampleActor(id, player);
         }
 
-        foreach (SequenceClip clip in Sequence.Clips)
-        {
-            if (clip.Kind == SequenceSource.Encounter && clip.Contains(Seconds, _frame >= _lastFrame))
-                SampleEncounter(clip, clip.SampleTime(Seconds));
-        }
+        foreach (EncounterPair pair in _encounterPairs)
+            SampleEncounter(pair);
 
         foreach (SequencePlayer player in _players.Values)
         {
             if (player.Entry.Visual is not PoserCharacter actor)
                 continue;
 
-            if (player.Underlying.Length != 0)
-                actor.Rig.CopyPoses(player.Underlying);
-
-            player.FullPoseActive = 0;
-
-            foreach (JointLayer layer in player.Layers)
-            {
-                if (At(layer.Curve, Seconds) is { } span)
-                    layer.Apply(player, actor.Rig, span);
-            }
-
-            actor.SequenceRig.MoveHead(false);
+            if (player.Rig != 0)
+                ApplyLayers(player, actor.SequenceRig.Head);
+            else
+                actor.SequenceRig.MoveHead(false);
 
             if (seek)
                 actor.SequenceRig.ResetSprings();
@@ -423,7 +462,7 @@ public partial class PoserScreen
         if (_watchCamera && shot is not null)
             ApplyCameraLens(_performanceCamera, shot.PreviewSettings ?? shot.Item, shot.Pivot);
         else if (_watchCamera)
-            NativeSequence.RestoreCamera(_performanceCamera, CameraTrack is null ? _editor : null);
+            RestoreCamera(_performanceCamera, CameraTrack is null ? _editor : null);
 
         if (SampleSky() is { } sky)
         {
@@ -433,7 +472,8 @@ public partial class PoserScreen
                 _baselineSky = _stage.World3D.Environment.Sky;
             }
 
-            ApplyEnvironment(sky);
+            if (!ReferenceEquals(sky, _environment))
+                ApplyEnvironment(sky);
         }
         else if (_skyBaseline is { } baseline)
         {
@@ -443,29 +483,22 @@ public partial class PoserScreen
         }
 
         bool audible = Sample(Guid.Empty, SequenceChannel.Audio)?.First.Amount != 0;
-        _sequenceVolume = Sample(Guid.Empty, SequenceChannel.Volume)?.Amount ?? 1;
+        float volume = Sample(Guid.Empty, SequenceChannel.Volume)?.Amount ?? 1;
+        bool volumeChanged = volume != _sequenceVolume;
+        _sequenceVolume = volume;
 
         if (audible != _sequenceAudio)
         {
             _sequenceAudio = audible;
             SyncMusic();
         }
-        else
+        else if (volumeChanged)
         {
             ApplySequenceVolume();
         }
 
         if (_previewImage is not null)
             UpdatePreview();
-    }
-
-    private void ApplySequenceVolume()
-    {
-        if (_soundtrack.Playing && _music.ButtonPressed)
-        {
-            SetMusicEnabled(true);
-            _soundtrack.VolumeLinear *= _sequenceVolume;
-        }
     }
 
     private void SampleActor(Guid id, SequencePlayer player)
@@ -498,11 +531,18 @@ public partial class PoserScreen
             }
         }
 
-        if (player.Bound != entry.Visual)
+        if (player.Bound != entry.Visual || (entry.Visual is PoserCharacter current && (current.Rig.Handle != player.Rig || current.Rig.GetVersion() != player.Version)))
             BindSequencePlayer(player);
 
         double time = Sample(id, SequenceChannel.Animation) is { First.Amount: 0 } frozen ? frozen.First.Time : Seconds;
-        NativeSequence.MotionSelection selected = NativeSequence.SelectMotions(player.Tracks, time, _frame >= _lastFrame && time == Seconds, player.PreviousIndex);
+
+        var request = new NativeSequence.MotionRequest(time, Seconds, _frame >= _lastFrame ? 1 : 0, player.PreviousIndex)
+        {
+            Rig = player.Rig,
+            BoneCount = player.BoneCount
+        };
+
+        NativeSequence.MotionSelection selected = NativeSequence.SelectMotions(player.Tracks, request);
         SequenceClip? active = player.Resolve(selected.Body);
         SequenceClip? lips = player.Resolve(selected.Lips);
         SequenceClip? expression = player.Resolve(selected.Expression);
@@ -512,10 +552,8 @@ public partial class PoserScreen
             player.Bindings.GetValueOrDefault(player.Clips[selected.Restore])?.Restore();
 
         player.PreviousIndex = selected.Body.Index;
+        player.BodyTime = selected.Body.Time;
         var actor = entry.Visual as PoserCharacter;
-
-        if (actor is not null && player.Base.Length != 0)
-            actor.Rig.RestorePoses(player.Base);
 
         if (active is not null)
         {
@@ -530,21 +568,37 @@ public partial class PoserScreen
 
         PhotoFaceSettings face = item.Pose.Face;
         var manual = false;
+        Span<NativeSequence.FaceOverride> overrides = stackalloc NativeSequence.FaceOverride[player.FaceCurves.Count + 1];
+        var count = 0;
 
         if (Sample(id, SequenceChannel.Face) is { } facial)
         {
-            face = BlendFace(facial);
+            face = facial.First.Item!.Pose.Face;
+            overrides[count++] = new NativeSequence.FaceOverride(SequenceChannel.Face, NativeSequence.FaceValue.From(face), NativeSequence.Features.From(facial.Last.Item!.Pose.Face), facial.Weight);
             manual = true;
         }
         else
         {
             if (lips is not null)
-                face = _motions[lips].Face(selected.Lips.Time, face, PoserMotion.Channels.Lips);
+            {
+                PoserMotion.Channels channels = PoserMotion.Channels.Lips;
 
-            if (expression is not null)
-                face = _motions[expression].Face(selected.Expression.Time, face, PoserMotion.Channels.Expression);
+                if (selected.Expression.Index == selected.Lips.Index)
+                    channels |= PoserMotion.Channels.Expression;
 
-            if (gaze is not null)
+                if (selected.Gaze.Index == selected.Lips.Index)
+                    channels |= PoserMotion.Channels.Gaze;
+
+                face = _motions[lips].Face(selected.Lips.Time, face, channels);
+            }
+
+            if (expression is not null && selected.Expression.Index != selected.Lips.Index)
+            {
+                PoserMotion.Channels channels = selected.Gaze.Index == selected.Expression.Index ? PoserMotion.Channels.Expression | PoserMotion.Channels.Gaze : PoserMotion.Channels.Expression;
+                face = _motions[expression].Face(selected.Expression.Time, face, channels);
+            }
+
+            if (gaze is not null && selected.Gaze.Index != selected.Lips.Index && selected.Gaze.Index != selected.Expression.Index)
                 face = _motions[gaze].Face(selected.Gaze.Time, face, PoserMotion.Channels.Gaze);
         }
 
@@ -555,12 +609,9 @@ public partial class PoserScreen
             Gaze = gaze is not null
         };
 
-        Span<NativeSequence.FaceOverride> overrides = stackalloc NativeSequence.FaceOverride[player.FaceCurves.Count];
-        var count = 0;
-
         foreach (SequenceCurve curve in player.FaceCurves)
         {
-            if (At(curve, Seconds) is not { } span)
+            if (At(curve) is not { } span)
                 continue;
 
             overrides[count++] = new NativeSequence.FaceOverride(span.First.Track.Channel, NativeSequence.FaceValue.From(span.First.Item!.Pose.Face), NativeSequence.Features.From(span.Last.Item!.Pose.Face), span.Weight);
@@ -616,7 +667,7 @@ public partial class PoserScreen
             JointDraft? draft = !bound && _jointDraft?.Actor == actor ? _jointDraft : null;
             var settings = new CharacterSkeleton.CaptureSettings(mode, draft?.Index ?? -1, draft?.Initial ?? default);
             Span<Transform3D> captured = count == 1 ? stackalloc Transform3D[1] : new Transform3D[count];
-            actor.Rig.CaptureJoints(captured, first, bound ? player!.LayerBase(channel) : default, settings);
+            actor.Rig.CaptureJoints(captured, first, mode == CharacterSkeleton.CaptureMode.Layer ? player!.LayerBase(channel) : default, settings);
             var poses = new Dictionary<string, Transform3D>(count, StringComparer.Ordinal);
 
             for (var i = 0; i < count; i++)
@@ -676,10 +727,45 @@ public partial class PoserScreen
             SeekPerformance(_frame);
     }
 
+    private unsafe void ApplyLayers(SequencePlayer player, NativeAnimation.BoundHead head)
+    {
+        var count = 0;
+
+        foreach (JointLayer layer in player.Layers)
+        {
+            if (At(layer.Curve) is { } span && span.Amount != 0)
+                player.ActiveLayers[count++] = layer.Sample(player.Ranges, span);
+        }
+
+        fixed (NativeAnimation.HeadPiece* pieces = head.Pieces)
+        {
+            fixed (NativeSequence.JointRange* ranges = player.Ranges)
+            {
+                fixed (NativeSequence.Layer* layers = player.ActiveLayers)
+                {
+                    var target = new NativeSequence.LayerTarget
+                    {
+                        Head = head.Binding,
+                        Pieces = pieces,
+                        PieceCount = head.Pieces.Length,
+                        Ranges = ranges,
+                        Rig = player.Rig,
+                        BoneCount = player.BoneCount
+                    };
+
+                    player.FullPoseActive = NativeSequence.Runtime->ApplyLayers(target, layers, count);
+
+                    if (player.FullPoseActive < 0)
+                        throw new InvalidOperationException("The bound sequence rig changed during playback.");
+                }
+            }
+        }
+    }
+
     private sealed class SequenceCurve(SequenceKey[] keys)
     {
         internal readonly SequenceKey[] Keys = keys;
-        internal readonly NativeSequence.Key[] Samples = Array.ConvertAll(keys, static key => new NativeSequence.Key(key.Time, key.Amount));
+        internal int Index;
     }
 
     private readonly record struct SkySource(PoserSkyKind Kind, string Panorama, PoserCubeSources? Faces)
@@ -698,22 +784,54 @@ public partial class PoserScreen
 
         internal readonly List<SequenceCurve> FaceCurves = [];
         internal readonly List<JointLayer> Layers = [];
-        internal Transform3D[] Base = [];
+        internal NativeSequence.Layer[] ActiveLayers = [];
+        internal float BodyTime;
+        internal int BoneCount;
         internal Node3D? Bound;
+        internal bool Enabled;
         internal NativeSequence.FaceState Face;
-        internal Transform3D[]? FullPose;
         internal int FullPoseActive;
         internal SceneCurves? Optics;
-        internal CharacterSkeleton.JointPose[] Poses = [];
+        internal PoserItem? OpticsSource;
         internal int PreviousIndex = -1;
+        internal NativeSequence.JointRange[] Ranges = [];
         internal bool Replaced;
+        internal ulong Rig, Version;
         internal NativeSequence.MotionTrack[] Tracks = [];
-        internal Transform3D[] Underlying = [];
+        internal bool Visible;
+        private Transform3D[] _editorBasis = [];
         internal SequenceClip? Previous => PreviousIndex < 0 ? null : Clips[PreviousIndex];
 
         internal SequenceClip? Resolve(NativeSequence.MotionSample sample) => sample.Index < 0 ? null : Clips[sample.Index];
 
-        internal Transform3D[] LayerBase(SequenceChannel channel) => channel == SequenceChannel.Joint && FullPoseActive != 0 ? FullPose! : Underlying;
+        internal unsafe void Snapshot(NativeSequence.Snapshot action, Span<Transform3D> destination = default)
+        {
+            fixed (Transform3D* output = destination)
+            {
+                if (NativeSequence.Runtime->Poses(Rig, action, BoneCount, output) == 0)
+                    throw new InvalidOperationException("The bound sequence rig changed during playback.");
+            }
+        }
+
+        internal void ReleasePoses()
+        {
+            if (Rig == 0)
+                return;
+
+            Snapshot(NativeSequence.Snapshot.Release);
+            Rig = 0;
+            FullPoseActive = 0;
+        }
+
+        internal Transform3D[] LayerBase(SequenceChannel channel)
+        {
+            if (_editorBasis.Length != BoneCount)
+                _editorBasis = new Transform3D[BoneCount];
+
+            Snapshot(channel == SequenceChannel.Joint && FullPoseActive != 0 ? NativeSequence.Snapshot.ReadFull : NativeSequence.Snapshot.ReadUnderlying, _editorBasis);
+
+            return _editorBasis;
+        }
     }
 
     private readonly record struct KeySpan(SequenceKey First, SequenceKey Last, float Weight, float Amount);
@@ -727,10 +845,11 @@ public partial class PoserScreen
         private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
         private int _count;
         private SequenceKey? _current;
-        private NativeSequence.JointRange[] _ranges = [];
+        private int _first;
 
-        internal void Bind(CharacterSkeleton rig)
+        internal int Bind(CharacterSkeleton rig, int first)
         {
+            _first = first;
             _current = null;
             _indices.Clear();
 
@@ -743,10 +862,10 @@ public partial class PoserScreen
                 }
             }
 
-            _ranges = new NativeSequence.JointRange[Math.Min(_indices.Count, rig.GetBoneCount())];
+            return first + Math.Min(_indices.Count, rig.GetBoneCount());
         }
 
-        private void SetInterval(KeySpan span)
+        private void SetInterval(NativeSequence.JointRange[] ranges, KeySpan span)
         {
             _current = span.First;
             _count = 0;
@@ -757,49 +876,25 @@ public partial class PoserScreen
                 int index = _indices[name];
 
                 if (index >= 0)
-                    _ranges[_count++] = new NativeSequence.JointRange(index, from, last.GetValueOrDefault(name, from));
+                    ranges[_first + _count++] = new NativeSequence.JointRange(index, from, last.GetValueOrDefault(name, from));
             }
         }
 
-        internal unsafe void Apply(SequencePlayer player, CharacterSkeleton rig, KeySpan span)
+        internal NativeSequence.Layer Sample(NativeSequence.JointRange[] ranges, KeySpan span)
         {
             if (!ReferenceEquals(_current, span.First))
-                SetInterval(span);
+                SetInterval(ranges, span);
 
-            fixed (NativeSequence.JointRange* ranges = _ranges)
+            return new NativeSequence.Layer
             {
-                fixed (Transform3D* basis = player.Underlying, full = player.FullPose)
-                {
-                    fixed (CharacterSkeleton.JointPose* output = player.Poses)
-                    {
-                        var target = new NativeSequence.LayerTarget
-                        {
-                            Rig = rig.Handle,
-                            FullPose = full,
-                            Count = player.Underlying.Length,
-                            IsPose = Channel == SequenceChannel.Pose ? 1 : 0,
-                            FullPoseActive = player.FullPoseActive
-                        };
-
-                        var layer = new NativeSequence.Layer
-                        {
-                            Ranges = ranges,
-                            Basis = basis,
-                            Output = output,
-                            Count = _count,
-                            Weight = span.Weight,
-                            Influence = span.Amount,
-                            AddFrom = span.First.Blend == JointBlend.Additive ? 1 : 0,
-                            AddTo = span.Last.Blend == JointBlend.Additive ? 1 : 0
-                        };
-
-                        player.FullPoseActive = NativeSequence.Runtime->ApplyLayer(target, ref layer);
-
-                        if (player.FullPoseActive < 0)
-                            throw new InvalidOperationException("The bound sequence rig changed during playback.");
-                    }
-                }
-            }
+                First = _first,
+                Count = _count,
+                IsPose = Channel == SequenceChannel.Pose ? 1 : 0,
+                Weight = span.Weight,
+                Influence = span.Amount,
+                AddFrom = span.First.Blend == JointBlend.Additive ? 1 : 0,
+                AddTo = span.Last.Blend == JointBlend.Additive ? 1 : 0
+            };
         }
     }
 }

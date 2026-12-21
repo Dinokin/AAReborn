@@ -87,8 +87,6 @@ public partial class EncounterScreen
     {
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
         {
-            ApplyEncounterVoiceVolume(speaker);
-
             if (Session.Ending)
             {
                 StopEncounterVoice(speaker);

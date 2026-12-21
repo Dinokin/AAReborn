@@ -58,6 +58,7 @@ struct aa_local_pose
 namespace aa
 {
     struct campus_binding;
+    struct sequence_poses;
 }
 
 class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pose, Transform3D>
@@ -91,8 +92,10 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
 
         const Transform3D& get_bone_global_rest(int index) { return world<true>(index); }
         std::shared_ptr<aa::campus_binding> campus;
+        std::shared_ptr<aa::sequence_poses> sequence;
         std::vector<aa_expression_joint> expression;
         std::vector<rig_mount> mounts;
+        void place_mounts();
         void publish();
 
         const std::vector<Transform3D>& palette(Skin& skin, std::vector<Transform3D>& fallback);
@@ -103,6 +106,43 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
 
 namespace aa
 {
+    struct joint_expression
+    {
+        float scale_x, offset_x, scale_xz;
+        int32_t offset_only;
+    };
+
+    void apply_expression(AACharacterRig& rig, const joint_expression& input);
+
+    struct camera_performer
+    {
+        uint64_t rig, node, pivot;
+        Vector3 offset, reference;
+        int focus_group, has_reference;
+        int bones[7];
+        int clearance;
+    };
+
+    static_assert(sizeof(camera_performer) == 88);
+
+    struct camera_focus
+    {
+        Transform3D world;
+        Basis basis;
+        Vector3 offset, current, rest, reference, pivot;
+
+        void accumulate(AACharacterRig& rig, int neck, int spine)
+        {
+            const int first = neck >= 0 ? neck : spine;
+            const int second = spine >= 0 ? spine : first;
+            const auto center = (rig.get_bone_global_pose(first).origin + rig.get_bone_global_pose(second).origin) * .5f;
+            const auto origin = (rig.world<true>(first).origin + rig.world<true>(second).origin) * .5f;
+            current += world.xform(center) + basis.xform(offset);
+            rest += world.xform(origin);
+            rest += reference - pivot;
+        }
+    };
+
     enum class command : int32_t
     {
         create = 0,
@@ -111,7 +151,7 @@ namespace aa
         pose = 5,
         global = 6,
         rest = 7,
-        global_rest = 8,
+        rest_offset = 8,
         hair_root = 9,
         set_global = 10,
         set_rest = 11,
@@ -136,7 +176,6 @@ namespace aa
         set_motions = 43,
         solve_limb = 44,
         bind_expressions = 45,
-        expression = 46,
         campus = 47,
         thumbnail = 52,
         bind_campus = 53,
@@ -150,13 +189,15 @@ namespace aa
         capture_joints = 62,
         resolve_limb = 63,
         reset_adjustment = 64,
-        slider_frame = 65,
-        slider_bind = 66,
-        stage_length = 67,
+        slider_slots = 65,
+        read_globals = 66,
         camera_focus = 69,
         mount = 70,
         encounter_focus = 71,
-        campus_frames = 72
+        campus_frames = 72,
+        matches_layout = 73,
+        parent_indices = 74,
+        head_roots = 75
     };
 
     struct joint_request

@@ -25,6 +25,8 @@ public partial class PoserScreen
         CollisionMask = PoserObjectPhysics.ObjectLayer
     };
 
+    private NativeSequence.Performer[] _cameraActors = [];
+
     private Vector3[] _cameraSightlinePoints = [];
 
     private NativeSequence.CameraState _clearance = new()
@@ -35,19 +37,24 @@ public partial class PoserScreen
 
     private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
-    private static int[] BindCameraSightlines(CharacterSkeleton rig)
+    private static unsafe NativeSequence.Performer BindCameraSightlines(SceneEntry entry, CharacterSkeleton rig)
     {
-        var joints = new int[CameraSightlineBones.Length];
+        var binding = new NativeSequence.Performer
+        {
+            Rig = rig.Handle,
+            Node = rig.GetInstanceId(),
+            Pivot = entry.Pivot.GetInstanceId()
+        };
 
-        for (var index = 0; index < joints.Length; index++)
-            joints[index] = rig.FindBone(CameraSightlineBones[index]);
+        for (var index = 0; index < NativeSequence.Performer.SightlineCount; index++)
+            binding.Bones[index] = rig.FindBone(CameraSightlineBones[index]);
 
-        return joints;
+        return binding;
     }
 
     private Transform3D MotionCameraPlacement() => _performance?.CharacterRelativeCamera == true && SoloCameraActor is { } actor ? actor.GlobalTransform : Transform3D.Identity;
 
-    private void EvaluateMotionCamera()
+    private unsafe void EvaluateMotionCamera()
     {
         if (CameraTrack is not { } track || _performance is not { } performance)
             return;
@@ -57,7 +64,7 @@ public partial class PoserScreen
 
         if (frame < 0)
         {
-            NativeSequence.RestoreCamera(camera, _editor, false);
+            RestoreCamera(camera, _editor, false);
             _clearance.Frame = double.NaN;
 
             return;
@@ -69,22 +76,58 @@ public partial class PoserScreen
             Scale = performance.CameraScale
         };
 
-        if (FindSoloFocusPerformer() is { } solo)
-        {
+        Performer? solo = FindSoloFocusPerformer();
+
+        if (solo is not null)
             shot.Offset = solo.FocusOffset.GetValueOrDefault();
-        }
-        else
+
+        int count = solo is null || performance.AvoidObstructions ? CollectCameraActors() : 0;
+
+        fixed (NativeSequence.Performer* actors = _cameraActors)
         {
-            ResolveGroupFocus(ref shot, false);
+            shot.Actors = actors;
+            shot.ActorCount = solo is null ? count : 0;
+            Vector3? groupFocus = MmdCameraMotion.Apply(camera, track, frame, ref shot);
 
-            if (shot.Count == 0)
-                ResolveGroupFocus(ref shot, true);
+            if (performance.AvoidObstructions)
+            {
+                var view = new NativeSequence.Sightlines
+                {
+                    Camera = camera.GetInstanceId(),
+                    Actors = actors,
+                    ActorCount = count
+                };
+
+                AvoidCameraObstructions(track, groupFocus, frame, ref view);
+            }
+        }
+    }
+
+    private int CollectCameraActors()
+    {
+        if (_cameraActors.Length < _performers.Count)
+            _cameraActors = new NativeSequence.Performer[_performers.Count];
+
+        var count = 0;
+
+        foreach (Performer performer in _performers.Values)
+        {
+            if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0)
+                continue;
+
+            if (performer.CameraBinding.Rig != actor.Rig.Handle)
+                performer.CameraBinding = BindCameraSightlines(performer.Entry, actor.Rig);
+
+            ref NativeSequence.Performer subject = ref _cameraActors[count++];
+            subject = performer.CameraBinding;
+            subject.Offset = performer.FocusOffset.GetValueOrDefault();
+            subject.Reference = performer.FocusReferencePosition.GetValueOrDefault();
+            subject.FocusGroup = performer.FocusOffset.HasValue ? VmdMotion.FocusGroup.Manual : VmdMotion.FocusGroup.Automatic;
+            subject.HasReference = performer.FocusReferencePosition.HasValue ? 1 : 0;
+            subject.Clearance = performer.Actor?.MotionRig is null ? 0 : 1;
         }
 
-        Vector3? groupFocus = MmdCameraMotion.Apply(camera, track.Sample(frame), ref shot);
-
-        if (performance.AvoidObstructions)
-            AvoidCameraObstructions(camera, track, groupFocus, frame);
+        return count;
     }
 
     private void RefreshCharacterRelativeCamera()
@@ -96,36 +139,19 @@ public partial class PoserScreen
         EvaluateMotionCamera();
     }
 
-    private unsafe void AvoidCameraObstructions(Camera3D camera, VmdMotion.CameraTrack track, Vector3? selectedFocus, float frame)
+    private unsafe void AvoidCameraObstructions(VmdMotion.CameraTrack track, Vector3? selectedFocus, float frame, ref NativeSequence.Sightlines view)
     {
         if (!_propsActive)
             PreparePropColliders(true);
 
-        int capacity = _performers.Count * CameraSightlineBones.Length;
+        int capacity = view.ActorCount * NativeSequence.Performer.SightlineCount;
 
         if (_cameraSightlinePoints.Length < capacity)
             _cameraSightlinePoints = new Vector3[capacity];
 
         fixed (Vector3* points = _cameraSightlinePoints)
         {
-            var view = new NativeSequence.Sightlines
-            {
-                Camera = camera.GetInstanceId(),
-                Points = points
-            };
-
-            foreach (Performer performer in _performers.Values)
-            {
-                if (!performer.Eligible || performer.Actor?.MotionRig is not { } motion)
-                    continue;
-
-                CharacterSkeleton rig = motion.Body;
-
-                fixed (int* bones = performer.SightlineBones)
-                {
-                    NativeSequence.Runtime->Collect(ref view, new NativeSequence.Performer(rig.Handle, rig.GlobalTransform, (nint)bones, performer.SightlineBones.Length));
-                }
-            }
+            view.Points = points;
 
             var request = new NativeSequence.CameraRequest
             {
@@ -139,7 +165,7 @@ public partial class PoserScreen
                 Scale = _performance!.CameraScale
             };
 
-            NativeSequence.Runtime->ClearCamera(ref _clearance, request, view);
+            NativeSequence.Runtime->ClearCamera(ref _clearance, request, ref view);
         }
     }
 }

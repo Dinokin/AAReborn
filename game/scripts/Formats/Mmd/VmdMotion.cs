@@ -270,13 +270,21 @@ internal sealed unsafe class VmdMotion
 
     internal readonly record struct BonePose(Vector3 Position, Quaternion Rotation);
 
+    internal enum FocusGroup
+    {
+        Automatic,
+        Manual
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct CameraPlacement
     {
         internal Transform3D Placement;
         internal Vector3 Offset, Current, Rest;
         internal float Scale;
-        internal int Count;
+        internal int Count, ActorCount;
+        internal FocusGroup Group;
+        internal NativeSequence.Performer* Actors;
     }
 
     internal readonly record struct CameraPose
@@ -307,38 +315,39 @@ internal sealed unsafe class VmdMotion
 
     internal readonly record struct BoneKey(BonePose Pose, MotionCurves Curves);
     internal readonly record struct CameraKey(CameraPose Pose, MotionCurves Curves, Curve Distance, Curve Fov);
-    internal readonly record struct Key<T>(int Frame, int FileOrder, T Sample);
+    internal readonly record struct Key<T>(int Frame, T Sample);
 
-    internal readonly record struct TrackView(nint Address, int Count);
+    internal readonly record struct TrackView(nint Address, int Count, int Cursor = 0);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct ArmFit
     {
-        internal Vector3 Arm, Elbow, Wrist, Index, Middle, Little;
-        internal int Side, HasPalm;
         internal Quaternion Upper, Forearm, Hand, Skin;
-        internal Vector3 Target, Spread, Finger;
+        internal Vector3 Target, Spread;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct GazeOverride(ulong Rig, nint Eyes, int Count, Vector2 Degrees);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct EyeBinding(ulong Rig, nint Eyes, nint Irises, int EyeCount, int IrisCount);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Api
     {
-        internal delegate* unmanaged[Cdecl]<TrackView*, float, BonePose*, void> Bone;
-        internal delegate* unmanaged[Cdecl]<TrackView*, float, float> Morph;
-        internal delegate* unmanaged[Cdecl]<TrackView*, float, int> Ik;
-        internal delegate* unmanaged[Cdecl]<TrackView*, float, CameraPose*, void> Camera;
+        internal delegate* unmanaged[Cdecl]<in TrackView, in TrackView, int> SameMorph;
+        internal delegate* unmanaged[Cdecl]<in TrackView, in TrackView, int> SameIk;
         internal delegate* unmanaged[Cdecl]<TrackView*, double, float, int> Cut;
         internal delegate* unmanaged[Cdecl]<void*, float, void> Body;
         internal delegate* unmanaged[Cdecl]<void*, float, void*, void> Face;
-        internal delegate* unmanaged[Cdecl]<ulong, in CameraPose, ref CameraPlacement, void> Orbit;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int, in Vector2, void> Gaze;
-        internal delegate* unmanaged[Cdecl]<ulong, int, void*, int> Joint;
-        internal delegate* unmanaged[Cdecl]<in Vector3, in Vector3, in Vector3, float> Scale;
+        internal delegate* unmanaged[Cdecl]<ulong, in TrackView, float, ref CameraPlacement, void> Orbit;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int, int> Joints;
+        internal delegate* unmanaged[Cdecl]<ulong, int, int, int, float> Scale;
         internal delegate* unmanaged[Cdecl]<void*, in Vector3, void*, int, void> Calibrate;
-        internal delegate* unmanaged[Cdecl]<ref ArmFit, void> Arm;
-        internal delegate* unmanaged[Cdecl]<in ArmFit, in Vector3, in Vector3, ref Quaternion, void> Finger;
-        internal delegate* unmanaged[Cdecl]<float*, float*, CharacterFaceAnimation.SequenceChannels*, void*, void> Mask;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int, in Vector2, Basis*, void> BindEyes;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int, ref ArmFit, int> Arm;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int> Leg;
+        internal delegate* unmanaged[Cdecl]<float*, float*, CharacterFaceAnimation.SequenceChannels*, void*, in GazeOverride, void> Mask;
+        internal delegate* unmanaged[Cdecl]<in EyeBinding, in Vector2, Basis*, void> BindEyes;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int, void*, int> ReleaseFace;
     }
 
@@ -370,7 +379,7 @@ internal sealed unsafe class VmdMotion
         internal void Add(int frame, T sample)
         {
             _needsSort |= _keys.Count != 0 && _keys[^1].Frame >= frame;
-            _keys.Add(new Key<T>(frame, _keys.Count, sample));
+            _keys.Add(new Key<T>(frame, sample));
         }
 
         internal void Sort()
@@ -378,51 +387,49 @@ internal sealed unsafe class VmdMotion
             if (!_needsSort)
                 return;
 
-            _keys.Sort(Compare);
-            var count = 0;
+            // Sorting by frame then source index keeps the last authored duplicate.
+            const int FrameShift = 32;
             Span<Key<T>> keys = CollectionsMarshal.AsSpan(_keys);
+            var order = GC.AllocateUninitializedArray<ulong>(keys.Length);
 
-            foreach (Key<T> key in keys)
+            for (int index = 0; index < keys.Length; index++)
+                order[index] = ((ulong)keys[index].Frame << FrameShift) | (uint)index;
+
+            Array.Sort(order);
+            int count = 0;
+
+            foreach (ulong entry in order)
             {
-                if (count > 0 && keys[count - 1].Frame == key.Frame)
+                if (count > 0 && order[count - 1] >> FrameShift == entry >> FrameShift)
                     count--;
 
-                keys[count++] = key;
+                order[count++] = entry;
             }
 
-            _keys.RemoveRange(count, _keys.Count - count);
-        }
+            _frozen = GC.AllocateUninitializedArray<Key<T>>(count, true);
 
-        private static int Compare(Key<T> left, Key<T> right)
-        {
-            int order = left.Frame.CompareTo(right.Frame);
+            for (int index = 0; index < count; index++)
+                _frozen[index] = keys[unchecked((int)order[index])];
 
-            return order != 0 ? order : left.FileOrder.CompareTo(right.FileOrder);
+            _keys = [];
         }
     }
 
     internal sealed class Track : Timeline<BoneKey>
     {
-        internal BonePose Sample(float frame)
-        {
-            TrackView view = View;
-            BonePose pose;
-            Native->Bone(&view, frame, &pose);
-            GC.KeepAlive(this);
-
-            return pose;
-        }
     }
 
     internal sealed class MorphTrack : Timeline<float>
     {
-        internal float Sample(float frame)
+        internal static bool Equivalent(MorphTrack left, MorphTrack right)
         {
-            TrackView view = View;
-            float weight = Native->Morph(&view, frame);
-            GC.KeepAlive(this);
-
-            return weight;
+            fixed (Key<float>* first = left.Keys)
+            {
+                fixed (Key<float>* second = right.Keys)
+                {
+                    return Native->SameMorph(new TrackView((nint)first, left.Keys.Length), new TrackView((nint)second, right.Keys.Length)) != 0;
+                }
+            }
         }
     }
 
@@ -454,13 +461,15 @@ internal sealed unsafe class VmdMotion
             Switches = new TrackView((nint)Unsafe.AsPointer(ref _changes[0]), changes.Count);
         }
 
-        internal bool Sample(float frame)
+        internal static bool Equivalent(IkTrack left, IkTrack right)
         {
-            TrackView view = View;
-            bool enabled = Native->Ik(&view, frame) != 0;
-            GC.KeepAlive(this);
-
-            return enabled;
+            fixed (Key<bool>* first = left.Keys)
+            {
+                fixed (Key<bool>* second = right.Keys)
+                {
+                    return Native->SameIk(new TrackView((nint)first, left.Keys.Length), new TrackView((nint)second, right.Keys.Length)) != 0;
+                }
+            }
         }
     }
 
@@ -473,16 +482,6 @@ internal sealed unsafe class VmdMotion
             GC.KeepAlive(this);
 
             return cut;
-        }
-
-        internal CameraPose Sample(float frame)
-        {
-            TrackView view = View;
-            CameraPose pose;
-            Native->Camera(&view, frame, &pose);
-            GC.KeepAlive(this);
-
-            return pose;
         }
     }
 }

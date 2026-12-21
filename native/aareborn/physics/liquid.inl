@@ -32,11 +32,19 @@ namespace liquid
         uint16_t group, mask;
     };
 
-    struct link
+    struct joint_source
     {
         int first, second;
-        pose parent, child;
+        Transform3D local;
+        Basis parent;
+        int override_parent;
         Float3 lower[2], upper[2], stiffness[2], damping[2];
+    };
+
+    struct link
+    {
+        const joint_source& source;
+        pose parent, child;
     };
 
     struct particle_frame
@@ -46,15 +54,6 @@ namespace liquid
         float gravity;
         int attached, contact;
         Float3 contact_point;
-    };
-
-    struct launch
-    {
-        body_input* bodies;
-        link* joints;
-        particle_frame* frames;
-        int count, joint_count;
-        handle id;
     };
 
     struct collider_binding
@@ -92,11 +91,15 @@ namespace liquid
         return Transform3D(Basis(Quaternion(q.x, q.y, q.z, q.w)), Vector3(p.x, p.y, p.z));
     }
 
-    Transform3D rigid(Transform3D bone, const Transform3D& local)
+    void normalize_axes(Basis& basis)
     {
         for (int axis = 0; axis < 3; ++axis)
-            bone.basis.set_column(axis, bone.basis.get_column(axis).normalized());
+            basis.set_column(axis, basis.get_column(axis).normalized());
+    }
 
+    Transform3D rigid(Transform3D bone, const Transform3D& local)
+    {
+        normalize_axes(bone.basis);
         return compose(bone, local).orthonormalized();
     }
 
@@ -139,23 +142,15 @@ namespace liquid
         }
     }
 
-    struct joint_source
+    link prepare_link(const joint_source& source, const body_input* bodies, const Transform3D* anchors)
     {
-        Transform3D local;
-        Basis parent;
-        int override_parent;
-    };
-
-    void prepare_link(link& joint, const joint_source& source, const body_input* bodies, const Transform3D* anchors)
-    {
-        const auto relative = anchors ? compose(anchors[0].inverse(), anchors[1]) :
-            compose(transform_of(bodies[joint.first].rest).affine_inverse(), transform_of(bodies[joint.second].rest));
+        const auto relative = anchors ? compose(anchors[source.first].inverse(), anchors[source.second]) :
+            compose(transform_of(bodies[source.first].rest).affine_inverse(), transform_of(bodies[source.second].rest));
         auto parent = compose(relative, source.local);
         if (source.override_parent)
             parent.basis = source.parent;
 
-        joint.parent = rigid_pose(parent);
-        joint.child = rigid_pose(source.local);
+        return { source, rigid_pose(parent), rigid_pose(source.local) };
     }
 
     enum class tail_mode : int { uniform, slow, graduated };
@@ -171,11 +166,13 @@ namespace liquid
 
     struct shot
     {
-        Transform3D saved;
+        const Transform3D& saved;
         int index;
+        const Vector3& yaw_axis;
+        const Vector3& pitch_axis;
     };
 
-    static_assert(sizeof(emitter) == 96 && sizeof(shot) == 52 && sizeof(definition) == 104 && sizeof(joint_source) == 88);
+    static_assert(sizeof(emitter) == 96 && sizeof(definition) == 104 && sizeof(joint_source) == 192);
 
     int prepare_particle(particle_frame& particle, const body_input& body, const emitter& settings, const shot& input)
     {
@@ -205,7 +202,7 @@ namespace liquid
         const float yaw = Math::deg_to_rad((runtime_random::fraction() * 2 - 1) * settings.yaw);
         const float pitch = Math::deg_to_rad((runtime_random::fraction() * 2 - 1) * settings.pitch);
         const auto& world = settings.world;
-        const auto direction = settings.velocity.rotated(world.basis.get_column(1).normalized(), yaw).rotated(world.basis.get_column(0).normalized(), pitch);
+        const auto direction = settings.velocity.rotated(input.yaw_axis, yaw).rotated(input.pitch_axis, pitch);
         auto initial = compose(world, transform_of(body.rest));
         if (settings.attract)
             initial.origin = world.origin;
@@ -214,6 +211,43 @@ namespace liquid
         particle.transform = rigid_pose(initial);
         particle.velocity = Float3(velocity.x, velocity.y, velocity.z);
         particle.gravity = settings.gravity * tail;
+        return 1;
+    }
+
+    struct launch_source
+    {
+        Transform3D local, saved;
+        int bone, scale_shape, kinematic;
+    };
+
+    struct launch_batch
+    {
+        uint64_t rig;
+        body_input* bodies;
+        const launch_source* sources;
+        particle_frame* particles;
+        effect_binding* bindings;
+        int count;
+    };
+
+    static_assert(sizeof(launch_source) == 108 && sizeof(launch_batch) == 48);
+
+    int prepare_particles(const launch_batch& batch, const emitter& settings)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(batch.rig));
+        if (!rig)
+            return 0;
+
+        const auto yaw_axis = settings.restore ? Vector3() : settings.world.basis.get_column(1).normalized();
+        const auto pitch_axis = settings.restore ? Vector3() : settings.world.basis.get_column(0).normalized();
+        for (int i = 0; i < batch.count; ++i)
+        {
+            const auto& source = batch.sources[i];
+            prepare_body(batch.bodies[i], {rig->get_bone_global_rest(source.bone), source.local, source.scale_shape, source.kinematic}, batch.bindings + i);
+            if (!prepare_particle(batch.particles[i], batch.bodies[i], settings, {source.saved, i, yaw_axis, pitch_axis}))
+                return 0;
+        }
+
         return 1;
     }
 
@@ -227,21 +261,38 @@ namespace liquid
         Transform3D world;
     };
 
+    struct launch
+    {
+        launch_batch batch;
+        emitter settings;
+        const joint_source* joints;
+        int joint_count;
+        frame* targets;
+        handle id;
+    };
+
     struct stream_frame
     {
         handle id;
         particle_frame* frames;
         int count;
         effect_binding* bindings;
-        uint64_t skeleton;
-        Transform3D world;
         uint64_t rig;
-        Transform3D target_world, effect_world;
+        Transform3D effect_world;
     };
 
+    struct stream_batch
+    {
+        const stream_frame* frames;
+        int count;
+        uint64_t skeleton;
+        Transform3D world, target_world;
+    };
+
+    static_assert(sizeof(stream_batch) == 120 && offsetof(stream_batch, skeleton) == 16);
     static_assert(sizeof(collider_binding) == 60 && sizeof(effect_binding) == 168);
-    static_assert(sizeof(body_input) == 96 && sizeof(link) == 160 && sizeof(particle_frame) == 64);
-    static_assert(sizeof(launch) == 40 && sizeof(frame) == 80 && sizeof(stream_frame) == 192);
+    static_assert(sizeof(body_input) == 96 && sizeof(particle_frame) == 64);
+    static_assert(sizeof(launch) == 176 && sizeof(frame) == 80 && sizeof(stream_frame) == 88 && offsetof(stream_frame, effect_world) == 40);
 
     struct particle
     {
@@ -262,6 +313,7 @@ namespace liquid
         BodyID body;
         uint16_t group, mask;
         int bone;
+        pose last;
     };
 
     struct world final : ContactListener
@@ -272,11 +324,11 @@ namespace liquid
         static constexpr ObjectLayer fixed = 2;
         static constexpr auto gravity = 9.8f;
         PhysicsSystem physics;
-        JobSystemSingleThreaded jobs {cMaxPhysicsJobs};
-        TempAllocatorImplWithMallocFallback scratch {512 * 1024};
         slots<stream> streams;
         std::vector<target> targets;
         int active = 0;
+        int dynamic_particles = 0;
+        bool settled = false;
 
         struct filter final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
         {
@@ -322,13 +374,13 @@ namespace liquid
             const Body& surface = first ? b : a;
             part.contact = static_cast<int>(surface.GetUserData());
             auto point = first ? manifold.GetWorldSpaceContactPointOn2(0) : manifold.GetWorldSpaceContactPointOn1(0);
-            Vec3 local = surface.GetRotation().Conjugated() * (point - surface.GetPosition());
+            Vec3 local = surface.GetRotation().Conjugated() * (point - surface.GetCenterOfMassPosition());
             local.StoreFloat3(&part.point);
         }
 
         void destroy(BodyID id)
         {
-            auto& bodies = physics.GetBodyInterface();
+            auto& bodies = physics.GetBodyInterfaceNoLock();
             bodies.RemoveBody(id);
             bodies.DestroyBody(id);
         }
@@ -348,14 +400,17 @@ namespace liquid
             for (const auto& part : shot.particles)
             {
                 if (part.body)
+                {
+                    dynamic_particles -= part.body->IsDynamic();
                     destroy(part.body->GetID());
+                }
             }
         }
 
         Body* create(const body_input& input, const pose& transform, particle* part, uint64_t tag)
         {
             ObjectLayer layer = part ? (input.mass > 0 ? drop : fixed) : collider;
-            return create_body(physics.GetBodyInterface(), input, transform, {layer, tag, layer == drop});
+            return create_body(physics.GetBodyInterfaceNoLock(), input, transform, {layer, tag, layer == drop});
         }
 
         struct body_options
@@ -417,6 +472,7 @@ namespace liquid
         bool bind_targets(const frame& input)
         {
             clear_targets();
+            settled = false;
             targets.reserve(input.count);
             for (auto i = 0; i < input.count; ++i)
             {
@@ -425,7 +481,7 @@ namespace liquid
                 if (!body)
                     return false;
 
-                targets.push_back({body->GetID(), spec.group, spec.mask, input.bindings[i].bone});
+                targets.push_back({body->GetID(), spec.group, spec.mask, input.bindings[i].bone, spec.rest});
             }
 
             return true;
@@ -433,8 +489,8 @@ namespace liquid
 
         void connect(stream& shot, const link& joint)
         {
-            auto& a = *shot.particles[joint.first].body;
-            auto& b = *shot.particles[joint.second].body;
+            auto& a = *shot.particles[joint.source.first].body;
+            auto& b = *shot.particles[joint.source.second].body;
             if (!a.IsDynamic() && !b.IsDynamic())
                 return;
 
@@ -455,8 +511,8 @@ namespace liquid
             using axis = SixDOFConstraintSettings::EAxis;
             for (auto i = 0; i < end; ++i)
             {
-                float lower = Vec3(joint.lower[i / 3])[i % 3];
-                float upper = Vec3(joint.upper[i / 3])[i % 3];
+                float lower = Vec3(joint.source.lower[i / 3])[i % 3];
+                float upper = Vec3(joint.source.upper[i / 3])[i % 3];
                 if (lower == upper)
                 {
                     settings.MakeFixedAxis(static_cast<axis>(i));
@@ -466,9 +522,9 @@ namespace liquid
                 if (lower < upper)
                     settings.SetLimitedAxis(static_cast<axis>(i), lower, upper);
 
-                float stiffness = Vec3(joint.stiffness[i / 3])[i % 3];
+                float stiffness = Vec3(joint.source.stiffness[i / 3])[i % 3];
                 if (stiffness > 0)
-                    settings.mMotorSettings[i] = MotorSettings(ESpringMode::StiffnessAndDamping, stiffness, Vec3(joint.damping[i / 3])[i % 3]);
+                    settings.mMotorSettings[i] = MotorSettings(ESpringMode::StiffnessAndDamping, stiffness, Vec3(joint.source.damping[i / 3])[i % 3]);
             }
         }
 
@@ -492,13 +548,13 @@ namespace liquid
         {
             handle id = streams.create();
             auto& shot = *streams.find(id);
-            shot.particles.resize(input.count);
-            auto& bodies = physics.GetBodyInterface();
-            for (auto i = 0; i < input.count; ++i)
+            shot.particles.resize(input.batch.count);
+            auto& bodies = physics.GetBodyInterfaceNoLock();
+            for (auto i = 0; i < input.batch.count; ++i)
             {
                 auto& part = shot.particles[i];
-                const auto& spec = input.bodies[i];
-                const auto& state = input.frames[i];
+                const auto& spec = input.batch.bodies[i];
+                const auto& state = input.batch.particles[i];
                 part.group = spec.group;
                 part.mask = spec.mask;
                 part.body = create(spec, state.transform, &part, reinterpret_cast<uint64_t>(&part));
@@ -511,6 +567,7 @@ namespace liquid
 
                 if (part.body->IsDynamic())
                 {
+                    ++dynamic_particles;
                     bodies.SetLinearVelocity(part.body->GetID(), Vec3(state.velocity));
                     bodies.SetGravityFactor(part.body->GetID(), state.gravity / gravity);
                     if (state.attached)
@@ -520,7 +577,7 @@ namespace liquid
 
             shot.joints.reserve(input.joint_count);
             for (auto i = 0; i < input.joint_count; ++i)
-                connect(shot, input.joints[i]);
+                connect(shot, prepare_link(input.joints[i], input.batch.bodies, nullptr));
 
             input.id = id;
             ++active;
@@ -529,29 +586,29 @@ namespace liquid
 
         void attach(Body& body)
         {
-            auto& bodies = physics.GetBodyInterface();
+            --dynamic_particles;
+            auto& bodies = physics.GetBodyInterfaceNoLock();
             auto id = body.GetID();
             bodies.SetLinearAndAngularVelocity(id, Vec3::sZero(), Vec3::sZero());
             bodies.SetObjectLayer(id, fixed);
             bodies.SetMotionType(id, EMotionType::Kinematic, EActivation::DontActivate);
         }
 
-        bool sync(const stream_frame& input)
+        bool sync(const stream_frame& input, AACharacterRig& skeleton, const Transform3D& world, const Transform3D& target_inverse)
         {
             auto* shot = streams.find(input.id);
             if (!shot || static_cast<int>(shot->particles.size()) != input.count)
                 return false;
 
-            auto* skeleton = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.skeleton));
             auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));
-
-            if (!skeleton || !rig || !input.bindings || !input.frames)
+            if (!rig || !input.bindings || !input.frames)
                 return false;
 
-            const auto target_inverse = input.target_world.affine_inverse();
             const auto effect_inverse = input.effect_world.affine_inverse();
-            auto& bodies = physics.GetBodyInterface();
+            auto& bodies = physics.GetBodyInterfaceNoLock();
             auto attached = false;
+            int previous_bone = -1;
+            Transform3D target_pose;
             for (auto i = 0; i < input.count; ++i)
             {
                 auto& part = shot->particles[i];
@@ -564,8 +621,13 @@ namespace liquid
                 {
                     if (binding.target_bone >= 0)
                     {
-                        const auto bone = compose(input.world, skeleton->get_bone_global_pose(binding.target_bone));
-                        state.transform = rigid_pose(compose(bone, binding.attachment));
+                        if (previous_bone != binding.target_bone || rig == &skeleton)
+                        {
+                            previous_bone = binding.target_bone;
+                            target_pose = compose(world, skeleton.get_bone_global_pose(previous_bone));
+                        }
+
+                        state.transform = rigid_pose(compose(target_pose, binding.attachment));
                     }
 
                     bodies.SetPositionAndRotationWhenChanged(body.GetID(), Vec3(state.transform.origin), Quat(state.transform.rotation), EActivation::DontActivate);
@@ -580,7 +642,7 @@ namespace liquid
                         part.contact = -1;
                     }
 
-                    body.GetPosition().StoreFloat3(&state.transform.origin);
+                    body.GetCenterOfMassPosition().StoreFloat3(&state.transform.origin);
                     body.GetRotation().GetXYZW().StoreFloat4(&state.transform.rotation);
                     body.GetLinearVelocity().StoreFloat3(&state.velocity);
                 }
@@ -595,7 +657,7 @@ namespace liquid
                         return false;
 
                     binding.target_bone = targets[state.contact].bone;
-                    const auto bone = compose(input.world, skeleton->get_bone_global_pose(binding.target_bone));
+                    const auto bone = compose(world, skeleton.get_bone_global_pose(binding.target_bone));
                     binding.attachment = compose(bone.affine_inverse(), world_pose);
                     state.attached = 1;
                 }
@@ -625,25 +687,84 @@ namespace liquid
             return true;
         }
 
-        bool advance(const frame& input)
+        void move_target(const target& surface, const pose& goal, float seconds)
         {
-            if (input.count != static_cast<int>(targets.size()) || input.seconds <= 0)
-                return false;
+            auto& bodies = physics.GetBodyInterfaceNoLock();
+            if (settled)
+                bodies.SetPositionRotationAndVelocity(surface.body, Vec3(surface.last.origin), Quat(surface.last.rotation), Vec3::sZero(), Vec3::sZero());
 
-            auto& bodies = physics.GetBodyInterface();
-            for (auto i = 0; i < input.count; ++i)
-            {
-                const auto& transform = input.targets[i].rest;
-                bodies.MoveKinematic(targets[i].body, Vec3(transform.origin), Quat(transform.rotation), input.seconds);
-            }
-            return physics.Update(input.seconds, 2, &scratch, &jobs) == EPhysicsUpdateError::None;
+            bodies.MoveKinematic(surface.body, Vec3(goal.origin), Quat(goal.rotation), seconds);
         }
     };
+
+    bool update_targets(world& simulation, frame& update, bool initialize)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(update.skeleton));
+        if (!rig || update.count < 0 || (update.count && (!update.targets || !update.bindings)))
+            return false;
+
+        const bool advance = update.seconds > 0;
+        if (!initialize && advance && update.count != static_cast<int>(simulation.targets.size()))
+            return false;
+
+        const auto bone_count = unsigned(rig->get_bone_count());
+        for (int i = 0; i < update.count; ++i)
+            if (unsigned(update.bindings[i].bone) >= bone_count)
+                return false;
+
+        const float ticks = initialize ? float(Engine::get_singleton()->get_physics_ticks_per_second()) : 0.f;
+        int previous_bone = -1;
+        Transform3D joint;
+        for (int i = 0; i < update.count; ++i)
+        {
+            const auto& binding = update.bindings[i];
+            if (previous_bone != binding.bone)
+            {
+                previous_bone = binding.bone;
+                joint = rig->get_bone_global_pose(previous_bone);
+                if (!initialize)
+                    normalize_axes(joint.basis);
+            }
+
+            auto& spec = update.targets[i];
+            if (initialize)
+                prepare_properties(spec, binding.scale_shape ? joint.basis.get_scale_abs() : Vector3(1, 1, 1), binding.kinematic, ticks);
+
+            const auto local = initialize ? rigid(joint, binding.local) : compose(joint, binding.local).orthonormalized();
+            spec.rest = rigid_pose(compose(update.world, local));
+            if (!initialize && advance)
+            {
+                auto& surface = simulation.targets[i];
+                if (simulation.dynamic_particles)
+                    simulation.move_target(surface, spec.rest, update.seconds);
+                else
+                    surface.last = spec.rest;
+            }
+        }
+
+        if (initialize && !simulation.bind_targets(update))
+            return false;
+
+        if (!advance)
+            return true;
+
+        // Preserve the last target pose while idle so the next sweep spans just one tick.
+        simulation.settled = simulation.dynamic_particles == 0;
+        if (simulation.settled)
+            return true;
+
+        if (initialize)
+            for (int i = 0; i < update.count; ++i)
+                simulation.move_target(simulation.targets[i], update.targets[i].rest, update.seconds);
+
+        constexpr int collision_steps = 2;
+        return step_rigid(simulation.physics, update.seconds, collision_steps);
+    }
 
     bool bind(std::unique_ptr<world>& simulation, const binding_input& input)
     {
         auto command = static_cast<operation>(input.operation);
-        if (command == operation::targets && !simulation)
+        if (command == operation::launch && !simulation)
             simulation = std::make_unique<world>();
         if (!simulation)
             return false;
@@ -652,54 +773,48 @@ namespace liquid
         {
             case operation::targets:
             case operation::advance:
-            {
-                if (input.size != sizeof(frame))
-                    return false;
-
-                auto& update = *static_cast<frame*>(input.payload);
-                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(update.skeleton));
-
-                if (!rig || update.count < 0 || (update.count && (!update.targets || !update.bindings)))
-                    return false;
-
-                const bool initialize = command == operation::targets;
-                const float ticks = initialize ? float(Engine::get_singleton()->get_physics_ticks_per_second()) : 0.f;
-                for (int i = 0; i < update.count; ++i)
-                {
-                    const auto& binding = update.bindings[i];
-
-                    if (unsigned(binding.bone) >= unsigned(rig->get_bone_count()))
-                        return false;
-
-                    const auto& joint = rig->get_bone_global_pose(binding.bone);
-                    if (initialize)
-                        prepare_properties(update.targets[i], binding.scale_shape ? joint.basis.get_scale_abs() : Vector3(1, 1, 1), binding.kinematic, ticks);
-
-                    const auto local = rigid(joint, binding.local);
-                    update.targets[i].rest = rigid_pose(compose(update.world, local));
-                }
-
-                return command == operation::targets ? simulation->bind_targets(update) : simulation->advance(update);
-            }
+                return input.size == sizeof(frame) && update_targets(*simulation, *static_cast<frame*>(input.payload), command == operation::targets);
             case operation::launch:
             {
                 if (input.size != sizeof(launch))
                     return false;
 
                 auto& request = *static_cast<launch*>(input.payload);
-                if (!request.bodies || !request.frames || request.count <= 0 || request.joint_count < 0 || (request.joint_count && !request.joints))
+                const auto& batch = request.batch;
+                if (!batch.bodies || !batch.particles || !batch.sources || !batch.bindings || batch.count <= 0 || request.joint_count < 0 || (request.joint_count && !request.joints))
                     return false;
 
                 for (auto i = 0; i < request.joint_count; ++i)
                 {
                     const auto& joint = request.joints[i];
-                    if (static_cast<unsigned>(joint.first) >= static_cast<unsigned>(request.count) || static_cast<unsigned>(joint.second) >= static_cast<unsigned>(request.count) || joint.first == joint.second)
+                    if (static_cast<unsigned>(joint.first) >= static_cast<unsigned>(batch.count) || static_cast<unsigned>(joint.second) >= static_cast<unsigned>(batch.count) || joint.first == joint.second)
                         return false;
                 }
+
+                if (!prepare_particles(batch, request.settings) || (request.targets && !update_targets(*simulation, *request.targets, true)))
+                    return false;
+
                 return simulation->spawn(request);
             }
             case operation::sync:
-                return input.size == sizeof(stream_frame) && simulation->sync(*static_cast<stream_frame*>(input.payload));
+            {
+                if (input.size != sizeof(stream_batch))
+                    return false;
+
+                const auto& batch = *static_cast<const stream_batch*>(input.payload);
+                auto* skeleton = ObjectDB::get_instance<AACharacterRig>(ObjectID(batch.skeleton));
+                if (!skeleton)
+                    return false;
+
+                const auto target_inverse = batch.target_world.affine_inverse();
+                for (int i = 0; i < batch.count; ++i)
+                {
+                    if (!simulation->sync(batch.frames[i], *skeleton, batch.world, target_inverse))
+                        return false;
+                }
+
+                return true;
+            }
             case operation::remove:
             {
                 if (input.size != sizeof(handle))

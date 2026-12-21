@@ -9,6 +9,7 @@
 #include <Jolt/Physics/SoftBody/SoftBodyMotionProperties.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
 #include <array>
+#include <optional>
 #include <cmath>
 #include "surface_step.h"
 
@@ -84,7 +85,8 @@ namespace
         surface_world()
         {
             static layers<1> layers;
-            physics.Init(collider_count, 1, 64, 64, layers, layers, layers);
+            constexpr uint minimum_rigid_cache = 4;
+            physics.Init(collider_count, 1, minimum_rigid_cache, minimum_rigid_cache, layers, layers, layers);
         }
     };
 
@@ -182,9 +184,11 @@ namespace
     struct mapping
     {
         uint a, b, c;
-        Vec3 weights, offset, normal, tangent;
         float sign;
+        Vec3 weights, offset, normal, tangent;
     };
+
+    static_assert(sizeof(mapping) == 80 && offsetof(mapping, weights) == 16);
 
     struct surface_draw
     {
@@ -276,7 +280,7 @@ namespace
         float calm_seconds = recovery_seconds;
         Vec3 lower = Vec3::sZero();
         Vec3 upper = Vec3::sZero();
-        surface_world world;
+        std::optional<surface_world> world;
         bending::surface_step solver;
         Body* body;
         std::array<BodyID, collider_count> contacts;
@@ -290,7 +294,6 @@ namespace
 
         garment_simulation(const surface_pattern& pattern, const surface_pose& pose) : previous(pose), render_count(pattern.count), folded(pattern.waist_only)
         {
-            auto& bodies = world.physics.GetBodyInterface();
             constexpr float dress_stiffness = 140.f;
             float blend = dress_blend(pattern);
             radial_stiffness = dress_stiffness * blend;
@@ -304,7 +307,30 @@ namespace
                 }
             }
 
-            SoftBodyCreationSettings settings(build_surface(pattern, blend), RVec3::sZero(), Quat::sIdentity(), garment_layer);
+            create_bodies(build_surface(pattern, blend), pose);
+            prepare(solver, *static_cast<SoftBodyMotionProperties*>(body->GetMotionProperties()));
+        }
+
+        const surface_settings& topology() const
+        {
+            return *static_cast<const SoftBodyMotionProperties*>(body->GetMotionProperties())->GetSettings();
+        }
+
+        void recreate(const surface_pose& pose)
+        {
+            JPH::RefConst<surface_settings> settings = &topology();
+            destroy_bodies();
+            create_bodies(settings, pose);
+            previous = pose;
+            initial = true;
+            last_wind_acceleration = Vec3::sZero();
+            calm_seconds = recovery_seconds;
+        }
+
+        void create_bodies(const surface_settings* surface, const surface_pose& pose)
+        {
+            auto& bodies = world.emplace().physics.GetBodyInterfaceNoLock();
+            SoftBodyCreationSettings settings(surface, RVec3::sZero(), Quat::sIdentity(), garment_layer);
             settings.mUpdatePosition = false;
             settings.mAllowSleeping = false;
             settings.mNumIterations = 3;
@@ -314,7 +340,6 @@ namespace
             settings.mVertexRadius = fabric_radius;
 
             body = bodies.CreateSoftBodyWithoutID(settings);
-            prepare(solver, *static_cast<SoftBodyMotionProperties*>(body->GetMotionProperties()));
             for (auto i = 0; i < collider_count; ++i)
             {
                 const capsule& contact = pose.contacts[i];
@@ -327,7 +352,12 @@ namespace
 
         ~garment_simulation()
         {
-            auto& bodies = world.physics.GetBodyInterface();
+            destroy_bodies();
+        }
+
+        void destroy_bodies()
+        {
+            auto& bodies = world->physics.GetBodyInterfaceNoLock();
             for (auto i = 0; i < collider_count; ++i)
             {
                 BodyID id = contacts[i];
@@ -337,7 +367,7 @@ namespace
             bodies.DestroyBodyWithoutID(body);
         }
 
-        static void limit_stretch(SoftBodyMotionProperties& motion)
+        void limit_stretch(SoftBodyMotionProperties& motion)
         {
             // Jolt resolves collisions last. Opposing thigh contacts can pull neighboring vertices apart.
             constexpr auto max_stretch = 1.12f;
@@ -346,21 +376,52 @@ namespace
             for (auto pass = 0; pass < passes; ++pass)
             {
                 auto changed = false;
-                for (const auto& edge : motion.GetSettings()->mEdgeConstraints)
+                auto limit_edge = [&](uint first, uint second, float limit)
                 {
-                    auto& a = vertices[edge.mVertex[0]];
-                    auto& b = vertices[edge.mVertex[1]];
+                    auto& a = vertices[first];
+                    auto& b = vertices[second];
                     auto delta = b.mPosition - a.mPosition;
-                    float limit = edge.mRestLength * max_stretch;
                     float distance_squared = delta.LengthSq();
                     float weight = a.mInvMass + b.mInvMass;
                     if (distance_squared <= limit * limit || !weight)
-                        continue;
+                        return;
 
                     auto correction = delta * ((1 - limit / std::sqrt(distance_squared)) / weight);
                     a.mPosition += correction * a.mInvMass;
                     b.mPosition -= correction * b.mInvMass;
                     changed = true;
+                };
+
+                if (solver.edges.empty())
+                {
+                    for (const auto& edge : motion.GetSettings()->mEdgeConstraints)
+                        limit_edge(edge.mVertex[0], edge.mVertex[1], edge.mRestLength * max_stretch);
+                }
+                else
+                {
+                    using namespace bending;
+                    for (const auto& batch : solver.edges)
+                    {
+                        auto a = gather(vertices.data(), batch.vertex[0]);
+                        auto b = gather(vertices.data(), batch.vertex[1]);
+                        auto delta = subtract(b.xyz, a.xyz);
+                        auto limits = product_of(load_values(batch.rest), splat(max_stretch));
+                        auto stretched = greater(dot(delta, delta), product_of(limits, limits));
+                        if (!any_lane(stretched))
+                            continue;
+
+                        alignas(32) float mask[width];
+                        store_values(mask, select(stretched, splat(1), zero_lane()));
+                        for (unsigned i = 0; i < width; ++i)
+                        {
+                            // A shared vertex inside a packet can only be a repeated padding lane.
+                            if (i && batch.vertex[0][i] == batch.vertex[0][i - 1])
+                                break;
+
+                            if (mask[i] != 0)
+                                limit_edge(batch.vertex[0][i], batch.vertex[1][i], batch.rest[i] * max_stretch);
+                        }
+                    }
                 }
 
                 if (!changed)
@@ -371,7 +432,7 @@ namespace
         void place_contact(int i, Vec3Arg start, Vec3Arg end)
         {
             Quat rotation = Quat::sFromTo(Vec3::sAxisY(), (end - start).NormalizedOr(Vec3::sAxisY()));
-            world.physics.GetBodyInterface().SetPositionAndRotationWhenChanged(contacts[i], (start + end) * 0.5f, rotation, EActivation::DontActivate);
+            world->physics.GetBodyInterfaceNoLock().SetPositionAndRotationWhenChanged(contacts[i], (start + end) * 0.5f, rotation, EActivation::DontActivate);
         }
 
         void drape(SoftBodyMotionProperties& motion, const surface_pose& pose)
@@ -409,7 +470,7 @@ namespace
                         place_contact(i, hip + turn * (Vec3(shape.start) - hip), hip + turn * (Vec3(shape.end) - hip));
                     }
                 }
-                solver.advance(motion, static_cast<float>(max_step), *body, world.physics);
+                solver.advance(motion, static_cast<float>(max_step), *body, world->physics);
                 limit_stretch(motion);
             }
             for (auto& vertex : motion.GetVertices())
@@ -418,7 +479,7 @@ namespace
 
         void advance(const surface_pose& pose, double delta, Float3* output)
         {
-            auto& physics = world.physics;
+            auto& physics = world->physics;
             constexpr auto gravity = 9.81f;
             constexpr auto fabric_response = .55f;
             Vec3 acceleration = Vec3(pose.wind) * (fabric_response * gravity);
@@ -446,7 +507,7 @@ namespace
             float blend = initial ? 1.f : 1.f - std::exp(-static_cast<float>(delta) / fabric_response_time);
             if (initial)
             {
-                motion.SkinVertices(Mat44::sIdentity(), &target, 1, true, world.scratch);
+                motion.SkinVertices(Mat44::sIdentity(), &target, 1, true, world->scratch);
                 drape(motion, pose);
                 initial = false;
             }
@@ -691,11 +752,32 @@ static inline int aa_cloth_bind(garment_simulation* garment, const surface_patte
                     continue;
 
                 closest = distance;
-                Mat44 inverse = frame(b - a, c - a).Transposed3x3();
-                binding = {face[0], face[1], face[2], Vec3(u, v, w), inverse * -residual, inverse * Vec3(vertex.normal), inverse * Vec3(vertex.tangent.x, vertex.tangent.y, vertex.tangent.z), vertex.tangent.w};
+                binding.a = face[0];
+                binding.b = face[1];
+                binding.c = face[2];
+                binding.weights = Vec3(u, v, w);
+                binding.offset = -residual;
                 if (distance < 1e-12f)
                     break;
             }
+            if (binding.a != UINT32_MAX)
+            {
+                Vec3 origin(pattern->particles[binding.a].rest);
+                Mat44 inverse = frame(Vec3(pattern->particles[binding.b].rest) - origin, Vec3(pattern->particles[binding.c].rest) - origin).Transposed3x3();
+                binding.offset = inverse * binding.offset;
+                binding.normal = inverse * binding.normal;
+                binding.tangent = inverse * binding.tangent;
+            }
+        }
+
+        // An unmapped vertex has two unused face indices for its fixed packed directions.
+        if (binding.a == UINT32_MAX)
+        {
+            binding.weights = Vec3(vertex.influence, 0, 0);
+            if (draw.stride > 0)
+                binding.b = pack(binding.normal);
+            if (draw.stride == 8)
+                binding.c = pack(binding.tangent, binding.sign);
         }
         draw.vertices.push_back(binding);
     }
@@ -707,26 +789,34 @@ static inline void aa_cloth_deform(garment_simulation* garment, int index, const
 {
     const surface_draw& draw = garment->draws[index];
     auto* directions = reinterpret_cast<uint*>(output + draw.vertices.size());
+    const mapping* previous = nullptr;
+    Mat44 rotation;
     for (const mapping& binding : draw.vertices)
     {
-        Vec3 point = binding.offset;
-        Vec3 normal = binding.normal;
-        Vec3 tangent = binding.tangent;
-        if (binding.a != UINT32_MAX)
+        if (binding.a == UINT32_MAX)
         {
-            Vec3 a(positions[binding.a]);
-            Vec3 b(positions[binding.b]);
-            Vec3 c(positions[binding.c]);
-            Mat44 rotation = frame(b - a, c - a);
-            point = (a * binding.weights.GetX() + b * binding.weights.GetY() + c * binding.weights.GetZ() + rotation * point) / draw.units;
-            normal = rotation * normal;
-            tangent = rotation * tangent;
+            binding.offset.StoreFloat3(output++);
+            if (draw.stride > 0)
+                *directions++ = binding.b;
+            if (draw.stride == 8)
+                *directions++ = binding.c;
+            continue;
         }
 
+        Vec3 a(positions[binding.a]);
+        Vec3 b(positions[binding.b]);
+        Vec3 c(positions[binding.c]);
+        if (!previous || previous->a != binding.a || previous->b != binding.b || previous->c != binding.c)
+        {
+            rotation = frame(b - a, c - a);
+            previous = &binding;
+        }
+
+        auto point = (a * binding.weights.GetX() + b * binding.weights.GetY() + c * binding.weights.GetZ() + rotation * binding.offset) / draw.units;
         point.StoreFloat3(output++);
         if (draw.stride > 0)
-            *directions++ = pack(normal);
+            *directions++ = pack(rotation * binding.normal);
         if (draw.stride == 8)
-            *directions++ = pack(tangent, binding.sign);
+            *directions++ = pack(rotation * binding.tangent, binding.sign);
     }
 }
