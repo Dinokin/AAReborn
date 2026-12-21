@@ -33,6 +33,9 @@ public partial class EncounterScreen
 
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
 
+    private ColorRect? _speedHint;
+    private int _litChevrons;
+    private bool _speedHighlighted;
     private bool _controlsLooping;
     private ScrollContainer? _positionScroll;
     private Control _positionChoices = null!;
@@ -43,6 +46,11 @@ public partial class EncounterScreen
     private void AddEncounterControls(IReadOnlyList<EncounterStyle> styles)
     {
         Control layer = AddControlLayer(this, "EncounterControls");
+
+        // DEVIATION: the mobile speed strip was invisible. Show its location without intercepting camera gestures.
+        if (OS.HasFeature("mobile"))
+            AddSpeedHint(layer);
+
         Control categories = AddControlLayer(layer, "Categories");
         Control positions = AddControlLayer(layer, "Positions");
         _positionChoices = positions;
@@ -556,6 +564,70 @@ public partial class EncounterScreen
         }
 
         return true;
+    }
+
+    private void AddSpeedHint(Control layer)
+    {
+        const int width = 64;
+        const int height = 224;
+        _speedHint = new ColorRect
+        {
+            Name = "SpeedHint",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_speed.gdshader") },
+            Size = new Vector2(width, height),
+            Position = new Vector2(EndButtonInset + (IconSize - width) / 2, (FrameSize.Y - height) / 2),
+            Visible = false
+        };
+        layer.AddChild(_speedHint);
+        UiLayout.Anchor(_speedHint, LayoutPreset.CenterLeft);
+    }
+
+    private void HideSpeedHint()
+    {
+        if (_litChevrons == 0)
+            return;
+
+        _speedHint!.Hide();
+        _litChevrons = 0;
+    }
+
+    private void RefreshSpeedHint()
+    {
+        if (_speedHint is null)
+            return;
+
+        if (Session.Ending || _appliedInputMode != EncounterInputMode.Manual || !IsSpeedAdjustable)
+        {
+            HideSpeedHint();
+
+            return;
+        }
+
+        bool highlighted = _touchMode == TouchMode.Speed;
+
+        if (_litChevrons == 0 || _speedHighlighted != highlighted)
+        {
+            const float idleOpacity = .85f;
+            _speedHint.Modulate = highlighted ? Colors.White : new Color(Colors.White, idleOpacity);
+            _speedHighlighted = highlighted;
+        }
+
+        // Match the encounter clock's change_speed bounds in playback.cpp.
+        const float minimumSpeed = .5f;
+        const float maximumSpeed = 3.5f;
+        const int chevronCount = 9;
+        int lit = 1 + Mathf.RoundToInt(Mathf.InverseLerp(minimumSpeed, maximumSpeed, _clock.Speed) * (chevronCount - 1));
+
+        if (_litChevrons == lit)
+            return;
+
+        ((ShaderMaterial)_speedHint.Material).SetShaderParameter("lit", lit);
+
+        if (_litChevrons == 0)
+            _speedHint.Show();
+
+        _litChevrons = lit;
     }
 
     private void SetEncounterControlPhase(bool looping)

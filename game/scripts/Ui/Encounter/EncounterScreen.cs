@@ -330,10 +330,15 @@ public partial class EncounterScreen : Control
     public override void _Process(double delta)
     {
         if (IsInterruptionActive)
+        {
+            HideSpeedHint();
+
             return;
+        }
 
         TickPositionChoicesReveal(delta);
         SynchronizeEncounterAi();
+        RefreshSpeedHint();
         ApplyModuleWardrobe();
         TickEncounterAudio();
         TickEncounterEffects();

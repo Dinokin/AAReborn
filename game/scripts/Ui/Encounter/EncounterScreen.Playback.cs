@@ -31,7 +31,8 @@ public partial class EncounterScreen
     private bool _paused;
     private TouchMode _touchMode;
     private Vector2 _touchOrigin;
-    private bool CanAdjustPlayback => !UsesEncounterAi && !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
+    private bool CanAdjustPlayback => !UsesEncounterAi && IsSpeedAdjustable;
+    private bool IsSpeedAdjustable => !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
 
     public override void _Input(InputEvent inputEvent)
     {
