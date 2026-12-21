@@ -24,7 +24,7 @@ run/max_fps.android=60
 
 [autoload]
 
-DisabledButtons="*res://game/scripts/Ui/DisabledButtons.gd"
+DisabledButtons="*res://game/scripts/Ui/DisabledButtons.cs"
 Assets="*res://game/scripts/AssetLoading/Assets.cs"
 GameSettings="*res://game/scripts/Settings/GameSettings.cs"
 GameSession="*res://game/scripts/Gameplay/GameSession.cs"
