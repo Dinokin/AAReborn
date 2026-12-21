@@ -193,6 +193,7 @@ public partial class CreatorScreen
         var trigger = new Button
         {
             Name = catalogField + "Selection",
+            MouseFilter = MouseFilterEnum.Pass,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ToggleMode = true,
             MouseDefaultCursorShape = CursorShape.PointingHand
@@ -335,6 +336,7 @@ public partial class CreatorScreen
 
         var scroll = new ScrollContainer
         {
+            ScrollDeadzone = EditorScrollDeadzone,
             Name = "OpenCatalogScroll",
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -568,6 +570,7 @@ public partial class CreatorScreen
         var button = new Button
         {
             Name = $"CatalogChoice{choice.Id}",
+            MouseFilter = MouseFilterEnum.Pass,
             ThemeTypeVariation = choice.Id == selected ? SelectedThumbnailTheme : ThumbnailTheme,
             Text = hasThumbnail ? "…" : choice.Name,
             ExpandIcon = true,

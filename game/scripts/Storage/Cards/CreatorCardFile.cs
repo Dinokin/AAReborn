@@ -4,6 +4,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Installation;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Storage.Cards;
 
@@ -44,6 +45,9 @@ internal static class CreatorCardFile
 
     internal static byte[] ReadBytes(string path)
     {
+        if (path.StartsWith("content://", StringComparison.Ordinal))
+            return FileAccess.GetFileAsBytes(path);
+
         using FileStream stream = Path.IsPathFullyQualified(path) ? File.OpenRead(path) : Assets.Files.OpenRead(path);
 
         long length = stream.Length;

@@ -116,12 +116,12 @@ public partial class WardrobeScreen
 
     private static int ListHeight(int count) => Math.Min(count, MaxRows) * (ChoiceHeight + RowGap) - RowGap;
 
-    private VBoxContainer ChoiceList(string title, int count, int width = CompactWidth)
+    private VBoxContainer ChoiceList(string title, int count)
     {
         int height = ListHeight(count);
-        Panel panel = Dialog(title, height + 132, width: width);
+        Panel panel = Dialog(title, height + 132, width: CompactWidth);
 
-        return AddList(panel, new Rect2(16, 66, width - 32, height));
+        return AddList(panel, new Rect2(16, 66, CompactWidth - 32, height));
     }
 
     private static VBoxContainer AddList(Panel panel, Rect2 bounds)
@@ -166,13 +166,13 @@ public partial class WardrobeScreen
         return button;
     }
 
-    private void ChooseStyle()
+    private VBoxContainer Dropdown(Button trigger, int count)
     {
         BeginModal(false, Colors.Transparent);
 
         var panel = new Panel
         {
-            Name = "Styles",
+            Name = "Dropdown",
             MouseFilter = MouseFilterEnum.Stop
         };
 
@@ -180,9 +180,24 @@ public partial class WardrobeScreen
         paper.ShadowColor = new Color("081f48aa");
         paper.ShadowSize = 10;
         panel.AddThemeStyleboxOverride("panel", paper);
-        int height = ListHeight(_looks.Count);
-        Place(_modal!, panel, new Rect2(_style.OffsetLeft, _style.OffsetBottom + RowGap, _style.Size.X, height + 12));
-        VBoxContainer list = AddList(panel, new Rect2(6, 6, panel.Size.X - 12, height));
+
+        const int padding = 6;
+        int height = ListHeight(count);
+        int panelHeight = height + padding * 2;
+        Vector2 origin = trigger.GlobalPosition - _modal!.GlobalPosition;
+        float top = origin.Y + trigger.Size.Y + RowGap;
+
+        if (top + panelHeight > _modal.Size.Y)
+            top = origin.Y - RowGap - panelHeight;
+
+        Place(_modal, panel, new Rect2(origin.X, top, trigger.Size.X, panelHeight));
+
+        return AddList(panel, new Rect2(padding, padding, panel.Size.X - padding * 2, height));
+    }
+
+    private void ChooseStyle()
+    {
+        VBoxContainer list = Dropdown(_style, _looks.Count);
 
         for (var index = 0; index < _looks.Count; index++)
         {

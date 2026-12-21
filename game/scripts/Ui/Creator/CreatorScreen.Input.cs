@@ -4,6 +4,29 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private void KeepInputVisible()
+    {
+        int keyboardHeight = DisplayServer.VirtualKeyboardGetHeight();
+        Vector2 origin = Position;
+
+        if (keyboardHeight <= 0 && origin.Y == 0)
+            return;
+
+        float shift = 0;
+
+        if (keyboardHeight > 0 && GetViewport().GuiGetFocusOwner() is { } focus && focus is LineEdit or TextEdit)
+        {
+            Window window = GetWindow();
+            Transform2D transform = window.GetFinalTransform();
+            float bottom = (window.Size.Y - keyboardHeight - transform.Origin.Y) / transform.Scale.Y;
+            float caret = focus is TextEdit text ? text.GetCaretDrawPos().Y + DefaultTextFontSize : focus.Size.Y;
+            shift = Mathf.Max(0, focus.GlobalPosition.Y - GlobalPosition.Y + caret + FloatingInset - bottom);
+        }
+
+        if (!Mathf.IsEqualApprox(origin.Y, -shift))
+            Position = new Vector2(origin.X, -shift);
+    }
+
     private void Undo()
     {
         if (_photoPanel is null)

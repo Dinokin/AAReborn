@@ -31,20 +31,12 @@ internal sealed class CreatorCoverOverlay
         MultichannelSignedDistanceField = true
     };
 
-    private readonly TextureRect _frame = new()
-    {
-        Size = RenderSize,
-        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-        MouseFilter = Control.MouseFilterEnum.Ignore
-    };
-
     private readonly Label _given;
     private string? _fontFamily;
 
     internal CreatorCoverOverlay(Node parent, CreatorDocument document)
     {
         parent.AddChild(_canvas);
-        _canvas.AddChild(_frame);
         _canvas.AddChild(_badge);
 
         if (Assets.Instance.PersonalityBadge(document.Personality, PersonalityResourceKind.CoverBadge) is { } texture)
@@ -89,7 +81,6 @@ internal sealed class CreatorCoverOverlay
 
     internal void Apply(CoverStyle style)
     {
-        _frame.Texture = style.Frame;
         _badge.Visible = style.Badge != CoverBadgeCorner.None;
         Vector2 far = RenderSize - _badge.Size - _badgeInset;
 

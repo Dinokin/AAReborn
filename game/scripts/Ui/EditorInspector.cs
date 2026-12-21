@@ -15,6 +15,8 @@ internal sealed partial class EditorInspector : Panel
         SizeFlagsHorizontal = SizeFlags.ExpandFill
     };
 
+    internal UiLayout.ControlInsets Insets { get; set; } = new(FloatingInset, FloatingInset, FloatingInset, FloatingInset);
+
     internal HBoxContainer Toolbar { get; private set; } = null!;
 
     internal HBoxContainer Tabs { get; } = new()
@@ -25,7 +27,8 @@ internal sealed partial class EditorInspector : Panel
     internal ScrollContainer Scroll { get; } = new()
     {
         Name = "PropertiesScroll",
-        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        ScrollDeadzone = EditorScrollDeadzone
     };
 
     internal VBoxContainer Properties { get; } = new()
@@ -76,9 +79,9 @@ internal sealed partial class EditorInspector : Panel
     internal void Fit()
     {
         Vector2 workspace = GetParentAreaSize();
-        Position = new Vector2(workspace.X - InspectorWidth - FloatingInset, FloatingInset);
+        Position = new Vector2(workspace.X - InspectorWidth - Insets.Right, Insets.Top);
         float propertyTop = Tabs.Visible ? TabsTop + SectionTabHeight + PropertiesSeparation : TabsTop;
-        float availableHeight = Mathf.Max(0, workspace.Y - FloatingInset * 2 - propertyTop - InspectorPadding);
+        float availableHeight = Mathf.Max(0, workspace.Y - Insets.Top - Insets.Bottom - propertyTop - InspectorPadding);
         float contentHeight = _margin.GetCombinedMinimumSize().Y;
         float propertyHeight = Mathf.Min(contentHeight, availableHeight);
         float propertyWidth = ContentWidth;

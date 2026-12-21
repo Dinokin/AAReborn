@@ -6,17 +6,11 @@ namespace AAReborn.Ui.Creator;
 public partial class CreatorScreen
 {
     private VBoxContainer _coverSettings = null!;
-    private Button _removeFrame = null!;
 
     private void BuildCoverSettings(VBoxContainer section)
     {
         CoverStyle style = Document.CoverStyle;
         AddPropertyDivider(section);
-        HBoxContainer frameRow = PhotoRow(section, $"Frame ({CreatorCoverOverlay.RenderSize.X} × {CreatorCoverOverlay.RenderSize.Y})");
-        Button chooseFrame = PhotoAction(frameRow, "Choose image…", ChooseCoverFrame);
-        chooseFrame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _removeFrame = PhotoAction(frameRow, "Remove", RemoveCoverFrame);
-        _removeFrame.AccessibilityName = "Remove cover frame";
 
         var corner = new OptionButton
         {
@@ -169,29 +163,6 @@ public partial class CreatorScreen
         }
     }
 
-    private void ChooseCoverFrame()
-    {
-        PhotoFileDialog("Choose cover frame", FileDialog.FileModeEnum.OpenFile, ImageFilters, ImportCoverFrame);
-    }
-
-    private void ImportCoverFrame(string path)
-    {
-        using Image image = ReadPhotoImage(path);
-
-        StyleCover(Document.CoverStyle with
-        {
-            Frame = CoverFrame.Import(image)
-        });
-    }
-
-    private void RemoveCoverFrame()
-    {
-        StyleCover(Document.CoverStyle with
-        {
-            Frame = null
-        });
-    }
-
     private void StyleCover(CoverStyle style)
     {
         Document.CoverStyle = style;
@@ -202,7 +173,6 @@ public partial class CreatorScreen
     private void RefreshCoverOverlay()
     {
         bool visible = !_photoPortrait && _coverSettings.Visible;
-        _removeFrame.Disabled = Document.CoverStyle.Frame is null;
         _framedCover!.Visible = visible && Document.CoverStyle.HasOverlay;
         _thumbnailCover!.Visible = visible && _thumbnailHasBase;
 

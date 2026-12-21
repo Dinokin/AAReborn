@@ -55,7 +55,7 @@ internal static class CharacterCardBrowser
         }
     }
 
-    internal static void Open(Func<string, Vector2I, CardSheet> openSheet, Action<CharacterCard> select)
+    internal static void Open(Func<string, Vector2I, CardSheet> openSheet, Action<CharacterCard> select, Action<CardSheet>? browse = null)
     {
         CardSheet sheet = openSheet("Load character", LoadCharacterDialogSize);
         sheet.Actions.Alignment = BoxContainer.AlignmentMode.Center;
@@ -65,7 +65,7 @@ internal static class CharacterCardBrowser
 
         try
         {
-            BuildCardBrowser(sheet, load, select);
+            BuildCardBrowser(sheet, load, select, browse);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -114,7 +114,12 @@ internal static class CharacterCardBrowser
 
         void FitPanel()
         {
-            panel.CustomMinimumSize = ((Vector2)options.MinimumSize).Min((owner.Size - Vector2.One * FloatingInset * 2).Max(Vector2.Zero));
+            UiLayout.ControlInsets insets = UiLayout.GameplayInsets(owner.GetWindow(), FloatingInset);
+            center.OffsetLeft = insets.Left;
+            center.OffsetTop = insets.Top;
+            center.OffsetRight = -insets.Right;
+            center.OffsetBottom = -insets.Bottom;
+            panel.CustomMinimumSize = ((Vector2)options.MinimumSize).Min(center.Size);
         }
 
         FitPanel();
@@ -188,7 +193,7 @@ internal static class CharacterCardBrowser
         }
     }
 
-    private static void BuildCardBrowser(CardSheet sheet, Button load, Action<CharacterCard> select)
+    private static void BuildCardBrowser(CardSheet sheet, Button load, Action<CharacterCard> select, Action<CardSheet>? browse)
     {
         OriginalPersonalityCatalog personalities = Assets.Instance.Personalities;
         List<CharacterCardSummary> catalog = CharacterCards.CatalogSummaries();
@@ -219,7 +224,24 @@ internal static class CharacterCardBrowser
             CustomMinimumSize = new Vector2(0, ToolbarButtonSize)
         };
 
-        columns.AddChild(search);
+        if (browse is null)
+        {
+            columns.AddChild(search);
+        }
+        else
+        {
+            var searchRow = new HBoxContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
+            searchRow.AddThemeConstantOverride("separation", PropertiesSeparation);
+            columns.AddChild(searchRow);
+            Button folder = ToolbarAction(searchRow, "Open from file", "load", () => browse(sheet));
+            folder.Flat = false;
+            folder.AddThemeColorOverride("icon_normal_color", Accent);
+            searchRow.AddChild(search);
+        }
 
         var filters = new HBoxContainer
         {

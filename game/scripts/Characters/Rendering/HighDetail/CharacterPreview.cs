@@ -35,6 +35,7 @@ public partial class CharacterPreview : TextureRect
     internal const float CameraNearPlane = 0.1f;
     internal const float CameraFarPlane = 200;
     internal const float CreatorFocusHeight = 10.5f;
+    internal const float FullBodyAspect = 0.85f;
     internal const float CreatorCameraDistance = 58;
     private const float HeadFocusHeight = 18;
     private const float HeadCameraDistance = 10;
@@ -80,11 +81,12 @@ public partial class CharacterPreview : TextureRect
     private uint _dirtyOutfitParts;
     private float _distance;
     private CharacterConversationAnimation? _editorAnimation;
+    private Rect2 _editorArea;
     private float _editorEyeOpenness = CharacterFaceAnimation.OpennessCap;
-    private float _editorRightInset;
     private MeshInstance3D? _encodedBackdrop;
     private GazeBone? _eyeGazeTarget;
     private Vector3 _focus;
+    private OutfitView? _framedView;
     private Node3D? _gazeTargetModel;
     private List<GazeRigVersion>? _gazeTargetRigs;
     private bool _gazeTargetsDirty;
@@ -168,15 +170,7 @@ public partial class CharacterPreview : TextureRect
 
     internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets() => _ruleTargets;
 
-    internal void FrameCreator()
-    {
-        _focus = new Vector3(0, CreatorFocusHeight, 0);
-        _yaw = _pitch = 0;
-        _distance = CreatorCameraDistance;
-        UpdateCamera();
-    }
-
-    internal void ResizeEditorViewport(float rightInset)
+    internal void ResizeEditorViewport(Rect2 area)
     {
         if (!IsInsideTree())
             return;
@@ -190,19 +184,20 @@ public partial class CharacterPreview : TextureRect
         int roundedHeight = Mathf.RoundToInt(pixelHeight);
         int height = Math.Max(MinimumViewportDimension, roundedHeight);
         _viewport.Size = new Vector2I(width, height);
-        _editorRightInset = rightInset;
+        _editorArea = area;
         UpdateEditorProjection();
     }
 
     private void UpdateEditorProjection()
     {
-        if (_editorRightInset <= 0 || Size.Y <= 0)
+        if (!_editorArea.HasArea())
             return;
 
-        // Shift the optical center into the unobstructed area without changing the orbit or vertical field of view.
-        float nearHeight = 2 * _camera.Near * Mathf.Tan(Mathf.DegToRad(_camera.Fov) * .5f);
-        float shift = nearHeight * .5f * _editorRightInset / Size.Y;
-        _camera.SetFrustum(nearHeight, new Vector2(shift, 0), _camera.Near, _camera.Far);
+        // Reserve room for outstretched arms without changing the orbit or the user's zoom.
+        float frameHeight = Mathf.Min(_editorArea.Size.Y, _editorArea.Size.X / FullBodyAspect);
+        float unitsPerPixel = 2 * _camera.Near * Mathf.Tan(Mathf.DegToRad(_camera.Fov) * .5f) / frameHeight;
+        Vector2 offset = (_editorArea.GetCenter() - Size * .5f) * new Vector2(-1, 1);
+        _camera.SetFrustum(Size.Y * unitsPerPixel, offset * unitsPerPixel, _camera.Near, _camera.Far);
     }
 
     internal int AdjacentEditorPose(bool next)
@@ -229,36 +224,145 @@ public partial class CharacterPreview : TextureRect
 
         EditorPoseNumber = number;
         _editorAnimation.SelectClip(number, restorePhotoPose, frame);
+        ReframeOutfit();
+    }
+
+    private void ReframeOutfit()
+    {
+        if (!_photoActive && _framedView is { } view)
+            FrameOutfit(view);
     }
 
     internal void FrameOutfit(OutfitView view)
     {
-        const float upperCenter = .77f;
-        const float lowerCenter = .20f;
-        const float upperSpan = .36f;
-        const float lowerSpan = .45f;
+        const float fullPadding = 1.15f;
+        const float torsoPadding = 1.32f;
+        const float lowerPadding = 1.2f;
+        const float legsPadding = 1.5f;
+        const float facePadding = 1.65f;
+
+        if (EditorInput || view == OutfitView.Face)
+            _yaw = 0;
+
         _pitch = 0;
+        var orbit = Basis.FromEuler(new Vector3(_pitch, _yaw, _roll));
+        Basis toCamera = orbit.Transposed();
+        CharacterSkeleton? rig = PhotoSkeleton;
+        Transform3D bodyTransform = rig?.GlobalTransform ?? Transform3D.Identity;
+        Aabb? bounds = null;
+        float padding;
 
         switch (view)
         {
             case OutfitView.Full:
-                _focus = Vector3.Up * DefaultFocusHeight;
-                _distance = DefaultCameraDistance;
+                IncludeHead();
+                IncludeTorso();
+                IncludeKnees();
+                IncludeFeet();
+                Include("a01_J_UdeL_01");
+                Include("a01_J_UdeR_01");
+                Include("a01_J_NakaL_03");
+                Include("a01_J_NakaR_03");
+                padding = fullPadding;
+
+                break;
+            case OutfitView.Face:
+                IncludeHead();
+                padding = facePadding;
 
                 break;
             case OutfitView.Upper:
+                IncludeTorso();
+                padding = torsoPadding;
+
+                break;
             case OutfitView.Lower:
-                float height = ConversationTarget(EyeTargetFrame)?.Y ?? HeadFocusHeight;
-                float span = view == OutfitView.Upper ? upperSpan : lowerSpan;
-                _focus = Vector3.Up * (height * (view == OutfitView.Upper ? upperCenter : lowerCenter));
-                _distance = Mathf.Clamp(height * span / (2 * Mathf.Tan(NativeVerticalFovRadians / 2)), MinimumCameraDistance, MaximumCameraDistance);
+                Include("a01_J_Hip_010");
+                Include("a01_J_UplegL_010");
+                Include("a01_J_UplegR_010");
+                IncludeKnees();
+                padding = lowerPadding;
+
+                break;
+            case OutfitView.Legs:
+                IncludeKnees();
+                IncludeFeet();
+                padding = legsPadding;
 
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(view));
         }
 
+        if (bounds is { } section && section.Size != Vector3.Zero)
+        {
+            float aspect = EditorInput ? FullBodyAspect : _viewport.Size.Aspect();
+            float span = Mathf.Max(section.Size.Y, section.Size.X / aspect);
+            float halfFov = Mathf.DegToRad(_camera.Fov) * .5f;
+            _focus = orbit * section.GetCenter();
+            _distance = Mathf.Clamp(span * padding / (2 * Mathf.Tan(halfFov)) + section.Size.Z * .5f, MinimumCameraDistance, MaximumCameraDistance);
+        }
+        else
+        {
+            _focus = Vector3.Up * (EditorInput ? CreatorFocusHeight : DefaultFocusHeight);
+            _distance = EditorInput ? CreatorCameraDistance : DefaultCameraDistance;
+        }
+
         UpdateCamera();
+        _framedView = view;
+
+        void IncludeHead()
+        {
+            // Wardrobe can omit the glasses anchor. Null_kao follows the face on the body rig.
+            const float defaultHeadRadius = 1.3f;
+            Vector3? face = BonePosition("Null_kao");
+            Vector3 eyes = ConversationTarget(EyeTargetFrame) ?? face ?? Vector3.Up * HeadFocusHeight;
+            float radius = face is { } center && BonePosition("a01_J_Neck_02") is { } neck ? center.DistanceTo(neck) : defaultHeadRadius;
+            Expand(eyes + Vector3.Up * radius);
+            Expand(eyes - Vector3.Up * radius);
+        }
+
+        void IncludeTorso()
+        {
+            Include("a01_J_Neck_01");
+            Include("a01_J_ArmL_01");
+            Include("a01_J_ArmR_01");
+            Include("a01_J_Kosi_020");
+        }
+
+        void IncludeKnees()
+        {
+            Include("a01_J_LegL_01");
+            Include("a01_J_LegR_01");
+        }
+
+        void IncludeFeet()
+        {
+            Include("a01_J_FootL_03");
+            Include("a01_J_FootR_03");
+            Include("a01_J_ToesL_01");
+            Include("a01_J_ToesR_01");
+        }
+
+        Vector3? BonePosition(string name)
+        {
+            if (rig is null || rig.FindBone(name) is not (>= 0 and var index))
+                return null;
+
+            return bodyTransform * rig.GetBoneGlobalPose(index).Origin;
+        }
+
+        void Include(string name)
+        {
+            if (BonePosition(name) is { } position)
+                Expand(position);
+        }
+
+        void Expand(Vector3 position)
+        {
+            Vector3 point = toCamera * position;
+            bounds = bounds?.Expand(point) ?? new Aabb(point, Vector3.Zero);
+        }
     }
 
     internal void FrameHead()
@@ -575,6 +679,8 @@ public partial class CharacterPreview : TextureRect
 
             if (resetView)
                 (_conversationView ?? this).ResetCamera();
+            else
+                ReframeOutfit();
 
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
             MouseFilter = _conversation ? MouseFilterEnum.Ignore : MouseFilterEnum.Stop;
@@ -672,12 +778,16 @@ public partial class CharacterPreview : TextureRect
             _updatePalette?.Invoke(update.AppearanceFields, update.Member.EditedTan);
 
         if (update.Changes.Shape && _updateShape?.Invoke(update.AppearanceFields, update.Member) == true)
+        {
             RefreshEditorMeshes();
+            ReframeOutfit();
+        }
     }
 
     internal void UpdateAauSliders(AauSliderValue[] records)
     {
         _updateAauSliders?.Invoke(records);
+        ReframeOutfit();
     }
 
     internal void UpdateEyeTextures(RosterMember member)
@@ -731,6 +841,7 @@ public partial class CharacterPreview : TextureRect
     internal void ChangeWardrobePose(bool underwear = false)
     {
         _wardrobeActions?.UpdatePose?.Invoke(underwear);
+        ReframeOutfit();
     }
 
     internal void SetConversationPose(int clip, CharacterFaceExpression? face)
@@ -1124,10 +1235,17 @@ public partial class CharacterPreview : TextureRect
         _camera.Fov = Mathf.RadToDeg(NativeVerticalFovRadians);
         UpdateEditorProjection();
         SetCameraMarkerVisible(false);
-        float focusHeight = _conversation ? ConversationFocusHeight : DefaultFocusHeight;
-        _focus = new Vector3(0, focusHeight, 0);
         _yaw = _pitch = 0;
         _roll = 0;
+
+        if (WardrobeEditor)
+        {
+            FrameOutfit(OutfitView.Full);
+
+            return;
+        }
+
+        _focus = Vector3.Up * (_conversation ? ConversationFocusHeight : DefaultFocusHeight);
         _distance = _conversation ? ConversationCameraDistance : DefaultCameraDistance;
         UpdateCamera();
     }
@@ -1147,6 +1265,8 @@ public partial class CharacterPreview : TextureRect
 
     private void UpdateCamera()
     {
+        _framedView = null;
+
         if (_photoActive)
             PhotoCameraMoved?.Invoke();
 
@@ -1164,7 +1284,7 @@ public partial class CharacterPreview : TextureRect
             float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
             float diameter = Size.Y / (Mathf.Tan(halfFov) * _distance);
             CameraCenterMarker.Size = new Vector2(diameter, diameter);
-            CameraCenterMarker.Position = Position + (Size - CameraCenterMarker.Size - new Vector2(_editorRightInset, 0)) * 0.5f;
+            CameraCenterMarker.Position = Position + (_editorArea.HasArea() ? _editorArea.GetCenter() : Size * 0.5f) - CameraCenterMarker.Size * 0.5f;
         }
     }
 
@@ -1212,8 +1332,10 @@ public partial class CharacterPreview : TextureRect
     internal enum OutfitView
     {
         Full,
+        Face,
         Upper,
-        Lower
+        Lower,
+        Legs
     }
 
     private readonly record struct GazeBone(CharacterSkeleton Rig, int Index);

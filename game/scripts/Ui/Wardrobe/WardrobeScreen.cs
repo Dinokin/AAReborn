@@ -301,8 +301,10 @@ public partial class WardrobeScreen : ClassSetupScreen
         SetNextView(_nextView switch
         {
             OutfitView.Upper => OutfitView.Lower,
-            OutfitView.Lower => OutfitView.Full,
-            OutfitView.Full => OutfitView.Upper,
+            OutfitView.Lower => OutfitView.Legs,
+            OutfitView.Legs => OutfitView.Full,
+            OutfitView.Full => OutfitView.Face,
+            OutfitView.Face => OutfitView.Upper,
             _ => throw new ArgumentOutOfRangeException(nameof(_nextView))
         });
     }
@@ -315,7 +317,9 @@ public partial class WardrobeScreen : ClassSetupScreen
         {
             OutfitView.Upper => W("upperBody", "Upper body"),
             OutfitView.Lower => W("lowerBody", "Lower body"),
-            OutfitView.Full => W("fullOutfit", "Full outfit"),
+            OutfitView.Legs => W("legs", "Legs"),
+            OutfitView.Full => W("fullBody", "Full body"),
+            OutfitView.Face => W("face", "Face"),
             _ => throw new ArgumentOutOfRangeException(nameof(view))
         };
     }
@@ -323,7 +327,7 @@ public partial class WardrobeScreen : ClassSetupScreen
     private void ResetCamera()
     {
         _preview.ResetCamera();
-        SetNextView(OutfitView.Upper);
+        SetNextView(OutfitView.Face);
     }
 
     private void RefreshOutfit(bool resetCamera = false, bool keepGrid = false)
@@ -367,7 +371,7 @@ public partial class WardrobeScreen : ClassSetupScreen
         _framing.Disabled = !_preview.PreviewAvailable;
 
         if (resetCamera)
-            SetNextView(OutfitView.Upper);
+            SetNextView(OutfitView.Face);
     }
 
     private void EndModulePreview()

@@ -16,7 +16,6 @@ public partial class CreatorScreen
     private const int ChestShapeChoiceCount = 4;
     private const int DescriptionEditHeight = 170;
     private const int CreatorDescriptionMaximumCharacters = 4096;
-    internal const int CreatorControlHeight = 26;
     private const int CompactColorWidth = 160;
     private const int CompactColorHeight = 120;
     private const int CompactHueWidth = 14;
@@ -30,7 +29,6 @@ public partial class CreatorScreen
     private const int SliderWidth = 72;
     private const int SliderNumberWidth = 48;
     private const int FullOpacityPercent = 100;
-    internal const int CreatorRowHeight = 24;
     private const int ChoiceRowSeparation = 6;
     private const int InlineFieldLabelWidth = 70;
     private const int RgbHexInputLength = 7;
@@ -52,6 +50,8 @@ public partial class CreatorScreen
 
     private VBoxContainer? _clothingOptions;
     private int _clothingOptionsRevision;
+    internal static int CreatorControlHeight => Mobile ? ToolbarButtonSize : 26;
+    internal static int CreatorRowHeight => Mobile ? ToolbarButtonSize : 24;
 
     private void BuildFaceShape()
     {
@@ -175,10 +175,10 @@ public partial class CreatorScreen
         foreach ((CreatorCategory name, Button button) in _categories)
             button.ThemeTypeVariation = name == _category ? ActiveNavigationTheme : InactiveNavigationTheme;
 
-        _properties.AddThemeConstantOverride("separation", PropertiesSeparation);
+        _properties.AddThemeConstantOverride("separation", Mobile ? TouchRowGap : PropertiesSeparation);
         BuildSections();
         bool sliders = Section == CreatorSection.Sliders;
-        _propertyScroll.FollowFocus = sliders;
+        _propertyScroll.FollowFocus = Mobile || sliders;
         RefreshPreviewStyles();
         RefreshClothingStates();
 
@@ -1024,6 +1024,7 @@ public partial class CreatorScreen
         var swatch = new Button
         {
             CustomMinimumSize = ColorControlSize,
+            MouseFilter = MouseFilterEnum.Pass,
             ToggleMode = true,
             AccessibilityName = $"Edit {field.Label}",
             MouseDefaultCursorShape = CursorShape.PointingHand
@@ -1118,7 +1119,8 @@ public partial class CreatorScreen
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(row);
         Label caption = Text(row, label);
-        caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, 0);
+        const int choiceLabelWidth = 88;
+        caption.CustomMinimumSize = new Vector2(choiceLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         caption.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         caption.TooltipText = label;

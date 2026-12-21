@@ -2,6 +2,7 @@ using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Rendering;
 using Godot;
+using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
 
 namespace AAReborn.Ui.Creator;
 
@@ -69,7 +70,7 @@ public partial class CreatorScreen
         slider.DragEnded += _ => _photoControlDragging = false;
     }
 
-    private PhotoState ReadPhotoState(Dictionary<string, Transform3D> joints) => new(_shotFace, _shotEyes, _shotRightEye, _shotMouth, _shotTongue, _photoBackground, _photoBackgroundName, _localPhotoBackground, _localPhotoName, _backgroundZoom, _backgroundPan, _preview.EditorPoseNumber, _preview.PhotoAnimationFrame, joints, _preview.PhotoCamera, _headView, Document.StyleIndex, _clothingState, _photoPortrait, _preview.PhotoPhysicsPaused, Document.CoverStyle, Document.Cover, Document.Portrait);
+    private PhotoState ReadPhotoState(Dictionary<string, Transform3D> joints) => new(_shotFace, _shotEyes, _shotRightEye, _shotMouth, _shotTongue, _photoBackground, _photoBackgroundName, _localPhotoBackground, _localPhotoName, _backgroundZoom, _backgroundPan, _preview.EditorPoseNumber, _preview.PhotoAnimationFrame, joints, _preview.PhotoCamera, _cameraView, Document.StyleIndex, _clothingState, _photoPortrait, _preview.PhotoPhysicsPaused, Document.CoverStyle, Document.Cover, Document.Portrait);
 
     private void RecordPhotoStep()
     {
@@ -151,8 +152,8 @@ public partial class CreatorScreen
                 _preview.ApplyEditorPose(state.Clip, true, state.Frame);
             }
 
-            _headView = state.HeadView;
-            (_headView ? _faceCameraButton : _bodyCameraButton).ButtonPressed = true;
+            _cameraView = state.CameraView;
+            _cameraButtons[_cameraView].ButtonPressed = true;
             _preview.PhotoCamera = state.Camera;
             ApplyShotFace();
             Document.CoverStyle = state.CoverStyle;
@@ -213,5 +214,5 @@ public partial class CreatorScreen
         }
     }
 
-    private sealed record PhotoState(CharacterFaceExpression Face, float LeftEye, float RightEye, float Mouth, float Tongue, PhotoBackdrop? Background, string BackgroundName, PhotoBackdrop? LocalImage, string? LocalName, float Zoom, Vector2 Pan, int Clip, float Frame, Dictionary<string, Transform3D> Joints, GameCameraPose Camera, bool HeadView, int Style, int Clothing, bool PortraitTarget, bool PhysicsPaused, CoverStyle CoverStyle, byte[] Cover, byte[] Portrait);
+    private sealed record PhotoState(CharacterFaceExpression Face, float LeftEye, float RightEye, float Mouth, float Tongue, PhotoBackdrop? Background, string BackgroundName, PhotoBackdrop? LocalImage, string? LocalName, float Zoom, Vector2 Pan, int Clip, float Frame, Dictionary<string, Transform3D> Joints, GameCameraPose Camera, OutfitView CameraView, int Style, int Clothing, bool PortraitTarget, bool PhysicsPaused, CoverStyle CoverStyle, byte[] Cover, byte[] Portrait);
 }

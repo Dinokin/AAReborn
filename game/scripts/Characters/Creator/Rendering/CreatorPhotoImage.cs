@@ -18,8 +18,7 @@ internal readonly record struct CoverStyle(CoverBadgeCorner Badge, bool Characte
     internal int NameSize { get; init; } = DefaultSize;
     internal Vector2I Position { get; init; } = new(16, 220);
     internal int Rotation { get; init; } = DefaultRotation;
-    internal Texture2D? Frame { get; init; }
-    internal bool HasOverlay => Frame is not null || Badge != CoverBadgeCorner.None || CharacterName;
+    internal bool HasOverlay => Badge != CoverBadgeCorner.None || CharacterName;
     internal uint NameColor { get; init; } = uint.MaxValue;
     internal static CoverStyle Default => new(CoverBadgeCorner.None, false, "");
 }

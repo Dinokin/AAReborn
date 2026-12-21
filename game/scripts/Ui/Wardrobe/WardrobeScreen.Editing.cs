@@ -93,8 +93,7 @@ public partial class WardrobeScreen
 
             void Choose()
             {
-                const int pieceListWidth = 264;
-                VBoxContainer list = ChoiceList(title, options.Length, pieceListWidth);
+                VBoxContainer list = Dropdown(button, options.Length);
 
                 for (var index = 0; index < options.Length; index++)
                 {

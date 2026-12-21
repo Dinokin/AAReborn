@@ -24,6 +24,7 @@ public partial class CreatorScreen
     private Vector2 _backgroundPan;
     private float _backgroundZoom = 1;
     private int _editorPoseBeforePhoto;
+    private Button _exportPhoto = null!;
     private CreatorCoverOverlay? _framedCover;
     private bool _loadingAutomaticPreviews;
     private PhotoBackdrop? _localPhotoBackground;
@@ -131,7 +132,7 @@ public partial class CreatorScreen
         SetPhotoToolbar(false);
         ClearPhotoHistory();
         RefreshHistory();
-        _inspectorPanel.Show();
+        Layout();
         RefreshPreviewPoseControls();
     }
 
@@ -160,11 +161,15 @@ public partial class CreatorScreen
             return;
 
         Vector2I output = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
-        float width = Mathf.Max(1, _inspectorPanel.Position.X - FloatingInset * 2);
-        float height = Mathf.Max(1, Size.Y - 2 * (ToolbarButtonSize + FloatingInset * 3));
-        float scale = Mathf.Min(width / output.X, height / output.Y);
+        UiLayout.ControlInsets insets = _inspectorPanel.Insets;
+        _photoPanel.Visible = !_toggleInspector.ButtonPressed;
+        _photoPanel.Size = new Vector2(InspectorWidth, Size.Y - insets.Top - insets.Bottom);
+        _photoPanel.Position = _inspectorPanel.Position;
+
+        float scale = Mathf.Min(_previewArea.Size.X / output.X, _previewArea.Size.Y / output.Y);
         _photoFrame.Size = (Vector2)output * scale;
-        _photoFrame.Position = (new Vector2(Size.X - InspectorWidth - FloatingInset, Size.Y) - _photoFrame.Size) / 2;
+        _photoFrame.Position = _previewArea.GetCenter() - _photoFrame.Size / 2;
+        _preview.ResizeEditorViewport(_photoFrame.GetRect());
         _framedCover?.Fit(_photoFrame.Size);
         _photoFrame.QueueRedraw();
         ApplyBackgroundFraming();
@@ -206,14 +211,7 @@ public partial class CreatorScreen
 
         _photoPanel = new PanelContainer
         {
-            Name = "PhotoInspector",
-            AnchorLeft = 1,
-            AnchorRight = 1,
-            OffsetLeft = -FloatingInset - InspectorWidth,
-            OffsetRight = -FloatingInset,
-            OffsetTop = FloatingInset,
-            OffsetBottom = FloatingInset,
-            GrowHorizontal = GrowDirection.Begin
+            Name = "PhotoInspector"
         };
 
         StyleBoxFlat chrome = Chrome();
@@ -228,6 +226,7 @@ public partial class CreatorScreen
 
         var tabs = new TabContainer
         {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
             TabsVisible = false,
             UseHiddenTabsForMinSize = false
         };
@@ -261,6 +260,7 @@ public partial class CreatorScreen
         shot.AddChild(imageActions);
         _automaticPhoto = PhotoAction(imageActions, "Use automatic", RestoreAutomatic);
         PhotoAction(imageActions, "Choose image…", ChooseCardImage);
+        _exportPhoto = PhotoAction(imageActions, "Export PNG", ExportPhoto);
         _coverSettings = new VBoxContainer();
         shot.AddChild(_coverSettings);
         BuildCoverSettings(_coverSettings);
@@ -313,7 +313,7 @@ public partial class CreatorScreen
         tabs.CurrentTab = _photoTab;
         tabs.TabChanged += ChangeTab;
         PhotoAction(stack, "Use photo", CapturePhoto);
-        LayoutPhoto();
+        Layout();
 
         void AddTab(Control page, string icon)
         {
@@ -442,6 +442,8 @@ public partial class CreatorScreen
     {
         var scroll = new ScrollContainer
         {
+            ScrollDeadzone = EditorScrollDeadzone,
+            FollowFocus = Mobile,
             Name = title,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
@@ -455,17 +457,8 @@ public partial class CreatorScreen
 
         content.AddThemeConstantOverride("separation", PropertiesSeparation);
         scroll.AddChild(content);
-        content.MinimumSizeChanged += FitPage;
-        tabs.Resized += FitPage;
-        FitPage();
 
         return content;
-
-        void FitPage()
-        {
-            if (IsInstanceValid(scroll) && scroll.IsInsideTree())
-                scroll.CustomMinimumSize = new Vector2(0, Mathf.Min(content.GetCombinedMinimumSize().Y, Mathf.Max(60, tabs.GetViewportRect().Size.Y - 145)));
-        }
     }
 
     internal static HBoxContainer PhotoRow(Container page, string label)
@@ -484,6 +477,7 @@ public partial class CreatorScreen
         var button = new Button
         {
             Text = label,
+            MouseFilter = MouseFilterEnum.Pass,
             CustomMinimumSize = new Vector2(0, CreatorControlHeight)
         };
 
@@ -497,7 +491,9 @@ public partial class CreatorScreen
     {
         byte[] png = _photoPortrait ? Document.Portrait : Document.Cover;
         _automaticPhoto!.Disabled = png.Length == 0;
-        _shotThumbnail!.CustomMinimumSize = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
+        _exportPhoto.Disabled = png.Length == 0;
+        const float mobileCoverScale = 0.6f;
+        _shotThumbnail!.CustomMinimumSize = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : (Vector2)CreatorCardRenderer.CoverOutputSize * (Mobile ? mobileCoverScale : 1);
         _coverSettings.Visible = !_photoPortrait;
 
         if (png.Length == 0 && _automaticPreviews is { } previews)
@@ -509,7 +505,7 @@ public partial class CreatorScreen
 
         if (_thumbnailHasBase && _shotThumbnail.Texture is { } texture)
         {
-            Vector2 box = CreatorCardRenderer.CoverOutputSize;
+            Vector2 box = _shotThumbnail.CustomMinimumSize;
             Vector2 size = texture.GetSize();
             size *= Mathf.Min(box.X / size.X, box.Y / size.Y);
             _thumbnailCover!.Fit(size, (box - size) / 2);
@@ -585,6 +581,25 @@ public partial class CreatorScreen
         canvas.Fill(Colors.Transparent);
         canvas.BlitRect(image, new Rect2I(Vector2I.Zero, fitted), (output - fitted) / 2);
         SetShot(canvas.SavePngToBuffer());
+    }
+
+    private void ExportPhoto()
+    {
+        byte[] png = _photoPortrait ? Document.Portrait : Document.Cover;
+        FileDialog dialog = CharacterCardBrowser.CreateFileDialog(this, "Export PNG", ["*.png ; PNG image ; image/png"], FileDialog.FileModeEnum.SaveFile);
+        dialog.CurrentFile = _photoPortrait ? "Portrait.png" : "Cover.png";
+        CharacterCardBrowser.ShowFileDialog(dialog, SavePhoto);
+
+        void SavePhoto(string path)
+        {
+            if (!path.StartsWith("content://", StringComparison.Ordinal) && !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                path += ".png";
+
+            using var file = FileAccess.Open(path, FileAccess.ModeFlags.Write);
+
+            if (file is null || !file.StoreBuffer(png))
+                ShowError($"Could not export PNG ({file?.GetError() ?? FileAccess.GetOpenError()}).");
+        }
     }
 
     private async void CapturePhoto()

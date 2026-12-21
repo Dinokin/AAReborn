@@ -46,6 +46,9 @@ internal enum CreatorSection
 
 public partial class CreatorScreen : Control
 {
+    private const float MobileReferenceDpi = 280;
+    private const float StackedEditorHeight = 1000;
+    private const float MinimumPortraitWidth = 520;
     private const float ReferenceUiHeight = 1080f;
     private const float CompactScaleWeight = 0.5f;
     private const int PreviewSkirtPart = 4;
@@ -61,6 +64,9 @@ public partial class CreatorScreen : Control
 
     internal const string AccentHex = "e7b877";
     internal const string InkHex = "eeece8";
+    internal static readonly bool Mobile = OS.HasFeature("mobile");
+    private static readonly float MinimumEditorHeight = Mobile ? 640 : 500;
+    private static readonly float MinimumLandscapeWidth = Mobile ? 1080 : 840;
     private static readonly Vector2I UnsavedDialogSize = new(300, 90);
     private static readonly Vector2I CreatorErrorDialogSize = new(400, 0);
     private static readonly Color Surface = new("242426");
@@ -88,13 +94,13 @@ public partial class CreatorScreen : Control
     private readonly List<BaseButton> _documentButtons = [];
     private readonly CreatorHistory _history = new();
     private readonly CreatorThumbnailCache _thumbnailCache = new();
+    private CharacterPreview.OutfitView _cameraView;
     private bool _catalogThumbnailsPending;
     private CreatorCategory _category = CreatorCategory.Identity;
     private int _clothingState = (int)ClothingPreviewState.Dressed;
     private OptionButton _clothingStatePicker = null!;
     private bool _geometrySliderDragging;
     private int _hairPartIndex;
-    private bool _headView;
     private EditorInspector _inspectorPanel = null!;
     private CharacterPreview _preview = null!;
     private TextureRect _previewBackdrop = null!;
@@ -162,6 +168,13 @@ public partial class CreatorScreen : Control
         float compactFactor = Mathf.Max(1f / stretch, baseSize.Y / ReferenceUiHeight);
         float factor = Mathf.Lerp(1f, compactFactor, CompactScaleWeight);
 
+        if (Mobile)
+            factor = Mathf.Max(factor, DisplayServer.ScreenGetDpi() / (MobileReferenceDpi * stretch));
+
+        float minimumWidth = Mathf.Clamp(windowSize.Aspect() * StackedEditorHeight, MinimumPortraitWidth, MinimumLandscapeWidth);
+        float maximumScale = Mathf.Min(windowSize.X / minimumWidth, windowSize.Y / MinimumEditorHeight);
+        factor = Mathf.Min(factor, maximumScale / stretch);
+
         if (!Mathf.IsEqualApprox(window.ContentScaleFactor, factor))
             window.ContentScaleFactor = factor;
     }
@@ -174,6 +187,7 @@ public partial class CreatorScreen : Control
         _previewMember = null;
         _previewOutdoorShoes = false;
         _history.Load(document);
+        Layout();
         _savePath = path;
 
         foreach (BaseButton button in _documentButtons)
@@ -229,6 +243,9 @@ public partial class CreatorScreen : Control
 
     public override void _Process(double delta)
     {
+        if (Mobile)
+            KeepInputVisible();
+
         if (_photoChanged && !_photoControlDragging && Input.GetMouseButtonMask() == 0 && !_preview.IsRuleDragging)
             RecordPhotoStep();
 
@@ -292,10 +309,8 @@ public partial class CreatorScreen : Control
         _renderedUseCase = _useCase;
         _renderedClothingState = _clothingState;
 
-        if (reset && _headView)
-            _preview.FrameHead();
-        else if (reset)
-            _preview.FrameCreator();
+        if (reset)
+            _preview.FrameOutfit(_cameraView);
     }
 
     private void DisplayCreatorMember(RosterMember member, bool reset)

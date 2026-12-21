@@ -10,8 +10,6 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private Button _bodyCameraButton = null!;
-    private Button _faceCameraButton = null!;
     private Button _nextPose = null!;
     private Label _poseNumber = null!;
     private Button _previousPose = null!;
@@ -45,7 +43,7 @@ public partial class CreatorScreen
                 Flat = true,
                 Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"),
                 IconAlignment = HorizontalAlignment.Center,
-                CustomMinimumSize = new Vector2(ToolbarIconSize, CreatorControlHeight / 2)
+                CustomMinimumSize = Mobile ? new Vector2(ToolbarButtonSize, CreatorRowHeight) : new Vector2(ToolbarIconSize, CreatorControlHeight / 2)
             };
 
             button.AddThemeStyleboxOverride("normal", arrowBackground);

@@ -1,10 +1,14 @@
 using AAReborn.Characters.Rendering.HighDetail;
 using Godot;
+using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private const int TouchRowGap = 9;
+    private const int TouchMenuGap = 14;
+    private const int TouchToolbarButtonSize = 34;
     private const int StageGradientDimension = 512;
     internal const int FloatingInset = 14;
     internal const int InspectorWidth = 304;
@@ -39,7 +43,26 @@ public partial class CreatorScreen
     private static readonly Vector2 StageGradientStart = new(.5f, .38f);
     private static readonly Vector2I CreatorRenderSize = new(880, 620);
     private static readonly Vector2I ThumbnailRenderSize = new(160, 160);
+    private readonly Dictionary<OutfitView, Button> _cameraButtons = new(5);
+
+    private readonly PanelContainer _cameraPanel = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ShrinkBegin
+    };
+
+    private readonly PanelContainer _filePanel = new();
+
+    private readonly VBoxContainer _previewTools = new()
+    {
+        MouseFilter = MouseFilterEnum.Ignore,
+        GrowVertical = GrowDirection.Begin
+    };
+
     private readonly Dictionary<CreatorCategory, CreatorSection> _sections = [];
+    private UiLayout.ControlInsets _insets;
+    private Rect2 _previewArea;
+    private Button _toggleInspector = null!;
+    internal static int EditorScrollDeadzone => Mobile ? 6 : 0;
     private HBoxContainer _sectionTabs => _inspectorPanel.Tabs;
     private ScrollContainer _propertyScroll => _inspectorPanel.Scroll;
     private CreatorSection Section => _sections.GetValueOrDefault(_category);
@@ -94,13 +117,8 @@ public partial class CreatorScreen
         AddChild(_preview);
         _previewBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        var filePanel = new PanelContainer
-        {
-            Position = new Vector2(FloatingInset, FloatingInset)
-        };
-
-        AddChild(filePanel);
-        HBoxContainer files = ToolbarRow(filePanel);
+        AddChild(_filePanel);
+        HBoxContainer files = ToolbarRow(_filePanel);
         Button backButton = ToolbarAction(files, "Back to Title", "back", BackToTitle);
         Button newButton = ToolbarAction(files, "New", "new", NewCard);
         Button loadButton = ToolbarAction(files, "Load Card", "load", LoadCard);
@@ -110,6 +128,10 @@ public partial class CreatorScreen
         _photoButton.ToggleMode = true;
         _undo = ToolbarAction(files, "Undo", "undo", Undo);
         _redo = ToolbarAction(files, "Redo", "redo", Redo);
+
+        _toggleInspector = ToolbarAction(files, "Hide inspector", "eye-off", ToggleInspector);
+        _toggleInspector.ToggleMode = true;
+        _toggleInspector.Hide();
 
         _inspectorPanel = new EditorInspector
         {
@@ -138,42 +160,26 @@ public partial class CreatorScreen
         _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
         _properties = _inspectorPanel.Properties;
 
-        var previewTools = new VBoxContainer
-        {
-            MouseFilter = MouseFilterEnum.Ignore,
-            GrowVertical = GrowDirection.Begin
-        };
+        AddChild(_previewTools);
+        _previewTools.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
+        _previewTools.AddThemeConstantOverride("separation", PropertiesSeparation);
 
-        AddChild(previewTools);
-        previewTools.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
-        previewTools.OffsetLeft = FloatingInset;
-        previewTools.OffsetTop = -FloatingInset;
-        previewTools.OffsetBottom = -FloatingInset;
-        previewTools.AddThemeConstantOverride("separation", PropertiesSeparation);
-
-        var cameraPanel = new PanelContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
-        };
-
-        previewTools.AddChild(cameraPanel);
-        HBoxContainer camera = ToolbarRow(cameraPanel);
+        _previewTools.AddChild(_cameraPanel);
+        HBoxContainer camera = ToolbarRow(_cameraPanel);
         camera.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _bodyCameraButton = CameraButton("Full body", "Body", FrameBody);
-        _faceCameraButton = CameraButton("Face", "Face", FrameFace);
         var views = new ButtonGroup();
-        _bodyCameraButton.ToggleMode = true;
-        _bodyCameraButton.ButtonGroup = views;
-        _bodyCameraButton.ButtonPressed = true;
-        _faceCameraButton.ToggleMode = true;
-        _faceCameraButton.ButtonGroup = views;
+        CameraButton(OutfitView.Full, "Full body");
+        CameraButton(OutfitView.Face, "Face");
+        CameraButton(OutfitView.Upper, "Upper body");
+        CameraButton(OutfitView.Lower, "Lower body");
+        CameraButton(OutfitView.Legs, "Legs");
 
         var previewPanel = new PanelContainer
         {
             SizeFlagsHorizontal = SizeFlags.ShrinkBegin
         };
 
-        previewTools.AddChild(previewPanel);
+        _previewTools.AddChild(previewPanel);
         HBoxContainer footer = ToolbarRow(previewPanel);
         footer.AddThemeConstantOverride("separation", InspectorPadding);
         footer.Name = "CreatorPreviewToolbar";
@@ -204,8 +210,8 @@ public partial class CreatorScreen
         _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _status.MouseFilter = MouseFilterEnum.Ignore;
         _status.AddThemeStyleboxOverride("normal", Chrome());
-        filePanel.Resized += PositionStatus;
-        PositionStatus();
+        _filePanel.Resized += Layout;
+        _previewTools.Resized += Layout;
 
         foreach (BaseButton button in FindChildren("*", "BaseButton", true, false).OfType<BaseButton>())
         {
@@ -214,12 +220,6 @@ public partial class CreatorScreen
 
             _documentButtons.Add(button);
             button.Disabled = true;
-        }
-
-        void PositionStatus()
-        {
-            _status.Position = new Vector2(FloatingInset, filePanel.Position.Y + filePanel.Size.Y + PropertiesSeparation);
-            _status.Size = new Vector2(filePanel.Size.X, _status.GetCombinedMinimumSize().Y);
         }
 
         void BackToTitle()
@@ -237,26 +237,27 @@ public partial class CreatorScreen
             Guard(OpenCards);
         }
 
-        void FrameBody()
+        void CameraButton(OutfitView view, string label)
         {
-            _headView = false;
-            _preview.FrameCreator();
-        }
+            var button = new Button
+            {
+                Text = label,
+                ToggleMode = true,
+                ButtonGroup = views,
+                ButtonPressed = view == _cameraView,
+                CustomMinimumSize = new Vector2(0, Mobile ? TouchToolbarButtonSize : ToolbarButtonSize),
+                MouseDefaultCursorShape = CursorShape.PointingHand
+            };
 
-        Button CameraButton(string label, string icon, Action pressed)
-        {
-            Button button = ToolbarAction(camera, label, icon, pressed);
-            button.Text = label;
-            button.IconAlignment = HorizontalAlignment.Left;
-            button.Flat = false;
+            _cameraButtons.Add(view, button);
+            camera.AddChild(button);
+            button.Pressed += SelectView;
 
-            return button;
-        }
-
-        void FrameFace()
-        {
-            _headView = true;
-            _preview.FrameHead();
+            void SelectView()
+            {
+                _cameraView = view;
+                _preview.FrameOutfit(view);
+            }
         }
     }
 
@@ -267,14 +268,94 @@ public partial class CreatorScreen
         _status.Visible = _photoPanel is null;
     }
 
+    private void ToggleInspector()
+    {
+        CloseModuleVariables();
+        Layout();
+    }
+
     private void Layout()
     {
         CloseCreatorPopover(false);
-        _preview.Size = Size;
-        _preview.ResizeEditorViewport(InspectorWidth + FloatingInset);
+        _insets = UiLayout.GameplayInsets(GetWindow(), FloatingInset);
+        _filePanel.Position = new Vector2(_insets.Left, _insets.Top);
+        _previewTools.Position = new Vector2(_insets.Left, Size.Y - _insets.Bottom - _previewTools.Size.Y);
+        _status.Position = new Vector2(_insets.Left, _filePanel.GetRect().End.Y + PropertiesSeparation);
+        _status.Size = new Vector2(_filePanel.Size.X, _status.GetCombinedMinimumSize().Y);
+
+        float safeWidth = Size.X - _insets.Left - _insets.Right;
+        bool narrow = safeWidth < InspectorWidth + PopoverGap + _previewTools.Size.X;
+        bool showToggle = narrow && _history.Document is not null;
+
+        if (_toggleInspector.Visible != showToggle)
+        {
+            _toggleInspector.Visible = showToggle;
+            _filePanel.ResetSize();
+        }
+
+        if (!narrow)
+            _toggleInspector.SetPressedNoSignal(false);
+
+        bool collapsed = _toggleInspector.ButtonPressed;
+        _toggleInspector.Icon = CreatorIcons.Get(collapsed ? "eye" : "eye-off");
+        _toggleInspector.AccessibilityName = _toggleInspector.TooltipText = collapsed ? "Show inspector" : "Hide inspector";
+        _inspectorPanel.Visible = !collapsed && _photoPanel is null && _history.Document is not null;
+
+        float top = _filePanel.GetRect().End.Y + PropertiesSeparation;
+        float bottom = _previewTools.Position.Y - PropertiesSeparation;
+        float split = (top + bottom) / 2;
+
+        _inspectorPanel.Insets = narrow
+            ? _insets with
+            {
+                Top = split,
+                Bottom = Size.Y - bottom
+            }
+            : _insets;
+
         _inspectorPanel.Fit();
+
+        if (narrow)
+        {
+            float end = collapsed ? bottom : split - PropertiesSeparation;
+            _previewArea = new Rect2(_insets.Left, top, safeWidth, end - top);
+        }
+        else
+        {
+            _previewArea = FitPreview(safeWidth - InspectorWidth - FloatingInset, top, bottom);
+        }
+
+        _preview.Size = Size;
         LayoutModuleVariables();
-        LayoutPhoto();
+
+        if (_photoPanel is null)
+            _preview.ResizeEditorViewport(_previewArea);
+        else
+            LayoutPhoto();
+    }
+
+    private Rect2 FitPreview(float width, float top, float bottom)
+    {
+        // Only the head and feet need to clear the corner toolbars. Keep room for both arms.
+        const float halfFootSpan = 0.13f;
+        const float halfPhotoSpan = CharacterPreview.FullBodyAspect / 2;
+        float height = Size.Y - _insets.Top - _insets.Bottom;
+        float tools = Mathf.Max(_filePanel.Size.X, _previewTools.Size.X);
+        float center = Mathf.Max(width / 2, tools + height * (_photoPanel is null ? halfFootSpan : halfPhotoSpan));
+
+        if (center + height * CharacterPreview.FullBodyAspect / 2 <= width)
+        {
+            float shift = center * 2 - width;
+
+            return new Rect2(_insets.Left + shift, _insets.Top, width - shift, height);
+        }
+
+        float footerTop = bottom + _cameraPanel.Size.Y + PropertiesSeparation;
+
+        if (_photoPanel is null && width / 2 - (footerTop - top) * halfFootSpan > _cameraPanel.Size.X)
+            bottom = footerTop;
+
+        return new Rect2(_insets.Left, top, width, bottom - top);
     }
 
     private void BuildSections()
@@ -301,7 +382,7 @@ public partial class CreatorScreen
         if (!names.Contains(Section))
             _sections[_category] = names[0];
 
-        _inspectorPanel.Visible = _photoPanel is null;
+        _inspectorPanel.Visible = _photoPanel is null && !_toggleInspector.ButtonPressed;
         _sectionTabs.Visible = names.Length > 1;
 
         foreach (CreatorSection name in names.Length > 1 ? names : [])
@@ -339,7 +420,7 @@ public partial class CreatorScreen
         var button = new Button
         {
             Icon = CreatorIcons.Get(icon),
-            CustomMinimumSize = new Vector2(ToolbarButtonSize, ToolbarButtonSize),
+            CustomMinimumSize = Vector2.One * (Mobile && row.GetParent() is PanelContainer ? TouchToolbarButtonSize : ToolbarButtonSize),
             AccessibilityName = label,
             TooltipText = label,
             Flat = true,
@@ -415,7 +496,7 @@ public partial class CreatorScreen
         theme.SetColor("font_hover_color", "PopupMenu", Ink);
         theme.SetColor("font_disabled_color", "PopupMenu", Muted);
         theme.SetFontSize("font_size", "PopupMenu", DefaultTextFontSize);
-        theme.SetConstant("v_separation", "PopupMenu", PropertiesSeparation);
+        theme.SetConstant("v_separation", "PopupMenu", Mobile ? TouchMenuGap : PropertiesSeparation);
         theme.SetConstant("item_start_padding", "PopupMenu", PanelVerticalMargin);
         theme.SetConstant("item_end_padding", "PopupMenu", PanelHorizontalMargin);
         theme.SetIcon("radio_checked", "PopupMenu", CreatorIcons.Get("selected"));

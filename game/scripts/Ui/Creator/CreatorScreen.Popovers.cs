@@ -58,12 +58,17 @@ public partial class CreatorScreen
         StyleBoxFlat style = Box(Surface, ControlBorder);
         panel.AddThemeStyleboxOverride("panel", style);
         overlay.AddChild(panel);
-        float maximumX = overlay.Size.X - popoverSize.X - PopoverInset;
-        float maximumY = overlay.Size.Y - popoverSize.Y - PopoverInset;
-        float desiredX = inspector.Position.X - popoverSize.X - PopoverGap;
-        float x = Mathf.Clamp(desiredX, PopoverInset, maximumX);
-        float y = Mathf.Clamp(top, PopoverInset, maximumY);
-        panel.Position = new Vector2(x, y);
+        UiLayout.ControlInsets insets = UiLayout.GameplayInsets(overlay.GetWindow());
+        panel.Resized += PlacePanel;
+        PlacePanel();
+
+        void PlacePanel()
+        {
+            float maximumX = overlay.Size.X - panel.Size.X - insets.Right;
+            float maximumY = overlay.Size.Y - panel.Size.Y - insets.Bottom;
+            float desiredX = inspector.Position.X - panel.Size.X - PopoverGap;
+            panel.Position = new Vector2(Mathf.Clamp(desiredX, insets.Left, maximumX), Mathf.Clamp(top, insets.Top, maximumY));
+        }
 
         var margin = new MarginContainer();
         margin.AddThemeConstantOverride("margin_left", PopoverPadding);

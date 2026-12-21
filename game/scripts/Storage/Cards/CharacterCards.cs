@@ -28,7 +28,7 @@ internal enum CardImportResult
 
 internal static class CharacterCards
 {
-    private static string SaveDirectory => Path.Combine(Assets.DataDirectory, "save");
+    internal static string SaveDirectory => Path.Combine(Assets.DataDirectory, "save");
 
     internal static string SaveDirectoryForGender(int gender) => Path.Combine(SaveDirectory, gender == 0 ? "Male" : "Female");
 
@@ -103,33 +103,22 @@ internal static class CharacterCards
         if (Assets.Files.IsLink(directory))
             yield break;
 
-        var directories = new Queue<string>();
-        directories.Enqueue(directory);
+        IReadOnlyList<InstallationEntry> entries;
 
-        while (directories.TryDequeue(out string? current))
+        try
         {
-            IReadOnlyList<InstallationEntry> entries;
-
-            try
-            {
-                entries = Assets.Files.List(current);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (InstallationEntry entry in entries.Where(IsCandidate).OrderBy(static entry => entry.Path, StringComparer.Ordinal))
-            {
-                if (entry.IsDirectory)
-                    directories.Enqueue(entry.Path);
-                else
-                    yield return entry.Path;
-            }
+            entries = Assets.Files.List(directory);
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            yield break;
+        }
+
+        foreach (InstallationEntry entry in entries.Where(IsCandidate).OrderBy(static entry => entry.Path, StringComparer.Ordinal))
+            yield return entry.Path;
     }
 
-    private static bool IsCandidate(InstallationEntry entry) => !entry.IsHidden && !entry.IsLink && (entry.IsDirectory || Path.GetExtension(entry.Path.AsSpan()).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase));
+    private static bool IsCandidate(InstallationEntry entry) => !entry.IsDirectory && !entry.IsHidden && !entry.IsLink && Path.GetExtension(entry.Path.AsSpan()).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase);
 
     private static ulong Modified(string path) => (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
