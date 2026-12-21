@@ -70,7 +70,10 @@ public partial class CreatorScreen
 
     private void BuildFaceEyes()
     {
-        foreach (string key in new[] { "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle" })
+        foreach (string key in new[]
+        {
+            "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle"
+        })
             FieldSlider(key);
 
         FacePartField("irisShape");
@@ -85,7 +88,10 @@ public partial class CreatorScreen
             d.Set("rightEyeColor", leftEyeColor);
         }, true));
 
-        foreach (string key in new[] { "irisWidth", "irisHeight", "irisPosition" })
+        foreach (string key in new[]
+        {
+            "irisWidth", "irisHeight", "irisPosition"
+        })
             FieldSlider(key);
     }
 
@@ -112,7 +118,13 @@ public partial class CreatorScreen
             FacePartField("eyelid");
             FacePartField("upperLash");
             FacePartField("lowerLash");
-            var moles = new GridContainer { Columns = TraitGridColumns, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+            var moles = new GridContainer
+            {
+                Columns = TraitGridColumns,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             moles.AddThemeConstantOverride("h_separation", TraitHorizontalSeparation);
             _properties.AddChild(moles);
 
@@ -120,7 +132,14 @@ public partial class CreatorScreen
             {
                 var moleKey = $"mole{moleIndex}";
                 RosterCard.CreatorCardField field = CreatorDocument.FieldsByKey[moleKey];
-                var check = new CheckBox { Text = field.Label, ButtonPressed = Document.Get(moleKey) != 0, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+                var check = new CheckBox
+                {
+                    Text = field.Label,
+                    ButtonPressed = Document.Get(moleKey) != 0,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill
+                };
+
                 moles.AddChild(check);
 
                 check.Toggled += enabled => Change(d =>
@@ -220,7 +239,14 @@ public partial class CreatorScreen
         EditName("Name", Document.Given, (d, givenName) => d.Given = givenName, () => CreatorNames.RandomGiven(Document.BaseGender));
         EditName("Surname", Document.Family, (d, familyName) => d.Family = familyName, () => CreatorNames.RandomFamily(Document.BaseGender));
         Text(_properties, "Description");
-        var description = new TextEdit { Text = Document.Description, CustomMinimumSize = new Vector2(0, DescriptionEditHeight), WrapMode = TextEdit.LineWrappingMode.Boundary };
+
+        var description = new TextEdit
+        {
+            Text = Document.Description,
+            CustomMinimumSize = new Vector2(0, DescriptionEditHeight),
+            WrapMode = TextEdit.LineWrappingMode.Boundary
+        };
+
         _properties.AddChild(description);
         description.TextChanged += () => Change(d => d.Description = description.Text.Length <= CreatorDescriptionMaximumCharacters ? description.Text : description.Text[..CreatorDescriptionMaximumCharacters]);
     }
@@ -343,7 +369,12 @@ public partial class CreatorScreen
 
     private void ActionButton(string label, Action pressed)
     {
-        var button = new Button { Text = label, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var button = new Button
+        {
+            Text = label,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         _properties.AddChild(button);
         button.Pressed += pressed;
     }
@@ -359,7 +390,12 @@ public partial class CreatorScreen
     {
         HairHighlightField();
         var parts = new HBoxContainer();
-        var hairOptions = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var hairOptions = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         hairOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
         parts.AddThemeConstantOverride("separation", HairPartSeparation);
         _properties.AddChild(parts);
@@ -367,7 +403,15 @@ public partial class CreatorScreen
         for (var part = 0; part < HairPartCount; part++)
         {
             int hairKind = part;
-            var button = new Button { Text = HairPartNames[part], SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, HairPartButtonHeight), MouseDefaultCursorShape = CursorShape.PointingHand };
+
+            var button = new Button
+            {
+                Text = HairPartNames[part],
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, HairPartButtonHeight),
+                MouseDefaultCursorShape = CursorShape.PointingHand
+            };
+
             StyleTab(button, part == _hairPartIndex);
             parts.AddChild(button);
 
@@ -393,7 +437,14 @@ public partial class CreatorScreen
     private void BuildClothing()
     {
         List<CreatorCatalog.Choice> wardrobeSlots = [new((int)WardrobeSlot.Uniform, "Uniform"), new((int)WardrobeSlot.Sports, "Sports"), new((int)WardrobeSlot.Swimsuit, "Swimsuit"), new((int)WardrobeSlot.Club, "Club")];
-        var destination = new OptionButton { AccessibilityName = "Copy outfit to use case", FitToLongestItem = false, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var destination = new OptionButton
+        {
+            AccessibilityName = "Copy outfit to use case",
+            FitToLongestItem = false,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
 
         foreach (CreatorCatalog.Choice useCase in wardrobeSlots)
             destination.AddItem(useCase.Name, useCase.Id);
@@ -432,7 +483,14 @@ public partial class CreatorScreen
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         copyRow.AddChild(destination);
         RefreshDestination();
-        var copy = new Button { Text = "Copy", TooltipText = "Copy the outfit, colors and patterns in this use case", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var copy = new Button
+        {
+            Text = "Copy",
+            TooltipText = "Copy the outfit, colors and patterns in this use case",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         copyRow.AddChild(copy);
 
         copy.Pressed += () =>
@@ -442,7 +500,11 @@ public partial class CreatorScreen
             Change(document => document.CopyOutfit(sourceSlot, destinationSlot));
         };
 
-        _clothingContent = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _clothingContent = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         _clothingContent.AddThemeConstantOverride("separation", PropertiesSeparation);
         _properties.AddChild(_clothingContent);
         RefreshClothingContent();
@@ -467,7 +529,12 @@ public partial class CreatorScreen
 
     private void BuildClothingContent()
     {
-        _clothingOptions = new VBoxContainer { Name = "ClothingOptions", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _clothingOptions = new VBoxContainer
+        {
+            Name = "ClothingOptions",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         _clothingOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
         _properties.AddChild(_clothingOptions);
         RefreshClothingOptions();
@@ -524,7 +591,10 @@ public partial class CreatorScreen
         int selected = style.Id;
         WardrobeOutfit outfit = Document.Wardrobe[(int)useCase];
 
-        foreach (bool skirt in new[] { true, false })
+        foreach (bool skirt in new[]
+        {
+            true, false
+        })
         {
             if (skirt ? !style.Skirt : !style.Underwear)
                 continue;
@@ -547,14 +617,23 @@ public partial class CreatorScreen
             }
 
             const int adjustmentColumns = 3;
-            var adjustments = new GridContainer { Columns = adjustmentColumns };
+
+            var adjustments = new GridContainer
+            {
+                Columns = adjustmentColumns
+            };
+
             CatalogChoices(patternLabel, patternField, patternChoices, pattern.Id, SelectPattern, selected);
             _properties.AddChild(adjustments);
             ShowAdjustments(available && pattern.Id != 0);
 
             void SelectPattern(int patternId)
             {
-                Update(pattern with { Id = patternId });
+                Update(pattern with
+                {
+                    Id = patternId
+                });
+
                 ShowAdjustments(patternId != 0);
             }
 
@@ -565,16 +644,42 @@ public partial class CreatorScreen
                 if (!visible || adjustments.GetChildCount() != 0)
                     return;
 
-                AddSlider("Hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.Hue).ValueChanged += hue => Update(pattern with { Hue = (int)hue });
-                AddSlider("Lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.Lightness).ValueChanged += lightness => Update(pattern with { Lightness = (int)lightness });
-                AddSlider("Shadow hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.ShadowHue).ValueChanged += hue => Update(pattern with { ShadowHue = (int)hue });
-                AddSlider("Shadow lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.ShadowLightness).ValueChanged += lightness => Update(pattern with { ShadowLightness = (int)lightness });
+                AddSlider("Hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.Hue).ValueChanged += hue => Update(pattern with
+                {
+                    Hue = (int)hue
+                });
+
+                AddSlider("Lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.Lightness).ValueChanged += lightness => Update(pattern with
+                {
+                    Lightness = (int)lightness
+                });
+
+                AddSlider("Shadow hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.ShadowHue).ValueChanged += hue => Update(pattern with
+                {
+                    ShadowHue = (int)hue
+                });
+
+                AddSlider("Shadow lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.ShadowLightness).ValueChanged += lightness => Update(pattern with
+                {
+                    ShadowLightness = (int)lightness
+                });
             }
 
             HSlider AddSlider(string title, int minimum, int maximum, int initial)
             {
                 Text(adjustments, title).VerticalAlignment = VerticalAlignment.Center;
-                var slider = new HSlider { AccessibilityName = $"{patternLabel} {title}", MinValue = minimum, MaxValue = maximum, Step = 1, Value = initial, SizeFlagsHorizontal = SizeFlags.ExpandFill, Scrollable = false };
+
+                var slider = new HSlider
+                {
+                    AccessibilityName = $"{patternLabel} {title}",
+                    MinValue = minimum,
+                    MaxValue = maximum,
+                    Step = 1,
+                    Value = initial,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    Scrollable = false
+                };
+
                 adjustments.AddChild(slider);
                 Label amount = Text(adjustments, initial.ToString());
                 amount.CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight);
@@ -669,13 +774,27 @@ public partial class CreatorScreen
             opacityRow.Visible = selections.Socks == OriginalLegSelection.IntegratedSockSelection;
         }
 
-        Choice("Indoor shoes", shoes, selections.IndoorShoes, id => Select(selections with { IndoorShoes = (byte)id }, false));
-        Choice("Outdoor shoes", shoes, selections.OutdoorShoes, id => Select(selections with { OutdoorShoes = (byte)id }, true));
-        Choice("Skirt length", SkirtLengths, selections.SkirtLength, id => Select(selections with { SkirtLength = (byte)id }));
+        Choice("Indoor shoes", shoes, selections.IndoorShoes, id => Select(selections with
+        {
+            IndoorShoes = (byte)id
+        }, false));
+
+        Choice("Outdoor shoes", shoes, selections.OutdoorShoes, id => Select(selections with
+        {
+            OutdoorShoes = (byte)id
+        }, true));
+
+        Choice("Skirt length", SkirtLengths, selections.SkirtLength, id => Select(selections with
+        {
+            SkirtLength = (byte)id
+        }));
 
         void SelectSocks(int id)
         {
-            Select(selections with { Socks = (byte)id });
+            Select(selections with
+            {
+                Socks = (byte)id
+            });
 
             if (opacityRow is not null)
                 opacityRow.Visible = id == OriginalLegSelection.IntegratedSockSelection;
@@ -701,7 +820,18 @@ public partial class CreatorScreen
         Label caption = Text(row, "Opacity");
         caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, CreatorRowHeight);
         caption.VerticalAlignment = VerticalAlignment.Center;
-        var slider = new HSlider { AccessibilityName = "Pantyhose opacity", MaxValue = FullOpacityPercent, Step = 1, Value = Math.Round(Document.PantyhoseOpacity(slot) * (double)FullOpacityPercent / byte.MaxValue), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight), Scrollable = false };
+
+        var slider = new HSlider
+        {
+            AccessibilityName = "Pantyhose opacity",
+            MaxValue = FullOpacityPercent,
+            Step = 1,
+            Value = Math.Round(Document.PantyhoseOpacity(slot) * (double)FullOpacityPercent / byte.MaxValue),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight),
+            Scrollable = false
+        };
+
         row.AddChild(slider);
         Label percent = Text(row, $"{slider.Value:0}%");
         percent.CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight);
@@ -786,8 +916,26 @@ public partial class CreatorScreen
         label.CustomMinimumSize = new Vector2(SliderLabelWidth, CreatorRowHeight);
         label.VerticalAlignment = VerticalAlignment.Center;
         uint current = initial ?? Document.Get(key);
-        var slider = new HSlider { MinValue = 0, MaxValue = maximum ?? field.Maximum, Step = 1, Value = current, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight) };
-        var valueInput = new SpinBox { MinValue = 0, MaxValue = maximum ?? field.Maximum, Step = 1, Value = current, CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight) };
+
+        var slider = new HSlider
+        {
+            MinValue = 0,
+            MaxValue = maximum ?? field.Maximum,
+            Step = 1,
+            Value = current,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight)
+        };
+
+        var valueInput = new SpinBox
+        {
+            MinValue = 0,
+            MaxValue = maximum ?? field.Maximum,
+            Step = 1,
+            Value = current,
+            CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight)
+        };
+
         row.AddChild(slider);
         row.AddChild(valueInput);
         valueInput.GetLineEdit().Alignment = HorizontalAlignment.Center;
@@ -865,9 +1013,24 @@ public partial class CreatorScreen
         Label text = Text(row, caption);
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         text.VerticalAlignment = VerticalAlignment.Center;
-        var swatch = new Button { CustomMinimumSize = ColorControlSize, ToggleMode = true, AccessibilityName = $"Edit {field.Label}", MouseDefaultCursorShape = CursorShape.PointingHand };
+
+        var swatch = new Button
+        {
+            CustomMinimumSize = ColorControlSize,
+            ToggleMode = true,
+            AccessibilityName = $"Edit {field.Label}",
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+
         row.AddChild(swatch);
-        var hex = new LineEdit { CustomMinimumSize = ColorHexSize, MaxLength = RgbHexInputLength, AccessibilityName = $"{field.Label} hex value" };
+
+        var hex = new LineEdit
+        {
+            CustomMinimumSize = ColorHexSize,
+            MaxLength = RgbHexInputLength,
+            AccessibilityName = $"{field.Label} hex value"
+        };
+
         row.AddChild(hex);
         Color color = field.Initial;
 
@@ -887,14 +1050,29 @@ public partial class CreatorScreen
         void SelectColor(Color selected)
         {
             DisplayColor(selected);
-            field.Changed(selected with { A = 1 });
+
+            field.Changed(selected with
+            {
+                A = 1
+            });
         }
 
         DisplayColor(color);
 
         swatch.Pressed += () =>
         {
-            var picker = new ColorPicker { Color = color, EditAlpha = false, EditIntensity = false, ColorMode = ColorPicker.ColorModeType.Hsv, ColorModesVisible = false, SamplerVisible = false, PresetsVisible = false, HexVisible = true };
+            var picker = new ColorPicker
+            {
+                Color = color,
+                EditAlpha = false,
+                EditIntensity = false,
+                ColorMode = ColorPicker.ColorModeType.Hsv,
+                ColorModesVisible = false,
+                SamplerVisible = false,
+                PresetsVisible = false,
+                HexVisible = true
+            };
+
             picker.AddThemeConstantOverride("sv_width", CompactColorWidth);
             picker.AddThemeConstantOverride("sv_height", CompactColorHeight);
             picker.AddThemeConstantOverride("h_width", CompactHueWidth);
@@ -921,7 +1099,14 @@ public partial class CreatorScreen
 
     private void Choice(string label, List<CreatorCatalog.Choice> options, int selected, Action<int> changed, Action? replay = null)
     {
-        var select = new OptionButton { CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false, AccessibilityName = label };
+        var select = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            FitToLongestItem = false,
+            AccessibilityName = label
+        };
+
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
         _properties.AddChild(row);
@@ -934,7 +1119,13 @@ public partial class CreatorScreen
 
         if (replay is not null)
         {
-            var play = new Button { Icon = CreatorIcons.Get("play"), CustomMinimumSize = VoiceReplaySize, AccessibilityName = "Play " + label.ToLowerInvariant() + " preview" };
+            var play = new Button
+            {
+                Icon = CreatorIcons.Get("play"),
+                CustomMinimumSize = VoiceReplaySize,
+                AccessibilityName = "Play " + label.ToLowerInvariant() + " preview"
+            };
+
             play.AddThemeConstantOverride("icon_max_width", ToolbarIconSize);
             row.AddChild(play);
             play.Pressed += replay;
@@ -995,7 +1186,10 @@ public partial class CreatorScreen
         FieldSlider("chestSize");
         NumberedChoice("chestShape", ChestShapeChoiceCount);
 
-        foreach (string key in new[] { "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth" })
+        foreach (string key in new[]
+        {
+            "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth"
+        })
             FieldSlider(key);
 
         List<CreatorCatalog.Choice> softnessChoices = [new(0, "Soft"), new(1, "Medium"), new(2, "Hard")];
@@ -1073,7 +1267,10 @@ public partial class CreatorScreen
         BuildVoiceControls();
         AddPropertyDivider();
 
-        foreach (string key in new[] { "intelligence", "strength" })
+        foreach (string key in new[]
+        {
+            "intelligence", "strength"
+        })
         {
             string statisticLabel = CreatorDocument.FieldsByKey[key].Label;
             List<CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
@@ -1118,7 +1315,13 @@ public partial class CreatorScreen
         }));
 
         AddPropertyDivider();
-        var rainbow = new CheckBox { Text = "Rainbow Card", ButtonPressed = Document.Get("rainbowCard") != 0, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var rainbow = new CheckBox
+        {
+            Text = "Rainbow Card",
+            ButtonPressed = Document.Get("rainbowCard") != 0,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
 
         void SetRainbow(bool enabled)
         {
@@ -1132,7 +1335,11 @@ public partial class CreatorScreen
 
     private void BuildPersonalityTraits()
     {
-        var grid = new GridContainer { Columns = TraitGridColumns };
+        var grid = new GridContainer
+        {
+            Columns = TraitGridColumns
+        };
+
         grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
         grid.AddThemeConstantOverride("v_separation", TraitVerticalSeparation);
         _properties.AddChild(grid);
@@ -1142,7 +1349,16 @@ public partial class CreatorScreen
         {
             int traitIndex = trait.Index;
             var traitKey = $"trait{traitIndex}";
-            var button = new Button { Text = trait.Label, ToggleMode = true, ButtonPressed = Document.Get(traitKey) != 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = TraitButtonSize };
+
+            var button = new Button
+            {
+                Text = trait.Label,
+                ToggleMode = true,
+                ButtonPressed = Document.Get(traitKey) != 0,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = TraitButtonSize
+            };
+
             grid.AddChild(button);
             checks.Add((button, traitKey));
 

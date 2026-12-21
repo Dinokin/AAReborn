@@ -86,7 +86,12 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
         IReadOnlyList<AauGlobal> globals = ReadGlobals();
         string[] dependencies = ReadVector(ReadText, sizeof(int));
 
-        return DiscardPrograms ? null! : new AauModule(name, description, triggers, globals) { Dependencies = dependencies };
+        return DiscardPrograms
+            ? null!
+            : new AauModule(name, description, triggers, globals)
+            {
+                Dependencies = dependencies
+            };
     }
 
     private AauTrigger ReadTrigger()
@@ -115,7 +120,12 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
         AauValue current = ReadValue();
         bool initialized = reader.ReadBoolean();
 
-        return DiscardPrograms ? null! : new AauGlobal(type, name, initial, current) { Initialized = initialized };
+        return DiscardPrograms
+            ? null!
+            : new AauGlobal(type, name, initial, current)
+            {
+                Initialized = initialized
+            };
     }
 
     private AauVariable ReadVariable()
@@ -160,19 +170,39 @@ internal sealed class AauModuleReader(BinaryReader reader, bool discardPrograms 
             case AauStructuralExpression.Constant:
                 AauValue constant = ReadValue();
 
-                return DiscardPrograms ? null! : new AauExpression(type, id) { Constant = constant };
+                return DiscardPrograms
+                    ? null!
+                    : new AauExpression(type, id)
+                    {
+                        Constant = constant
+                    };
             case AauStructuralExpression.Variable:
                 string name = ReadText();
 
-                return DiscardPrograms ? null! : new AauExpression(type, id) { Variable = name };
+                return DiscardPrograms
+                    ? null!
+                    : new AauExpression(type, id)
+                    {
+                        Variable = name
+                    };
             case AauStructuralExpression.NamedConstant:
                 int selector = reader.ReadInt32();
 
-                return DiscardPrograms ? null! : new AauExpression(type, id) { Selector = selector };
+                return DiscardPrograms
+                    ? null!
+                    : new AauExpression(type, id)
+                    {
+                        Selector = selector
+                    };
             default:
                 AauExpression[] parameters = ReadExpressions(depth + 1);
 
-                return DiscardPrograms ? null! : new AauExpression(type, id) { Parameters = parameters };
+                return DiscardPrograms
+                    ? null!
+                    : new AauExpression(type, id)
+                    {
+                        Parameters = parameters
+                    };
         }
     }
 

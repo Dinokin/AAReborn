@@ -131,7 +131,10 @@ internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes ro
 
     internal void SetPlayerPose(Transform3D pose)
     {
-        PlayerLocation = PlayerLocation with { Pose = pose };
+        PlayerLocation = PlayerLocation with
+        {
+            Pose = pose
+        };
     }
 
     internal void FacePlayer(float yaw)

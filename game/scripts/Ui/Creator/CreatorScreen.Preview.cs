@@ -18,7 +18,11 @@ public partial class CreatorScreen
 
     private void BuildPreviewMotionControls(HBoxContainer footer)
     {
-        var controls = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        var controls = new HBoxContainer
+        {
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
+        };
+
         controls.AddThemeConstantOverride("separation", ToolbarGap);
         footer.AddChild(controls);
         Label poseLabel = Text(controls, "Pose");
@@ -35,7 +39,15 @@ public partial class CreatorScreen
 
         Button AddArrow(bool next)
         {
-            var button = new Button { AccessibilityName = next ? "Next preview pose" : "Previous preview pose", Flat = true, Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"), IconAlignment = HorizontalAlignment.Center, CustomMinimumSize = new Vector2(ToolbarIconSize, CreatorControlHeight / 2) };
+            var button = new Button
+            {
+                AccessibilityName = next ? "Next preview pose" : "Previous preview pose",
+                Flat = true,
+                Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"),
+                IconAlignment = HorizontalAlignment.Center,
+                CustomMinimumSize = new Vector2(ToolbarIconSize, CreatorControlHeight / 2)
+            };
+
             button.AddThemeStyleboxOverride("normal", arrowBackground);
             button.AddThemeStyleboxOverride("hover", arrowBackground);
             button.AddThemeStyleboxOverride("pressed", arrowBackground);

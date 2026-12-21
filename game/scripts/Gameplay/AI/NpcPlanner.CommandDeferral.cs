@@ -85,13 +85,30 @@ internal sealed partial class NpcPlanner
         {
             deferralCount = unchecked((byte)(deferralCount + 1));
 
-            return plan with { Action = (int)CampusAction.FollowMe, AboutSeat = null, DisplacedCommand = command };
+            return plan with
+            {
+                Action = (int)CampusAction.FollowMe,
+                AboutSeat = null,
+                DisplacedCommand = command
+            };
         }
 
         deferralCount = 0;
         int room = choice == DeferralChoice.MeetLater ? SelectMeetingRoom(command, actor, target, environment) : -1;
 
-        return room >= 0 ? plan with { Action = (int)CampusAction.MeetLater, AboutSeat = null, DisplacedCommand = command, OrderRoom = room } : plan with { Action = (int)CampusAction.NeverMind, AboutSeat = null };
+        return room >= 0
+            ? plan with
+            {
+                Action = (int)CampusAction.MeetLater,
+                AboutSeat = null,
+                DisplacedCommand = command,
+                OrderRoom = room
+            }
+            : plan with
+            {
+                Action = (int)CampusAction.NeverMind,
+                AboutSeat = null
+            };
 
         ChoiceWeight WeightChoice(DeferralChoice candidate)
         {

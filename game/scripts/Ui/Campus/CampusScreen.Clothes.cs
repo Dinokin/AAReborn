@@ -39,7 +39,12 @@ public partial class CampusScreen
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);
-        var selector = new CampusClothesSelector { Name = "ClothesSelector" };
+
+        var selector = new CampusClothesSelector
+        {
+            Name = "ClothesSelector"
+        };
+
         int outfit = _world.SchoolDay.Outfit(_details.PlayerSeat);
         selector.Configure(outfit);
         selector.OutfitSelected += ApplyClothes;

@@ -86,7 +86,11 @@ internal sealed partial class AauModuleSession
             if (details.Roster.GetValueOrDefault(scheduled.Seat)?.CharacterId != scheduled.CharacterId)
                 continue;
 
-            delayedEvents.Add(new AauDelayedEventSave(scheduled.Seat, scheduled.CharacterId, scheduled.Deadline, scheduled.Context.Label) { Period = scheduled.Context.Period, Required = scheduled.Context.Required });
+            delayedEvents.Add(new AauDelayedEventSave(scheduled.Seat, scheduled.CharacterId, scheduled.Deadline, scheduled.Context.Label)
+            {
+                Period = scheduled.Context.Period,
+                Required = scheduled.Context.Required
+            });
         }
 
         return delayedEvents.ToArray();
@@ -109,7 +113,16 @@ internal sealed partial class AauModuleSession
         _game.RestoreModuleRosterChanges(world.RosterChanges);
     }
 
-    private AauModuleWorldSave CaptureWorld(ClassData details) => new(_worldMilliseconds, AutoPlayer, CaptureWorldDelays(details), _game.CaptureModuleRosterChanges()) { Members = CaptureWorldMembers(details), Gust = GustEnabled, EncounterAiRequested = _encounterAiRequested, EncounterExitLocked = _encounterExitLocked, ProtectionOverride = _condomOverride, ProtectionValue = _condomValue, PlayerEncounterTarget = _playerEncounterTarget };
+    private AauModuleWorldSave CaptureWorld(ClassData details) => new(_worldMilliseconds, AutoPlayer, CaptureWorldDelays(details), _game.CaptureModuleRosterChanges())
+    {
+        Members = CaptureWorldMembers(details),
+        Gust = GustEnabled,
+        EncounterAiRequested = _encounterAiRequested,
+        EncounterExitLocked = _encounterExitLocked,
+        ProtectionOverride = _condomOverride,
+        ProtectionValue = _condomValue,
+        PlayerEncounterTarget = _playerEncounterTarget
+    };
 
     private void QueueDelay(Invocation invocation, AauValue[] operands, bool required)
     {

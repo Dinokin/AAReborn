@@ -45,7 +45,11 @@ internal sealed class OriginalSettingsFormat(Stream? source)
             foreach (Field field in PersonalityFields(personalityId))
             {
                 if (!AddField(field) && personalityId <= MaximumLegacyPersonalityId)
-                    AddField(field with { Section = field.Scale == Scale.Muted ? "Mute" : "Volume", Name = FormattableString.Invariant($"Pcm{Math.Min(personalityId, MaximumLegacyPersonalitySoundSlot):D2}") });
+                    AddField(field with
+                    {
+                        Section = field.Scale == Scale.Muted ? "Mute" : "Volume",
+                        Name = FormattableString.Invariant($"Pcm{Math.Min(personalityId, MaximumLegacyPersonalitySoundSlot):D2}")
+                    });
             }
         }
 

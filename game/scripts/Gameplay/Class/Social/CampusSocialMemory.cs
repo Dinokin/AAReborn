@@ -149,7 +149,11 @@ internal sealed class CampusSocialRelation
         return _planningCopy ??= new CampusSocialRelation(this);
     }
 
-    internal RelationProgress Snapshot() => new((int[])_pending.Clone(), _tokens.ToArray(), (int[])Counts.Clone(), (int[])Levels.Clone()) { TiedAxes = (int[])_tiedAxes.Clone(), MaxCount = _maxCount };
+    internal RelationProgress Snapshot() => new((int[])_pending.Clone(), _tokens.ToArray(), (int[])Counts.Clone(), (int[])Levels.Clone())
+    {
+        TiedAxes = (int[])_tiedAxes.Clone(),
+        MaxCount = _maxCount
+    };
 
     internal void RestoreChanged(bool changed)
     {
@@ -384,12 +388,24 @@ internal readonly record struct CampusActionRecord(uint Total, uint Acceptances,
         switch ((CampusResponse)response)
         {
             case CampusResponse.Refused:
-                return this with { Total = Total + 1, Refusals = Refusals + 1 };
+                return this with
+                {
+                    Total = Total + 1,
+                    Refusals = Refusals + 1
+                };
             case CampusResponse.Accepted:
-                return this with { Total = Total + 1, Acceptances = Acceptances + 1 };
+                return this with
+                {
+                    Total = Total + 1,
+                    Acceptances = Acceptances + 1
+                };
             case CampusResponse.Pardon:
             default:
-                return this with { Total = Total + 1, Ignored = Ignored + 1 };
+                return this with
+                {
+                    Total = Total + 1,
+                    Ignored = Ignored + 1
+                };
         }
     }
 }
@@ -641,10 +657,18 @@ internal sealed partial class CampusSocialStatus
         if (index >= 0)
             previous = requests[index];
 
-        RoomRequest updated = previous with { MeetingRoom = room };
+        RoomRequest updated = previous with
+        {
+            MeetingRoom = room
+        };
 
         if (sent)
-            updated = updated with { AboutSeat = aboutSeat, ActionGroupIndex = actionGroupIndex, SavedAction = savedAction };
+            updated = updated with
+            {
+                AboutSeat = aboutSeat,
+                ActionGroupIndex = actionGroupIndex,
+                SavedAction = savedAction
+            };
 
         if (index < 0)
             requests.Add(updated);
@@ -680,7 +704,11 @@ internal sealed partial class CampusSocialStatus
 
         if (request.SavedAction == (int)CampusAction.None)
         {
-            request = request with { SavedAction = (int)CampusAction.NeverMind, AboutSeat = -1 };
+            request = request with
+            {
+                SavedAction = (int)CampusAction.NeverMind,
+                AboutSeat = -1
+            };
 
             if (normalizeRequest)
             {
@@ -723,7 +751,11 @@ internal sealed partial class CampusSocialStatus
         if (index < 0 || requests[index].MeetingRoom != room)
             return false;
 
-        requests[index] = requests[index] with { FulfillmentState = 1 };
+        requests[index] = requests[index] with
+        {
+            FulfillmentState = 1
+        };
+
         _planningCopy = null;
 
 
@@ -805,7 +837,10 @@ internal sealed partial class CampusSocialStatus
                             remaining[destination++] = participantSeat;
                     }
 
-                    entries[index] = entry with { Seats = remaining };
+                    entries[index] = entry with
+                    {
+                        Seats = remaining
+                    };
                 }
             }
         }
@@ -882,7 +917,12 @@ internal sealed partial class CampusSocialStatus
         if ((historyPolicy & HistoryPolicy.UnionSeats) != HistoryPolicy.None && events.Count != 0)
         {
             for (var index = 0; index < events.Count; index++)
-                events[index] = events[index] with { Seats = events[index].Seats.Union(tuple).ToArray() };
+            {
+                events[index] = events[index] with
+                {
+                    Seats = events[index].Seats.Union(tuple).ToArray()
+                };
+            }
         }
         else
         {
@@ -895,7 +935,11 @@ internal sealed partial class CampusSocialStatus
 
             if (match >= 0 && (historyPolicy & HistoryPolicy.Accumulate) != HistoryPolicy.None)
             {
-                events[match] = events[match] with { Payload = events[match].Payload + eventPayload, RuntimeValue = events[match].RuntimeValue + runtimeValue };
+                events[match] = events[match] with
+                {
+                    Payload = events[match].Payload + eventPayload,
+                    RuntimeValue = events[match].RuntimeValue + runtimeValue
+                };
             }
             else
             {
@@ -922,7 +966,12 @@ internal sealed partial class CampusSocialStatus
         const int consumedRuntimeValue = 1;
         List<CampusSocialEvent> missedDateEvents = _events[missedDateHistory];
         int index = missedDateEvents.FindIndex(candidate => ReferenceEquals(candidate, entry));
-        missedDateEvents[index] = entry with { RuntimeValue = consumedRuntimeValue };
+
+        missedDateEvents[index] = entry with
+        {
+            RuntimeValue = consumedRuntimeValue
+        };
+
         _planningCopy = null;
     }
 
@@ -936,7 +985,11 @@ internal sealed partial class CampusSocialStatus
         if (index < 0)
             return;
 
-        missedDateEvents[index] = missedDateEvents[index] with { Payload = 1 };
+        missedDateEvents[index] = missedDateEvents[index] with
+        {
+            Payload = 1
+        };
+
         _planningCopy = null;
     }
 
@@ -957,7 +1010,10 @@ internal sealed partial class CampusSocialStatus
                 if (age > MaxClass[eventType])
                     entries.RemoveAt(index);
                 else
-                    entries[index] = entries[index] with { Class = age };
+                    entries[index] = entries[index] with
+                    {
+                        Class = age
+                    };
 
                 _planningCopy = null;
             }

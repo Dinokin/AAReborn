@@ -13,7 +13,12 @@ public partial class CharacterPreview
     {
         if (_photoMarkers is null)
         {
-            _photoMarkers = new Control { Name = "PhotoJointMarkers", MouseFilter = MouseFilterEnum.Ignore };
+            _photoMarkers = new Control
+            {
+                Name = "PhotoJointMarkers",
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             AddChild(_photoMarkers);
             _photoMarkers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             _photoMarkers.Draw += DrawPhotoMarkers;

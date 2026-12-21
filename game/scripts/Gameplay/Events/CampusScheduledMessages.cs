@@ -20,12 +20,21 @@ internal static class CampusScheduledMessages
         if (HasInjury(remaining))
         {
             selectedMessageRow = InjuryRow(remaining);
-            remaining = remaining with { InjurySeatA = -1, InjurySeatB = -1 };
+
+            remaining = remaining with
+            {
+                InjurySeatA = -1,
+                InjurySeatB = -1
+            };
         }
         else if (remaining.DismissedTeacherPersonality != -1)
         {
             selectedMessageRow = (int)HomeroomMessageRow.DismissedTeacher;
-            remaining = remaining with { DismissedTeacherPersonality = -1 };
+
+            remaining = remaining with
+            {
+                DismissedTeacherPersonality = -1
+            };
         }
         else if (assessment)
         {
@@ -51,7 +60,11 @@ internal static class CampusScheduledMessages
             else if (remaining.DismissedTeacherPersonality != -1)
             {
                 additionalRow = (int)HomeroomMessageRow.DismissedTeacher;
-                remaining = remaining with { DismissedTeacherPersonality = -1 };
+
+                remaining = remaining with
+                {
+                    DismissedTeacherPersonality = -1
+                };
             }
         }
 

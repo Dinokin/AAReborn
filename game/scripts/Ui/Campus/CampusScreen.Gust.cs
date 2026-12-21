@@ -11,7 +11,14 @@ public partial class CampusScreen
     {
         int style = GameSession.Instance.Social.FightStyle(partner);
         CampusGesture reactionGesture = CampusAutonomy.FightReceive(style);
-        _world.SetMotion(partner, new CampusActorMotion(false) { Action = (int)CampusAction.GustOfWind, Partner = _details.PlayerSeat, Gesture = reactionGesture });
+
+        _world.SetMotion(partner, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.GustOfWind,
+            Partner = _details.PlayerSeat,
+            Gesture = reactionGesture
+        });
+
         StopPlayerRunning();
         _avatar?.ClearGesture();
     }

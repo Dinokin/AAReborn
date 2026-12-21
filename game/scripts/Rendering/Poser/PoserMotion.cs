@@ -45,7 +45,11 @@ internal sealed partial class PoserMotion
             for (var index = 0; index < takes.Length; index++)
                 takes[index] = animations[index].TryGetProperty("name", out JsonElement name) ? name.GetString()! : $"Take {index + 1}";
 
-            var motion = new PoserMotion { Takes = takes };
+            var motion = new PoserMotion
+            {
+                Takes = takes
+            };
+
             var reader = new Reader(root, bytes.AsMemory(jsonStart + length + chunkHeader));
             motion.Decode(reader, animation);
 

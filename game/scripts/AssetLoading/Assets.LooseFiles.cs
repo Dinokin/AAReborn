@@ -28,13 +28,20 @@ public partial class Assets
         var model = XxModel.DecodeNative(bytes, modelName, ReadGlobalTexture);
 
         if (model.SupportsObjectOverrides && overrides is { HasObjectOverrides: true })
-            model = model with { Root = overrides.ApplyObjectOverrides(model.Root) };
+            model = model with
+            {
+                Root = overrides.ApplyObjectOverrides(model.Root)
+            };
 
         model.ValidateMaterialIndices();
 
         if (overrides is not null)
         {
-            model = model with { Root = overrides.ApplyTransforms(model.Root, modelName) };
+            model = model with
+            {
+                Root = overrides.ApplyTransforms(model.Root, modelName)
+            };
+
             overrides.ApplySubmeshRules(model);
         }
 

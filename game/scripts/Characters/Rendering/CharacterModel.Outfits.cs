@@ -11,7 +11,11 @@ internal static partial class CharacterModel
 {
     private static OutfitGeometry BuildOutfitGeometry(OutfitBuildContext context, OutfitSource layer, Appearance bodyColors)
     {
-        var result = new OutfitGeometry(layer.Outfit, bodyColors) { HasSkirt = layer.Skirt is not null };
+        var result = new OutfitGeometry(layer.Outfit, bodyColors)
+        {
+            HasSkirt = layer.Skirt is not null
+        };
+
         XxModel bodyModel = layer.Body;
         EncounterClothing.Target garmentTarget = context.Target;
         bodyColors.RuleTargets?.Add(result.BodyRuleTargets = CreatorModelTargets.Defer(bodyModel, garmentTarget.Rig));
@@ -21,9 +25,17 @@ internal static partial class CharacterModel
 
         if (bodyColors.KeepHiddenMeshes)
         {
-            var meshes = new EditorOutfitMeshes { Name = EditorOutfitMeshes.NodeName };
+            var meshes = new EditorOutfitMeshes
+            {
+                Name = EditorOutfitMeshes.NodeName
+            };
+
             garmentTarget.Model.AddChild(meshes);
-            garmentTarget = garmentTarget with { Model = meshes };
+
+            garmentTarget = garmentTarget with
+            {
+                Model = meshes
+            };
         }
 
         // Stock banks have explicit alternate-mesh selections. Custom banks are complete
@@ -173,7 +185,13 @@ internal static partial class CharacterModel
 
             if (!result.LegChoices!.TryGetValue(legSelectionKey, out EditableLegs? choice))
             {
-                choice = new EditableLegs(new Appearance(context.CardFields, selectedOutfit, context.Male, context.Height, bodyColors.Style, context.Overrides, outdoor, true) { UseCase = bodyColors.UseCase, MosaicAnimation = bodyColors.MosaicAnimation, KeepHiddenMeshes = bodyColors.KeepHiddenMeshes }, []);
+                choice = new EditableLegs(new Appearance(context.CardFields, selectedOutfit, context.Male, context.Height, bodyColors.Style, context.Overrides, outdoor, true)
+                {
+                    UseCase = bodyColors.UseCase,
+                    MosaicAnimation = bodyColors.MosaicAnimation,
+                    KeepHiddenMeshes = bodyColors.KeepHiddenMeshes
+                }, []);
+
                 choice.Colors.SkinLiquid = bodyColors.SkinLiquid;
                 AddLegs(garmentTarget, legSelectionKey, choice.Colors, choice.Meshes);
                 result.LegChoices.Add(legSelectionKey, choice);

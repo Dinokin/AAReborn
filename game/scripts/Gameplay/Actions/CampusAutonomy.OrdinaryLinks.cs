@@ -32,7 +32,13 @@ internal sealed partial class CampusAutonomy
         if (targetSeat == routine.Seat || _social.AiActivity(targetSeat).IsEncounterActive || actor.Room is < 0 or >= PublicActivityRoomLimit || ((routine.OrdinaryLink is null || routine.Plan.Action == StalkAction) && recipient.Room is < 0 or >= PublicActivityRoomLimit))
             return false;
 
-        OrdinaryLinkState linkState = routine.OrdinaryLink ??= new OrdinaryLinkState { Task = routine.Plan.Action == StalkAction ? (int)OrdinaryLinkTask.Following : actor.Room == recipient.Room ? (int)OrdinaryLinkTask.Local : (int)OrdinaryLinkTask.Travel, ActualTask = routine.Plan.Action == StalkAction ? (int)OrdinaryLinkTask.Following : (int)OrdinaryLinkTask.None, Destination = recipient.Room, ControllerTarget = routine.Plan.Action == StalkAction ? targetSeat : null };
+        OrdinaryLinkState linkState = routine.OrdinaryLink ??= new OrdinaryLinkState
+        {
+            Task = routine.Plan.Action == StalkAction ? (int)OrdinaryLinkTask.Following : actor.Room == recipient.Room ? (int)OrdinaryLinkTask.Local : (int)OrdinaryLinkTask.Travel,
+            ActualTask = routine.Plan.Action == StalkAction ? (int)OrdinaryLinkTask.Following : (int)OrdinaryLinkTask.None,
+            Destination = recipient.Room,
+            ControllerTarget = routine.Plan.Action == StalkAction ? targetSeat : null
+        };
 
         if (!linkState.Initialized)
         {
@@ -65,7 +71,11 @@ internal sealed partial class CampusAutonomy
                 if (distance < FollowContactDistance)
                 {
                     routine.Stage = RoutineStage.Following;
-                    _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Partner = targetSeat });
+
+                    _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+                    {
+                        Partner = targetSeat
+                    });
 
                     return true;
                 }
@@ -316,7 +326,11 @@ internal sealed partial class CampusAutonomy
         routine.AnimationRate = 1;
 
         if (_world.NativeGesture(routine.Seat) != (int)CampusGesture.CallGroup)
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = StalkFromAfarAction, Partner = routine.Plan.TargetSeat ?? NoActivitySeat });
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = StalkFromAfarAction,
+                Partner = routine.Plan.TargetSeat ?? NoActivitySeat
+            });
     }
 
     private LookOnlyTurn BeginLookOnlyTurn(int seat, Transform3D actor, Vector3 targetOrigin) => new(actor.Basis.GetRotationQuaternion(), Face(actor, targetOrigin).Basis.GetRotationQuaternion(), _world.TurningRate(_class.Roster[seat], 1));
@@ -397,7 +411,12 @@ internal sealed partial class CampusAutonomy
                 speed = 0;
             }
 
-            _world.SetMotion(routine.Seat, new CampusActorMotion(walking, routine.Running) { Partner = targetSeat, Gesture = gestureFallback ? CampusGesture.StalkFallbackWalk : null, Rate = motion.Rate });
+            _world.SetMotion(routine.Seat, new CampusActorMotion(walking, routine.Running)
+            {
+                Partner = targetSeat,
+                Gesture = gestureFallback ? CampusGesture.StalkFallbackWalk : null,
+                Rate = motion.Rate
+            });
         }
         else
         {
@@ -409,7 +428,12 @@ internal sealed partial class CampusAutonomy
             int catchupActorSeat = routine.Seat;
             bool catchupRunning = routine.Running;
             float catchupAnimationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-            _world.SetMotion(catchupActorSeat, new CampusActorMotion(true, catchupRunning) { Partner = targetSeat, Rate = catchupAnimationRate });
+
+            _world.SetMotion(catchupActorSeat, new CampusActorMotion(true, catchupRunning)
+            {
+                Partner = targetSeat,
+                Rate = catchupAnimationRate
+            });
         }
 
         //5709C0 copies the target physical rate or supplies gait*10. NPC speed

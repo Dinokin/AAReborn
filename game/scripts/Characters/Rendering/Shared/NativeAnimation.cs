@@ -317,7 +317,13 @@ internal static unsafe class NativeAnimation
         {
             fixed (Bone* output = bones)
             {
-                Runtime->Submit(new Submission { Skeleton = rig.Handle, Frames = input, Bones = output, Count = bones.Length });
+                Runtime->Submit(new Submission
+                {
+                    Skeleton = rig.Handle,
+                    Frames = input,
+                    Bones = output,
+                    Count = bones.Length
+                });
             }
         }
     }
@@ -526,7 +532,13 @@ internal static unsafe class NativeAnimation
                 {
                     fixed (Transform3D* poses = _poses)
                     {
-                        _active = Runtime->Bind(new Sampling { Bytes = bytes, Tracks = bindings, Poses = poses, Count = tracks.Length });
+                        _active = Runtime->Bind(new Sampling
+                        {
+                            Bytes = bytes,
+                            Tracks = bindings,
+                            Poses = poses,
+                            Count = tracks.Length
+                        });
                     }
                 }
             }
@@ -556,7 +568,14 @@ internal static unsafe class NativeAnimation
                     {
                         fixed (Transform3D* poses = _poses)
                         {
-                            Runtime->Sample(new Sampling { Bytes = bytes, Tracks = bindings, Poses = poses, Count = _active, Playback = playback });
+                            Runtime->Sample(new Sampling
+                            {
+                                Bytes = bytes,
+                                Tracks = bindings,
+                                Poses = poses,
+                                Count = _active,
+                                Playback = playback
+                            });
                         }
                     }
                 }

@@ -14,7 +14,12 @@ internal sealed partial class ModalDialogInput : Node
         {
             // An exclusive child blocks Godot's main-window close request as well as input.
             dialog.Exclusive = false;
-            parentWindow.AddChild(new ModalDialogInput { _dialog = dialog, ProcessMode = ProcessModeEnum.Always }, false, InternalMode.Back);
+
+            parentWindow.AddChild(new ModalDialogInput
+            {
+                _dialog = dialog,
+                ProcessMode = ProcessModeEnum.Always
+            }, false, InternalMode.Back);
         }
 
         dialog.PopupCentered(size);

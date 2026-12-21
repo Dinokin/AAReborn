@@ -79,11 +79,21 @@ internal sealed partial class AauModuleCompatibility
 
             members[seat] = new AauStoredValue(new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
             {
-                ["card"] = new AauValue(key), ["room"] = new AauValue(activity.RoomId ?? _currentRoom(seat)), ["action"] = new AauValue(attacker ? (int)attack.Action : activity.ActionId), ["movement"] = new AauValue(attacker ? (int)CampusAiState.Executing : activity.AiState), ["target"] = new AauValue(attacker ? attack.Recipient : activity.ControllerTargetSeat ?? AauModuleSession.NoSeat), ["relationships"] = new(relationships)
+                ["card"] = new AauValue(key),
+                ["room"] = new AauValue(activity.RoomId ?? _currentRoom(seat)),
+                ["action"] = new AauValue(attacker ? (int)attack.Action : activity.ActionId),
+                ["movement"] = new AauValue(attacker ? (int)CampusAiState.Executing : activity.AiState),
+                ["target"] = new AauValue(attacker ? attack.Recipient : activity.ControllerTargetSeat ?? AauModuleSession.NoSeat),
+                ["relationships"] = new(relationships)
             });
         }
 
-        return new AauStoredValue(new Dictionary<string, AauStoredValue>(StringComparer.Ordinal) { ["victim"] = new AauValue(attack.Recipient), ["culprit"] = new AauValue(attack.Initiator), ["members"] = new(members) });
+        return new AauStoredValue(new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
+        {
+            ["victim"] = new AauValue(attack.Recipient),
+            ["culprit"] = new AauValue(attack.Initiator),
+            ["members"] = new(members)
+        });
     }
 
     private static bool IsInvestigator(ModuleMember member) => member.Storage.GetValueOrDefault(InvestigatorFlag) is { Type: AauValueKind.Boolean, Boolean: true };

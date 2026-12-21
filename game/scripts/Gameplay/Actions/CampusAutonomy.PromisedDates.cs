@@ -39,11 +39,28 @@ internal sealed partial class CampusAutonomy
     internal void ResumePromisedDateReturn(int companion, int activityOutcomeTier)
     {
         int player = _class.PlayerSeat;
-        _promisedDateActivity = new PromisedDateActivity(companion) { ActivityOutcomeTier = activityOutcomeTier, Returning = true };
+
+        _promisedDateActivity = new PromisedDateActivity(companion)
+        {
+            ActivityOutcomeTier = activityOutcomeTier,
+            Returning = true
+        };
+
         var returnConversationPlan = new NpcPlan(PromisedDateAction, player, (int)CampusRoom.Station);
-        var routine = new Routine(companion, returnConversationPlan, false) { Stage = RoutineStage.PlayerPrompt };
+
+        var routine = new Routine(companion, returnConversationPlan, false)
+        {
+            Stage = RoutineStage.PlayerPrompt
+        };
+
         _routines[companion] = routine;
-        _world.SetMotion(companion, new CampusActorMotion(false) { Action = PromisedDateAction, Partner = player });
+
+        _world.SetMotion(companion, new CampusActorMotion(false)
+        {
+            Action = PromisedDateAction,
+            Partner = player
+        });
+
         SetManualConversationContext(player, companion, PromisedDateAction, null);
     }
 
@@ -60,7 +77,11 @@ internal sealed partial class CampusAutonomy
         if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat || !IsPromisedDateContact(routine.Seat, targetSeat) || _world.Location(routine.Seat) is not { } actor || !TryTargetLocation(targetSeat, out CampusActorLocation recipient) || !HasReachedContactTarget(routine, actor, recipient))
             return;
 
-        routine.Plan = routine.Plan with { Action = PromisedDateAction, AboutSeat = null };
+        routine.Plan = routine.Plan with
+        {
+            Action = PromisedDateAction,
+            AboutSeat = null
+        };
     }
 
     internal sealed record PromisedDateActivity(int Companion)

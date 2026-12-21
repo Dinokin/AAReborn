@@ -47,7 +47,11 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         // Normalized GPU weights add each absolute XA target's difference from this same fitted neutral face.
-        var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
+        var mesh = new ArrayMesh
+        {
+            BlendShapeMode = Mesh.BlendShapeMode.Normalized
+        };
+
         var shapes = new Array<Array>();
         var target = new MorphTarget(new Vector3[neutral.Positions.Length], new Vector3[neutral.Normals.Length], layout.VertexOwners, surface.Source.MorphNormals);
         var sampled = new MorphTarget(new Vector3[neutral.Positions.Length], new Vector3[neutral.Normals.Length], layout.VertexOwners, surface.Source.MorphNormals);
@@ -62,7 +66,11 @@ internal sealed partial class CharacterFaceAnimation
                 if (group.Channel != shape.Channel)
                     continue;
 
-                Shape sampling = shape with { Side = Side.Both, Amount = 1 };
+                Shape sampling = shape with
+                {
+                    Side = Side.Both,
+                    Amount = 1
+                };
 
                 if (sampling != sampledShape)
                 {
@@ -154,7 +162,17 @@ internal sealed partial class CharacterFaceAnimation
         {
             fixed (Vector3* start = neutral.Positions, end = sampled.Positions, startNormals = neutral.Normals, endNormals = sampled.Normals)
             {
-                var mesh = new NativeFace.ShapeMesh { Positions = positions, Normals = normals, Count = fitted.Length, First = start, Last = end, FirstNormals = startNormals, LastNormals = endNormals, Amount = shape.Amount };
+                var mesh = new NativeFace.ShapeMesh
+                {
+                    Positions = positions,
+                    Normals = normals,
+                    Count = fitted.Length,
+                    First = start,
+                    Last = end,
+                    FirstNormals = startNormals,
+                    LastNormals = endNormals,
+                    Amount = shape.Amount
+                };
 
                 return NativeFace.Runtime->Compose(mesh, surface, shape.Side) != 0;
             }
@@ -164,7 +182,11 @@ internal sealed partial class CharacterFaceAnimation
     private void SampleShape(ChannelTracks group, Shape shape, MorphTarget target)
     {
         var channel = new ChannelExpression(shape.Expression, 0, MaximumOpenness, 0);
-        var request = new NativeFace.ExpressionRequest(channel, shape.Openness, NativeFace.ExpressionMode.Palette, shape.Channel) { Style = _browStyle };
+
+        var request = new NativeFace.ExpressionRequest(channel, shape.Openness, NativeFace.ExpressionMode.Palette, shape.Channel)
+        {
+            Style = _browStyle
+        };
 
         foreach (MorphTrack track in group.Tracks)
         {

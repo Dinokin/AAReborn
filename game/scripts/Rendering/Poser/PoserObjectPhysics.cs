@@ -10,8 +10,18 @@ internal static unsafe class PoserObjectPhysics
 
     internal static StaticBody3D? Create(Node3D pivot, Node3D visual, Deformation? deformation)
     {
-        var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
-        var request = new NativeSequence.Prop { Pivot = pivot.GetInstanceId(), Visual = visual.GetInstanceId(), Shape = shape.GetInstanceId(), Moving = deformation is null ? 0 : 1 };
+        var shape = new ConcavePolygonShape3D
+        {
+            BackfaceCollision = true
+        };
+
+        var request = new NativeSequence.Prop
+        {
+            Pivot = pivot.GetInstanceId(),
+            Visual = visual.GetInstanceId(),
+            Shape = shape.GetInstanceId(),
+            Moving = deformation is null ? 0 : 1
+        };
 
         int result = NativeSequence.Runtime->BindProp(ref request);
 
@@ -28,8 +38,18 @@ internal static unsafe class PoserObjectPhysics
         if (deformation is not null)
             deformation.Binding = request.Binding;
 
-        var body = new StaticBody3D { Name = "FixedProp", CollisionLayer = ObjectLayer, CollisionMask = ObjectLayer };
-        body.AddChild(new CollisionShape3D { Shape = shape });
+        var body = new StaticBody3D
+        {
+            Name = "FixedProp",
+            CollisionLayer = ObjectLayer,
+            CollisionMask = ObjectLayer
+        };
+
+        body.AddChild(new CollisionShape3D
+        {
+            Shape = shape
+        });
+
         pivot.AddChild(body);
         body.GlobalTransform = request.Placement;
 

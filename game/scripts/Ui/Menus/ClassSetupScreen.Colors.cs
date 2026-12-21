@@ -7,7 +7,14 @@ public partial class ClassSetupScreen
 {
     protected static Button Command(Control parent, string name, string text, Rect2 bounds)
     {
-        var button = new Button { Name = name, Text = text, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         button.AddThemeFontSizeOverride("font_size", 16);
         Place(parent, button, bounds);
 
@@ -17,7 +24,12 @@ public partial class ClassSetupScreen
     internal void ShowColorDialog(string title, Color original, Action<Color> apply)
     {
         ApplyControlTheme();
-        var shade = new ColorRect { Color = new Color("04143388") };
+
+        var shade = new ColorRect
+        {
+            Color = new Color("04143388")
+        };
+
         AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Panel panel = Card(this, title, new Rect2(384, 117, 512, 486));
@@ -42,7 +54,18 @@ public partial class ClassSetupScreen
 
     protected void BindColorPicker(Panel panel, Color original, Action<Color> change)
     {
-        var picker = new ColorPicker { Name = "Picker", Color = original, EditAlpha = false, PresetsVisible = false, SlidersVisible = false, SamplerVisible = false, ColorModesVisible = false, HexVisible = false };
+        var picker = new ColorPicker
+        {
+            Name = "Picker",
+            Color = original,
+            EditAlpha = false,
+            PresetsVisible = false,
+            SlidersVisible = false,
+            SamplerVisible = false,
+            ColorModesVisible = false,
+            HexVisible = false
+        };
+
         picker.AddThemeConstantOverride("h_width", 48);
         picker.AddThemeConstantOverride("sv_height", 258);
         picker.AddThemeConstantOverride("h_separation", 14);
@@ -56,7 +79,10 @@ public partial class ClassSetupScreen
         current.AddThemeStyleboxOverride("panel", chosen);
         Place(panel, current, new Rect2(58 + sampleWidth, 348, sampleWidth, 50));
 
-        foreach (string state in new[] { "normal", "hover", "pressed" })
+        foreach (string state in new[]
+        {
+            "normal", "hover", "pressed"
+        })
             before.AddThemeStyleboxOverride(state, old);
 
         Caption(panel, "›", new Rect2(34 + sampleWidth, 347, 24, 50), 26);

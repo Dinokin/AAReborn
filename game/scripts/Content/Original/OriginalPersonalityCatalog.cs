@@ -216,10 +216,19 @@ internal sealed class OriginalPersonalityCatalog
 
             var face = new PersonalityFace(ReadIntegerPrefix(columns[faceColumn]) ?? 0, ReadIntegerPrefix(columns[faceColumn + 1]) ?? 0, OriginalTableFormat.ReadFiniteFloat(columns[faceColumn + 2]) ?? DefaultOpenness, ReadIntegerPrefix(columns[faceColumn + 3]) ?? 0)
             {
-                MouthOpenness = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn]) ?? DefaultOpenness, MouthWidthMaximum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 1]), MouthWidthMinimum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 2])
+                MouthOpenness = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn]) ?? DefaultOpenness,
+                MouthWidthMaximum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 1]),
+                MouthWidthMinimum = OriginalTableFormat.ReadFiniteFloat(columns[mouthOpennessColumn + 2])
             };
 
-            _definitions.TryAdd(id, new OriginalPersonality(id, gender, columns[voiceColumn], columns[nameColumn]) { PresentationPack = pack, EditingPose = editingPose, CardPose = ReadIntegerPrefix(columns[cardPoseColumn]), StandingClip = ReadIntegerPrefix(columns[standingColumn]), Face = face });
+            _definitions.TryAdd(id, new OriginalPersonality(id, gender, columns[voiceColumn], columns[nameColumn])
+            {
+                PresentationPack = pack,
+                EditingPose = editingPose,
+                CardPose = ReadIntegerPrefix(columns[cardPoseColumn]),
+                StandingClip = ReadIntegerPrefix(columns[standingColumn]),
+                Face = face
+            });
         }
     }
 

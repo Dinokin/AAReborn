@@ -26,7 +26,10 @@ internal static class CampusFightReactionRules
                     reactionWeight *= table[ordinaryFactorRow][reactionColumn];
             }
 
-            foreach (int relationshipFactorRow in new[] { 59, 63, 64, 65, 70 })
+            foreach (int relationshipFactorRow in new[]
+            {
+                59, 63, 64, 65, 70
+            })
             {
                 if (rows[relationshipFactorRow])
                     reactionWeight *= table[relationshipFactorRow][reactionColumn];
@@ -34,7 +37,10 @@ internal static class CampusFightReactionRules
 
             reactionWeight *= table[rows[126] ? 126 : 127][reactionColumn];
 
-            foreach (int lateFactorRow in new[] { 129, 130, 131 })
+            foreach (int lateFactorRow in new[]
+            {
+                129, 130, 131
+            })
             {
                 if (rows[lateFactorRow])
                     reactionWeight *= table[lateFactorRow][reactionColumn];

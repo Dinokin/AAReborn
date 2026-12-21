@@ -359,7 +359,10 @@ internal sealed partial class CampusSocialState
         else if (outcome.Action == (int)CampusAction.LewdReward)
             route = CampusEncounterRoute.SavedAgreement;
 
-        return new CampusEncounterRequest(outcome.Action, initiator.Seat, recipient.Seat, encounterRoom, route, ReplyFlags: outcome.ReplyFlags) { ModuleRoute = outcome.ModuleRoute };
+        return new CampusEncounterRequest(outcome.Action, initiator.Seat, recipient.Seat, encounterRoom, route, ReplyFlags: outcome.ReplyFlags)
+        {
+            ModuleRoute = outcome.ModuleRoute
+        };
     }
 
     internal void ConsumeEncounterAgreements(int initiator, int recipient)

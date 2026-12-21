@@ -99,25 +99,85 @@ internal static class GameCameraShortcuts
         {
             CameraShortcut.None => pose,
             CameraShortcut.Reset => reset,
-            CameraShortcut.RotateLeft => pose with { Angles = pose.Angles + Vector3.Up * RotationStep },
-            CameraShortcut.RotateRight => pose with { Angles = pose.Angles - Vector3.Up * RotationStep },
-            CameraShortcut.RotateUp => pose with { Angles = pose.Angles - Vector3.Right * RotationStep },
-            CameraShortcut.RotateDown => pose with { Angles = pose.Angles + Vector3.Right * RotationStep },
-            CameraShortcut.ResetRotation => pose with { Angles = new Vector3(reset.Angles.X, reset.Angles.Y, pose.Angles.Z) },
-            CameraShortcut.RollLeft => pose with { Angles = pose.Angles - Vector3.Back * RotationStep },
-            CameraShortcut.RollRight => pose with { Angles = pose.Angles + Vector3.Back * RotationStep },
-            CameraShortcut.ResetRoll => pose with { Angles = pose.Angles with { Z = reset.Angles.Z } },
-            CameraShortcut.ZoomIn => pose with { Dolly = Math.Clamp(pose.Dolly - MoveStep, MinimumDolly, MaximumDolly) },
-            CameraShortcut.ZoomOut => pose with { Dolly = Math.Clamp(pose.Dolly + MoveStep, MinimumDolly, MaximumDolly) },
-            CameraShortcut.Raise => pose with { Target = pose.Target + Vector3.Up * MoveStep },
-            CameraShortcut.Lower => pose with { Target = pose.Target - Vector3.Up * MoveStep },
-            CameraShortcut.MoveLeft => pose with { Target = pose.Target - Basis.FromEuler(pose.Angles).X * MoveStep },
-            CameraShortcut.MoveRight => pose with { Target = pose.Target + Basis.FromEuler(pose.Angles).X * MoveStep },
-            CameraShortcut.MoveForward => pose with { Target = pose.Target - Basis.FromEuler(pose.Angles).Z * MoveStep },
-            CameraShortcut.MoveBack => pose with { Target = pose.Target + Basis.FromEuler(pose.Angles).Z * MoveStep },
-            CameraShortcut.NarrowPerspective => pose with { Fov = Math.Clamp(pose.Fov - PerspectiveStep, MinimumFov, MaximumFov) },
-            CameraShortcut.WidenPerspective => pose with { Fov = Math.Clamp(pose.Fov + PerspectiveStep, MinimumFov, MaximumFov) },
-            CameraShortcut.ResetPerspective => pose with { Fov = reset.Fov },
+            CameraShortcut.RotateLeft => pose with
+            {
+                Angles = pose.Angles + Vector3.Up * RotationStep
+            },
+            CameraShortcut.RotateRight => pose with
+            {
+                Angles = pose.Angles - Vector3.Up * RotationStep
+            },
+            CameraShortcut.RotateUp => pose with
+            {
+                Angles = pose.Angles - Vector3.Right * RotationStep
+            },
+            CameraShortcut.RotateDown => pose with
+            {
+                Angles = pose.Angles + Vector3.Right * RotationStep
+            },
+            CameraShortcut.ResetRotation => pose with
+            {
+                Angles = new Vector3(reset.Angles.X, reset.Angles.Y, pose.Angles.Z)
+            },
+            CameraShortcut.RollLeft => pose with
+            {
+                Angles = pose.Angles - Vector3.Back * RotationStep
+            },
+            CameraShortcut.RollRight => pose with
+            {
+                Angles = pose.Angles + Vector3.Back * RotationStep
+            },
+            CameraShortcut.ResetRoll => pose with
+            {
+                Angles = pose.Angles with
+                {
+                    Z = reset.Angles.Z
+                }
+            },
+            CameraShortcut.ZoomIn => pose with
+            {
+                Dolly = Math.Clamp(pose.Dolly - MoveStep, MinimumDolly, MaximumDolly)
+            },
+            CameraShortcut.ZoomOut => pose with
+            {
+                Dolly = Math.Clamp(pose.Dolly + MoveStep, MinimumDolly, MaximumDolly)
+            },
+            CameraShortcut.Raise => pose with
+            {
+                Target = pose.Target + Vector3.Up * MoveStep
+            },
+            CameraShortcut.Lower => pose with
+            {
+                Target = pose.Target - Vector3.Up * MoveStep
+            },
+            CameraShortcut.MoveLeft => pose with
+            {
+                Target = pose.Target - Basis.FromEuler(pose.Angles).X * MoveStep
+            },
+            CameraShortcut.MoveRight => pose with
+            {
+                Target = pose.Target + Basis.FromEuler(pose.Angles).X * MoveStep
+            },
+            CameraShortcut.MoveForward => pose with
+            {
+                Target = pose.Target - Basis.FromEuler(pose.Angles).Z * MoveStep
+            },
+            CameraShortcut.MoveBack => pose with
+            {
+                Target = pose.Target + Basis.FromEuler(pose.Angles).Z * MoveStep
+            },
+            CameraShortcut.NarrowPerspective => pose with
+            {
+                Fov = Math.Clamp(pose.Fov - PerspectiveStep, MinimumFov, MaximumFov)
+            },
+            CameraShortcut.WidenPerspective => pose with
+            {
+                Fov = Math.Clamp(pose.Fov + PerspectiveStep, MinimumFov, MaximumFov)
+            },
+            CameraShortcut.ResetPerspective => pose with
+            {
+                Fov = reset.Fov
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(command), command, null)
         };
     }

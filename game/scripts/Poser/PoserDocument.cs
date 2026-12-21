@@ -70,7 +70,14 @@ internal sealed record PoserItem
 
         Basis stretch = axes.Transposed() * local.Basis;
 
-        return this with { ParentId = parentId, Position = local.Origin, Rotation = axes.GetEuler() * (180 / Mathf.Pi), Scale = new Vector3(stretch.X.X, stretch.Y.Y, stretch.Z.Z), Shear = new Vector3(stretch.Y.X, stretch.Z.X, stretch.Z.Y) };
+        return this with
+        {
+            ParentId = parentId,
+            Position = local.Origin,
+            Rotation = axes.GetEuler() * (180 / Mathf.Pi),
+            Scale = new Vector3(stretch.X.X, stretch.Y.Y, stretch.Z.Z),
+            Shear = new Vector3(stretch.Y.X, stretch.Z.X, stretch.Z.Y)
+        };
     }
 
     internal static bool IsDocumentSource(string source) => source.StartsWith("content://", StringComparison.Ordinal);

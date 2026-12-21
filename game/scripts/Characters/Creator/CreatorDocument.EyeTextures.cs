@@ -86,7 +86,10 @@ internal sealed partial class CreatorDocument
         foreach (CharacterEmbeddedAsset asset in _importedIris)
         {
             if (!attached.ContainsKey(asset.Path))
-                result.Add(asset with { Bytes = asset.Bytes.ToArray() });
+                result.Add(asset with
+                {
+                    Bytes = asset.Bytes.ToArray()
+                });
         }
 
         foreach ((string path, byte[] bytes) in attached)
@@ -122,7 +125,11 @@ internal sealed partial class CreatorDocument
         }
 
         // AA2U only applies split textures when both names are present and AA2Edit reads the left one from the native slot.
-        CurrentLook.EyeEdits = (EyeEdits ?? new AauEyeEdits()) with { LeftIris = left, RightIris = right };
+        CurrentLook.EyeEdits = (EyeEdits ?? new AauEyeEdits()) with
+        {
+            LeftIris = left,
+            RightIris = right
+        };
     }
 
     internal string GetEyeTextureFile(ExternalTextureKind kind)
@@ -153,9 +160,18 @@ internal sealed partial class CreatorDocument
 
         CurrentLook.EyeEdits = kind switch
         {
-            ExternalTextureKind.LeftEye => previous with { LeftIris = filename },
-            ExternalTextureKind.RightEye => previous with { RightIris = filename },
-            ExternalTextureKind.Highlight => previous with { Highlight = filename },
+            ExternalTextureKind.LeftEye => previous with
+            {
+                LeftIris = filename
+            },
+            ExternalTextureKind.RightEye => previous with
+            {
+                RightIris = filename
+            },
+            ExternalTextureKind.Highlight => previous with
+            {
+                Highlight = filename
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }

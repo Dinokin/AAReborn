@@ -70,7 +70,12 @@ internal sealed partial class AauModuleSession
 
         NpcPlan plan = queued.Plan;
 
-        return plan.Room == NoRoom ? plan with { Room = actorRoom } : plan;
+        return plan.Room == NoRoom
+            ? plan with
+            {
+                Room = actorRoom
+            }
+            : plan;
     }
 
     internal NpcPlan? ReviseNpcPlan(int seat, NpcPlan plan, int actorRoom, Func<int> draw)
@@ -131,7 +136,10 @@ internal sealed partial class AauModuleSession
         if ((plan.TargetSeat.HasValue && target is null) || (plan.AboutSeat.HasValue && about is null))
             return;
 
-        member.ForcedPlan = new ForcedNpcPlan(plan, target, about) { ReplacesCancelledRoutine = invocation.CancelledNpcRoutines?.Contains(new ModuleActorIdentity(seat, member.CharacterId)) == true };
+        member.ForcedPlan = new ForcedNpcPlan(plan, target, about)
+        {
+            ReplacesCancelledRoutine = invocation.CancelledNpcRoutines?.Contains(new ModuleActorIdentity(seat, member.CharacterId)) == true
+        };
     }
 
     private void CancelNpcPlan(Invocation invocation, int seat)

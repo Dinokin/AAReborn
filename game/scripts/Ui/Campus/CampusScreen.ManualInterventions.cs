@@ -67,7 +67,15 @@ public partial class CampusScreen
         }
 
         CampusManualIntervention task = GameSession.Instance.Social.BeginManualIntervention(plan.Action, observer, selected, otherParticipantSeat, _autonomy.SetManualInterventionContext)!;
-        _conversation = new CampusConversation { Name = "Conversation", RoomId = _currentRoom, Period = Period, RoomOccupants = _autonomy.RoomOccupants(_currentRoom) };
+
+        _conversation = new CampusConversation
+        {
+            Name = "Conversation",
+            RoomId = _currentRoom,
+            Period = Period,
+            RoomOccupants = _autonomy.RoomOccupants(_currentRoom)
+        };
+
         _conversation.Configure(_details, GameSession.Instance.Social, observer);
         _conversation.ConfigureManualIntervention(task);
         StopConversationVoices(_conversation);

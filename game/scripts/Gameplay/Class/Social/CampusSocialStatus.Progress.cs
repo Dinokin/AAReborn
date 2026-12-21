@@ -63,7 +63,14 @@ internal sealed partial class CampusSocialStatus
             ReceivedActions = CaptureActions(_actions[0]),
             Agreements = _agreements.Select(CaptureAgreements).ToArray(),
             RoomRequests = _roomRequests.Select(CaptureRequests).ToArray(),
-            FixedCounters = new FixedStatusCounters { FightVictories = Counter(MemberStatusCounter.FightVictories), ClassesSkipped = Counter(MemberStatusCounter.ClassesSkipped), WinsOverOthers = Counter(MemberStatusCounter.WinsOverOthers), PartnerCount = Counter(MemberStatusCounter.PartnerCount), Rejections = Counter(MemberStatusCounter.Rejections) },
+            FixedCounters = new FixedStatusCounters
+            {
+                FightVictories = Counter(MemberStatusCounter.FightVictories),
+                ClassesSkipped = Counter(MemberStatusCounter.ClassesSkipped),
+                WinsOverOthers = Counter(MemberStatusCounter.WinsOverOthers),
+                PartnerCount = Counter(MemberStatusCounter.PartnerCount),
+                Rejections = Counter(MemberStatusCounter.Rejections)
+            },
             ActivityWords = (int[])_activityWords.Clone(),
             EncounterCounters = _encounterCounters.Select(entry => new EncounterCounterProgress(entry.Key.Kind, entry.Key.Seat, entry.Value)).ToArray(),
             EncounterPartners = (string?[])_encounterPartners.Clone(),
@@ -104,7 +111,12 @@ internal sealed partial class CampusSocialStatus
 
     private static RoomRequestProgress[] CaptureRequests(List<RoomRequest> requests) => requests.Select(CaptureRequest).ToArray();
 
-    private static RoomRequestProgress CaptureRequest(RoomRequest request) => new(request.FulfillmentState, request.CounterpartSeat, request.AboutSeat) { ActionGroupIndex = request.ActionGroupIndex, MeetingRoom = request.MeetingRoom, Action = (CampusAction)request.SavedAction };
+    private static RoomRequestProgress CaptureRequest(RoomRequest request) => new(request.FulfillmentState, request.CounterpartSeat, request.AboutSeat)
+    {
+        ActionGroupIndex = request.ActionGroupIndex,
+        MeetingRoom = request.MeetingRoom,
+        Action = (CampusAction)request.SavedAction
+    };
 
     private static CampusSocialEvent RestoreEvent(int historyType, HistoryProgress entry)
     {

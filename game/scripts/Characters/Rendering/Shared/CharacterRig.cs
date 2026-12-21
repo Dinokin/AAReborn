@@ -129,7 +129,11 @@ internal sealed class CharacterRig
 
     private static CharacterSkeleton Create(Node3D model, string name)
     {
-        var skeleton = new CharacterSkeleton { Name = name };
+        var skeleton = new CharacterSkeleton
+        {
+            Name = name
+        };
+
         model.AddChild(skeleton);
 
         return skeleton;

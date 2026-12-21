@@ -123,7 +123,11 @@ internal sealed partial class NpcPlanner
         bool actorLacksExploitableTrait = !social.HasTrait(actorSeat, 35);
 
         AddCoefficientRowIf(coefficientRows, 31, actorLacksExploitableTrait);
-        bool playerHasNoRecentEncounterWitnessOfActor = !new[] { 7, 8 }.Any(witnessHistoryType => social.HasHistoryEvent(details.PlayerSeat, witnessHistoryType, null, 2, actorSeat));
+
+        bool playerHasNoRecentEncounterWitnessOfActor = !new[]
+        {
+            7, 8
+        }.Any(witnessHistoryType => social.HasHistoryEvent(details.PlayerSeat, witnessHistoryType, null, 2, actorSeat));
 
         AddCoefficientRowIf(coefficientRows, 32, playerHasNoRecentEncounterWitnessOfActor);
         bool hasNoRecentRepeatedConversationHistory = !social.History(actorSeat, repeatedConversationHistoryType).Any(historyEvent => historyEvent.Class < shortHistoryMaximumClassExclusive);
@@ -156,14 +160,22 @@ internal sealed partial class NpcPlanner
         bool isIndecisiveWithMultiplePositiveLoveTargets = social.HasTrait(actorSeat, 26) && details.Roster.Keys.Count(loveTargetSeat => social.RelationshipLevel(actorSeat, loveTargetSeat, 0) < 2) > 1;
 
         AddCoefficientRowIf(coefficientRows, 73, isIndecisiveWithMultiplePositiveLoveTargets);
-        bool competitiveWithContestWinOrFightLossHistory = social.HasTrait(actorSeat, 27) && new[] { 30, 23, 25 }.Any(historyType => social.HasHistoryEvent(actorSeat, historyType, 1, null));
+
+        bool competitiveWithContestWinOrFightLossHistory = social.HasTrait(actorSeat, 27) &&
+            new[]
+            {
+                30, 23, 25
+            }.Any(historyType => social.HasHistoryEvent(actorSeat, historyType, 1, null));
 
         AddCoefficientRowIf(coefficientRows, 74, competitiveWithContestWinOrFightLossHistory);
         bool isCompetitiveWithMorePopularSameGenderPeer = social.HasTrait(actorSeat, 27) && details.Roster.Keys.Any(peerSeat => peerSeat != actorSeat && details.Roster[actorSeat].Gender == details.Roster[peerSeat].Gender && social.PopularityTier(actorSeat) < social.PopularityTier(peerSeat));
 
         AddCoefficientRowIf(coefficientRows, 75, isCompetitiveWithMorePopularSameGenderPeer);
 
-        foreach (int traitIndex in new[] { 0, 1, 2, 3, 6, 11 })
+        foreach (int traitIndex in new[]
+        {
+            0, 1, 2, 3, 6, 11
+        })
         {
             int coefficientRow = 42 + traitIndex;
             bool coefficientApplies = social.HasTrait(actorSeat, traitIndex);
@@ -358,7 +370,10 @@ internal sealed partial class NpcPlanner
             AddCoefficientRowIf(coefficientRows, dateResultCoefficientRow, hasCurrentClassDateResult);
         }
 
-        foreach ((int, int) pair in new[] { (187, 50), (189, 51), (191, 52), (194, 54), (195, 67), (196, 68), (201, 48) })
+        foreach ((int, int) pair in new[]
+        {
+            (187, 50), (189, 51), (191, 52), (194, 54), (195, 67), (196, 68), (201, 48)
+        })
         {
             int historyCoefficientRow = pair.Item1;
             int historyClass = pair.Item1 == 201 ? 2 : 1;
@@ -459,13 +474,21 @@ internal sealed partial class NpcPlanner
             AddCoefficientRowIf(coefficientRows, 246, isEveningWithUniformReady);
         }
 
-        bool hasRecentOutingActivityHistory = new[] { 39, 40, 41 }.Any(outingHistoryType => social.HasHistoryEvent(actorSeat, outingHistoryType, null, 1));
+        bool hasRecentOutingActivityHistory = new[]
+        {
+            39, 40, 41
+        }.Any(outingHistoryType => social.HasHistoryEvent(actorSeat, outingHistoryType, null, 1));
 
         AddCoefficientRowIf(coefficientRows, 249, hasRecentOutingActivityHistory);
         bool linkedPartnerSeatIsNonzero = social.AiActivity(actorSeat).LinkedPartnerSeat != 0;
 
         AddCoefficientRowIf(coefficientRows, 252, linkedPartnerSeatIsNonzero);
-        int traitCount = new[] { 10, 12, 26 }.Count(trait => social.HasTrait(actorSeat, trait));
+
+        int traitCount = new[]
+        {
+            10, 12, 26
+        }.Count(trait => social.HasTrait(actorSeat, trait));
+
         bool hasOneShyMelancholicOrIndecisiveTrait = traitCount == 1;
 
         AddCoefficientRowIf(coefficientRows, 253, hasOneShyMelancholicOrIndecisiveTrait);

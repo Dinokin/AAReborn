@@ -46,7 +46,13 @@ public partial class CampusScreen
         _activityFadeElapsed = 0;
         _activityRevealing = false;
         _groupArrivalPresentation = groupArrival;
-        _activityPresentation = new ColorRect { Name = "ActivityPresentation", Color = Colors.Transparent };
+
+        _activityPresentation = new ColorRect
+        {
+            Name = "ActivityPresentation",
+            Color = Colors.Transparent
+        };
+
         AddChild(_activityPresentation);
         _activityPresentation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }

@@ -231,15 +231,37 @@ internal sealed partial class PoserMotion
             {
                 fixed (NativeSequence.AvatarCurve* curves = _faceCurves)
                 {
-                    var request = new NativeSequence.Face { Times = times, Samples = samples, Curves = curves, Count = _faceCurves.Length, Seconds = seconds, Channels = channels, Look = _look?.Range ?? default, Limit = PhotoExpression.GazeLimitDegrees };
+                    var request = new NativeSequence.Face
+                    {
+                        Times = times,
+                        Samples = samples,
+                        Curves = curves,
+                        Count = _faceCurves.Length,
+                        Seconds = seconds,
+                        Channels = channels,
+                        Look = _look?.Range ?? default,
+                        Limit = PhotoExpression.GazeLimitDegrees
+                    };
+
                     NativeSequence.Runtime->Expressions(request, ref pose);
                 }
             }
         }
 
-        shape = shape with { Mouth = pose.Mouth, Brow = pose.Brow, PhotoGazeDegrees = pose.Gaze };
+        shape = shape with
+        {
+            Mouth = pose.Mouth,
+            Brow = pose.Brow,
+            PhotoGazeDegrees = pose.Gaze
+        };
 
-        return face with { Expression = shape, LeftEye = pose.Left, RightEye = pose.Right, Mouth = pose.Openness };
+        return face with
+        {
+            Expression = shape,
+            LeftEye = pose.Left,
+            RightEye = pose.Right,
+            Mouth = pose.Openness
+        };
     }
 
     [Flags]

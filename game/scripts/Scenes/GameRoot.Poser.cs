@@ -13,7 +13,12 @@ public partial class GameRoot
         _menu.Hide();
         GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Keep;
         Input.SetCustomMouseCursor(null);
-        _poser = new PoserScreen { Name = "PoserWorkspace" };
+
+        _poser = new PoserScreen
+        {
+            Name = "PoserWorkspace"
+        };
+
         _poser.Closed += () => FadeTo(ClosePoser, null);
         AddChild(_poser);
     }

@@ -37,7 +37,12 @@ internal static class EncounterPropMaterial
         };
 
         var shaderPath = $"res://game/shaders/characters/encounter_prop{suffix}.gdshader";
-        var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>(shaderPath) };
+
+        var material = new ShaderMaterial
+        {
+            ResourceName = native.Name,
+            Shader = GD.Load<Shader>(shaderPath)
+        };
 
         if (texture is not null)
             material.SetShaderParameter("decal", texture);

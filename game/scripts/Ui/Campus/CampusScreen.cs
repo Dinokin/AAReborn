@@ -45,8 +45,8 @@ public partial class CampusScreen : Control
     private Node3D _actor = null!;
     private CampusAutonomy? _autonomy;
     private CampusAvatar? _avatar;
-    private CampusConversation? _conversation;
     private ulong _campusPressAllowedAt;
+    private CampusConversation? _conversation;
     private int _currentRoom = (int)CampusRoom.Station;
 
     private ClassData _details = null!;
@@ -102,7 +102,10 @@ public partial class CampusScreen : Control
             foreach (int seat in saved.World.RosterOrder)
                 orderedRoster.Add(seat, details.Roster[seat]);
 
-            details = details with { Roster = orderedRoster };
+            details = details with
+            {
+                Roster = orderedRoster
+            };
         }
 
         _details = details;
@@ -119,7 +122,12 @@ public partial class CampusScreen : Control
 
     public override void _Ready()
     {
-        _room = new CampusRoomView { Name = "Room", MouseFilter = MouseFilterEnum.Pass };
+        _room = new CampusRoomView
+        {
+            Name = "Room",
+            MouseFilter = MouseFilterEnum.Pass
+        };
+
         AddChild(_room);
         _room.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -158,11 +166,21 @@ public partial class CampusScreen : Control
         _room.CanChangeClub = CanChangeClub;
         _room.ClassmatePressed = TrySelectClassmate;
 
-        _population = new CampusPopulation { Name = "Classmates", Visible = false, DeferVisibleAvatarAssembly = _preparingDeparture };
+        _population = new CampusPopulation
+        {
+            Name = "Classmates",
+            Visible = false,
+            DeferVisibleAvatarAssembly = _preparingDeparture
+        };
+
         AddChild(_population);
         AddCampusSubtitles();
 
-        _hud = new CampusHud { Name = "HUD" };
+        _hud = new CampusHud
+        {
+            Name = "HUD"
+        };
+
         _hud.Configure(_details.Weekday, _details.Roster.Count);
         _hud.MapRequested += OpenMap;
         _hud.AdvanceRequested += () => Advance(true);
@@ -172,7 +190,11 @@ public partial class CampusScreen : Control
         AddChild(_hud);
         _hud.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        _map = new CampusMap { Name = "MapOverlay" };
+        _map = new CampusMap
+        {
+            Name = "MapOverlay"
+        };
+
         AddChild(_map);
         _map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _map.RoomSelected += WalkTo;
@@ -185,7 +207,11 @@ public partial class CampusScreen : Control
             RefreshHud();
         };
 
-        _actor = new Node3D { Name = "Player" };
+        _actor = new Node3D
+        {
+            Name = "Player"
+        };
+
         RoomAvailable = ShowRoom(_resumeSnapshot?.World.PlayerLocation.Room ?? (int)CampusRoom.Station);
 
         if (RoomAvailable)
@@ -200,7 +226,19 @@ public partial class CampusScreen : Control
             _actor.Transform = _world.PlayerLocation.Pose;
 
             ShowClassmates();
-            _autonomy = new CampusAutonomy(_details, _world, session.Social, new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration) { ReadMember = Assets.Instance.ReadMember, ChangeClub = session.ChangeCampusClub, Ambience = _musicTiming, PrepareSpeech = PrepareOverheardVoice, PlayPublicVoice = PlayPublicVoiceCue, PrepareGroupLine = PreparePlayerGroupLine, ReadManualPlayerBodySlot = () => _avatar?.BodyAnimationSlot, Checkpoint = _resumeSnapshot?.Autonomy });
+
+            _autonomy = new CampusAutonomy(_details, _world, session.Social, new CampusAutonomyCallbacks(ReadPlayerLocation, PlayerArrived, _population.GestureDuration)
+            {
+                ReadMember = Assets.Instance.ReadMember,
+                ChangeClub = session.ChangeCampusClub,
+                Ambience = _musicTiming,
+                PrepareSpeech = PrepareOverheardVoice,
+                PlayPublicVoice = PlayPublicVoiceCue,
+                PrepareGroupLine = PreparePlayerGroupLine,
+                ReadManualPlayerBodySlot = () => _avatar?.BodyAnimationSlot,
+                Checkpoint = _resumeSnapshot?.Autonomy
+            });
+
             _autonomy.SpeechStopped += StopNpcLine;
             _autonomy.SpecialNoticeRemovalRequested += QueueSpecialRemoval;
             _autonomy.PlayerSpecialAttackRequested = OpenPlayerSpecialAttack;
@@ -1703,7 +1741,11 @@ public partial class CampusScreen : Control
 
         if (!_npcVoices.TryGetValue(cue.SpeakerSeat, out NpcVoice? voice))
         {
-            var player = new AudioStreamPlayer { Name = $"NpcVoice{cue.SpeakerSeat:D2}" };
+            var player = new AudioStreamPlayer
+            {
+                Name = $"NpcVoice{cue.SpeakerSeat:D2}"
+            };
+
             voice = new NpcVoice(player);
             player.Finished += ReleaseStream;
             _npcVoices.Add(cue.SpeakerSeat, voice);
@@ -1722,7 +1764,13 @@ public partial class CampusScreen : Control
         voice.Player.PitchScale = CharacterVoice.PitchScale(speaker);
         voice.Player.Stream = stream;
         voice.Player.Play(offset);
-        ShowCampusSubtitle(cue.SpeakerSeat, voice.Player, cue.AboutSeat, new SubtitleSubstitutions { InitiatorItem = cue.ExchangeItemNames?.InitiatorItem, RecipientItem = cue.ExchangeItemNames?.RecipientItem, MeetingRoomName = cue.MeetingRoom is { } meetingRoom ? CampusRoomNames.Format(meetingRoom) : null });
+
+        ShowCampusSubtitle(cue.SpeakerSeat, voice.Player, cue.AboutSeat, new SubtitleSubstitutions
+        {
+            InitiatorItem = cue.ExchangeItemNames?.InitiatorItem,
+            RecipientItem = cue.ExchangeItemNames?.RecipientItem,
+            MeetingRoomName = cue.MeetingRoom is { } meetingRoom ? CampusRoomNames.Format(meetingRoom) : null
+        });
 
         return (stream.GetLength() - offset) / voice.Player.PitchScale;
     }

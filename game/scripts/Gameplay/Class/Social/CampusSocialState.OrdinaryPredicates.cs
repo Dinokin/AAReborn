@@ -246,7 +246,11 @@ internal sealed partial class CampusSocialState
         internal void SetModuleLoverFlag(int other, bool lover)
         {
             LoverProgress previous = ReadLoverProgress(other);
-            _lovers[other] = previous with { Flag = (byte)(lover ? 1 : 0) };
+
+            _lovers[other] = previous with
+            {
+                Flag = (byte)(lover ? 1 : 0)
+            };
 
             if (previous.Flag != 0 != lover)
                 InvalidateActivityOpinion(other);

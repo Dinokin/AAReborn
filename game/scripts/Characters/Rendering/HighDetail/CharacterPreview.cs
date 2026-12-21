@@ -54,7 +54,13 @@ public partial class CharacterPreview : TextureRect
     private readonly Environment _displayEnvironment;
     private readonly DirectionalLight3D _lightingPass;
 
-    private readonly Label _unavailable = new() { Text = "3D preview unavailable", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Label _unavailable = new()
+    {
+        Text = "3D preview unavailable",
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
     private readonly SubViewport _viewport;
     private Action<float, float, double>? _animateFace;
@@ -101,8 +107,24 @@ public partial class CharacterPreview : TextureRect
 
     public CharacterPreview()
     {
-        _viewport = new SubViewport { Name = "ModelViewport", Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight), OwnWorld3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-        _camera = new Camera3D { Name = "ModelCamera", Fov = Mathf.RadToDeg(NativeVerticalFovRadians), Near = CameraNearPlane, Far = CameraFarPlane, Current = true };
+        _viewport = new SubViewport
+        {
+            Name = "ModelViewport",
+            Size = new Vector2I(PreviewViewportWidth, PreviewViewportHeight),
+            OwnWorld3D = true,
+            TransparentBg = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+
+        _camera = new Camera3D
+        {
+            Name = "ModelCamera",
+            Fov = Mathf.RadToDeg(NativeVerticalFovRadians),
+            Near = CameraNearPlane,
+            Far = CameraFarPlane,
+            Current = true
+        };
+
         _displayEnvironment = CharacterDrawOrder.CreateDisplayEnvironment();
         _lightingPass = CharacterShadows.CreateLight();
     }
@@ -267,9 +289,21 @@ public partial class CharacterPreview : TextureRect
         if (_backdrop is null)
         {
             const int backdropLayer = -1;
-            var canvas = new CanvasLayer { Layer = backdropLayer };
+
+            var canvas = new CanvasLayer
+            {
+                Layer = backdropLayer
+            };
+
             _viewport.AddChild(canvas);
-            _backdrop = new TextureRect { ExpandMode = ExpandModeEnum.IgnoreSize, StretchMode = StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
+
+            _backdrop = new TextureRect
+            {
+                ExpandMode = ExpandModeEnum.IgnoreSize,
+                StretchMode = StretchModeEnum.KeepAspectCovered,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             canvas.AddChild(_backdrop);
             _displayEnvironment.BackgroundCanvasMaxLayer = backdropLayer;
             _encodedBackdrop = CharacterDrawOrder.EncodeBackdrop(_camera);
@@ -286,7 +320,10 @@ public partial class CharacterPreview : TextureRect
 
     internal Image Capture() => _viewport.GetTexture().GetImage();
 
-    internal static ShaderMaterial CreateCompositeMaterial() => new() { Shader = GD.Load<Shader>("res://game/shaders/characters/character_preview_composite.gdshader") };
+    internal static ShaderMaterial CreateCompositeMaterial() => new()
+    {
+        Shader = GD.Load<Shader>("res://game/shaders/characters/character_preview_composite.gdshader")
+    };
 
     public override void _Ready()
     {
@@ -335,13 +372,31 @@ public partial class CharacterPreview : TextureRect
             ViewportResolution.FitWindow(_viewport, RenderSize, EditorInput ? null : this);
         }
 
-        _viewport.AddChild(new WorldEnvironment { Environment = _displayEnvironment });
+        _viewport.AddChild(new WorldEnvironment
+        {
+            Environment = _displayEnvironment
+        });
+
         _viewport.AddChild(_camera);
-        _viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
+
+        _viewport.AddChild(new CharacterDrawOrder
+        {
+            DirectionalShadowLight = _lightingPass
+        });
 
         if (EditorInput && LoadCameraCenter() is { } pivotTexture)
         {
-            _creatorPivot = new Sprite3D { Name = "CameraCenter", Texture = pivotTexture, PixelSize = CreatorPivotDiameter / pivotTexture.GetWidth(), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, AlphaCut = SpriteBase3D.AlphaCutMode.OpaquePrepass, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+            _creatorPivot = new Sprite3D
+            {
+                Name = "CameraCenter",
+                Texture = pivotTexture,
+                PixelSize = CreatorPivotDiameter / pivotTexture.GetWidth(),
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                AlphaCut = SpriteBase3D.AlphaCutMode.OpaquePrepass,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Visible = false
+            };
+
             _viewport.AddChild(_creatorPivot);
         }
         else if (CameraCenterMarker != null)
@@ -465,11 +520,29 @@ public partial class CharacterPreview : TextureRect
             var presentation = new CharacterModel.ConversationPresentation(conversationClothing, conversationLiquid);
 
             if (WardrobeEditor)
-                presentation = presentation with { Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed, WardrobeStyle) { UseStoredStyle = true } };
+                presentation = presentation with
+                {
+                    Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed, WardrobeStyle)
+                    {
+                        UseStoredStyle = true
+                    }
+                };
             else if (_conversation && conversationClothing is { } clothing)
-                presentation = presentation with { Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, clothing.State, selected.ActiveAauAppearance) { UseStoredStyle = true } };
+                presentation = presentation with
+                {
+                    Appearance = new CharacterAppearanceState((WardrobeSlot)useCase, clothing.State, selected.ActiveAauAppearance)
+                    {
+                        UseStoredStyle = true
+                    }
+                };
 
-            CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput ? new CharacterModel.CreatorPreviewBinding(update => _updateShape = update, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal)) { BindPhotoFace = setter => _setPhotoFace = setter } : null;
+            CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput
+                ? new CharacterModel.CreatorPreviewBinding(update => _updateShape = update, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal))
+                {
+                    BindPhotoFace = setter => _setPhotoFace = setter
+                }
+                : null;
+
             CharacterModel.BuildResult built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip, bindFaceAnimation: animate => _animateFace = animate, bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
 
             PartnerModels = built.Partner;

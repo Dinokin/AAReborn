@@ -87,7 +87,11 @@ internal sealed partial class CharacterFaceAnimation
             if (sources.Count == 0)
                 return null;
 
-            var keyMesh = new ArrayMesh { BlendShapeMode = Godot.Mesh.BlendShapeMode.Normalized };
+            var keyMesh = new ArrayMesh
+            {
+                BlendShapeMode = Godot.Mesh.BlendShapeMode.Normalized
+            };
+
             var shapes = new Array<Array>();
 
             var positions = new Vector3[surface.Positions.Length];

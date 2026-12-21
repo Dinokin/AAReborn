@@ -179,7 +179,12 @@ internal sealed partial class AauModuleSession
         if (ReferenceEquals(member.NativeCard, actor.Card) && member.Personality == actor.Personality && member.Club == actor.Club)
             return;
 
-        game.PublishModuleCharacter(actor.Seat, member with { NativeCard = actor.Card, Personality = actor.Personality, Club = actor.Club });
+        game.PublishModuleCharacter(actor.Seat, member with
+        {
+            NativeCard = actor.Card,
+            Personality = actor.Personality,
+            Club = actor.Club
+        });
     }
 
     private static void SetPairCount(Invocation context, AauValue[] operands, EncounterCounterKind kind)

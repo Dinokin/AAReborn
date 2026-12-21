@@ -77,7 +77,13 @@ internal static class ClassSaveStore
                     }
                     else if (entry.Summary.SavedAt != savedAt)
                     {
-                        entry = entry with { Summary = entry.Summary with { SavedAt = savedAt } };
+                        entry = entry with
+                        {
+                            Summary = entry.Summary with
+                            {
+                                SavedAt = savedAt
+                            }
+                        };
                     }
 
                     current.Add(path, entry);
@@ -117,7 +123,10 @@ internal static class ClassSaveStore
             if (stream.Length == 0 || AauClassStorageJson.Read(stream, record.SavedClass) is not { } imported)
                 return record;
 
-            return record with { Trailer = new ClassSaveTrailer(record.Resume ?? new ClassSaveResume(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported)) };
+            return record with
+            {
+                Trailer = new ClassSaveTrailer(record.Resume ?? new ClassSaveResume(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported))
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {

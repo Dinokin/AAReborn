@@ -535,9 +535,18 @@ public partial class PoserScreen
 
         PoserItem next = _tool switch
         {
-            ModelRuleTool.Move => initial with { Position = initial.Position + (_selected.Pivot.GetParentNode3D()?.GlobalBasis.Inverse() * delta ?? delta) },
-            ModelRuleTool.Rotate => initial with { Rotation = (Basis.FromEuler(initial.Rotation * (Mathf.Pi / 180)) * Basis.FromEuler(delta)).GetEuler() * (180 / Mathf.Pi) },
-            ModelRuleTool.Scale => initial with { Scale = LimitScale(initial.Scale + delta, initial.Scale) },
+            ModelRuleTool.Move => initial with
+            {
+                Position = initial.Position + (_selected.Pivot.GetParentNode3D()?.GlobalBasis.Inverse() * delta ?? delta)
+            },
+            ModelRuleTool.Rotate => initial with
+            {
+                Rotation = (Basis.FromEuler(initial.Rotation * (Mathf.Pi / 180)) * Basis.FromEuler(delta)).GetEuler() * (180 / Mathf.Pi)
+            },
+            ModelRuleTool.Scale => initial with
+            {
+                Scale = LimitScale(initial.Scale + delta, initial.Scale)
+            },
             _ => throw new ArgumentOutOfRangeException()
         };
 

@@ -108,7 +108,12 @@ public partial class PoserScreen
         row.SetIconMaxWidth(0, 16);
         row.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
         row.AddButton(0, CreatorIcons.Get(item.Hidden ? "eye-off" : "eye"));
-        var pivot = new Node3D { Visible = !item.Hidden };
+
+        var pivot = new Node3D
+        {
+            Visible = !item.Hidden
+        };
+
         ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
@@ -223,7 +228,11 @@ public partial class PoserScreen
             return;
 
         PoserItem item = _byId[RowId(row)].Item;
-        EditItem(item with { Hidden = !item.Hidden });
+
+        EditItem(item with
+        {
+            Hidden = !item.Hidden
+        });
     }
 
     private void TreeSelection()
@@ -291,7 +300,10 @@ public partial class PoserScreen
                 SceneEntry performer = _byId[actor];
 
                 if (performer == branch || branch.Pivot.IsAncestorOf(performer.Pivot))
-                    remaining = remaining with { Performers = remaining.Performers.Remove(actor) };
+                    remaining = remaining with
+                    {
+                        Performers = remaining.Performers.Remove(actor)
+                    };
             }
 
             foreach ((Guid id, SequenceRole role) in performance.Sequence.Roles)
@@ -299,8 +311,20 @@ public partial class PoserScreen
                 if (_byId.TryGetValue(role.Target, out SceneEntry? target) && (target == branch || branch.Pivot.IsAncestorOf(target.Pivot)))
                 {
                     PoserSequence sequence = remaining.Sequence;
-                    SequenceRole inactive = role with { Target = Guid.Empty, Pending = performance.Performers.GetValueOrDefault(role.Target) ?? role.Pending };
-                    remaining = remaining with { Sequence = sequence with { Roles = sequence.Roles.SetItem(id, inactive) } };
+
+                    SequenceRole inactive = role with
+                    {
+                        Target = Guid.Empty,
+                        Pending = performance.Performers.GetValueOrDefault(role.Target) ?? role.Pending
+                    };
+
+                    remaining = remaining with
+                    {
+                        Sequence = sequence with
+                        {
+                            Roles = sequence.Roles.SetItem(id, inactive)
+                        }
+                    };
                 }
             }
 
@@ -373,13 +397,22 @@ public partial class PoserScreen
         if (!_byId.TryGetValue(_menuParent, out SceneEntry? source))
             return;
 
-        PoserItem copy = source.Item with { Id = Guid.NewGuid(), Name = source.Item.Name + " copy" };
+        PoserItem copy = source.Item with
+        {
+            Id = Guid.NewGuid(),
+            Name = source.Item.Name + " copy"
+        };
+
         List<PoserItem>? children = null;
 
         if (source.Row.GetFirstChild() is not null)
         {
             children = SnapshotChildren(source.Row);
-            var ids = new Dictionary<Guid, Guid>(children.Count + 1) { [source.Item.Id] = copy.Id };
+
+            var ids = new Dictionary<Guid, Guid>(children.Count + 1)
+            {
+                [source.Item.Id] = copy.Id
+            };
 
             foreach (PoserItem child in children)
                 ids.Add(child.Id, Guid.NewGuid());
@@ -387,11 +420,20 @@ public partial class PoserScreen
             for (var index = 0; index < children.Count; index++)
             {
                 PoserItem child = children[index];
-                children[index] = child with { Id = ids[child.Id], ParentId = ids[child.ParentId] };
+
+                children[index] = child with
+                {
+                    Id = ids[child.Id],
+                    ParentId = ids[child.ParentId]
+                };
             }
         }
 
-        var edit = new SceneEdit(source.Row.GetIndex() + 1, null, copy) { Descendants = children };
+        var edit = new SceneEdit(source.Row.GetIndex() + 1, null, copy)
+        {
+            Descendants = children
+        };
+
         Record(edit);
         RestoreEdit(edit, copy);
     }
@@ -484,14 +526,20 @@ public partial class PoserScreen
         {
             if (edit is EnvironmentEdit sky && _history[^1] is EnvironmentEdit firstSky)
             {
-                _history[^1] = firstSky with { NextSky = sky.NextSky };
+                _history[^1] = firstSky with
+                {
+                    NextSky = sky.NextSky
+                };
 
                 return;
             }
 
             if (edit is not MovedBranchEdit && edit.Before is not null && edit.After is not null && edit.Before.ParentId == edit.After.ParentId && _history[^1] is not MovedBranchEdit and { Before: { } first, After: { } last } && first.ParentId == last.ParentId && last.Id == edit.Before.Id)
             {
-                _history[^1] = _history[^1] with { After = edit.After };
+                _history[^1] = _history[^1] with
+                {
+                    After = edit.After
+                };
 
                 return;
             }

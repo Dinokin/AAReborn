@@ -28,7 +28,10 @@ internal sealed partial class CampusAutonomy
         CampusGroupTask? group = CampusGroupRules.Begin(new CampusGroupProposal(groupActionId, new NpcCandidate(player, proposalRoom), period, aboutSeat), available, GroupContext, false);
 
         if (group is { ActionId: EncounterGroupAction, Participants.Count: > 0 })
-            group = group with { Encounters = SelectEncounterGroupPairs(group, proposalRoom) };
+            group = group with
+            {
+                Encounters = SelectEncounterGroupPairs(group, proposalRoom)
+            };
 
         return group;
     }

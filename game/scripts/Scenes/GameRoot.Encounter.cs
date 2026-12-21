@@ -169,7 +169,12 @@ public partial class GameRoot
                 // Let workers finish model and texture preparation during backdrop upload.
                 EncounterMotion.PreparedPair? preparedModels = current ? preparation?.ReadyModels() : null;
                 CancelPreparation();
-                screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, styles, campus.Period) { PreparedModels = preparedModels, PreparedViewport = preparedViewport });
+
+                screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, styles, campus.Period)
+                {
+                    PreparedModels = preparedModels,
+                    PreparedViewport = preparedViewport
+                });
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {

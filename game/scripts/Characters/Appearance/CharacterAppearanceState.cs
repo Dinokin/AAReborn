@@ -17,7 +17,12 @@ internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, Cl
     {
         WardrobeOutfit outfit = ResolveStyle(member) is { } styled ? ReadStyleOutfit(styled) : member.Wardrobe?[(int)Outfit] ?? WardrobeFile.ReadOutfit(member, Outfit);
 
-        return Skirt is >= 0 ? outfit with { SkirtLength = (byte)Skirt.Value } : outfit;
+        return Skirt is >= 0
+            ? outfit with
+            {
+                SkirtLength = (byte)Skirt.Value
+            }
+            : outfit;
     }
 
     private WardrobeOutfit ReadStyleOutfit(AauMemberAppearance appearance)

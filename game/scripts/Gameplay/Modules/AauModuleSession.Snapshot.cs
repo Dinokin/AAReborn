@@ -55,7 +55,13 @@ internal sealed partial class AauModuleSession
                     shown |= mask;
             }
 
-            members.Add(new AauModuleRuntimeMemberSave(seat, state.ActionAboutRoom, state.NpcRoomTarget, state.ForcedPlan) { FaultedAttachments = faulted.GetValueOrDefault(seat)?.Order().ToArray() ?? [], FaceOverrides = overridden, FaceShown = shown, DecalTiers = visuals.Decals.HasDecals ? Array.ConvertAll(DecalRegions, region => visuals.Decals[region]) : [] });
+            members.Add(new AauModuleRuntimeMemberSave(seat, state.ActionAboutRoom, state.NpcRoomTarget, state.ForcedPlan)
+            {
+                FaultedAttachments = faulted.GetValueOrDefault(seat)?.Order().ToArray() ?? [],
+                FaceOverrides = overridden,
+                FaceShown = shown,
+                DecalTiers = visuals.Decals.HasDecals ? Array.ConvertAll(DecalRegions, region => visuals.Decals[region]) : []
+            });
         }
 
         return members.ToArray();

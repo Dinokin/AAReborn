@@ -85,7 +85,11 @@ public partial class GameRoot : Control
             return;
         }
 
-        GetNode<TextureRect>("Background").Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader") };
+        GetNode<TextureRect>("Background").Material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader")
+        };
+
         Resized += FitTitleArt;
         GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
         FitTitleArt();
@@ -1028,7 +1032,15 @@ public partial class GameRoot : Control
             return;
 
         GameSettings settings = GameSettings.Instance;
-        var player = new AudioStreamPlayer { Name = "TransferOutFarewell", Stream = stream, PitchScale = CharacterVoice.PitchScale(member), VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(member.Personality)) };
+
+        var player = new AudioStreamPlayer
+        {
+            Name = "TransferOutFarewell",
+            Stream = stream,
+            PitchScale = CharacterVoice.PitchScale(member),
+            VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(member.Personality))
+        };
+
         player.Finished += player.QueueFree;
         AddChild(player);
         player.Play();

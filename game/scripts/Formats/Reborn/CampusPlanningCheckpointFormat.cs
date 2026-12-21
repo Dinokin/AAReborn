@@ -68,7 +68,12 @@ internal static class CampusPlanningCheckpointFormat
 
     private static CampusPlanningSocialCheckpoint ReadWorld(BinaryReader reader)
     {
-        var world = new CampusPlanningSocialCheckpoint(ReadFrozenClass(reader), ReadSocial(reader), ReadOptional(reader, CampusWorldCheckpointFormat.ReadSchoolDay), new CampusSocialState.PlanningPreferences(reader.ReadBoolean(), ReadNullable(reader, ReadInt))) { Activities = ReadMap(reader, ReadActivity), ActorBaselines = ReadMap(reader, ReadActorBaseline), StatusLinks = new CampusPlanningStatusLinks(ReadList(reader, ReadHistoryLink), ReadList(reader, ReadSeat, ClassData.SeatCount)) };
+        var world = new CampusPlanningSocialCheckpoint(ReadFrozenClass(reader), ReadSocial(reader), ReadOptional(reader, CampusWorldCheckpointFormat.ReadSchoolDay), new CampusSocialState.PlanningPreferences(reader.ReadBoolean(), ReadNullable(reader, ReadInt)))
+        {
+            Activities = ReadMap(reader, ReadActivity),
+            ActorBaselines = ReadMap(reader, ReadActorBaseline),
+            StatusLinks = new CampusPlanningStatusLinks(ReadList(reader, ReadHistoryLink), ReadList(reader, ReadSeat, ClassData.SeatCount))
+        };
 
         if (world.Activities.Count != world.Details.Roster.Count || world.ActorBaselines.Count != world.Details.Roster.Count || world.Activities.Keys.Any(MissingActor) || world.ActorBaselines.Keys.Any(MissingActor))
             throw new InvalidDataException("The pending NPC planner state does not match its frozen roster.");
@@ -125,7 +130,10 @@ internal static class CampusPlanningCheckpointFormat
         writer.Write(candidate.RequiresContactPursuit);
     }
 
-    private static NpcCandidate ReadCandidate(BinaryReader reader) => new(ReadSeat(reader), ReadRoom(reader)) { RequiresContactPursuit = reader.ReadBoolean() };
+    private static NpcCandidate ReadCandidate(BinaryReader reader) => new(ReadSeat(reader), ReadRoom(reader))
+    {
+        RequiresContactPursuit = reader.ReadBoolean()
+    };
 
     private static void WriteCandidates(BinaryWriter writer, NpcCandidate[] candidates)
     {
@@ -182,7 +190,10 @@ internal static class CampusPlanningCheckpointFormat
         WriteList(writer, actor.LoadedOpinionSeats, WriteInt);
     }
 
-    internal static CampusPlanningActorBaseline ReadActorBaseline(BinaryReader reader) => new(reader.ReadBoolean(), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadMap(reader, ReadRelationship)) { LoadedOpinionSeats = ReadList(reader, ReadSeat, ClassData.SeatCount) };
+    internal static CampusPlanningActorBaseline ReadActorBaseline(BinaryReader reader) => new(reader.ReadBoolean(), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadList(reader, ReadSeat, ClassData.SeatCount), ReadMap(reader, ReadRelationship))
+    {
+        LoadedOpinionSeats = ReadList(reader, ReadSeat, ClassData.SeatCount)
+    };
 
     private static void WriteRelationship(BinaryWriter writer, RelationProgress relationship)
     {
@@ -194,7 +205,11 @@ internal static class CampusPlanningCheckpointFormat
         writer.Write(relationship.MaxCount);
     }
 
-    private static RelationProgress ReadRelationship(BinaryReader reader) => new(ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt), ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt, RelationshipAxes)) { TiedAxes = ReadList(reader, ReadInt, RelationshipAxes), MaxCount = reader.ReadInt32() };
+    private static RelationProgress ReadRelationship(BinaryReader reader) => new(ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt), ReadList(reader, ReadInt, RelationshipAxes), ReadList(reader, ReadInt, RelationshipAxes))
+    {
+        TiedAxes = ReadList(reader, ReadInt, RelationshipAxes),
+        MaxCount = reader.ReadInt32()
+    };
 
     private static void WriteHistoryLink(BinaryWriter writer, CampusPlanningHistoryLink link)
     {

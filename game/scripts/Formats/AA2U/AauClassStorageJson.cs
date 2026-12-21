@@ -20,7 +20,11 @@ internal static class AauClassStorageJson
     {
         // AAU writes its narrow strings directly. Latin-1 keeps each original byte intact for card record keys.
         using Stream utf8 = Encoding.CreateTranscodingStream(stream, Encoding.Latin1, Encoding.UTF8, true);
-        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = int.MaxValue });
+
+        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions
+        {
+            MaxDepth = int.MaxValue
+        });
 
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             return null;
@@ -84,9 +88,22 @@ internal static class AauClassStorageJson
         var members = new Dictionary<int, AauModuleMemberSave>(saved.Members);
 
         foreach ((int seat, AauModuleMemberSave member) in imported.Members)
-            members[seat] = members.TryGetValue(seat, out AauModuleMemberSave? existing) ? existing with { CardStorage = AddMissing(existing.CardStorage, member.CardStorage), ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle, Modifiers = AddMissing(existing.Modifiers, member.Modifiers) } : member;
+        {
+            members[seat] = members.TryGetValue(seat, out AauModuleMemberSave? existing)
+                ? existing with
+                {
+                    CardStorage = AddMissing(existing.CardStorage, member.CardStorage),
+                    ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle,
+                    Modifiers = AddMissing(existing.Modifiers, member.Modifiers)
+                }
+                : member;
+        }
 
-        return saved with { ClassStorage = AddMissing(saved.ClassStorage, imported.ClassStorage), Members = members };
+        return saved with
+        {
+            ClassStorage = AddMissing(saved.ClassStorage, imported.ClassStorage),
+            Members = members
+        };
 
         static IReadOnlyDictionary<string, T> AddMissing<T>(IReadOnlyDictionary<string, T> current, IReadOnlyDictionary<string, T> additions)
         {
@@ -131,7 +148,10 @@ internal static class AauClassStorageJson
                 AddModifiers(TraitPrefix + key[TraitModifiersPrefix.Length..], contributions);
         }
 
-        return member with { Modifiers = modifiers };
+        return member with
+        {
+            Modifiers = modifiers
+        };
 
         void AddModifiers(string attribute, IReadOnlyDictionary<string, AauStoredValue>? contributions)
         {

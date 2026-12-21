@@ -53,7 +53,10 @@ public partial class GameSession
 
         try
         {
-            SetMember(seat, member with { CharacterId = returning.CharacterId });
+            SetMember(seat, member with
+            {
+                CharacterId = returning.CharacterId
+            });
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -156,7 +159,10 @@ public partial class GameSession
         if (!campus.Roster.TryGetValue(seat, out RosterMember? current) || _active?.Roster.GetValueOrDefault(seat)?.CharacterId != current.CharacterId)
             return null;
 
-        RosterMember member = current with { Club = club };
+        RosterMember member = current with
+        {
+            Club = club
+        };
 
         if (!SetMember(seat, member))
             return null;
@@ -168,7 +174,11 @@ public partial class GameSession
 
     internal static RosterMember ChangeLocalCampusClub(ClassData campus, int seat, int club)
     {
-        RosterMember member = campus.Roster[seat] with { Club = club };
+        RosterMember member = campus.Roster[seat] with
+        {
+            Club = club
+        };
+
         campus.Roster[seat] = member;
 
         return member;

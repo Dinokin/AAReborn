@@ -37,7 +37,15 @@ internal sealed partial class CampusAutonomy
 
             // 56FF40 starts the two native chasing timers. Action 49 uses the first.
             var followerPlan = new NpcPlan((int)CampusAction.FollowMe, player, location.Room);
-            var follower = new Routine(recipientSeat, followerPlan, true) { FollowingPlayer = true, Stage = RoutineStage.Following, LastFollowerRoom = location.Room, Until = (ApproachFollowMinimumMilliseconds + _draw() % ApproachFollowDelayChoices) / CampusMillisecondsPerSecond };
+
+            var follower = new Routine(recipientSeat, followerPlan, true)
+            {
+                FollowingPlayer = true,
+                Stage = RoutineStage.Following,
+                LastFollowerRoom = location.Room,
+                Until = (ApproachFollowMinimumMilliseconds + _draw() % ApproachFollowDelayChoices) / CampusMillisecondsPerSecond
+            };
+
             _ = _draw();
             _routines[recipientSeat] = follower;
 
@@ -58,7 +66,12 @@ internal sealed partial class CampusAutonomy
             return;
 
         var plan = new NpcPlan(actionId, _class.PlayerSeat, (int)CampusRoom.Station);
-        _routines[companionSeat] = new Routine(companionSeat, plan, true) { TravelOnly = true, Stage = RoutineStage.Following };
+
+        _routines[companionSeat] = new Routine(companionSeat, plan, true)
+        {
+            TravelOnly = true,
+            Stage = RoutineStage.Following
+        };
     }
 
     internal void ReleaseStationDeparture(StationDeparture departure)
@@ -81,7 +94,10 @@ internal sealed partial class CampusAutonomy
         // 5ACBF0 uses the initiator's planned room when the accepted offer creates a trip.
         if (routine.Plan.OrderRoom is { } destination)
         {
-            StartGathering(new Gathering(routine.Plan.Action, routine.Seat, destination, [partner], null) { DeferredFollowCommand = routine.Plan.DisplacedCommand });
+            StartGathering(new Gathering(routine.Plan.Action, routine.Seat, destination, [partner], null)
+            {
+                DeferredFollowCommand = routine.Plan.DisplacedCommand
+            });
 
             return true;
         }
@@ -96,7 +112,12 @@ internal sealed partial class CampusAutonomy
         {
             _ = _draw();
             _ = _draw();
-            _routines[actor] = new Routine(actor, new NpcPlan((int)CampusAction.FollowMe, target, room), false) { TravelOnly = true, Stage = RoutineStage.Following };
+
+            _routines[actor] = new Routine(actor, new NpcPlan((int)CampusAction.FollowMe, target, room), false)
+            {
+                TravelOnly = true,
+                Stage = RoutineStage.Following
+            };
         }
     }
 
@@ -123,7 +144,11 @@ internal sealed partial class CampusAutonomy
             return;
 
         // 5ABA70 restores the action and subject with group 11 after the pair arrives.
-        var plan = new NpcPlan(command.Action, gathering.Invitees[0], gathering.DestinationRoom, command.AboutSeat) { OrdinaryGroup = ResumedFollowCommandGroup };
+        var plan = new NpcPlan(command.Action, gathering.Invitees[0], gathering.DestinationRoom, command.AboutSeat)
+        {
+            OrdinaryGroup = ResumedFollowCommandGroup
+        };
+
         StartPlanRoutine(gathering.Initiator, gathering.DestinationRoom, plan);
     }
 
@@ -147,7 +172,11 @@ internal sealed partial class CampusAutonomy
     private bool StartTravel(int travelerSeat, int travelActionId, int destination)
     {
         var plan = new NpcPlan(travelActionId, null, destination);
-        var routine = new Routine(travelerSeat, plan, false) { TravelOnly = true };
+
+        var routine = new Routine(travelerSeat, plan, false)
+        {
+            TravelOnly = true
+        };
 
         if (!PrepareLeg(routine))
             return false;
@@ -266,7 +295,13 @@ internal sealed partial class CampusAutonomy
 
             routine.MotionAdvanced = true;
             float animationRate = _world.ControllerMotion(routine.Seat).Rate;
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.MotionActionId, Partner = leaderSeat, Rate = animationRate });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = routine.MotionActionId,
+                Partner = leaderSeat,
+                Rate = animationRate
+            });
 
             return;
         }
@@ -291,7 +326,13 @@ internal sealed partial class CampusAutonomy
             routine.Running = motion.Running;
             routine.AnimationRate = motion.Rate;
             speed = motion.Walking ? _world.MovementSpeed(_class.Roster[leaderSeat], motion.Running, motion.Rate) : 0;
-            _world.SetMotion(routine.Seat, new CampusActorMotion(motion.Walking, motion.Running) { Action = routine.MotionActionId, Partner = leaderSeat, Rate = motion.Rate });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(motion.Walking, motion.Running)
+            {
+                Action = routine.MotionActionId,
+                Partner = leaderSeat,
+                Rate = motion.Rate
+            });
         }
         else
         {
@@ -300,7 +341,13 @@ internal sealed partial class CampusAutonomy
             RosterMember member = _class.Roster[routine.Seat];
             speed = _world.MovementSpeed(member, routine.Running, FollowerCatchupMovementRate);
             float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-            _world.SetMotion(routine.Seat, new CampusActorMotion(true, routine.Running) { Action = routine.MotionActionId, Partner = leaderSeat, Rate = animationRate });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(true, routine.Running)
+            {
+                Action = routine.MotionActionId,
+                Partner = leaderSeat,
+                Rate = animationRate
+            });
         }
 
         // 5709C0 copies the leader's physical rate or supplies gait*10;

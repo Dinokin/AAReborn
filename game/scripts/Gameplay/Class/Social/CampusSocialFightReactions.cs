@@ -79,7 +79,10 @@ internal sealed partial class CampusSocialState
         int[] points = _reactionRelationships[CampusFightReactionRules.RelationshipRow(reactionToken)].Select(relationshipPoint => (int)relationshipPoint).ToArray();
 
         if (points.Sum() != 0)
-            foreach (int relationshipTargetSeat in new[] { firstTargetSeat, otherTarget })
+            foreach (int relationshipTargetSeat in new[]
+            {
+                firstTargetSeat, otherTarget
+            })
             {
                 rules.ApplyRelationshipValues(points, actor, _actors[relationshipTargetSeat], _relationships[(observer, relationshipTargetSeat)], draw, requireTransformedSum: false);
                 actor.RefreshContactHistory(relationshipTargetSeat);
@@ -94,7 +97,10 @@ internal sealed partial class CampusSocialState
 
         actor.Mood.Apply(moods, draw);
 
-        foreach (int moodSourceSeat in new[] { firstTargetSeat, otherTarget })
+        foreach (int moodSourceSeat in new[]
+        {
+            firstTargetSeat, otherTarget
+        })
         {
             Actor moodSourceActor = _actors[moodSourceSeat];
             actor.RecordMoodSources(moodSourceActor, moods);

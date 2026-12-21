@@ -62,9 +62,19 @@ internal partial class CampusIndicator : Panel
         "Outside train station"
     ];
 
-    private readonly Label _caption = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+    private readonly Label _caption = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        MouseFilter = MouseFilterEnum.Ignore,
+        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+    };
 
-    private readonly Panel _pill = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Panel _pill = new()
+    {
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
     private ShaderMaterial _gloss = null!;
     private TextureButton? _target;
 
@@ -99,14 +109,31 @@ internal partial class CampusIndicator : Panel
         _pill.AddThemeStyleboxOverride("panel", body);
         AddChild(_pill);
         _gloss = CampusHud.Gloss(Vector2.One, Radius);
-        var shine = new ColorRect { Material = _gloss, MouseFilter = MouseFilterEnum.Ignore };
+
+        var shine = new ColorRect
+        {
+            Material = _gloss,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _pill.AddChild(shine);
         shine.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        var arrow = new TextureRect { Texture = RosterBars.Icon("direction", "campus"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+        var arrow = new TextureRect
+        {
+            Texture = RosterBars.Icon("direction", "campus"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(_pill, arrow, new Rect2(Padding, (Height - ArrowSize) / 2, ArrowSize, ArrowSize));
 
-        _caption.AddThemeFontOverride("font", new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1 });
+        _caption.AddThemeFontOverride("font", new FontVariation
+        {
+            BaseFont = GetThemeDefaultFont(),
+            VariationEmbolden = 1
+        });
+
         _caption.AddThemeFontSizeOverride("font_size", CaptionSize);
         _caption.AddThemeColorOverride("font_color", Colors.White);
         _caption.AddThemeColorOverride("font_outline_color", new Color("102652"));

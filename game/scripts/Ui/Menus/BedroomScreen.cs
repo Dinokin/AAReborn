@@ -16,9 +16,22 @@ public partial class BedroomScreen : Control
     private static readonly Color Gold = new("ffba27");
     private static readonly Color Ink = new("081d48");
     private readonly StyleBoxEmpty _empty = new();
-    private readonly Control _hud = new() { Name = "HUD", MouseFilter = MouseFilterEnum.Ignore };
+
+    private readonly Control _hud = new()
+    {
+        Name = "HUD",
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
     private readonly TextureRect _period = IconRect();
-    private readonly ColorRect _saved = new() { Name = "Saved", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+
+    private readonly ColorRect _saved = new()
+    {
+        Name = "Saved",
+        Visible = false,
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
     private TextureRect _background = null!;
     private FontVariation _bold = null!;
     private Button _depart = null!;
@@ -43,11 +56,22 @@ public partial class BedroomScreen : Control
         UiLayout.ExtendArtwork(_background);
         _timer = GetNode<Timer>("SavedTimer");
         _timer.Timeout += _saved.Hide;
-        _bold = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1.1f };
+
+        _bold = new FontVariation
+        {
+            BaseFont = GetThemeDefaultFont(),
+            VariationEmbolden = 1.1f
+        };
 
         // DEVIATION: replace the fixed bitmap controls with scalable labels and icons. The entire caption is clickable.
         Place(this, _hud, new Rect2(0, 0, 1280, 720));
-        var badge = new Panel { Name = "Day", MouseFilter = MouseFilterEnum.Ignore };
+
+        var badge = new Panel
+        {
+            Name = "Day",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(_hud, badge, new Rect2(30, 24, 146, 40));
         Place(badge, _period, new Rect2(6, 5, 30, 30));
         _weekday = Caption(badge, new Rect2(40, 3, 91, 18), 13);
@@ -69,7 +93,12 @@ public partial class BedroomScreen : Control
         _depart = ActionButton(MenuAction.Depart, PrimaryBounds);
 
         Place(_hud, _saved, new Rect2(473, 310, 334, 100));
-        var check = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+
+        var check = new Panel
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         check.AddThemeStyleboxOverride("panel", Box(Gold, 19));
         Place(_saved, check, new Rect2(50, 31, 38, 38));
         Label tick = Caption(check, new Rect2(0, 0, 38, 38), 24);
@@ -94,13 +123,26 @@ public partial class BedroomScreen : Control
 
     private static string TextFor(string id, string fallback) => Assets.Instance.Strings.Get("bedroom." + id, fallback);
 
-    private static TextureRect IconRect() => new() { Name = "Icon", MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+    private static TextureRect IconRect() => new()
+    {
+        Name = "Icon",
+        MouseFilter = MouseFilterEnum.Ignore,
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+    };
 
     private static Texture2D Icon(string id) => Assets.Instance.Appearance.Icon(id, "bedroom") ?? GD.Load<Texture2D>($"res://game/textures/bedroom/{id}.svg");
 
     private Label Caption(Control parent, Rect2 bounds, int size)
     {
-        var label = new Label { Name = "Caption", VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
+        var label = new Label
+        {
+            Name = "Caption",
+            VerticalAlignment = VerticalAlignment.Center,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         label.AddThemeFontOverride("font", _bold);
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", Colors.White);
@@ -113,14 +155,24 @@ public partial class BedroomScreen : Control
 
     private Button ActionButton(MenuAction action, Rect2 bounds, bool compact = false)
     {
-        var button = new Button { Name = action.ToString() };
+        var button = new Button
+        {
+            Name = action.ToString()
+        };
+
         button.AddThemeStyleboxOverride("normal", _empty);
         button.AddThemeStyleboxOverride("hover", _empty);
         button.AddThemeStyleboxOverride("pressed", _empty);
         button.AddThemeStyleboxOverride("disabled", _empty);
         button.AddThemeStyleboxOverride("focus", _empty);
         Place(_hud, button, bounds);
-        var fill = new ColorRect { Name = "Fill", MouseFilter = MouseFilterEnum.Ignore };
+
+        var fill = new ColorRect
+        {
+            Name = "Fill",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(button, fill, new Rect2(Vector2.Zero, bounds.Size));
         fill.PivotOffset = fill.Size / 2;
         Place(button, IconRect(), compact ? new Rect2(9, 11, 26, 26) : new Rect2(12, (bounds.Size.Y - 34) / 2, 34, 34));

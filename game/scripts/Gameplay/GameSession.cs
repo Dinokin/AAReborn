@@ -69,7 +69,17 @@ public partial class GameSession : Node
         Assets.ResetClassCaches(true);
         ResetCampusCheckpoint();
         _classGeneration++;
-        _active = details with { Clubs = details.Clubs.ToArray(), Roster = new Dictionary<int, RosterMember>(), NativeState = null, Progress = null, RemovedMembers = [], SelectedPlayer = null };
+
+        _active = details with
+        {
+            Clubs = details.Clubs.ToArray(),
+            Roster = new Dictionary<int, RosterMember>(),
+            NativeState = null,
+            Progress = null,
+            RemovedMembers = [],
+            SelectedPlayer = null
+        };
+
         Social.Load(_active);
         _phase = ClassPhase.Night;
         _savedId = "";
@@ -160,7 +170,13 @@ public partial class GameSession : Node
             return false;
 
         BeginModuleSleep();
-        _active = _active with { CycleDay = _active.CycleDay % CycleDays + 1, Weekday = (DayOfWeek)(((int)_active.Weekday + 1) % DaysPerWeek) };
+
+        _active = _active with
+        {
+            CycleDay = _active.CycleDay % CycleDays + 1,
+            Weekday = (DayOfWeek)(((int)_active.Weekday + 1) % DaysPerWeek)
+        };
+
         Social.AdvanceDay(_active.Weekday);
         _phase = ClassPhase.Morning;
         BeginModuleMorning();
@@ -215,7 +231,11 @@ public partial class GameSession : Node
 
     private void ApplySelectedPlayer(SelectedPlayerIdentity selected)
     {
-        _active = _active! with { SelectedPlayer = selected };
+        _active = _active! with
+        {
+            SelectedPlayer = selected
+        };
+
         Social.SyncRoster(_active);
     }
 
@@ -236,7 +256,10 @@ public partial class GameSession : Node
             return false;
 
         if (_active.Roster.Any(entry => entry.Key != seat && entry.Value.CharacterId == normalized.CharacterId))
-            normalized = normalized with { CharacterId = Guid.NewGuid() };
+            normalized = normalized with
+            {
+                CharacterId = Guid.NewGuid()
+            };
 
         RosterMember installed = CharacterCardAssets.Install(normalized, Assets.DataDirectory);
 
@@ -255,7 +278,11 @@ public partial class GameSession : Node
             }
 
             roster.Add(seat, installed);
-            _active = current with { Roster = roster };
+
+            _active = current with
+            {
+                Roster = roster
+            };
         }
         else
         {
@@ -324,7 +351,10 @@ public partial class GameSession : Node
                 selected = new SelectedPlayerIdentity(replacementPlayerEntry.Key, replacementPlayerEntry.Value.CharacterId);
             }
 
-            _active = active with { SelectedPlayer = selected };
+            _active = active with
+            {
+                SelectedPlayer = selected
+            };
         }
 
         SynchronizeRoster();
@@ -346,7 +376,11 @@ public partial class GameSession : Node
 
         RosterMember member = active.Roster[seat];
 
-        return new RemovedMemberIdentity(member.CharacterId, member.Family, member.Given) { Personality = member.Personality, VoiceCode = Assets.Instance.Personalities.Find(member.Personality)?.VoiceCode ?? "" };
+        return new RemovedMemberIdentity(member.CharacterId, member.Family, member.Given)
+        {
+            Personality = member.Personality,
+            VoiceCode = Assets.Instance.Personalities.Find(member.Personality)?.VoiceCode ?? ""
+        };
     }
 
     internal void ApplyWardrobe(int seat, RosterMember edited, bool all)
@@ -381,7 +415,10 @@ public partial class GameSession : Node
         if (_active is null)
             return false;
 
-        ClassData candidate = _active with { Roster = roster };
+        ClassData candidate = _active with
+        {
+            Roster = roster
+        };
 
         if (ClassData.Normalize(candidate) is not { } normalized)
             return false;
@@ -433,7 +470,12 @@ public partial class GameSession : Node
         Modules?.Synchronize(_active!);
     }
 
-    private static ClassData CopyClass(ClassData classToCopy) => classToCopy with { Clubs = classToCopy.Clubs.ToArray(), Roster = new Dictionary<int, RosterMember>(classToCopy.Roster), RemovedMembers = new Dictionary<int, RemovedClassMember>(classToCopy.RemovedMembers) };
+    private static ClassData CopyClass(ClassData classToCopy) => classToCopy with
+    {
+        Clubs = classToCopy.Clubs.ToArray(),
+        Roster = new Dictionary<int, RosterMember>(classToCopy.Roster),
+        RemovedMembers = new Dictionary<int, RemovedClassMember>(classToCopy.RemovedMembers)
+    };
 
     private enum ClassPhase
     {

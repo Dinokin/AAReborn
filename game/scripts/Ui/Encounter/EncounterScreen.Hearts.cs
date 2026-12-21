@@ -31,7 +31,17 @@ public partial class EncounterScreen
         // 47BB50 loads the original UI sprites; 47FC70 emits them along the cursor path.
         _playerHeart = Assets.Instance.Texture("Heart_Blue.bmp");
         _partnerHeart = Assets.Instance.Texture("Heart_Red.bmp");
-        _preferenceHeartLayer = new Control { Name = "PreferenceHearts", MouseFilter = MouseFilterEnum.Ignore, Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add } };
+
+        _preferenceHeartLayer = new Control
+        {
+            Name = "PreferenceHearts",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Material = new CanvasItemMaterial
+            {
+                BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+            }
+        };
+
         AddChild(_preferenceHeartLayer);
         _preferenceHeartLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         RefreshPreferenceHearts();
@@ -117,7 +127,19 @@ public partial class EncounterScreen
                 float angle = directionAngle + Mathf.DegToRad(spread);
                 float speedDraw = Random.Shared.NextSingle();
                 float speed = Mathf.Lerp(minimumSpeed, maximumSpeed, speedDraw);
-                var image = new TextureRect { Name = player ? "PlayerHeart" : "PartnerHeart", Texture = texture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Position = pathStart + direction * distance - center, Size = heartSize, PivotOffset = center, MouseFilter = MouseFilterEnum.Ignore, UseParentMaterial = true };
+
+                var image = new TextureRect
+                {
+                    Name = player ? "PlayerHeart" : "PartnerHeart",
+                    Texture = texture,
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    Position = pathStart + direction * distance - center,
+                    Size = heartSize,
+                    PivotOffset = center,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    UseParentMaterial = true
+                };
+
                 _preferenceHeartLayer.AddChild(image);
                 Vector2 velocity = Vector2.FromAngle(angle) * speed;
                 var heart = new PreferenceHeart(image, velocity);

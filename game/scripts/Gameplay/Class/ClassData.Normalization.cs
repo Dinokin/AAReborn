@@ -36,12 +36,18 @@ public sealed partial record ClassData
                 return null;
 
             if (!identities.Add(normalized.CharacterId))
-                normalized = normalized with { CharacterId = Guid.NewGuid() };
+                normalized = normalized with
+                {
+                    CharacterId = Guid.NewGuid()
+                };
 
             roster.Add(seat, normalized);
         }
 
-        return classToNormalize with { Roster = roster };
+        return classToNormalize with
+        {
+            Roster = roster
+        };
     }
 
     internal static RosterMember? NormalizeMember(RosterMember member)
@@ -50,11 +56,19 @@ public sealed partial record ClassData
             return null;
 
         if (member.Personality < 0)
-            member = member with { Personality = RosterCard.CardPersonality(member.NativeCard) };
+            member = member with
+            {
+                Personality = RosterCard.CardPersonality(member.NativeCard)
+            };
 
         string filename = member.CardFilename;
 
-        return IsText(filename, MaximumCardFilenameCharacters) && filename.GetFile() == filename && filename.GetExtension().Equals("png", StringComparison.OrdinalIgnoreCase) ? member : member with { CardFilename = "" };
+        return IsText(filename, MaximumCardFilenameCharacters) && filename.GetFile() == filename && filename.GetExtension().Equals("png", StringComparison.OrdinalIgnoreCase)
+            ? member
+            : member with
+            {
+                CardFilename = ""
+            };
     }
 
     private static bool ExceedsRuneLimit(string text, int limit)

@@ -46,7 +46,13 @@ internal sealed partial class AauCardMetadata
     internal static byte[] WriteExtraHair(ReadOnlyMemory<byte> chunk, ImmutableDictionary<int, ImmutableArray<AauExtraHair>> edits)
     {
         ReadOnlyMemory<byte> metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
-        var parsed = new AauCardMetadata { _extraHairEdits = edits, _extraHairBlocks = [] };
+
+        var parsed = new AauCardMetadata
+        {
+            _extraHairEdits = edits,
+            _extraHairBlocks = []
+        };
+
         parsed.ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);

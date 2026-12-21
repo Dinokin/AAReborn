@@ -4,7 +4,11 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterPhysics : Node3D
 {
-    internal TtyBody Secondary { get; } = new() { Name = "SecondaryMotion" };
+    internal TtyBody Secondary { get; } = new()
+    {
+        Name = "SecondaryMotion"
+    };
+
     internal JoltHair Hair { get; set; } = null!;
     internal JoltGarment? Cloth { get; set; }
 

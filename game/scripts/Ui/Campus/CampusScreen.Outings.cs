@@ -337,13 +337,26 @@ public partial class CampusScreen
 
             AudioStream? candidate = song is null ? Assets.Instance.LoadKaraokeTrack(_details.Roster[companion].Personality) : null;
             CampusGesture gesture = candidate is null ? CampusGesture.KaraokeSeated : CampusGesture.KaraokeSinging;
-            _world.SetMotion(companion, new CampusActorMotion(false) { Action = outing.ActionId, Partner = _details.PlayerSeat, Gesture = gesture });
+
+            _world.SetMotion(companion, new CampusActorMotion(false)
+            {
+                Action = outing.ActionId,
+                Partner = _details.PlayerSeat,
+                Gesture = gesture
+            });
+
             song ??= candidate;
         }
 
         if (song is not null)
         {
-            var audio = new AudioStreamPlayer { Name = "KaraokeSong", Stream = song, VolumeDb = GameSettings.Instance.ChannelVolumeDb("voice") };
+            var audio = new AudioStreamPlayer
+            {
+                Name = "KaraokeSong",
+                Stream = song,
+                VolumeDb = GameSettings.Instance.ChannelVolumeDb("voice")
+            };
+
             audio.Finished += audio.QueueFree;
             AddChild(audio);
             audio.Play();
@@ -372,7 +385,12 @@ public partial class CampusScreen
 
     private void ShowOutingResult(int actionId, CampusOutingResult result)
     {
-        _outingResult = new Control { Name = "OutingResult", MouseFilter = MouseFilterEnum.Ignore };
+        _outingResult = new Control
+        {
+            Name = "OutingResult",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _activityPresentation!.AddChild(_outingResult);
         int resultTextRow = OriginalActivityResults.OutingRow(actionId, result);
         AddActivityResultText(_outingResult, resultTextRow);

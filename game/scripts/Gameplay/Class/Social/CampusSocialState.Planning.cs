@@ -105,17 +105,39 @@ internal sealed partial class CampusSocialState
         foreach ((int seat, RosterMember member) in details.Roster)
         {
             Actor actor = _actors[seat];
-            RosterMember saved = WithUpdatedCard(seat, member with { NativeCard = actor.Card, Personality = actor.Personality });
-            roster.Add(seat, saved with { NativeCard = RosterCard.CompactPlanningCard(saved.NativeCard!, saved.Personality) });
+
+            RosterMember saved = WithUpdatedCard(seat, member with
+            {
+                NativeCard = actor.Card,
+                Personality = actor.Personality
+            });
+
+            roster.Add(seat, saved with
+            {
+                NativeCard = RosterCard.CompactPlanningCard(saved.NativeCard!, saved.Personality)
+            });
+
             activities.Add(seat, AiActivity(seat));
             baselines.Add(seat, actor.CapturePlanningBaseline());
         }
 
         ClassProgress progress = CaptureProgress(details, actorSeat, initialStatus);
-        ClassData frozen = details with { Roster = roster, Progress = progress, NativeState = null };
+
+        ClassData frozen = details with
+        {
+            Roster = roster,
+            Progress = progress,
+            NativeState = null
+        };
+
         CampusSocialCheckpoint checkpoint = CaptureCheckpoint(false, actorSeat, initialStatus);
 
-        return new CampusPlanningSocialCheckpoint(frozen, checkpoint, SchoolDay?.CaptureCheckpoint(), _planningPreferences!) { Activities = activities, ActorBaselines = baselines, StatusLinks = initialStatus.CapturePlanningLinks(live._actors.GetValueOrDefault(actorSeat)?.Status) };
+        return new CampusPlanningSocialCheckpoint(frozen, checkpoint, SchoolDay?.CaptureCheckpoint(), _planningPreferences!)
+        {
+            Activities = activities,
+            ActorBaselines = baselines,
+            StatusLinks = initialStatus.CapturePlanningLinks(live._actors.GetValueOrDefault(actorSeat)?.Status)
+        };
     }
 
     internal static CampusSocialState RestorePlanning(CampusPlanningSocialCheckpoint checkpoint, int actorSeat, CampusSocialState? live)
@@ -232,7 +254,10 @@ internal sealed partial class CampusSocialState
             foreach ((int seat, CampusSocialRelation relationship) in _ordinarySavedRelationshipSlots)
                 relationships.Add(seat, relationship.Snapshot());
 
-            return new CampusPlanningActorBaseline(HasSavedSocialState, _clearedContacts.ToArray(), _changedOpinions.Keys.ToArray(), relationships) { LoadedOpinionSeats = _opinions?.Keys.ToArray() ?? [] };
+            return new CampusPlanningActorBaseline(HasSavedSocialState, _clearedContacts.ToArray(), _changedOpinions.Keys.ToArray(), relationships)
+            {
+                LoadedOpinionSeats = _opinions?.Keys.ToArray() ?? []
+            };
         }
 
         internal void AgeSelectionHistory(HashSet<CampusSocialEvent>? aged)
@@ -278,7 +303,12 @@ internal sealed partial class CampusSocialStatus
             copy._agreements[direction].AddRange(_agreements[direction]);
 
             foreach (SeatActions counterpart in _actions[direction])
-                copy._actions[direction].Add(counterpart with { Actions = [.. counterpart.Actions] });
+            {
+                copy._actions[direction].Add(counterpart with
+                {
+                    Actions = [.. counterpart.Actions]
+                });
+            }
         }
 
         for (var vector = 0; vector < _roomRequests.Length; vector++)

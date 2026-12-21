@@ -171,7 +171,14 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         Basis basis = kind == CatalogThumbnailKind.BackHair ? new Basis(Vector3.Up, Mathf.Pi) : Basis.Identity;
         Vector3 position = framing.Focus + basis.Z * framing.Distance;
 
-        return new Camera3D { Fov = Mathf.RadToDeg(CharacterPreview.NativeVerticalFovRadians), Near = CharacterPreview.CameraNearPlane, Far = CharacterPreview.CameraFarPlane, Environment = CharacterDrawOrder.CreateDisplayEnvironment(), Transform = new Transform3D(basis, position) };
+        return new Camera3D
+        {
+            Fov = Mathf.RadToDeg(CharacterPreview.NativeVerticalFovRadians),
+            Near = CharacterPreview.CameraNearPlane,
+            Far = CharacterPreview.CameraFarPlane,
+            Environment = CharacterDrawOrder.CreateDisplayEnvironment(),
+            Transform = new Transform3D(basis, position)
+        };
     }
 
     internal static CatalogCameraFrame? CatalogFraming(Node3D model, CatalogThumbnailKind kind)

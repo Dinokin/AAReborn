@@ -32,14 +32,25 @@ internal sealed partial class PoserCharacter : Node3D
     {
         int previousStyle = document.StyleIndex;
         document.SelectStyle((uint)item.StyleIndex < document.StyleCount ? item.StyleIndex : 0);
-        var actor = new PoserCharacter { Document = document };
+
+        var actor = new PoserCharacter
+        {
+            Document = document
+        };
 
         try
         {
             actor.Clothing = ResolveClothing(document, item.Outfit, item.Clothing);
             RosterMember member = document.ToMember(Path.GetFileName(item.Source));
             PoserPose pose = item.Pose;
-            var controls = new CharacterModel.CreatorPreviewBinding(null, pose.Clip, null) { BindPhotoFace = setter => actor._setFace = setter, SequencePlayback = true, PerformanceFace = performer ? pose.Face : null };
+
+            var controls = new CharacterModel.CreatorPreviewBinding(null, pose.Clip, null)
+            {
+                BindPhotoFace = setter => actor._setFace = setter,
+                SequencePlayback = true,
+                PerformanceFace = performer ? pose.Face : null
+            };
+
             CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
             actor.SequenceRig = built.MotionRig!;
@@ -89,7 +100,13 @@ internal sealed partial class PoserCharacter : Node3D
         }
     }
 
-    internal PoserItem ResolveAppearance(PoserItem item) => item.StyleIndex == Document.StyleIndex && item.Clothing == Clothing ? item : item with { StyleIndex = Document.StyleIndex, Clothing = Clothing };
+    internal PoserItem ResolveAppearance(PoserItem item) => item.StyleIndex == Document.StyleIndex && item.Clothing == Clothing
+        ? item
+        : item with
+        {
+            StyleIndex = Document.StyleIndex,
+            Clothing = Clothing
+        };
 
     private static ClothingPreviewState ResolveClothing(CreatorDocument document, WardrobeSlot outfit, ClothingPreviewState clothing)
     {
@@ -112,7 +129,11 @@ internal sealed partial class PoserCharacter : Node3D
         var joints = new Dictionary<string, Transform3D>(pose.Joints, StringComparer.Ordinal);
         _physics.Cloth?.CapturePose(joints);
 
-        return pose with { PhysicsPaused = true, Joints = joints };
+        return pose with
+        {
+            PhysicsPaused = true,
+            Joints = joints
+        };
     }
 
     private void ApplySkirtJoints()
@@ -136,7 +157,11 @@ internal sealed partial class PoserCharacter : Node3D
         {
             if (_applied?.Face != pose.Face)
             {
-                _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
+                _setFace(pose.Face.Expression with
+                {
+                    PhotoRightEye = pose.Face.RightEye
+                }, pose.Face.Tongue);
+
                 _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
             }
 
@@ -179,7 +204,10 @@ internal sealed partial class PoserCharacter : Node3D
             _physics.Cloth?.Refit();
 
         if (_applied?.Face != pose.Face)
-            _setFace(pose.Face.Expression with { PhotoRightEye = pose.Face.RightEye }, pose.Face.Tongue);
+            _setFace(pose.Face.Expression with
+            {
+                PhotoRightEye = pose.Face.RightEye
+            }, pose.Face.Tongue);
 
         _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
         _applied = pose;
@@ -187,7 +215,11 @@ internal sealed partial class PoserCharacter : Node3D
 
     internal void ApplySequenceFace(PhotoFaceSettings face)
     {
-        _setFace(face.Expression with { PhotoRightEye = face.RightEye }, face.Tongue);
+        _setFace(face.Expression with
+        {
+            PhotoRightEye = face.RightEye
+        }, face.Tongue);
+
         _animateFace(face.LeftEye, face.Mouth, 0);
     }
 

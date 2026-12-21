@@ -34,7 +34,11 @@ internal sealed partial class CampusAutonomy
         var idleGreetingPoses = new Dictionary<int, IdleGreetingPose>(_idleGreetingPoses.Count);
 
         foreach ((int seat, IdleGreetingPose pose) in _idleGreetingPoses)
-            idleGreetingPoses.Add(seat, pose with { });
+        {
+            idleGreetingPoses.Add(seat, pose with
+            {
+            });
+        }
 
         return new CampusAutonomyCheckpoint
         {
@@ -46,7 +50,11 @@ internal sealed partial class CampusAutonomy
             WithdrawalPeriod = _withdrawalPeriod,
             DoorFollower = _doorFollower,
             DoorTrip = DoorTrip,
-            PromisedDate = _promisedDateActivity is { } date ? date with { } : null,
+            PromisedDate = _promisedDateActivity is { } date
+                ? date with
+                {
+                }
+                : null,
             Gatherings = _gatherings.Select(CaptureGathering).ToArray(),
             Routines = routines.Select(CaptureRoutine).ToArray(),
             PublicContacts = contacts,
@@ -85,7 +93,16 @@ internal sealed partial class CampusAutonomy
             return index;
         }
 
-        CampusPublicContactCheckpoint CaptureContact(PublicContact contact) => new(IndexOfRoutine(contact.Initiator), contact.Recipient, contact.RecipientPreviousActionId, contact.RecipientPreviousAiState) { PendingMover = contact.PendingMover is { } pending ? IndexOfRoutine(pending) : null, RecipientInitialized = contact.RecipientInitialized, WaitMilliseconds = contact.WaitMilliseconds, TurnProgress = contact.TurnProgress, TurnRate = contact.TurnRate, TurnFrom = contact.TurnFrom, TurnTo = contact.TurnTo };
+        CampusPublicContactCheckpoint CaptureContact(PublicContact contact) => new(IndexOfRoutine(contact.Initiator), contact.Recipient, contact.RecipientPreviousActionId, contact.RecipientPreviousAiState)
+        {
+            PendingMover = contact.PendingMover is { } pending ? IndexOfRoutine(pending) : null,
+            RecipientInitialized = contact.RecipientInitialized,
+            WaitMilliseconds = contact.WaitMilliseconds,
+            TurnProgress = contact.TurnProgress,
+            TurnRate = contact.TurnRate,
+            TurnFrom = contact.TurnFrom,
+            TurnTo = contact.TurnTo
+        };
 
         CampusGroupApproachCheckpoint CaptureApproach(GroupEncounterApproach approach) => new(approach.Request, IndexOfRoutine(approach.Initiator), approach.Recipient is { } recipient ? IndexOfRoutine(recipient) : null, approach.PlayerMovementStarted);
 
@@ -126,7 +143,11 @@ internal sealed partial class CampusAutonomy
                 FollowingPlayer = routine.FollowingPlayer,
                 LastFollowerRoom = routine.LastFollowerRoom,
                 FollowElapsed = routine.FollowElapsed,
-                FightObservation = _publicFightObservations.TryGetValue(routine, out PublicFightObservation? observation) ? observation with { } : null,
+                FightObservation = _publicFightObservations.TryGetValue(routine, out PublicFightObservation? observation)
+                    ? observation with
+                    {
+                    }
+                    : null,
                 RecoveryUntil = recovery.Routine == routine ? recovery.Until : null
             };
         }
@@ -157,8 +178,24 @@ internal sealed partial class CampusAutonomy
             PlayerGroupTravelDeadline = gathering.PlayerGroupTravelDeadline,
             VisitUntil = gathering.VisitUntil,
             VisitReturnPoses = gathering.VisitReturnPoses?.ToArray(),
-            EncounterGroup = encounterGroup is null ? null : new CampusEncounterGatheringCheckpoint(encounterGroup.Route, encounterGroup.Phase, encounterGroup.Encounters.ToArray()) { UpdatedTask = ReferenceEquals(encounterGroup.Task, gathering.Group) ? null : encounterGroup.Task, ReplySeat = encounterGroup.ReplySeat, LeaderTurn = CopyTurn(encounterGroup.LeaderTurn), FacingUntil = encounterGroup.FacingUntil, Holding = encounterGroup.Holding },
-            Outing = outing is null ? null : new CampusOutingCheckpoint(outing.StartedAt, outing.StationLegs.ToArray(), outing.Phase) { ReadinessLatched = outing.ReadinessLatched, HomeDeparted = outing.HomeDeparted, Until = outing.Until },
+            EncounterGroup = encounterGroup is null
+                ? null
+                : new CampusEncounterGatheringCheckpoint(encounterGroup.Route, encounterGroup.Phase, encounterGroup.Encounters.ToArray())
+                {
+                    UpdatedTask = ReferenceEquals(encounterGroup.Task, gathering.Group) ? null : encounterGroup.Task,
+                    ReplySeat = encounterGroup.ReplySeat,
+                    LeaderTurn = CopyTurn(encounterGroup.LeaderTurn),
+                    FacingUntil = encounterGroup.FacingUntil,
+                    Holding = encounterGroup.Holding
+                },
+            Outing = outing is null
+                ? null
+                : new CampusOutingCheckpoint(outing.StartedAt, outing.StationLegs.ToArray(), outing.Phase)
+                {
+                    ReadinessLatched = outing.ReadinessLatched,
+                    HomeDeparted = outing.HomeDeparted,
+                    Until = outing.Until
+                },
             GatherPhase = _npcGathers.TryGetValue(gathering, out NpcGatherPhase phase) ? phase : null
         };
     }
@@ -173,7 +210,12 @@ internal sealed partial class CampusAutonomy
         _withdrawalPeriod = checkpoint.WithdrawalPeriod;
         _doorFollower = checkpoint.DoorFollower;
         DoorTrip = checkpoint.DoorTrip;
-        _promisedDateActivity = checkpoint.PromisedDate is { } date ? date with { } : null;
+
+        _promisedDateActivity = checkpoint.PromisedDate is { } date
+            ? date with
+            {
+            }
+            : null;
 
         if (_promisedDateActivity is { Returning: true } returning)
             SetManualConversationContext(_class.PlayerSeat, returning.Companion, PromisedDateAction, null);
@@ -196,7 +238,17 @@ internal sealed partial class CampusAutonomy
         {
             Routine initiator = routines[contact.InitiatorRoutine];
             var previous = new CampusAiActivity(contact.RecipientPreviousAiState, contact.RecipientPreviousActionId);
-            _publicContacts.Add(initiator, new PublicContact(initiator, contact.Recipient, previous) { PendingMover = contact.PendingMover is { } pending ? routines[pending] : null, RecipientInitialized = contact.RecipientInitialized, WaitMilliseconds = contact.WaitMilliseconds, TurnProgress = contact.TurnProgress, TurnRate = contact.TurnRate, TurnFrom = contact.TurnFrom, TurnTo = contact.TurnTo });
+
+            _publicContacts.Add(initiator, new PublicContact(initiator, contact.Recipient, previous)
+            {
+                PendingMover = contact.PendingMover is { } pending ? routines[pending] : null,
+                RecipientInitialized = contact.RecipientInitialized,
+                WaitMilliseconds = contact.WaitMilliseconds,
+                TurnProgress = contact.TurnProgress,
+                TurnRate = contact.TurnRate,
+                TurnFrom = contact.TurnFrom,
+                TurnTo = contact.TurnTo
+            });
         }
 
         _groupEncounterApproaches.Clear();
@@ -204,7 +256,11 @@ internal sealed partial class CampusAutonomy
         foreach (CampusGroupApproachCheckpoint approach in checkpoint.EncounterApproaches)
         {
             Routine initiator = routines[approach.InitiatorRoutine];
-            _groupEncounterApproaches.Add(initiator.Seat, new GroupEncounterApproach(approach.Request, initiator, approach.RecipientRoutine is { } recipient ? routines[recipient] : null) { PlayerMovementStarted = approach.PlayerMovementStarted });
+
+            _groupEncounterApproaches.Add(initiator.Seat, new GroupEncounterApproach(approach.Request, initiator, approach.RecipientRoutine is { } recipient ? routines[recipient] : null)
+            {
+                PlayerMovementStarted = approach.PlayerMovementStarted
+            });
         }
 
         ReplaceMap(_ready, checkpoint.Ready);
@@ -212,7 +268,11 @@ internal sealed partial class CampusAutonomy
         _idleGreetingPoses.Clear();
 
         foreach ((int seat, IdleGreetingPose pose) in checkpoint.IdleGreetingPoses)
-            _idleGreetingPoses.Add(seat, pose with { });
+        {
+            _idleGreetingPoses.Add(seat, pose with
+            {
+            });
+        }
 
         ReplaceMap(_skipClassPoses, checkpoint.SkipClassPoses);
         ReplaceSet(_lunchWithdrawn, checkpoint.LunchWithdrawn);
@@ -261,11 +321,26 @@ internal sealed partial class CampusAutonomy
         };
 
         if (checkpoint.EncounterGroup is { } encounter)
-            gathering.EncounterGroup = new EncounterGroupState(encounter.UpdatedTask ?? checkpoint.Group!, encounter.Route) { Phase = encounter.Phase, Encounters = encounter.Encounters, ReplySeat = encounter.ReplySeat, LeaderTurn = CopyTurn(encounter.LeaderTurn), FacingUntil = encounter.FacingUntil, Holding = encounter.Holding };
+            gathering.EncounterGroup = new EncounterGroupState(encounter.UpdatedTask ?? checkpoint.Group!, encounter.Route)
+            {
+                Phase = encounter.Phase,
+                Encounters = encounter.Encounters,
+                ReplySeat = encounter.ReplySeat,
+                LeaderTurn = CopyTurn(encounter.LeaderTurn),
+                FacingUntil = encounter.FacingUntil,
+                Holding = encounter.Holding
+            };
 
         if (checkpoint.Outing is { } outing)
         {
-            var phase = new NpcOutingState(outing.StartedAt) { Phase = outing.Phase, ReadinessLatched = outing.ReadinessLatched, HomeDeparted = outing.HomeDeparted, Until = outing.Until };
+            var phase = new NpcOutingState(outing.StartedAt)
+            {
+                Phase = outing.Phase,
+                ReadinessLatched = outing.ReadinessLatched,
+                HomeDeparted = outing.HomeDeparted,
+                Until = outing.Until
+            };
+
             phase.StationLegs.UnionWith(outing.StationLegs);
             _npcOutings.Add(gathering, phase);
         }
@@ -318,7 +393,9 @@ internal sealed partial class CampusAutonomy
             _routines.Add(routine.Seat, routine);
 
         if (checkpoint.FightObservation is { } observation)
-            _publicFightObservations.Add(routine, observation with { });
+            _publicFightObservations.Add(routine, observation with
+            {
+            });
 
         if (checkpoint.RecoveryUntil is { } recoveryUntil)
             _publicSlapRecovery.Add(routine.Seat, (routine, recoveryUntil));
@@ -326,9 +403,18 @@ internal sealed partial class CampusAutonomy
         return routine;
     }
 
-    private static OrdinaryLinkState? CopyOrdinaryLink(OrdinaryLinkState? link) => link is null ? null : link with { Turn = CopyTurn(link.Turn) };
+    private static OrdinaryLinkState? CopyOrdinaryLink(OrdinaryLinkState? link) => link is null
+        ? null
+        : link with
+        {
+            Turn = CopyTurn(link.Turn)
+        };
 
-    private static LookOnlyTurn? CopyTurn(LookOnlyTurn? turn) => turn is null ? null : turn with { };
+    private static LookOnlyTurn? CopyTurn(LookOnlyTurn? turn) => turn is null
+        ? null
+        : turn with
+        {
+        };
 
     private static void ReplaceMap<T>(Dictionary<int, T> destination, IReadOnlyDictionary<int, T> source)
     {

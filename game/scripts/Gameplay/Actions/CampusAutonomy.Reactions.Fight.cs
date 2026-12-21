@@ -166,7 +166,10 @@ internal sealed partial class CampusAutonomy
             if (!CampusIntrusionReactionRules.InteractionEnabled(NativePublicContactMode, playerTarget, automaticPlayer, CampusSocialRules.AdditionalFlag))
                 return false;
 
-            choice = choice with { TargetSeat = selectedTargetSeat };
+            choice = choice with
+            {
+                TargetSeat = selectedTargetSeat
+            };
 
             if (!_social.CanResolveConflict((int)CampusAction.Fight, observer, selectedTargetSeat))
                 return true; // Fight contact unavailable.

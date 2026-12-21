@@ -29,15 +29,27 @@ internal sealed partial class CampusSocialState
         bool recipientLucky = recipientActor.HasTrait(SpecialAttackLuckyTrait);
         bool firstExempt = initiatorLucky && !recipientLucky;
         bool secondExempt = recipientLucky && !initiatorLucky;
-        PendingHomeroomNotices = PendingHomeroomNotices with { InjurySeatA = secondExempt ? PendingHomeroomNotices.InjurySeatA : attack.Recipient, InjurySeatB = firstExempt ? PendingHomeroomNotices.InjurySeatB : attack.Initiator };
+
+        PendingHomeroomNotices = PendingHomeroomNotices with
+        {
+            InjurySeatA = secondExempt ? PendingHomeroomNotices.InjurySeatA : attack.Recipient,
+            InjurySeatB = firstExempt ? PendingHomeroomNotices.InjurySeatB : attack.Initiator
+        };
+
         var removals = new List<CampusSpecialRemoval>();
         var incident = new CampusSpecialAttackIncident(attack, initiatorActor.CharacterId, recipientActor.CharacterId);
 
         if (!firstExempt)
-            removals.Add(new CampusSpecialRemoval(attack.Initiator, (int)NoticeRemovalReason.Initiator) { Attack = incident });
+            removals.Add(new CampusSpecialRemoval(attack.Initiator, (int)NoticeRemovalReason.Initiator)
+            {
+                Attack = incident
+            });
 
         if (!secondExempt)
-            removals.Add(new CampusSpecialRemoval(attack.Recipient, (int)NoticeRemovalReason.Recipient) { Attack = incident });
+            removals.Add(new CampusSpecialRemoval(attack.Recipient, (int)NoticeRemovalReason.Recipient)
+            {
+                Attack = incident
+            });
 
         return removals.ToArray();
     }
@@ -69,14 +81,22 @@ internal sealed partial class CampusSocialState
             return new CampusSpecialAttackResolution(true, null);
 
         int counterpartSeat = request.Initiator == _playerSeat ? request.Recipient : request.Initiator;
-        var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator) { Attack = new CampusSpecialAttackIncident(request, _actors[request.Initiator].CharacterId, _actors[request.Recipient].CharacterId), PlayerAttack = new CampusPlayerAttackParticipants(new SelectedPlayerIdentity(_playerSeat, _actors[_playerSeat].CharacterId), _actors[counterpartSeat].CharacterId) };
+
+        var counterpartRemoval = new CampusSpecialRemoval(counterpartSeat, (int)NoticeRemovalReason.Initiator)
+        {
+            Attack = new CampusSpecialAttackIncident(request, _actors[request.Initiator].CharacterId, _actors[request.Recipient].CharacterId),
+            PlayerAttack = new CampusPlayerAttackParticipants(new SelectedPlayerIdentity(_playerSeat, _actors[_playerSeat].CharacterId), _actors[counterpartSeat].CharacterId)
+        };
 
         return new CampusSpecialAttackResolution(false, counterpartRemoval);
     }
 
     internal void RecordPlayerSpecialAttackRemoval(CampusSpecialRemoval removal)
     {
-        PendingHomeroomNotices = PendingHomeroomNotices with { InjurySeatB = removal.Seat };
+        PendingHomeroomNotices = PendingHomeroomNotices with
+        {
+            InjurySeatB = removal.Seat
+        };
     }
 
     internal bool CanPlanSpecialAttack(int actionId, int initiator, int recipient, DayOfWeek weekday, CampusPeriod period)

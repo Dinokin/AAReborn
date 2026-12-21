@@ -96,7 +96,12 @@ internal static partial class NativeClassProgress
                 lovers.Add(identity, new LoverProgress(lover[0], dayWord));
         }
 
-        return new MemberProgress(mood, ReadStatus(original)) { Relationships = relationships, Opinions = opinions, Lovers = lovers };
+        return new MemberProgress(mood, ReadStatus(original))
+        {
+            Relationships = relationships,
+            Opinions = opinions,
+            Lovers = lovers
+        };
     }
 
     private static RelationProgress ReadRelationship(byte[] relationship)
@@ -108,7 +113,11 @@ internal static partial class NativeClassProgress
         int[] counts = ReadWords(reader, RelationshipAxisCount);
         int[] levels = ReadWords(reader, RelationshipAxisCount);
 
-        return new RelationProgress(pending, tokens, counts, levels) { TiedAxes = ReadVector(reader), MaxCount = reader.ReadInt32() };
+        return new RelationProgress(pending, tokens, counts, levels)
+        {
+            TiedAxes = ReadVector(reader),
+            MaxCount = reader.ReadInt32()
+        };
     }
 
     private static byte[] WriteRelationship(int seat, RelationProgress relationship)
@@ -141,7 +150,10 @@ internal static partial class NativeClassProgress
                 flags.Add(OpinionId(offset), record[offset]);
         }
 
-        return new OpinionProgress(flags) { ConcernDays = BinaryPrimitives.ReadInt32LittleEndian(record[OpinionTimerOffset..]) };
+        return new OpinionProgress(flags)
+        {
+            ConcernDays = BinaryPrimitives.ReadInt32LittleEndian(record[OpinionTimerOffset..])
+        };
     }
 
     private static void WriteOpinion(Dictionary<int, byte[]> opinions, int target, OpinionProgress opinion)

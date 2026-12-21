@@ -30,7 +30,11 @@ public partial class PoserScreen
 
     private void EncounterClips()
     {
-        var open = new Button { Text = "Add encounter motion" };
+        var open = new Button
+        {
+            Text = "Add encounter motion"
+        };
+
         _properties.AddChild(open);
         open.Pressed += Open;
 
@@ -46,7 +50,11 @@ public partial class PoserScreen
             _properties.AddChild(picker);
             _properties.MoveChild(picker, open.GetIndex());
             open.Hide();
-            var actors = new List<SceneEntry?> { null };
+
+            var actors = new List<SceneEntry?>
+            {
+                null
+            };
 
             foreach (SceneEntry entry in _byId.Values)
             {
@@ -55,18 +63,40 @@ public partial class PoserScreen
             }
 
             var order = new Label();
-            var segments = new OptionButton { FitToLongestItem = false, AccessibilityName = "Encounter segment" };
-            var add = new Button { Text = "Insert segment", Disabled = true };
+
+            var segments = new OptionButton
+            {
+                FitToLongestItem = false,
+                AccessibilityName = "Encounter segment"
+            };
+
+            var add = new Button
+            {
+                Text = "Insert segment",
+                Disabled = true
+            };
+
             OptionButton initiator = RolePicker("Initiator");
             OptionButton recipient = RolePicker("Recipient");
-            var style = new OptionButton { FitToLongestItem = false, AccessibilityName = "Position" };
+
+            var style = new OptionButton
+            {
+                FitToLongestItem = false,
+                AccessibilityName = "Position"
+            };
+
             picker.AddChild(style);
 
             foreach (EncounterStyle position in positions)
                 style.AddItem($"{position.Name} · {position.Stem}");
 
             style.ItemSelected += ClearSegments;
-            var check = new Button { Text = "Find available segments" };
+
+            var check = new Button
+            {
+                Text = "Find available segments"
+            };
+
             picker.AddChild(check);
             picker.AddChild(order);
             picker.AddChild(segments);
@@ -81,8 +111,17 @@ public partial class PoserScreen
 
             OptionButton RolePicker(string title)
             {
-                picker.AddChild(new Label { Text = title });
-                var choice = new OptionButton { AccessibilityName = title, FitToLongestItem = false };
+                picker.AddChild(new Label
+                {
+                    Text = title
+                });
+
+                var choice = new OptionButton
+                {
+                    AccessibilityName = title,
+                    FitToLongestItem = false
+                };
+
                 picker.AddChild(choice);
 
                 foreach (SceneEntry? actor in actors)
@@ -137,9 +176,21 @@ public partial class PoserScreen
                 PoserSequence sequence = Sequence;
                 Guid primaryId = Assign(primary, initiatorPrimary ? "Initiator" : "Recipient");
                 Guid secondaryId = Assign(secondary, initiatorPrimary ? "Recipient" : "Initiator");
-                var clip = new SequenceClip(primaryId, "", source.Take(slot), Seconds) { Kind = SequenceSource.Encounter, Partner = secondaryId, Out = duration, Length = duration };
+
+                var clip = new SequenceClip(primaryId, "", source.Take(slot), Seconds)
+                {
+                    Kind = SequenceSource.Encounter,
+                    Partner = secondaryId,
+                    Out = duration,
+                    Length = duration
+                };
+
                 _sequencePage = SequencePage.Clips;
-                EditSequence(sequence with { Clips = sequence.Clips.Add(clip) });
+
+                EditSequence(sequence with
+                {
+                    Clips = sequence.Clips.Add(clip)
+                });
 
                 Guid Assign(SceneEntry? entry, string name)
                 {
@@ -152,7 +203,11 @@ public partial class PoserScreen
                     }
 
                     var id = Guid.NewGuid();
-                    sequence = sequence with { Roles = sequence.Roles.Add(id, new SequenceRole(Guid.Empty, PoserItemKind.Character, name)) };
+
+                    sequence = sequence with
+                    {
+                        Roles = sequence.Roles.Add(id, new SequenceRole(Guid.Empty, PoserItemKind.Character, name))
+                    };
 
                     return id;
                 }

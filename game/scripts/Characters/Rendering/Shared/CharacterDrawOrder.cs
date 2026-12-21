@@ -52,7 +52,11 @@ internal sealed partial class CharacterDrawOrder : Node
         _frames.Clear();
     }
 
-    internal static Environment CreateDisplayEnvironment() => new() { AdjustmentEnabled = true, AdjustmentColorCorrection = DisplayColorCorrection.Value };
+    internal static Environment CreateDisplayEnvironment() => new()
+    {
+        AdjustmentEnabled = true,
+        AdjustmentColorCorrection = DisplayColorCorrection.Value
+    };
 
     private static ImageTexture CreateDisplayColorCorrection()
     {
@@ -78,7 +82,21 @@ internal sealed partial class CharacterDrawOrder : Node
 
     internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
     {
-        var backdrop = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(2, 2) }, Position = Vector3.Forward * (camera.Near + 1f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/characters/character_backdrop_color.gdshader"), RenderPriority = (int)Material.RenderPriorityMin } };
+        var backdrop = new MeshInstance3D
+        {
+            Mesh = new QuadMesh
+            {
+                Size = new Vector2(2, 2)
+            },
+            Position = Vector3.Forward * (camera.Near + 1f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/characters/character_backdrop_color.gdshader"),
+                RenderPriority = (int)Material.RenderPriorityMin
+            }
+        };
+
         camera.AddChild(backdrop);
 
         return backdrop;
@@ -142,7 +160,12 @@ internal sealed partial class CharacterDrawOrder : Node
         _branches.Clear();
         _transforms.Clear();
         _branches.Add(new DrawBranch(_viewport, 0));
-        _transforms.Add(new NativeFace.DrawTransform { Visible = 1, World = Transform3D.Identity });
+
+        _transforms.Add(new NativeFace.DrawTransform
+        {
+            Visible = 1,
+            World = Transform3D.Identity
+        });
 
         // Godot returns group members in tree order. Visit each shared ancestor once, parent first.
         foreach (Node mesh in GetTree().GetNodesInGroup(OrderedCharacterMesh.DrawGroup))
@@ -167,7 +190,13 @@ internal sealed partial class CharacterDrawOrder : Node
 
         int index = _branches.Count;
         _branches.Add(new DrawBranch(node, node.GetIndex()));
-        _transforms.Add(new NativeFace.DrawTransform { Instance = node is Node3D ? node.GetInstanceId() : 0, Parent = parentIndex });
+
+        _transforms.Add(new NativeFace.DrawTransform
+        {
+            Instance = node is Node3D ? node.GetInstanceId() : 0,
+            Parent = parentIndex
+        });
+
         _indices.Add(node, index);
 
         return index;
@@ -265,7 +294,18 @@ internal sealed partial class CharacterDrawOrder : Node
                         {
                             fixed (int* order = CollectionsMarshal.AsSpan(_order))
                             {
-                                var batch = new NativeFace.DrawBatch { Commands = commands, Surfaces = surfaces, Keys = keys, Order = order, Bounds = bounds, Count = count, BoundsCount = _bounds.Count, Eye = eye };
+                                var batch = new NativeFace.DrawBatch
+                                {
+                                    Commands = commands,
+                                    Surfaces = surfaces,
+                                    Keys = keys,
+                                    Order = order,
+                                    Bounds = bounds,
+                                    Count = count,
+                                    BoundsCount = _bounds.Count,
+                                    Eye = eye
+                                };
+
                                 NativeFace.DrawCursor cursor = default;
 
                                 while (cursor.Frame < count)

@@ -48,7 +48,15 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
     {
         var reference = new Transform3D[rig.GetBoneCount()];
         Capture(root, Transform3D.Identity, true);
-        var part = new HairLockModifier { Simulation = this, Rig = rig, Physics = physics, Reference = reference };
+
+        var part = new HairLockModifier
+        {
+            Simulation = this,
+            Rig = rig,
+            Physics = physics,
+            Reference = reference
+        };
+
         _parts.Add(part);
         rig.AddChild(part);
         Refit();

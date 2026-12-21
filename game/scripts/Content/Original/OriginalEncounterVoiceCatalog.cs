@@ -111,7 +111,13 @@ internal static class OriginalEncounterVoiceCatalog
                         variantVoiceStem = FormattableString.Invariant(stem);
                     }
 
-                    Entry expandedVoiceEntry = new(voiceRowId, variantVoiceStem, voiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt, kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce) { SourceRecord = sourceRecord + variantIndex, NativeConditions = nativeConditions, IsVariant = variants != 0 };
+                    Entry expandedVoiceEntry = new(voiceRowId, variantVoiceStem, voiceKindCode, loopVoice, allowedPartMask, priorityRank, allowEqualPriorityInterrupt, kissRequirement, publicSpaceRequirement, preferenceRequirement, expressionRequirement, unwillingRequirement, requiredSpeedClass, playOnce)
+                    {
+                        SourceRecord = sourceRecord + variantIndex,
+                        NativeConditions = nativeConditions,
+                        IsVariant = variants != 0
+                    };
+
                     expandedEntries.Add(expandedVoiceEntry);
                 }
             }

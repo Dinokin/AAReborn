@@ -127,7 +127,14 @@ public partial class ClassMenuScreen : Control
 
     protected void Overlay(TextureButton button, string name, string file, Material material)
     {
-        Node overlayTexture = new TextureRect { Name = name, Texture = Assets.Instance.Texture(file), Material = material, MouseFilter = MouseFilterEnum.Ignore };
+        Node overlayTexture = new TextureRect
+        {
+            Name = name,
+            Texture = Assets.Instance.Texture(file),
+            Material = material,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         button.AddChild(overlayTexture);
     }
 }

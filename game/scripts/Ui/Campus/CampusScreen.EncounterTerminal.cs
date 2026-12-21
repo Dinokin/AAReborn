@@ -85,7 +85,14 @@ public partial class CampusScreen
         _scheduledPresentation!.Show();
         _scheduledViewBlend = 1;
         UpdateScheduledPresentation();
-        _periodTransition = new ColorRect { Name = "EncounterTerminalCover", Color = Colors.Transparent, MouseFilter = MouseFilterEnum.Stop };
+
+        _periodTransition = new ColorRect
+        {
+            Name = "EncounterTerminalCover",
+            Color = Colors.Transparent,
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         AddChild(_periodTransition);
         _periodTransition.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
@@ -119,7 +126,13 @@ public partial class CampusScreen
 
     private void BeginNpcTeacherDismissal()
     {
-        var conversation = new CampusConversation { Name = "TeacherDismissal", RoomId = _currentRoom, Period = Period };
+        var conversation = new CampusConversation
+        {
+            Name = "TeacherDismissal",
+            RoomId = _currentRoom,
+            Period = Period
+        };
+
         CampusSocialState social = GameSession.Instance.Social;
         conversation.Configure(_details, social, GameSession.TeacherSeat);
         conversation.ConfigureTeacherDismissal(FinishNpcTeacherDismissal);

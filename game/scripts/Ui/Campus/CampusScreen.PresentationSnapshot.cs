@@ -29,7 +29,11 @@ public partial class CampusScreen
             restoredSeats.Add(seat);
         }
 
-        return new CampusPresentationCheckpoint(_musicTiming.CaptureCheckpoint(), _population.CaptureCheckpoint(), _avatar?.CaptureCheckpoint(), new CampusSelectionCheckpoint(_selectedRoomSeat, _roomSelectionIndex, _hud.CaptureCheckpoint())) { Voices = voices.ToArray(), Captions = _speechBubbles?.CaptureStandalone(restoredSeats) ?? [] };
+        return new CampusPresentationCheckpoint(_musicTiming.CaptureCheckpoint(), _population.CaptureCheckpoint(), _avatar?.CaptureCheckpoint(), new CampusSelectionCheckpoint(_selectedRoomSeat, _roomSelectionIndex, _hud.CaptureCheckpoint()))
+        {
+            Voices = voices.ToArray(),
+            Captions = _speechBubbles?.CaptureStandalone(restoredSeats) ?? []
+        };
     }
 
     internal void RestoreVisibleState(CampusPresentationCheckpoint checkpoint)

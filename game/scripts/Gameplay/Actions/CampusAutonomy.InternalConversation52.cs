@@ -52,8 +52,18 @@ internal sealed partial class CampusAutonomy
             Transform3D recipientPose = Face(partner.Pose, actor.Pose.Origin);
             _world.Move(routine.Seat, actor.Room, actorPose);
             _world.Move(targetSeat, partner.Room, recipientPose);
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = NeverMindConversationAction, Partner = targetSeat });
-            _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = NeverMindConversationAction, Partner = routine.Seat });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = NeverMindConversationAction,
+                Partner = targetSeat
+            });
+
+            _world.SetMotion(targetSeat, new CampusActorMotion(false)
+            {
+                Action = NeverMindConversationAction,
+                Partner = routine.Seat
+            });
 
             IEnumerable<CampusSpeechLine> lines = _lowTalk.Select(provisionalOutcome, _class, _social);
 

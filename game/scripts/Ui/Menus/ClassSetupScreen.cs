@@ -26,9 +26,21 @@ public partial class ClassSetupScreen : Control
     protected void BuildFrame(string title, string action, Vector2 actionCenter, bool back = false)
     {
         // DEVIATION: original used fixed bitmap panels. Use the shared scaled canvas for translated controls and keep the gate art separate.
-        var backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/class_menu.gdshader") };
+        var backdrop = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/class_menu.gdshader")
+        };
+
         backdrop.SetShaderParameter("header", Assets.Instance.Appearance.Header);
-        var gate = new TextureRect { Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, "MP00_00.bmp"), Material = backdrop, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+
+        var gate = new TextureRect
+        {
+            Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, "MP00_00.bmp"),
+            Material = backdrop,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(gate);
         gate.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         gate.OffsetTop = RosterBars.HeaderHeight;
@@ -44,7 +56,13 @@ public partial class ClassSetupScreen : Control
         _normal = Fill(Primary);
         _hover = Fill(Primary, true);
 
-        Cancel = new TextureButton { Name = "Cancel", IgnoreTextureSize = true, AccessibilityName = back ? TextFor("common.back", "Back") : TextFor("common.close", "Close") };
+        Cancel = new TextureButton
+        {
+            Name = "Cancel",
+            IgnoreTextureSize = true,
+            AccessibilityName = back ? TextFor("common.back", "Back") : TextFor("common.close", "Close")
+        };
+
         AddChild(Cancel);
         var bars = new RosterBars(this, Cancel, false, back);
         bars.Refresh(title);
@@ -56,8 +74,17 @@ public partial class ClassSetupScreen : Control
 
     protected void ApplyControlTheme()
     {
-        _bold = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1.1f };
-        Theme = new Theme { DefaultFontSize = 17 };
+        _bold = new FontVariation
+        {
+            BaseFont = GetThemeDefaultFont(),
+            VariationEmbolden = 1.1f
+        };
+
+        Theme = new Theme
+        {
+            DefaultFontSize = 17
+        };
+
         Theme.SetStylebox("normal", "Button", Box(new Color("f6fbff"), 10, Edge));
         Theme.SetStylebox("hover", "Button", Box(Primary.Lightened(.85f), 10, Primary));
         Theme.SetStylebox("pressed", "Button", Box(Primary.Lightened(.8f), 10, UiAppearance.Highlight));
@@ -75,7 +102,13 @@ public partial class ClassSetupScreen : Control
 
     protected Button ActionButton(Control parent, string name, string text, Rect2 bounds)
     {
-        var button = new Button { Name = name, Text = text, ClipText = true };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            ClipText = true
+        };
+
         Place(parent, button, bounds);
         var empty = new StyleBoxEmpty();
         button.AddThemeStyleboxOverride("normal", empty);
@@ -89,7 +122,12 @@ public partial class ClassSetupScreen : Control
         button.AddThemeColorOverride("font_shadow_color", new Color("001841"));
         button.AddThemeConstantOverride("shadow_outline_size", 3);
 
-        var art = new ColorRect { MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true };
+        var art = new ColorRect
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            ShowBehindParent = true
+        };
+
         button.AddChild(art);
         art.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         button.MouseEntered += Refresh;
@@ -116,7 +154,11 @@ public partial class ClassSetupScreen : Control
 
     internal static ShaderMaterial Fill(Color accent, bool highlighted = false)
     {
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader") };
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader")
+        };
+
         ApplyFillColors(material, accent, highlighted);
 
         return material;
@@ -160,7 +202,11 @@ public partial class ClassSetupScreen : Control
 
     protected internal static StyleBoxFlat Box(Color color, int radius, Color? border = null)
     {
-        var style = new StyleBoxFlat { BgColor = color };
+        var style = new StyleBoxFlat
+        {
+            BgColor = color
+        };
+
         style.SetCornerRadiusAll(radius);
 
         if (border.HasValue)
@@ -181,7 +227,14 @@ public partial class ClassSetupScreen : Control
 
     protected Label Caption(Control parent, string text, Rect2 bounds, int size = 17)
     {
-        var label = new Label { Text = text, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
+        var label = new Label
+        {
+            Text = text,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         label.AddThemeFontOverride("font", _bold);
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", Ink);
@@ -202,7 +255,13 @@ public partial class ClassSetupScreen : Control
 
     protected LineEdit Field(Control parent, string caption, Rect2 bounds, int limit)
     {
-        var field = new LineEdit { AccessibilityName = caption, MaxLength = limit, MouseDefaultCursorShape = CursorShape.Arrow };
+        var field = new LineEdit
+        {
+            AccessibilityName = caption,
+            MaxLength = limit,
+            MouseDefaultCursorShape = CursorShape.Arrow
+        };
+
         StyleBoxFlat input = Box(Colors.White, 8, Edge);
         input.ContentMarginLeft = input.ContentMarginRight = 15;
         field.AddThemeStyleboxOverride("normal", input);

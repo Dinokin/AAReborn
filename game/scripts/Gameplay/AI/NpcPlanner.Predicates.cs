@@ -28,7 +28,14 @@ internal sealed partial class NpcPlanner
         // 57AF40 emits the shared sociability, mood, virtue, and trait flags in consecutive rows.
         int actorVirtue = social.Virtue(actorSeat);
         int virtue = Math.Clamp(actorVirtue, 0, PlannerPredicateMaximumOrdinal);
-        var coefficientRows = new SortedSet<int> { 0, 1 + sociability, 6 + actorMoodAxis, 15 + virtue };
+
+        var coefficientRows = new SortedSet<int>
+        {
+            0,
+            1 + sociability,
+            6 + actorMoodAxis,
+            15 + virtue
+        };
 
         for (var traitIndex = 0; traitIndex < PlannerPredicateTraitCount; traitIndex++)
         {

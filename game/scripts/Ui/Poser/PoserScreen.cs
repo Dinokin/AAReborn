@@ -15,19 +15,75 @@ public partial class PoserScreen : Control
     private const int HierarchyMenuWidth = 129;
     private const uint EditorLayer = 1u << 19;
     private readonly VBoxContainer _addActions = new();
-    private readonly Camera3D _editor = new() { Name = "EditorCamera", Far = PoserItem.CameraFarDistance, Current = true };
-    private readonly Control _editorUi = new() { Name = "EditorUI", MouseFilter = MouseFilterEnum.Ignore };
+
+    private readonly Camera3D _editor = new()
+    {
+        Name = "EditorCamera",
+        Far = PoserItem.CameraFarDistance,
+        Current = true
+    };
+
+    private readonly Control _editorUi = new()
+    {
+        Name = "EditorUI",
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
     private readonly VBoxContainer _facialTrackActions = new();
     private readonly ModelRuleGizmo _gizmo = new();
-    private readonly EditorInspector _inspector = new() { Name = "Inspector", Visible = false };
+
+    private readonly EditorInspector _inspector = new()
+    {
+        Name = "Inspector",
+        Visible = false
+    };
+
     private readonly VBoxContainer _itemActions = new();
-    private readonly PanelContainer _menu = new() { Name = "HierarchyMenu", CustomMinimumSize = new Vector2(HierarchyMenuWidth, 0), MouseFilter = MouseFilterEnum.Stop };
-    private readonly Control _menuLayer = new() { Visible = false, MouseFilter = MouseFilterEnum.Stop, FocusMode = FocusModeEnum.All, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+
+    private readonly PanelContainer _menu = new()
+    {
+        Name = "HierarchyMenu",
+        CustomMinimumSize = new Vector2(HierarchyMenuWidth, 0),
+        MouseFilter = MouseFilterEnum.Stop
+    };
+
+    private readonly Control _menuLayer = new()
+    {
+        Visible = false,
+        MouseFilter = MouseFilterEnum.Stop,
+        FocusMode = FocusModeEnum.All,
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
+    };
+
     private readonly StyleBoxEmpty _menuNormal = new();
-    private readonly LineEdit _search = new() { PlaceholderText = "Search hierarchy", AccessibilityName = "Search hierarchy", ClearButtonEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly SubViewport _stage = new() { World3D = new World3D(), Name = "Stage" };
-    private readonly Tree _tree = new() { Name = "SceneHierarchy", HideRoot = true, AllowRmbSelect = false };
-    private readonly TextureRect _view = new() { Name = "EditorView", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+
+    private readonly LineEdit _search = new()
+    {
+        PlaceholderText = "Search hierarchy",
+        AccessibilityName = "Search hierarchy",
+        ClearButtonEnabled = true,
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
+    private readonly SubViewport _stage = new()
+    {
+        World3D = new World3D(),
+        Name = "Stage"
+    };
+
+    private readonly Tree _tree = new()
+    {
+        Name = "SceneHierarchy",
+        HideRoot = true,
+        AllowRmbSelect = false
+    };
+
+    private readonly TextureRect _view = new()
+    {
+        Name = "EditorView",
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
+    };
+
     private Button _dissolveGroupAction = null!;
     private Control? _menuFocusOwner;
     private StyleBox _menuHover = null!;
@@ -48,10 +104,24 @@ public partial class PoserScreen : Control
         AddChild(_stage);
         _stage.AddChild(_editor);
         RenderingServer.FramePreDraw += PrepareStageDraw;
-        _stage.AddChild(new CharacterDrawOrder { SortingCamera = SortingCamera });
+
+        _stage.AddChild(new CharacterDrawOrder
+        {
+            SortingCamera = SortingCamera
+        });
+
         _editor.Position = new Vector3(0, 11, 35);
         _editor.LookAt(new Vector3(0, 7, 0));
-        _stage.World3D.Environment = new Environment { BackgroundMode = Environment.BGMode.Color, BackgroundColor = new Color("47464b"), AmbientLightSource = Environment.AmbientSource.Color, AmbientLightColor = Colors.White, AmbientLightEnergy = DefaultAmbientEnergy };
+
+        _stage.World3D.Environment = new Environment
+        {
+            BackgroundMode = Environment.BGMode.Color,
+            BackgroundColor = new Color("47464b"),
+            AmbientLightSource = Environment.AmbientSource.Color,
+            AmbientLightColor = Colors.White,
+            AmbientLightEnergy = DefaultAmbientEnergy
+        };
+
         _stage.AddChild(_gizmo);
         SetEditorLayer(_gizmo);
         _stage.AddChild(Grid());
@@ -68,7 +138,12 @@ public partial class PoserScreen : Control
         PrepareCameraPreview();
         BuildPerformanceTimeline();
 
-        var toolbar = new PanelContainer { Name = "SceneToolbar", Position = new Vector2(CreatorScreen.FloatingInset, CreatorScreen.FloatingInset) };
+        var toolbar = new PanelContainer
+        {
+            Name = "SceneToolbar",
+            Position = new Vector2(CreatorScreen.FloatingInset, CreatorScreen.FloatingInset)
+        };
+
         _editorUi.AddChild(toolbar);
         HBoxContainer row = CreatorScreen.ToolbarRow(toolbar);
         CreatorScreen.ToolbarAction(row, "Return", "back", ReturnToTitle);
@@ -81,13 +156,24 @@ public partial class PoserScreen : Control
         CreatorScreen.ToolbarAction(row, "Environment", "light", OpenEnvironment);
         CreatorScreen.ToolbarAction(row, "Hide UI", "eye-off", HideEditorUi);
 
-        var hierarchy = new PanelContainer { Name = "HierarchyPanel" };
+        var hierarchy = new PanelContainer
+        {
+            Name = "HierarchyPanel"
+        };
+
         _editorUi.AddChild(hierarchy);
         var stack = new VBoxContainer();
         hierarchy.AddChild(stack);
         var searchBar = new HBoxContainer();
         stack.AddChild(searchBar);
-        var add = new Button { Text = "+", TooltipText = "Add item", AccessibilityName = "Add item" };
+
+        var add = new Button
+        {
+            Text = "+",
+            TooltipText = "Add item",
+            AccessibilityName = "Add item"
+        };
+
         searchBar.AddChild(add);
         searchBar.AddChild(_search);
         add.Pressed += OpenAddMenu;
@@ -110,7 +196,12 @@ public partial class PoserScreen : Control
         _inspector.AddChild(_inspectorTitle);
         BuildTransformToolbar();
 
-        _status = new Label { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        _status = new Label
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false
+        };
+
         _editorUi.AddChild(_status);
         _status.AddThemeStyleboxOverride("normal", Theme.GetStylebox("panel", "PanelContainer"));
         _status.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
@@ -194,7 +285,10 @@ public partial class PoserScreen : Control
         _menu.AddThemeStyleboxOverride("panel", GetThemeStylebox("panel", "PopupMenu"));
         _menuLayer.GuiInput += DismissOutside;
 
-        foreach (VBoxContainer actions in new[] { _addActions, _itemActions, _facialTrackActions })
+        foreach (VBoxContainer actions in new[]
+        {
+            _addActions, _itemActions, _facialTrackActions
+        })
         {
             actions.AddThemeConstantOverride("separation", 0);
             _menu.AddChild(actions);
@@ -203,7 +297,10 @@ public partial class PoserScreen : Control
         _menuHover = (StyleBox)GetThemeStylebox("hover", "PopupMenu").Duplicate();
         float verticalPadding = GetThemeConstant("v_separation", "PopupMenu") * 0.5f;
 
-        foreach (StyleBox style in new[] { _menuNormal, _menuHover })
+        foreach (StyleBox style in new[]
+        {
+            _menuNormal, _menuHover
+        })
         {
             style.ContentMarginLeft = CreatorScreen.PanelHorizontalMargin;
             style.ContentMarginRight = CreatorScreen.PanelHorizontalMargin;
@@ -238,7 +335,12 @@ public partial class PoserScreen : Control
 
     private Button MenuAction(VBoxContainer choices, string caption, Action action)
     {
-        var button = new Button { Text = caption, Alignment = HorizontalAlignment.Left };
+        var button = new Button
+        {
+            Text = caption,
+            Alignment = HorizontalAlignment.Left
+        };
+
         button.AddThemeStyleboxOverride("normal", _menuNormal);
         button.AddThemeStyleboxOverride("hover", _menuHover);
         button.AddThemeStyleboxOverride("pressed", _menuHover);
@@ -337,7 +439,12 @@ public partial class PoserScreen : Control
         switch (kind)
         {
             case PoserItemKind.Group:
-                AddItem(new PoserItem { Kind = kind, Name = "Group", ParentId = parent });
+                AddItem(new PoserItem
+                {
+                    Kind = kind,
+                    Name = "Group",
+                    ParentId = parent
+                });
 
                 break;
             case PoserItemKind.Object:
@@ -391,7 +498,13 @@ public partial class PoserScreen : Control
         const int half = 20;
         const int spacing = 5;
         var mesh = new ImmediateMesh();
-        var material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color("626065") };
+
+        var material = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color("626065")
+        };
+
         mesh.SurfaceBegin(Mesh.PrimitiveType.Lines, material);
 
         for (int line = -half; line <= half; line++)
@@ -404,7 +517,12 @@ public partial class PoserScreen : Control
 
         mesh.SurfaceEnd();
 
-        return new MeshInstance3D { Mesh = mesh, Layers = EditorLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        return new MeshInstance3D
+        {
+            Mesh = mesh,
+            Layers = EditorLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
     }
 
     private static void SetEditorLayer(Node node)

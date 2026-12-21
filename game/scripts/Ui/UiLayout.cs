@@ -8,8 +8,6 @@ internal static class UiLayout
     internal const float MaximumCoverAspect = 24f / 10;
     internal static readonly Vector2 Frame = new(1280, 720);
 
-    internal readonly record struct ControlInsets(float Left, float Top, float Right, float Bottom);
-
     internal static ControlInsets GameplayInsets(Window window, int desktopInset = 12)
     {
         if (!OS.HasFeature("mobile"))
@@ -21,8 +19,8 @@ internal static class UiLayout
         Vector2I farEdge = DisplayServer.ScreenGetSize() - safe.End;
         Vector2 scale = window.GetStretchTransform().Scale;
         Vector2 minimum = new(side, vertical);
-        Vector2 start = ((Vector2)safe.Position / scale).Ceil().Max(minimum);
-        Vector2 end = ((Vector2)farEdge / scale).Ceil().Max(minimum);
+        Vector2 start = (safe.Position / scale).Ceil().Max(minimum);
+        Vector2 end = (farEdge / scale).Ceil().Max(minimum);
 
         return new ControlInsets(start.X, start.Y, end.X, end.Y);
     }
@@ -54,7 +52,11 @@ internal static class UiLayout
 
         if (image.Material is not ShaderMaterial material)
         {
-            material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader") };
+            material = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader")
+            };
+
             image.Material = material;
         }
 
@@ -90,6 +92,8 @@ internal static class UiLayout
         control.OffsetRight -= Frame.X * control.AnchorRight;
         control.OffsetBottom -= Frame.Y * control.AnchorBottom;
     }
+
+    internal readonly record struct ControlInsets(float Left, float Top, float Right, float Bottom);
 
     internal readonly record struct ArtworkFit(float Zoom, Vector2 Offset);
 }

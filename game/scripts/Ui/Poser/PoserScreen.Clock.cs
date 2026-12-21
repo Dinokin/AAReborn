@@ -34,7 +34,12 @@ public partial class PoserScreen
         var tick = new NativeSequence.Tick(_soundtrack.GetInstanceId(), delta, Sequence.Speed, _lastFrame);
 
         if (RangeActive || Sequence.Loop)
-            tick = tick with { Loop = 1, Start = LoopStart, End = LoopEnd };
+            tick = tick with
+            {
+                Loop = 1,
+                Start = LoopStart,
+                End = LoopEnd
+            };
 
         PlaybackEvent playback = NativeSequence.Runtime->Advance(ref _clock, tick);
 

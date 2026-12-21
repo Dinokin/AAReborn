@@ -7,7 +7,15 @@ public partial class PoserScreen
 {
     private const double CleanControlsIdleSeconds = 2;
     private const double CleanControlsFadeSeconds = 0.25;
-    private readonly HBoxContainer _cleanControls = new() { Name = "CleanViewControls", Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+
+    private readonly HBoxContainer _cleanControls = new()
+    {
+        Name = "CleanViewControls",
+        Alignment = BoxContainer.AlignmentMode.Center,
+        MouseFilter = MouseFilterEnum.Ignore,
+        Visible = false
+    };
+
     private double _cleanControlsTime;
     private Button _cleanPlay = null!;
 

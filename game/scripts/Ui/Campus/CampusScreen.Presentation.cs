@@ -39,7 +39,10 @@ public partial class CampusScreen
         {
             // Effort controls are later siblings; block free-time room hover
             // and clicks underneath this view while those controls stay live.
-            Name = "ScheduledPresentation", MouseFilter = MouseFilterEnum.Stop, Color = Assets.Instance.Appearance.Header.Darkened(.55f), SelfModulate = new Color(1, 1, 1, ScheduledDimOpacity)
+            Name = "ScheduledPresentation",
+            MouseFilter = MouseFilterEnum.Stop,
+            Color = Assets.Instance.Appearance.Header.Darkened(.55f),
+            SelfModulate = new Color(1, 1, 1, ScheduledDimOpacity)
         };
 
         AddChild(_scheduledPresentation);
@@ -51,13 +54,41 @@ public partial class CampusScreen
     {
         UiAppearance appearance = Assets.Instance.Appearance;
         Color ink = appearance.Header.Darkened(.55f);
-        var gradient = new Gradient { Offsets = [0, .2f, .8f, 1], Colors = [ink.Lerp(appearance.Primary, .43f), ink, ink, ink.Lerp(appearance.Selection, .32f)] };
-        var band = new TextureRect { Name = "ResultBand", SelfModulate = new Color(1, 1, 1, .86f), Texture = new GradientTexture2D { Width = 512, Height = 1, Gradient = gradient, FillTo = Vector2.Right }, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+
+        var gradient = new Gradient
+        {
+            Offsets = [0, .2f, .8f, 1],
+            Colors = [ink.Lerp(appearance.Primary, .43f), ink, ink, ink.Lerp(appearance.Selection, .32f)]
+        };
+
+        var band = new TextureRect
+        {
+            Name = "ResultBand",
+            SelfModulate = new Color(1, 1, 1, .86f),
+            Texture = new GradientTexture2D
+            {
+                Width = 512,
+                Height = 1,
+                Gradient = gradient,
+                FillTo = Vector2.Right
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         panel.AddChild(band);
         band.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
         band.OffsetTop = -CaptionBandHeight;
 
-        var separator = new ColorRect { Color = appearance.Primary.Lightened(.65f) with { A = .7f }, MouseFilter = MouseFilterEnum.Ignore };
+        var separator = new ColorRect
+        {
+            Color = appearance.Primary.Lightened(.65f) with
+            {
+                A = .7f
+            },
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         band.AddChild(separator);
         separator.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
         separator.OffsetBottom = 2;
@@ -88,7 +119,16 @@ public partial class CampusScreen
         for (var index = 0; index < lines.Length; index++)
         {
             int top = -(CaptionBandHeight + lines.Length * lineHeight) / 2 + index * lineHeight;
-            var caption = new Label { Name = $"Line{index}", Text = lines[index], HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+
+            var caption = new Label
+            {
+                Name = $"Line{index}",
+                Text = lines[index],
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             caption.AddThemeFontSizeOverride("font_size", fontSize);
             caption.AddThemeColorOverride("font_color", Colors.White);
             caption.AddThemeColorOverride("font_outline_color", ink);

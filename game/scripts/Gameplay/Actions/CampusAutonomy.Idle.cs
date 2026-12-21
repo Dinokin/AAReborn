@@ -27,7 +27,10 @@ internal sealed partial class CampusAutonomy
         pose.Phase = IdleGreetingPhase.None;
 
         if (ownedGesture.HasValue && motion is { Action: (int)CampusAction.None, Partner: NoActivitySeat } && motion.Gesture == ownedGesture)
-            _world.SetMotion(seat, motion with { Gesture = null });
+            _world.SetMotion(seat, motion with
+            {
+                Gesture = null
+            });
     }
 
     private bool UpdateIdleGreetingPose(int seat, bool reserved)
@@ -117,7 +120,11 @@ internal sealed partial class CampusAutonomy
         if (IdleGreetingGesture(phase) is { } gesture)
         {
             pose.LastSuccessfulPoseRoom = room;
-            _world.SetMotion(seat, new CampusActorMotion(false) { Gesture = gesture });
+
+            _world.SetMotion(seat, new CampusActorMotion(false)
+            {
+                Gesture = gesture
+            });
         }
     }
 

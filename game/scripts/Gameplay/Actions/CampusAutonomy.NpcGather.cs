@@ -76,7 +76,11 @@ internal sealed partial class CampusAutonomy
 
         void CallGroup()
         {
-            _world.SetMotion(gathering.Initiator, new CampusActorMotion(false) { Action = (int)CampusAction.GatherAround, Gesture = CampusGesture.CallGroup });
+            _world.SetMotion(gathering.Initiator, new CampusActorMotion(false)
+            {
+                Action = (int)CampusAction.GatherAround,
+                Gesture = CampusGesture.CallGroup
+            });
         }
     }
 
@@ -90,7 +94,11 @@ internal sealed partial class CampusAutonomy
         }
 
         // 5775D0 preserves low animation51 when the caller enters idle.
-        _world.SetMotion(gathering.Initiator, new CampusActorMotion(false) { Action = (int)CampusAction.GatherAround, Gesture = CampusGesture.CallGroup });
+        _world.SetMotion(gathering.Initiator, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.GatherAround,
+            Gesture = CampusGesture.CallGroup
+        });
     }
 
     private bool CheckNpcGatherInvitees(Gathering gathering)

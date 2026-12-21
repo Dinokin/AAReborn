@@ -54,7 +54,12 @@ public partial class WardrobeScreen
         }
 
         _pending.Add(key, button);
-        _requests.Add(new CreatorThumbnailRequest(key, field, id, _gender, null, _generation, _renderSize) { PatternSlot = slot, ButtonInstanceId = button.GetInstanceId() });
+
+        _requests.Add(new CreatorThumbnailRequest(key, field, id, _gender, null, _generation, _renderSize)
+        {
+            PatternSlot = slot,
+            ButtonInstanceId = button.GetInstanceId()
+        });
     }
 
     private void SubmitThumbnails()
@@ -197,7 +202,11 @@ public partial class WardrobeScreen
             }
             else
             {
-                CurrentOutfit = CurrentOutfit.WithPattern(skirt, CurrentOutfit.Pattern(skirt) with { Id = patterns[selected].Id });
+                CurrentOutfit = CurrentOutfit.WithPattern(skirt, CurrentOutfit.Pattern(skirt) with
+                {
+                    Id = patterns[selected].Id
+                });
+
                 _preview.OutfitPartChanged((int)(skirt ? GarmentPart.Skirt : GarmentPart.Underwear));
                 Dismiss();
             }

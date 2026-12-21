@@ -44,7 +44,11 @@ internal static class AccessoryAssets
                         continue;
 
                     mesh ??= new ArrayMesh();
-                    var material = new StandardMaterial3D { DisableReceiveShadows = !(frame.ShadowReceiver && surface.ShadowReceiver) };
+
+                    var material = new StandardMaterial3D
+                    {
+                        DisableReceiveShadows = !(frame.ShadowReceiver && surface.ShadowReceiver)
+                    };
 
                     if (materials.Model is { } model && surface.MaterialIndex < model.Materials.Length)
                     {
@@ -108,7 +112,11 @@ internal static class AccessoryAssets
 
     internal static bool IsVisibleSurface(XxSurface surface) => !surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length != 0 && surface.Vertices.Length != 0;
 
-    private static MeshInstance3D NativeMesh(ArrayMesh mesh, XxFrame frame) => new() { Mesh = mesh, CastShadow = frame.CastsShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
+    private static MeshInstance3D NativeMesh(ArrayMesh mesh, XxFrame frame) => new()
+    {
+        Mesh = mesh,
+        CastShadow = frame.CastsShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
+    };
 
     private static void AddNativeSurface(ArrayMesh mesh, XxSurface surface, Transform3D transform, StandardMaterial3D material)
     {

@@ -14,7 +14,15 @@ public partial class ClubSetupScreen : ClassSetupScreen
     private static readonly string[] IconNames = ["track", "swimming", "baseball", "volley", "dojo", "music", "culture", "other"];
     private readonly Button[] _activities = new Button[CategoryNames.Length];
     private readonly Club[] _clubs = new Club[DefaultNames.Length];
-    private readonly ColorRect _editor = new() { Name = "Editor", Color = new Color("021738ac"), Visible = false, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+
+    private readonly ColorRect _editor = new()
+    {
+        Name = "Editor",
+        Color = new Color("021738ac"),
+        Visible = false,
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
+    };
+
     private readonly Slot[] _slots = new Slot[DefaultNames.Length];
     private int _activity;
     private Button _apply = null!;
@@ -48,7 +56,10 @@ public partial class ClubSetupScreen : ClassSetupScreen
         var group = new ButtonGroup();
         var activityTheme = new Theme();
 
-        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        foreach (string state in new[]
+        {
+            "normal", "hover", "pressed", "hover_pressed"
+        })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
             style.ContentMarginLeft = 12;
@@ -83,7 +94,18 @@ public partial class ClubSetupScreen : ClassSetupScreen
 
     private void BuildActivity(Control form, ButtonGroup group, int index)
     {
-        var button = new Button { Name = $"Activity{index}", Text = TextFor($"clubs.activity.{IconNames[index]}", CategoryNames[index]), Icon = ActivityIcon(index), ExpandIcon = true, Alignment = HorizontalAlignment.Left, ClipText = true, ToggleMode = true, ButtonGroup = group };
+        var button = new Button
+        {
+            Name = $"Activity{index}",
+            Text = TextFor($"clubs.activity.{IconNames[index]}", CategoryNames[index]),
+            Icon = ActivityIcon(index),
+            ExpandIcon = true,
+            Alignment = HorizontalAlignment.Left,
+            ClipText = true,
+            ToggleMode = true,
+            ButtonGroup = group
+        };
+
         button.AddThemeConstantOverride("h_separation", 12);
         button.AddThemeConstantOverride("icon_max_width", 36);
         button.Pressed += Choose;
@@ -99,10 +121,21 @@ public partial class ClubSetupScreen : ClassSetupScreen
 
     private void BuildSlot(int index)
     {
-        var button = new Button { Name = $"Club{index + 1}" };
+        var button = new Button
+        {
+            Name = $"Club{index + 1}"
+        };
+
         Place(this, button, new Rect2(286 + index % 2 * 360, 200 + index / 2 * 86, 348, 76));
         UiLayout.Anchor(button, LayoutPreset.Center);
-        var icon = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+        var icon = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(button, icon, new Rect2(14, 15, 46, 46));
         Label name = Caption(button, "", new Rect2(72, 9, 230, 30), 19);
         Label activity = Caption(button, "", new Rect2(72, 38, 230, 26), 15);

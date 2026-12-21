@@ -48,6 +48,14 @@ internal sealed class EncounterExpressions(byte[] states, byte[] voices)
     {
         const float maximumOpenness = 9;
 
-        return new CharacterFaceExpression(face.Eyes, maximumOpenness, face.Mouth, face.MouthMaximum, false) { Brow = face.Brow, NarrowEyes = face.NarrowEyes, TimedMouthStart = face.TimedMouth ? CharacterFaceAnimation.TimedMouthStart(face.Mouth) : null, MouthMinimum = face.MouthMinimum, MouthWidthMinimum = face.MouthWidthMinimum, MouthWidthMaximum = face.MouthWidthMaximum };
+        return new CharacterFaceExpression(face.Eyes, maximumOpenness, face.Mouth, face.MouthMaximum, false)
+        {
+            Brow = face.Brow,
+            NarrowEyes = face.NarrowEyes,
+            TimedMouthStart = face.TimedMouth ? CharacterFaceAnimation.TimedMouthStart(face.Mouth) : null,
+            MouthMinimum = face.MouthMinimum,
+            MouthWidthMinimum = face.MouthWidthMinimum,
+            MouthWidthMaximum = face.MouthWidthMaximum
+        };
     }
 }

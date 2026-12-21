@@ -42,7 +42,13 @@ internal sealed partial class CreatorDocument
                 throw new InvalidDataException("This card's AA2U styles cannot be edited.");
 
             byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, BlankPreview());
-            look.Card = styles.Count == 0 ? projectionBase : AauCardMetadata.ProjectStyleCard(native, projectionBase, styles[0] with { NativeData = [] });
+
+            look.Card = styles.Count == 0
+                ? projectionBase
+                : AauCardMetadata.ProjectStyleCard(native, projectionBase, styles[0] with
+                {
+                    NativeData = []
+                });
 
             if (styles.Count != 0)
                 packed = styles[0].NativeData;
@@ -81,7 +87,14 @@ internal sealed partial class CreatorDocument
         return name;
     }
 
-    private static CreatorLook ReadLook(RosterCard.CreatorCardSnapshot snapshot, byte[] card) => new() { Gender = snapshot.Member.Gender, Card = card, Wardrobe = snapshot.Member.Wardrobe!, Fields = snapshot.Values, ImportedEyes = snapshot.NativeEyes };
+    private static CreatorLook ReadLook(RosterCard.CreatorCardSnapshot snapshot, byte[] card) => new()
+    {
+        Gender = snapshot.Member.Gender,
+        Card = card,
+        Wardrobe = snapshot.Member.Wardrobe!,
+        Fields = snapshot.Values,
+        ImportedEyes = snapshot.NativeEyes
+    };
 
     private static CreatorStyle ReadStyle(byte[] original, byte[] projectionBase, AauCardStyle style)
     {

@@ -20,7 +20,12 @@ internal static class EncounterProps
         CampusRoomGeometry geometry = null!;
         geometry = new CampusRoomGeometry(model, null, CreateMaterial);
         Node3D root = geometry.Build();
-        var binding = new CharacterLighting { Name = "CharacterLighting" };
+
+        var binding = new CharacterLighting
+        {
+            Name = "CharacterLighting"
+        };
+
         binding.Configure(lighting);
         root.AddChild(binding);
 

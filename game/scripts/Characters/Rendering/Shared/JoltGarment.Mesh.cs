@@ -103,14 +103,26 @@ internal sealed partial class JoltGarment
                 groups.Add(prefix, group);
             }
 
-            var destination = new ArrayMesh { BlendShapeMode = original.BlendShapeMode };
+            var destination = new ArrayMesh
+            {
+                BlendShapeMode = original.BlendShapeMode
+            };
+
             int shapes = original.GetBlendShapeCount();
 
             for (var shape = 0; shape < shapes; shape++)
                 destination.AddBlendShape(original.GetBlendShapeName(shape));
 
             garments.Add(new Replacement(node, original, skin, destination));
-            sources.Add(new Source { Mesh = original.GetInstanceId(), Skin = skin.GetInstanceId(), Destination = destination.GetInstanceId(), Group = group, Visible = 1 });
+
+            sources.Add(new Source
+            {
+                Mesh = original.GetInstanceId(),
+                Skin = skin.GetInstanceId(),
+                Destination = destination.GetInstanceId(),
+                Group = group,
+                Visible = 1
+            });
         }
 
         if (garments.Count == 0)
@@ -119,7 +131,15 @@ internal sealed partial class JoltGarment
         sources.EnsureCapacity(garments.Count + body.Count);
 
         foreach (MeshInstance3D node in body)
-            sources.Add(new Source { Mesh = node.Mesh?.GetInstanceId() ?? 0, Skin = node.Skin.GetInstanceId(), Group = -1, Visible = node.IsVisibleInTree() ? 1 : 0 });
+        {
+            sources.Add(new Source
+            {
+                Mesh = node.Mesh?.GetInstanceId() ?? 0,
+                Skin = node.Skin.GetInstanceId(),
+                Group = -1,
+                Visible = node.IsVisibleInTree() ? 1 : 0
+            });
+        }
 
         var joints = new Joint[_rig.GetBoneCount()];
 
@@ -130,7 +150,18 @@ internal sealed partial class JoltGarment
         {
             fixed (Joint* roles = joints)
             {
-                var input = new Input { Sources = (nint)meshes, Joints = (nint)roles, World = _rig.GlobalTransform, Left = left, Right = right, Count = sources.Count, Bones = joints.Length, Hip = hip };
+                var input = new Input
+                {
+                    Sources = (nint)meshes,
+                    Joints = (nint)roles,
+                    World = _rig.GlobalTransform,
+                    Left = left,
+                    Right = right,
+                    Count = sources.Count,
+                    Bones = joints.Length,
+                    Hip = hip
+                };
+
                 Runtime!.Bind(NativeCharacter.Part.Garment, _rig.Handle, (int)Operation.Fit, ref input);
                 _captureCount = input.CaptureCount;
             }

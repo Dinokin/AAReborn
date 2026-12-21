@@ -238,7 +238,10 @@ internal sealed partial class CampusAutonomy
 
                     break;
                 case OrdinaryTargetAvailability.PursuitOnly:
-                    candidates.Add(candidate with { RequiresContactPursuit = true });
+                    candidates.Add(candidate with
+                    {
+                        RequiresContactPursuit = true
+                    });
 
                     break;
                 case OrdinaryTargetAvailability.Unavailable:
@@ -259,7 +262,11 @@ internal sealed partial class CampusAutonomy
             return modules!.ConsumeForcedNpcPlan(actorSeat, actorRoom) is { } replacement && StartPlan(replacement);
         }
 
-        var current = new NpcPlanner.PlanningInputs(turn.Actor, turn.Period, _class, _social) { Candidates = candidates, Subjects = subjects };
+        var current = new NpcPlanner.PlanningInputs(turn.Actor, turn.Period, _class, _social)
+        {
+            Candidates = candidates,
+            Subjects = subjects
+        };
 
         if (_planning is null)
         {

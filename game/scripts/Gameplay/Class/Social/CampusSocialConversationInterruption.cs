@@ -286,7 +286,10 @@ internal sealed partial class CampusSocialState
             rules.ApplyRelationship(relationshipEffectRow, RecipientRelationshipBlock, responder, sender, responderRelation, draw);
             int moodEffectRow = challengeResponse == (int)CampusResponse.Pardon ? PardonMoodRow : RepeatedMoodRow;
 
-            foreach ((Actor moodOwner, int block, Actor recipient) in new[] { (sender, InitiatorMoodBlock, responder), (responder, RecipientMoodBlock, sender) })
+            foreach ((Actor moodOwner, int block, Actor recipient) in new[]
+            {
+                (sender, InitiatorMoodBlock, responder), (responder, RecipientMoodBlock, sender)
+            })
             {
                 float[] moodBlock = _conversationResponseMoods![moodEffectRow].Skip(block).Take(moodAxisCount).ToArray();
                 int[] points = CampusEncounterInterruptionEffects.MoodPoints(moodBlock, _conversationInterruptTraits!, trait => (block == InitiatorMoodBlock || trait == recipientImpulsiveMoodTrait) && moodOwner.HasTrait(trait));
@@ -340,7 +343,10 @@ internal sealed partial class CampusSocialState
         if (otherSeat == GameSession.TeacherSeat)
             score *= ResponseFactor(ContestTeacherRow);
 
-        foreach ((int trait, int traitResponseRow) in new[] { (11, 18), (26, 19), (17, 20), (27, 21) })
+        foreach ((int trait, int traitResponseRow) in new[]
+        {
+            (11, 18), (26, 19), (17, 20), (27, 21)
+        })
         {
             if (responder.HasTrait(trait))
                 score *= ResponseFactor(traitResponseRow);

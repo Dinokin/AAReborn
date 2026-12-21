@@ -89,7 +89,17 @@ internal static class CampusChoices
                 throw new ArgumentOutOfRangeException(nameof(position));
         }
 
-        var button = new Button { Name = name, Text = text, AccessibilityName = text, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, Position = center - Size / 2, Size = Size };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            AccessibilityName = text,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            Position = center - Size / 2,
+            Size = Size
+        };
+
         parent.AddChild(button);
         Theme theme = CampusHud.ButtonTheme(accent, 10);
 
@@ -101,7 +111,14 @@ internal static class CampusChoices
         }
 
         button.Theme = theme;
-        var lettering = new FontVariation { BaseFont = parent.GetThemeDefaultFont(), VariationEmbolden = 1.2f, VariationTransform = new Transform2D(Vector2.Right, new Vector2(-.14f, 1), Vector2.Zero) };
+
+        var lettering = new FontVariation
+        {
+            BaseFont = parent.GetThemeDefaultFont(),
+            VariationEmbolden = 1.2f,
+            VariationTransform = new Transform2D(Vector2.Right, new Vector2(-.14f, 1), Vector2.Zero)
+        };
+
         var fontSize = 23;
 
         while (fontSize > 14 && lettering.GetStringSize(text, fontSize: fontSize).X > Size.X - 28)

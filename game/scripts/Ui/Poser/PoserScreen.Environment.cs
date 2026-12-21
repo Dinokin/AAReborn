@@ -20,7 +20,12 @@ public partial class PoserScreen
     private void EnvironmentInspector()
     {
         ActionButton("Key sky at playhead", KeySky);
-        var backdrop = new OptionButton { AccessibilityName = "Skybox" };
+
+        var backdrop = new OptionButton
+        {
+            AccessibilityName = "Skybox"
+        };
+
         backdrop.AddItem("Solid background", (int)PoserSkyKind.Solid);
         backdrop.AddItem("Daylight sky", (int)PoserSkyKind.Daylight);
         backdrop.AddItem("Night sky", (int)PoserSkyKind.Night);
@@ -77,18 +82,30 @@ public partial class PoserScreen
                 return;
             }
 
-            EditEnvironment(_environment with { Sky = sky, PanoramaSource = "", CubeSources = null });
+            EditEnvironment(_environment with
+            {
+                Sky = sky,
+                PanoramaSource = "",
+                CubeSources = null
+            });
+
             RefreshInspector();
         }
 
         void RotateSky(double degrees)
         {
-            EditEnvironment(_environment with { RotationDegrees = (float)degrees });
+            EditEnvironment(_environment with
+            {
+                RotationDegrees = (float)degrees
+            });
         }
 
         void BrightenSky(double brightness)
         {
-            EditEnvironment(_environment with { Brightness = (float)brightness });
+            EditEnvironment(_environment with
+            {
+                Brightness = (float)brightness
+            });
         }
     }
 
@@ -99,7 +116,13 @@ public partial class PoserScreen
 
     private void SetPanorama(string source)
     {
-        PoserEnvironment settings = _environment with { Sky = PoserSkyKind.Panorama, PanoramaSource = source, CubeSources = null };
+        PoserEnvironment settings = _environment with
+        {
+            Sky = PoserSkyKind.Panorama,
+            PanoramaSource = source,
+            CubeSources = null
+        };
+
         Sky? sky = PoserSky.Create(settings);
         PoserAssetSource.RememberPick(source);
         EditEnvironment(settings, sky);

@@ -49,8 +49,22 @@ public partial class CreatorScreen
             }
         }
 
-        var male = new Button { Text = "Male", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
-        var female = new Button { Text = "Female", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var male = new Button
+        {
+            Text = "Male",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
+        var female = new Button
+        {
+            Text = "Female",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         choices.AddChild(male);
         choices.AddChild(female);
         male.Pressed += () => Create(0);
@@ -69,7 +83,12 @@ public partial class CreatorScreen
 
     internal static Button DialogAction(CardSheet sheet, string label)
     {
-        var button = new Button { Text = label, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var button = new Button
+        {
+            Text = label,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         button.ThemeTypeVariation = AccentButtonTheme;
         sheet.Actions.AddChild(button);
 
@@ -162,7 +181,11 @@ public partial class CreatorScreen
                 RefreshShotThumbnail();
 
                 if (_photoSteps.Count > 0)
-                    _photoSteps[_photoStep] = _photoSteps[_photoStep] with { Cover = Document.Cover, Portrait = Document.Portrait };
+                    _photoSteps[_photoStep] = _photoSteps[_photoStep] with
+                    {
+                        Cover = Document.Cover,
+                        Portrait = Document.Portrait
+                    };
             }
 
             RefreshHistory();
@@ -192,7 +215,14 @@ public partial class CreatorScreen
             button.Disabled = true;
         }
 
-        _saveOverlay = new ColorRect { Name = "SaveProgressOverlay", Color = new Color(0, 0, 0, ModalOverlayOpacity), MouseFilter = MouseFilterEnum.Stop, ZIndex = ModalOverlayZIndex };
+        _saveOverlay = new ColorRect
+        {
+            Name = "SaveProgressOverlay",
+            Color = new Color(0, 0, 0, ModalOverlayOpacity),
+            MouseFilter = MouseFilterEnum.Stop,
+            ZIndex = ModalOverlayZIndex
+        };
+
         AddChild(_saveOverlay);
         _saveOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
@@ -209,7 +239,16 @@ public partial class CreatorScreen
         Text(content, "Saving character", TitleFontSize);
         _saveStage = Text(content, "Preparing character card…");
         _saveStage.Modulate = Muted;
-        _saveProgress = new ProgressBar { CustomMinimumSize = SaveProgressMinimumSize, MinValue = 0, MaxValue = SaveProgressMaximum, ShowPercentage = true, AccessibilityName = "Character save progress" };
+
+        _saveProgress = new ProgressBar
+        {
+            CustomMinimumSize = SaveProgressMinimumSize,
+            MinValue = 0,
+            MaxValue = SaveProgressMaximum,
+            ShowPercentage = true,
+            AccessibilityName = "Character save progress"
+        };
+
         ProgressBar backgroundProgress = _saveProgress;
         StringName backgroundStyleName = "background";
         StyleBox backgroundStyle = Box(SectionBody);

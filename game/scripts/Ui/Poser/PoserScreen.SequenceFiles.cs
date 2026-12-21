@@ -67,21 +67,46 @@ public partial class PoserScreen
         {
             PoserItem item = _byId[target].Item;
             Guid id = SequenceRoleId(item);
-            roles[id] = new SequenceRole(target, item.Kind, item.Name) { Pending = tracks };
+
+            roles[id] = new SequenceRole(target, item.Kind, item.Name)
+            {
+                Pending = tracks
+            };
         }
 
         foreach ((Guid id, SequenceRole role) in roles.ToArray())
-            roles[id] = role with { Target = Guid.Empty };
+        {
+            roles[id] = role with
+            {
+                Target = Guid.Empty
+            };
+        }
 
-        PoserSequence sequence = Sequence with { Roles = roles.ToImmutable(), Duration = _lastFrame / VmdMotion.FramesPerSecond };
+        PoserSequence sequence = Sequence with
+        {
+            Roles = roles.ToImmutable(),
+            Duration = _lastFrame / VmdMotion.FramesPerSecond
+        };
 
         if (!_exportAudio && performance.Audio.Length != 0)
         {
-            sequence = sequence with { Keys = sequence.Keys.RemoveAll(static key => key.Track.Channel is SequenceChannel.Audio or SequenceChannel.Volume) };
-            performance = performance with { AudioTiming = null, Audio = "" };
+            sequence = sequence with
+            {
+                Keys = sequence.Keys.RemoveAll(static key => key.Track.Channel is SequenceChannel.Audio or SequenceChannel.Volume)
+            };
+
+            performance = performance with
+            {
+                AudioTiming = null,
+                Audio = ""
+            };
         }
 
-        performance = performance with { Sequence = sequence, Performers = ImmutableDictionary<Guid, PoserPerformerTracks>.Empty };
+        performance = performance with
+        {
+            Sequence = sequence,
+            Performers = ImmutableDictionary<Guid, PoserPerformerTracks>.Empty
+        };
 
         if (!path.EndsWith(SequenceExtension, StringComparison.OrdinalIgnoreCase))
             path += SequenceExtension;
@@ -127,7 +152,13 @@ public partial class PoserScreen
                 var clips = Sequence.Clips.ToBuilder();
 
                 foreach (SequenceClip clip in imported.Sequence.Clips)
-                    clips.Add(clip with { Role = mapping[clip.Role], Partner = mapping.GetValueOrDefault(clip.Partner) });
+                {
+                    clips.Add(clip with
+                    {
+                        Role = mapping[clip.Role],
+                        Partner = mapping.GetValueOrDefault(clip.Partner)
+                    });
+                }
 
                 ImmutableArray<SequenceKey>.Builder keys = ImmutableArray.CreateBuilder<SequenceKey>(Sequence.Keys.Length + imported.Sequence.Keys.Length);
                 var occupied = new HashSet<SequenceChannel>();
@@ -154,21 +185,47 @@ public partial class PoserScreen
                     while (index < Sequence.Keys.Length && Sequence.Keys[index].Time <= key.Time)
                         keys.Add(Sequence.Keys[index++]);
 
-                    keys.Add(key with { Track = key.Track with { Role = mapping.GetValueOrDefault(key.Track.Role) } });
+                    keys.Add(key with
+                    {
+                        Track = key.Track with
+                        {
+                            Role = mapping.GetValueOrDefault(key.Track.Role)
+                        }
+                    });
                 }
 
                 while (index < Sequence.Keys.Length)
                     keys.Add(Sequence.Keys[index++]);
 
-                PoserSequence merged = Sequence with { Roles = roles.ToImmutable(), Clips = clips.ToImmutable(), Keys = keys.MoveToImmutable(), Duration = Math.Max(Sequence.Duration, imported.Sequence.Duration) };
+                PoserSequence merged = Sequence with
+                {
+                    Roles = roles.ToImmutable(),
+                    Clips = clips.ToImmutable(),
+                    Keys = keys.MoveToImmutable(),
+                    Duration = Math.Max(Sequence.Duration, imported.Sequence.Duration)
+                };
 
-                next = current with { Sequence = merged };
+                next = current with
+                {
+                    Sequence = merged
+                };
 
                 if (imported.CameraMotion.Length != 0)
-                    next = next with { CameraMotion = imported.CameraMotion, CameraScale = imported.CameraScale, CameraTiming = imported.CameraTiming, AvoidObstructions = imported.AvoidObstructions, CharacterRelativeCamera = imported.CharacterRelativeCamera };
+                    next = next with
+                    {
+                        CameraMotion = imported.CameraMotion,
+                        CameraScale = imported.CameraScale,
+                        CameraTiming = imported.CameraTiming,
+                        AvoidObstructions = imported.AvoidObstructions,
+                        CharacterRelativeCamera = imported.CharacterRelativeCamera
+                    };
 
                 if (imported.Audio.Length != 0)
-                    next = next with { Audio = imported.Audio, AudioTiming = imported.AudioTiming };
+                    next = next with
+                    {
+                        Audio = imported.Audio,
+                        AudioTiming = imported.AudioTiming
+                    };
             }
 
             PreviewImport(next, loaded.AssetDirectory, motions);
@@ -233,12 +290,31 @@ public partial class PoserScreen
 
     private void PreviewImport(PoserPerformance next, DirectoryInfo? directory, Dictionary<MotionSource, PoserMotion> motions)
     {
-        var dialog = new ConfirmationDialog { Title = "Import sequence", OkButtonText = "Import", Exclusive = true };
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var dialog = new ConfirmationDialog
+        {
+            Title = "Import sequence",
+            OkButtonText = "Import",
+            Exclusive = true
+        };
+
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+
+        var rows = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         dialog.AddChild(scroll);
         scroll.AddChild(rows);
-        rows.AddChild(new Label { Text = "Unassigned roles stay inactive until assigned." });
+
+        rows.AddChild(new Label
+        {
+            Text = "Unassigned roles stay inactive until assigned."
+        });
+
         var checkedTakes = new HashSet<int>();
 
         foreach (SequenceClip clip in next.Sequence.Clips)
@@ -255,13 +331,22 @@ public partial class PoserScreen
             }
             catch (Exception error) when (IsFileError(error))
             {
-                rows.AddChild(new Label { Text = $"Encounter motion unavailable. {error.Message} The clip will be kept.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
+                rows.AddChild(new Label
+                {
+                    Text = $"Encounter motion unavailable. {error.Message} The clip will be kept.",
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                });
             }
         }
 
         var choices = new Dictionary<Guid, Guid>();
         var problems = new Dictionary<Guid, string>();
-        var errorLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+
+        var errorLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+
         rows.AddChild(errorLabel);
         var taken = new HashSet<Guid>(next.Performers.Keys);
 
@@ -273,11 +358,23 @@ public partial class PoserScreen
             if (Sequence.Roles.ContainsKey(id))
                 continue;
 
-            rows.AddChild(new Label { Text = $"{role.Name} · {role.Kind}" });
-            var picker = new OptionButton { FitToLongestItem = false };
+            rows.AddChild(new Label
+            {
+                Text = $"{role.Name} · {role.Kind}"
+            });
+
+            var picker = new OptionButton
+            {
+                FitToLongestItem = false
+            };
+
             rows.AddChild(picker);
             picker.AddItem("Unassigned");
-            var targets = new List<Guid> { Guid.Empty };
+
+            var targets = new List<Guid>
+            {
+                Guid.Empty
+            };
 
             foreach ((Guid target, SceneEntry entry) in _byId)
             {
@@ -337,7 +434,11 @@ public partial class PoserScreen
                 if (role.Pending is { } pending)
                     performers.Add(target, pending);
 
-                roles[id] = role with { Target = target, Pending = null };
+                roles[id] = role with
+                {
+                    Target = target,
+                    Pending = null
+                };
             }
 
             foreach (SequenceClip clip in next.Sequence.Clips)
@@ -351,7 +452,15 @@ public partial class PoserScreen
 
             dialog.Hide();
             dialog.QueueFree();
-            ChangePerformance(next with { Performers = performers.ToImmutable(), Sequence = next.Sequence with { Roles = roles.ToImmutable() } });
+
+            ChangePerformance(next with
+            {
+                Performers = performers.ToImmutable(),
+                Sequence = next.Sequence with
+                {
+                    Roles = roles.ToImmutable()
+                }
+            });
         }
 
         void Cancel()
@@ -366,10 +475,20 @@ public partial class PoserScreen
         foreach ((Guid id, SequenceRole role) in Sequence.Roles)
         {
             Wrapped(role.Name);
-            var picker = new OptionButton { FitToLongestItem = false, AccessibilityName = role.Name };
+
+            var picker = new OptionButton
+            {
+                FitToLongestItem = false,
+                AccessibilityName = role.Name
+            };
+
             _properties.AddChild(picker);
             picker.AddItem("Unassigned");
-            var targets = new List<Guid> { Guid.Empty };
+
+            var targets = new List<Guid>
+            {
+                Guid.Empty
+            };
 
             foreach ((Guid target, SceneEntry entry) in _byId)
             {
@@ -424,8 +543,20 @@ public partial class PoserScreen
                     motion = null;
                 }
 
-                SequenceRole assigned = role with { Target = target, Pending = motion };
-                ChangePerformance(performance with { Performers = performers, Sequence = Sequence with { Roles = Sequence.Roles.SetItem(id, assigned) } });
+                SequenceRole assigned = role with
+                {
+                    Target = target,
+                    Pending = motion
+                };
+
+                ChangePerformance(performance with
+                {
+                    Performers = performers,
+                    Sequence = Sequence with
+                    {
+                        Roles = Sequence.Roles.SetItem(id, assigned)
+                    }
+                });
             }
         }
     }

@@ -358,9 +358,17 @@ public partial class SettingsScreen
         void ColorField(string id, string caption, StyleBoxFlat sample)
         {
             string label = TextFor(id, caption);
-            var field = new Button { Name = id, AccessibilityName = label };
 
-            foreach (string state in new[] { "normal", "hover", "pressed" })
+            var field = new Button
+            {
+                Name = id,
+                AccessibilityName = label
+            };
+
+            foreach (string state in new[]
+            {
+                "normal", "hover", "pressed"
+            })
                 field.AddThemeStyleboxOverride(state, sample);
 
             Field(Row(label), field);
@@ -369,7 +377,12 @@ public partial class SettingsScreen
             void Open()
             {
                 _layout.ProcessMode = ProcessModeEnum.Disabled;
-                var dialog = new ClassSetupScreen { Name = "ColorEditor" };
+
+                var dialog = new ClassSetupScreen
+                {
+                    Name = "ColorEditor"
+                };
+
                 AddChild(dialog);
                 dialog.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
                 dialog.Closed += Dismiss;

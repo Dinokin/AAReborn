@@ -98,8 +98,14 @@ internal sealed partial class CardModelOverrides
             new SliderDefinition("a01_J_ArmR_01", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 1), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_HandL_02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_HandR_02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)),
-            new SliderDefinition("a01_J_Kosi_010", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
-            new SliderDefinition("a01_J_Kosi_010", AauTransformTarget.Frame, new AauSrt(new Vector3(0, 0, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
+            new SliderDefinition("a01_J_Kosi_010", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
+            new SliderDefinition("a01_J_Kosi_010", AauTransformTarget.Frame, new AauSrt(new Vector3(0, 0, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
             new SliderDefinition("a01_J_SiriL_010", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_SiriR_010", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_SiriL_010", AauTransformTarget.Frame, new AauSrt(new Vector3(0, 0, 1), Vector3.Zero, Vector3.Zero)),
@@ -116,17 +122,44 @@ internal sealed partial class CardModelOverrides
             new SliderDefinition("a01_J_KataR_02", AauTransformTarget.Frame, new AauSrt(new Vector3(0, 1, 0), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_KataL_01", AauTransformTarget.Frame, new AauSrt(Vector3.Zero, Vector3.Zero, new Vector3(0, 1, 0))),
             new SliderDefinition("a01_J_KataR_01", AauTransformTarget.Frame, new AauSrt(Vector3.Zero, Vector3.Zero, new Vector3(0, 1, 0))),
-            new SliderDefinition("a01_J_Kosi_020", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Divide },
-            new SliderDefinition("a01_J_Kosi_020", AauTransformTarget.Frame, new AauSrt(new Vector3(0, 0, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Divide },
-            new SliderDefinition("a01_J_Neck_01", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
-            new SliderDefinition("a01_J_Neck_02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Divide },
-            new SliderDefinition("a_J_dan07", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
+            new SliderDefinition("a01_J_Kosi_020", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Divide
+            },
+            new SliderDefinition("a01_J_Kosi_020", AauTransformTarget.Frame, new AauSrt(new Vector3(0, 0, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Divide
+            },
+            new SliderDefinition("a01_J_Neck_01", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
+            new SliderDefinition("a01_J_Neck_02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Divide
+            },
+            new SliderDefinition("a_J_dan07", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
             new SliderDefinition("a_J_dan03", AauTransformTarget.Frame, new AauSrt(Vector3.Zero, Vector3.Zero, new Vector3(0, 0, 1))),
             new SliderDefinition("a_J_ana03", AauTransformTarget.Frame, new AauSrt(Vector3.Zero, Vector3.Zero, new Vector3(0, 0, 1))),
-            new SliderDefinition("a_J_dan02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 0), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
-            new SliderDefinition("a_J_ana02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 0), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
-            new SliderDefinition("a_J_dan06", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
-            new SliderDefinition("a_J_ana06", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 1), Vector3.Zero, Vector3.Zero)) { Operation = AauSliderOperation.Multiply },
+            new SliderDefinition("a_J_dan02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 0), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
+            new SliderDefinition("a_J_ana02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 0), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
+            new SliderDefinition("a_J_dan06", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
+            new SliderDefinition("a_J_ana06", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 1, 1), Vector3.Zero, Vector3.Zero))
+            {
+                Operation = AauSliderOperation.Multiply
+            },
             new SliderDefinition("a01_J_KataL_02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_KataR_02", AauTransformTarget.Frame, new AauSrt(new Vector3(1, 0, 0), Vector3.Zero, Vector3.Zero)),
             new SliderDefinition("a01_J_ArmL_00", AauTransformTarget.Frame, new AauSrt(Vector3.Zero, Vector3.Zero, new Vector3(0.15f, 0, 0))),

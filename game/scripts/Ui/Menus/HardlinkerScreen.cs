@@ -8,13 +8,34 @@ internal partial class HardlinkerScreen : ColorRect
 {
     private const double RefreshInterval = .25;
     private const string Service = "net.areab7r.aareborn.hardlinker.TransferService";
-    private readonly Button _action = new() { CustomMinimumSize = new Vector2(318, 62) };
-    private readonly Button _back = new() { CustomMinimumSize = new Vector2(200, 62) };
+
+    private readonly Button _action = new()
+    {
+        CustomMinimumSize = new Vector2(318, 62)
+    };
+
+    private readonly Button _back = new()
+    {
+        CustomMinimumSize = new Vector2(200, 62)
+    };
+
     private readonly ImageTexture _checkIcon = ActionIcon("M2 3v5h5M2 8a7 7 0 1 1 1 5");
-    private readonly Label _detail = new() { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, VerticalAlignment = VerticalAlignment.Center };
+
+    private readonly Label _detail = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
     private readonly ImageTexture _downloadIcon = ActionIcon("M9 2v10M5 8l4 4 4-4M2 12v4h14v-4");
     private readonly ProgressBar _progress = new();
-    private readonly Label _status = new() { HorizontalAlignment = HorizontalAlignment.Center };
+
+    private readonly Label _status = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+
     private ColorRect _actionArt = null!;
     private ColorRect _backArt = null!;
     private ShaderMaterial _blue = null!;
@@ -35,34 +56,80 @@ internal partial class HardlinkerScreen : ColorRect
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Color = new Color("07152e66");
         UiAppearance colors = Assets.Instance.Appearance;
-        Theme = new Theme { DefaultFont = GetThemeDefaultFont(), DefaultFontSize = 22 };
-        var bold = new FontVariation { BaseFont = Theme.DefaultFont, VariationEmbolden = 1.1f };
+
+        Theme = new Theme
+        {
+            DefaultFont = GetThemeDefaultFont(),
+            DefaultFontSize = 22
+        };
+
+        var bold = new FontVariation
+        {
+            BaseFont = Theme.DefaultFont,
+            VariationEmbolden = 1.1f
+        };
+
         Theme.SetFont("font", "Button", bold);
         Theme.SetConstant("icon_max_width", "Button", 28);
         Theme.SetConstant("h_separation", "Button", 9);
         Theme.SetColor("font_disabled_color", "Button", new Color("e0e4ed"));
         Theme.SetColor("icon_disabled_color", "Button", new Color("e0e4ed"));
-        var clear = new StyleBoxEmpty { ContentMarginLeft = 24, ContentMarginRight = 24 };
 
-        foreach (string style in new[] { "normal", "pressed", "hover", "focus", "disabled" })
+        var clear = new StyleBoxEmpty
+        {
+            ContentMarginLeft = 24,
+            ContentMarginRight = 24
+        };
+
+        foreach (string style in new[]
+        {
+            "normal", "pressed", "hover", "focus", "disabled"
+        })
             Theme.SetStylebox(style, "Button", clear);
 
-        var panel = new ColorRect { Size = new Vector2(800, 406) };
+        var panel = new ColorRect
+        {
+            Size = new Vector2(800, 406)
+        };
+
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
         TitlePrompt.StyleMessage(panel);
-        var heading = new Label { Text = "HARDLINKER", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+
+        var heading = new Label
+        {
+            Text = "HARDLINKER",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
         heading.AddThemeFontOverride("font", bold);
         heading.AddThemeFontSizeOverride("font_size", 34);
         heading.AddThemeColorOverride("font_color", UiAppearance.Highlight);
         ClassSetupScreen.Place(panel, heading, new Rect2(50, 30, 700, 50));
-        var description = new Label { Text = "Download missing clothing textures and update existing ones", HorizontalAlignment = HorizontalAlignment.Center };
+
+        var description = new Label
+        {
+            Text = "Download missing clothing textures and update existing ones",
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+
         ClassSetupScreen.Place(panel, description, new Rect2(24, 90, 752, 40));
-        ClassSetupScreen.Place(panel, new ColorRect { Color = new Color("bfe8ff66") }, new Rect2(54, 143, 692, 2));
+
+        ClassSetupScreen.Place(panel, new ColorRect
+        {
+            Color = new Color("bfe8ff66")
+        }, new Rect2(54, 143, 692, 2));
+
         _status.AddThemeFontOverride("font", bold);
         _status.AddThemeFontSizeOverride("font_size", 26);
         _status.AddThemeColorOverride("font_color", UiAppearance.Highlight);
-        var steps = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+
+        var steps = new VBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center
+        };
+
         steps.AddThemeConstantOverride("separation", 14);
         ClassSetupScreen.Place(panel, steps, new Rect2(62, 145, 676, 158));
         steps.AddChild(_status);
@@ -75,7 +142,11 @@ internal partial class HardlinkerScreen : ColorRect
         _progress.AddThemeConstantOverride("outline_size", 5);
         _progress.AddThemeColorOverride("font_outline_color", colors.Header);
 
-        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        var buttons = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center
+        };
+
         buttons.AddThemeConstantOverride("separation", 32);
         ClassSetupScreen.Place(panel, buttons, new Rect2(50, 310, 700, 62));
         buttons.AddChild(_back);
@@ -110,7 +181,11 @@ internal partial class HardlinkerScreen : ColorRect
 
     private static StyleBoxFlat Track(Color fill)
     {
-        var track = new StyleBoxFlat { BgColor = fill };
+        var track = new StyleBoxFlat
+        {
+            BgColor = fill
+        };
+
         track.SetCornerRadiusAll(14);
 
         return track;
@@ -123,13 +198,23 @@ internal partial class HardlinkerScreen : ColorRect
         button.AddThemeColorOverride("font_color", ink);
         button.AddThemeColorOverride("icon_normal_color", ink);
 
-        foreach (string state in new[] { "hover", "pressed", "focus", "hover_pressed" })
+        foreach (string state in new[]
+        {
+            "hover", "pressed", "focus", "hover_pressed"
+        })
         {
             button.AddThemeColorOverride($"font_{state}_color", ink);
             button.AddThemeColorOverride($"icon_{state}_color", ink);
         }
 
-        var art = new ColorRect { Material = fill, MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true, PivotOffsetRatio = Vector2.One / 2 };
+        var art = new ColorRect
+        {
+            Material = fill,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ShowBehindParent = true,
+            PivotOffsetRatio = Vector2.One / 2
+        };
+
         button.AddChild(art);
         art.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         button.MouseEntered += Refresh;

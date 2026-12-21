@@ -182,7 +182,15 @@ internal sealed class CharacterFaceEffects
                     if (nativeOpacity <= 0 || material is not (ShaderMaterial or BaseMaterial3D))
                         continue;
 
-                    overlays.Add(new Overlay(mesh.GetInstanceId(), kind) { Surface = surface, Material = material.GetInstanceId(), NativeOpacity = nativeOpacity, HasTint = tint.HasValue ? 1 : 0, Tint = tint.GetValueOrDefault() });
+                    overlays.Add(new Overlay(mesh.GetInstanceId(), kind)
+                    {
+                        Surface = surface,
+                        Material = material.GetInstanceId(),
+                        NativeOpacity = nativeOpacity,
+                        HasTint = tint.HasValue ? 1 : 0,
+                        Tint = tint.GetValueOrDefault()
+                    });
+
                     bound = true;
                 }
 
@@ -222,7 +230,14 @@ internal sealed class CharacterFaceEffects
 
         internal unsafe void Apply(CharacterFaceExpression authored, Weights weights, MmdFaceMotion.Overrides keyed = default)
         {
-            var input = new EffectInput(weights, authored.Blush, authored.BlushLines, authored.TearMode) { Tears = authored.Tears ? 1 : 0, Highlights = authored.EyeHighlights ? 1 : 0, OverrideBlush = keyed.Blush ? 1 : 0, OverrideLines = keyed.Lines ? 1 : 0, OverrideTears = keyed.Tears ? 1 : 0 };
+            var input = new EffectInput(weights, authored.Blush, authored.BlushLines, authored.TearMode)
+            {
+                Tears = authored.Tears ? 1 : 0,
+                Highlights = authored.EyeHighlights ? 1 : 0,
+                OverrideBlush = keyed.Blush ? 1 : 0,
+                OverrideLines = keyed.Lines ? 1 : 0,
+                OverrideTears = keyed.Tears ? 1 : 0
+            };
 
             fixed (Overlay* overlays = _overlays)
             {

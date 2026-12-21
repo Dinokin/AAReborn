@@ -47,7 +47,13 @@ internal sealed partial class CampusAutonomy
                 return false;
 
             routine.Stage = RoutineStage.PlayerPrompt;
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = recipientSeat, Gesture = FightStance(_social.FightStyle(routine.Seat)) });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = recipientSeat,
+                Gesture = FightStance(_social.FightStyle(routine.Seat))
+            });
 
             return true;
         }
@@ -83,7 +89,11 @@ internal sealed partial class CampusAutonomy
             foreach (CampusSpeechLine line in _lowTalk.Select(outcome.Conversation, _class, _social))
                 routine.Speech.Enqueue(line);
 
-            _world.SetMotion(recipientSeat, new CampusActorMotion(false) { Action = (int)CampusAction.Fight, Partner = routine.Seat });
+            _world.SetMotion(recipientSeat, new CampusActorMotion(false)
+            {
+                Action = (int)CampusAction.Fight,
+                Partner = routine.Seat
+            });
 
             if (routine.RefusalGesture)
             {
@@ -98,7 +108,12 @@ internal sealed partial class CampusAutonomy
             }
             else
             {
-                _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = (int)CampusAction.Fight, Partner = recipientSeat });
+                _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+                {
+                    Action = (int)CampusAction.Fight,
+                    Partner = recipientSeat
+                });
+
                 PlayNextLine(routine);
             }
 
@@ -107,7 +122,13 @@ internal sealed partial class CampusAutonomy
 
         _publicFights[routine] = new PublicFight(outcome, Clock);
         FightMotion(routine.Seat, recipientSeat, PublicFightMotionSelector.Stance);
-        _world.SetMotion(recipientSeat, new CampusActorMotion(false) { Action = (int)CampusAction.Fight, Partner = routine.Seat });
+
+        _world.SetMotion(recipientSeat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.Fight,
+            Partner = routine.Seat
+        });
+
         StartFightVoice(routine, PublicFightVoicePhase.Opening, routine.Seat, recipientSeat);
 
         return true;
@@ -123,7 +144,13 @@ internal sealed partial class CampusAutonomy
             _ => FightStance(_social.FightStyle(actor))
         };
 
-        _world.SetMotion(actor, new CampusActorMotion(false) { Action = (int)CampusAction.Fight, Partner = partner, Gesture = fightGesture, Rate = animationRate }, true);
+        _world.SetMotion(actor, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.Fight,
+            Partner = partner,
+            Gesture = fightGesture,
+            Rate = animationRate
+        }, true);
     }
 
     private void StartFightVoice(Routine routine, PublicFightVoicePhase phase, int speaker, int listener)
@@ -288,7 +315,10 @@ internal sealed partial class CampusAutonomy
         _routines.Remove(routine.Seat);
         routine.Speech.Clear();
 
-        foreach (int participantSeat in new[] { routine.Seat, fightController.Outcome.Conversation.RecipientSeat })
+        foreach (int participantSeat in new[]
+        {
+            routine.Seat, fightController.Outcome.Conversation.RecipientSeat
+        })
         {
             bool fallen = winner.HasValue && participantSeat != winner;
             double until = Clock + IdleDelay(participantSeat, fallen, !fallen);
@@ -297,7 +327,13 @@ internal sealed partial class CampusAutonomy
             if (fallen && _world.Location(participantSeat) is { } location)
             {
                 var fallenRecoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, location.Room);
-                var idle = new Routine(participantSeat, fallenRecoveryPlan, false) { Stage = RoutineStage.Acting, Until = until };
+
+                var idle = new Routine(participantSeat, fallenRecoveryPlan, false)
+                {
+                    Stage = RoutineStage.Acting,
+                    Until = until
+                };
+
                 _routines[participantSeat] = idle;
                 _publicSlapRecovery[participantSeat] = (idle, until);
             }

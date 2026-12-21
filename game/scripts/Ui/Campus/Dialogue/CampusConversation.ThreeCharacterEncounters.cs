@@ -61,7 +61,14 @@ internal sealed partial class CampusConversation
     {
         const int additionalOutroRow = 451;
         int additional = _session.BeginThreeCharacterEncounter(_encounterInterruption!, ThreeCharacterEncounterStarted);
-        var backdrop = new ColorRect { Name = "ThreeCharacterBackdrop", Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
+
+        var backdrop = new ColorRect
+        {
+            Name = "ThreeCharacterBackdrop",
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MoveChild(backdrop, ThreeCharacterBackdropLayer);

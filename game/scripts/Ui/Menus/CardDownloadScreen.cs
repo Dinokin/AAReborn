@@ -169,7 +169,10 @@ public partial class CardDownloadScreen
         catch (Exception error) when (RequestFailed(error))
         {
             if (!cancellation.IsCancellationRequested)
-                _suggestions.AddChild(new Label { Text = "Suggestions unavailable" });
+                _suggestions.AddChild(new Label
+                {
+                    Text = "Suggestions unavailable"
+                });
         }
     }
 
@@ -189,7 +192,14 @@ public partial class CardDownloadScreen
             return;
 
         _selectedTags.Add(tag);
-        var chip = new Button { Text = tag + " ×", TooltipText = tag, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+
+        var chip = new Button
+        {
+            Text = tag + " ×",
+            TooltipText = tag,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         chip.CustomMinimumSize = new Vector2(Math.Min(235, chip.GetThemeDefaultFont().GetStringSize(chip.Text, fontSize: 16).X + 24), 36);
         chip.Pressed += RemoveTag;
         _tags.AddChild(chip);
@@ -237,7 +247,12 @@ public partial class CardDownloadScreen
 
     private void ChangeOrder(long index)
     {
-        _filters = _filters with { Order = (BepisOrder)index, Seed = Random.Shared.Next(MaxRandomSeed + 1) };
+        _filters = _filters with
+        {
+            Order = (BepisOrder)index,
+            Seed = Random.Shared.Next(MaxRandomSeed + 1)
+        };
+
         LoadPage(1);
     }
 
@@ -310,7 +325,14 @@ public partial class CardDownloadScreen
 
         for (var index = 0; index < previews.Length; index++)
         {
-            var badge = new Label { ThemeTypeVariation = "SavedBadge", Text = "Saved", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+            var badge = new Label
+            {
+                ThemeTypeVariation = "SavedBadge",
+                Text = "Saved",
+                Visible = false,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             badges[index] = badge;
             previews[index] = AddCard(results.Cards[index], badge);
         }
@@ -418,16 +440,41 @@ public partial class CardDownloadScreen
     private CardCover AddCard(BepisCard card, Label badge)
     {
         const int width = 124;
-        var tile = new Button { ThemeTypeVariation = "CardTile", MouseFilter = MouseFilterEnum.Pass, ToggleMode = true, CustomMinimumSize = new Vector2(width + 12, 220), TooltipText = card.Name, AccessibilityName = card.Name };
+
+        var tile = new Button
+        {
+            ThemeTypeVariation = "CardTile",
+            MouseFilter = MouseFilterEnum.Pass,
+            ToggleMode = true,
+            CustomMinimumSize = new Vector2(width + 12, 220),
+            TooltipText = card.Name,
+            AccessibilityName = card.Name
+        };
+
         _cards.AddChild(tile);
-        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Position = new Vector2(6, 5), Size = new Vector2(width, 210) };
+
+        var column = new VBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            Position = new Vector2(6, 5),
+            Size = new Vector2(width, 210)
+        };
+
         tile.AddChild(column);
         CardCover preview = Cover(width);
         column.AddChild(preview);
         preview.AddChild(badge);
         badge.AddThemeFontSizeOverride("font_size", 12);
         badge.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
-        var label = new Label { ThemeTypeVariation = "CardCaption", Text = card.Name, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
+
+        var label = new Label
+        {
+            ThemeTypeVariation = "CardCaption",
+            Text = card.Name,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         label.AddThemeFontSizeOverride("font_size", 14);
         column.AddChild(label);
         tile.Pressed += () => ShowDetails(card, tile, preview, badge);
@@ -483,7 +530,14 @@ public partial class CardDownloadScreen
             catch (Exception error) when (RequestFailed(error))
             {
                 if (!cancellation.IsCancellationRequested)
-                    previews[index].AddChild(new Label { ThemeTypeVariation = "CardCaption", Text = "No preview", HorizontalAlignment = HorizontalAlignment.Center, Size = previews[index].CustomMinimumSize, VerticalAlignment = VerticalAlignment.Center });
+                    previews[index].AddChild(new Label
+                    {
+                        ThemeTypeVariation = "CardCaption",
+                        Text = "No preview",
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Size = previews[index].CustomMinimumSize,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
             }
         }
     }
@@ -524,7 +578,10 @@ public partial class CardDownloadScreen
         }
 
         if (card.Tags.Length == 0)
-            _detailTags.AddChild(new Label { Text = "No tags" });
+            _detailTags.AddChild(new Label
+            {
+                Text = "No tags"
+            });
 
         _info.Show();
     }

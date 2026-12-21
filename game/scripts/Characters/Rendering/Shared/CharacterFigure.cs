@@ -32,7 +32,15 @@ internal static class CharacterFigure
             {
                 int meshVertexIndex = section.Indices[sectionVertexIndex];
                 XxVertex vertex = vertices[meshVertexIndex];
-                vertices[meshVertexIndex] = vertex with { Position = section.Positions?[sectionVertexIndex] ?? vertex.Position, Normal = section.Normals?[sectionVertexIndex] ?? vertex.Normal, Uv = section.Uvs?[sectionVertexIndex] ?? vertex.Uv, Weights = section.Weights?[sectionVertexIndex] ?? vertex.Weights, BoneIndices = section.BoneIndices?[sectionVertexIndex] ?? vertex.BoneIndices };
+
+                vertices[meshVertexIndex] = vertex with
+                {
+                    Position = section.Positions?[sectionVertexIndex] ?? vertex.Position,
+                    Normal = section.Normals?[sectionVertexIndex] ?? vertex.Normal,
+                    Uv = section.Uvs?[sectionVertexIndex] ?? vertex.Uv,
+                    Weights = section.Weights?[sectionVertexIndex] ?? vertex.Weights,
+                    BoneIndices = section.BoneIndices?[sectionVertexIndex] ?? vertex.BoneIndices
+                };
             }
 
             if (section.Bones is not null)
@@ -40,7 +48,10 @@ internal static class CharacterFigure
         }
 
         if (bindings.Count > 0)
-            model = model with { Root = Rebind(model.Root) };
+            model = model with
+            {
+                Root = Rebind(model.Root)
+            };
 
         return new ApplyResult(model, allSectionsMatched);
 
@@ -54,7 +65,11 @@ internal static class CharacterFigure
 
         XxFrame Rebind(XxFrame frame)
         {
-            XxFrame rebound = frame with { Bones = bindings.GetValueOrDefault(frame, frame.Bones), Children = Array.ConvertAll(frame.Children, Rebind) };
+            XxFrame rebound = frame with
+            {
+                Bones = bindings.GetValueOrDefault(frame, frame.Bones),
+                Children = Array.ConvertAll(frame.Children, Rebind)
+            };
 
             if (AauSliderTransform.ForFrame(frame) is { } slider)
                 AauSliderTransform.BindFrame(rebound, slider);

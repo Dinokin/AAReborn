@@ -74,11 +74,34 @@ public partial class WardrobeScreen : ClassSetupScreen
             _looks.Add(new WardrobeStyle(style.Name, index, WardrobeFile.Decode(fields.Slice(WardrobeFile.Offset, WardrobeFile.Size))));
         }
 
-        var gradient = new Gradient { Offsets = [0, .46f, 1], Colors = [new Color("a4d9ff"), new Color("f3faff"), new Color("90caff")] };
-        var shade = new TextureRect { Texture = new GradientTexture2D { Gradient = gradient, Width = 1, Height = 256, FillTo = Vector2.Down }, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+        var gradient = new Gradient
+        {
+            Offsets = [0, .46f, 1],
+            Colors = [new Color("a4d9ff"), new Color("f3faff"), new Color("90caff")]
+        };
+
+        var shade = new TextureRect
+        {
+            Texture = new GradientTexture2D
+            {
+                Gradient = gradient,
+                Width = 1,
+                Height = 256,
+                FillTo = Vector2.Down
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
+        };
+
         AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var close = new TextureButton { Name = "Cancel", AccessibilityName = TextFor("common.close", "Close"), IgnoreTextureSize = true };
+
+        var close = new TextureButton
+        {
+            Name = "Cancel",
+            AccessibilityName = TextFor("common.close", "Close"),
+            IgnoreTextureSize = true
+        };
+
         AddChild(close);
         close.Pressed += Back;
         var bars = new RosterBars(this, close);
@@ -97,7 +120,10 @@ public partial class WardrobeScreen : ClassSetupScreen
         var slots = new ButtonGroup();
         var slotTheme = new Theme();
 
-        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        foreach (string state in new[]
+        {
+            "normal", "hover", "pressed", "hover_pressed"
+        })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
             style.ContentMarginLeft = style.ContentMarginRight = 12;
@@ -122,14 +148,34 @@ public partial class WardrobeScreen : ClassSetupScreen
             _slots[(int)slot] = button;
         }
 
-        var stage = new Control { Name = "Stage" };
+        var stage = new Control
+        {
+            Name = "Stage"
+        };
+
         AddChild(stage);
         stage.SetAnchorsPreset(LayoutPreset.FullRect);
         stage.OffsetRight = -RosterBars.SideInset - PanelWidth;
         stage.OffsetTop = RosterBars.HeaderHeight;
         stage.OffsetBottom = RosterBars.FooterTop - UiLayout.Frame.Y;
-        var marker = new TextureRect { Name = "CameraCenter", Visible = false, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
-        _preview = new CharacterPreview { Name = "CharacterPreview", CameraCenterMarker = marker, WardrobeEditor = true, LightingProfile = 0, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+
+        var marker = new TextureRect
+        {
+            Name = "CameraCenter",
+            Visible = false,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        _preview = new CharacterPreview
+        {
+            Name = "CharacterPreview",
+            CameraCenterMarker = marker,
+            WardrobeEditor = true,
+            LightingProfile = 0,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
+        };
+
         stage.AddChild(_preview);
         _preview.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         stage.AddChild(marker);
@@ -155,7 +201,13 @@ public partial class WardrobeScreen : ClassSetupScreen
             _tabs[(int)page] = tab;
         }
 
-        _scroll = new ScrollContainer { Name = "Scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        _scroll = new ScrollContainer
+        {
+            Name = "Scroll",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true
+        };
+
         VScrollBar scrollBar = _scroll.GetVScrollBar();
         scrollBar.CustomMinimumSize = new Vector2(13, 0);
         scrollBar.AddThemeStyleboxOverride("grabber", Box(Primary.Lightened(.48f), 5));
@@ -170,7 +222,12 @@ public partial class WardrobeScreen : ClassSetupScreen
 
         TextureButton Footer(FooterAction command, string text, string icon, Action action)
         {
-            var button = new TextureButton { Name = command.ToString(), IgnoreTextureSize = true };
+            var button = new TextureButton
+            {
+                Name = command.ToString(),
+                IgnoreTextureSize = true
+            };
+
             AddChild(button);
 
             int left = command switch
@@ -277,7 +334,11 @@ public partial class WardrobeScreen : ClassSetupScreen
             RefreshPage();
 
         EndModulePreview();
-        RosterMember previewMember = Member with { Wardrobe = Outfits };
+
+        RosterMember previewMember = Member with
+        {
+            Wardrobe = Outfits
+        };
 
         if (_preview.WardrobeStyle is { } projected && !ReferenceEquals(projected.NativeCard, Member.NativeCard))
             WardrobeFile.Encode(Outfits, projected.NativeCard.AsSpan(RosterCard.PreviewLength(projected.NativeCard) + WardrobeFile.Offset));
@@ -288,7 +349,11 @@ public partial class WardrobeScreen : ClassSetupScreen
         if (game?.Modules is { } modules && game.ModuleMemberAt(Seat)?.CharacterId == Member.CharacterId)
         {
             _modulePreview = modules;
-            CharacterAppearanceState appearance = game.BeginModuleHighDetail(Seat, Member.CharacterId, CharacterAppearanceState.Uniform with { Outfit = _useCase });
+
+            CharacterAppearanceState appearance = game.BeginModuleHighDetail(Seat, Member.CharacterId, CharacterAppearanceState.Uniform with
+            {
+                Outfit = _useCase
+            });
 
             if (appearance.Clothing != ClothingPreviewState.Dressed || appearance.Skirt.HasValue)
                 clothing = new CharacterModel.ConversationClothing(appearance.Clothing, _outdoor ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);

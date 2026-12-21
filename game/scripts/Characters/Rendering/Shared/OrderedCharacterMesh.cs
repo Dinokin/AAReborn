@@ -264,7 +264,10 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (source.GetSurfaceCount() == 1)
             return source;
 
-        var geometry = new ArrayMesh { BlendShapeMode = source.BlendShapeMode };
+        var geometry = new ArrayMesh
+        {
+            BlendShapeMode = source.BlendShapeMode
+        };
 
         for (int shape = 0, blendShapeCount = source.GetBlendShapeCount(); shape < blendShapeCount; shape++)
             geometry.AddBlendShape(source.GetBlendShapeName(shape));
@@ -311,7 +314,11 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     private void SubmitShadow(int surface, Material? material)
     {
-        ShaderMaterial depth = _shadowMaterials[surface] ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader") };
+        ShaderMaterial depth = _shadowMaterials[surface] ??= new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader")
+        };
+
         MeshInstance3D caster = _shadowCaster!;
 
         if (caster.GetSurfaceOverrideMaterial(surface) != depth)
@@ -352,7 +359,13 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     private MeshInstance3D CreateDraw(ArrayMesh geometry)
     {
-        var draw = new CharacterSurface { Mesh = geometry, Skin = Skin, SortingUseAabbCenter = false, CastShadow = ShadowCastingSetting.Off };
+        var draw = new CharacterSurface
+        {
+            Mesh = geometry,
+            Skin = Skin,
+            SortingUseAabbCenter = false,
+            CastShadow = ShadowCastingSetting.Off
+        };
 
         if (Skin is not null)
             draw.Skeleton = new NodePath($"../{Skeleton}");

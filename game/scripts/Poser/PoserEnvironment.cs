@@ -31,8 +31,25 @@ internal readonly record struct PoserCelestialSettings
 {
     internal const float MaximumDiameter = 45;
     internal const float MaximumStrength = 8;
-    internal static readonly PoserCelestialSettings Daylight = new() { Azimuth = 24, Elevation = 32, Diameter = 2, Cover = 0.38f, Strength = 0.85f };
-    internal static readonly PoserCelestialSettings Night = new() { Azimuth = 338, Elevation = 24, Diameter = 3.2f, Cover = 0.24f, Strength = 0.22f };
+
+    internal static readonly PoserCelestialSettings Daylight = new()
+    {
+        Azimuth = 24,
+        Elevation = 32,
+        Diameter = 2,
+        Cover = 0.38f,
+        Strength = 0.85f
+    };
+
+    internal static readonly PoserCelestialSettings Night = new()
+    {
+        Azimuth = 338,
+        Elevation = 24,
+        Diameter = 3.2f,
+        Cover = 0.24f,
+        Strength = 0.22f
+    };
+
     internal float Azimuth { get; init; }
     internal float Elevation { get; init; }
     internal float Diameter { get; init; }

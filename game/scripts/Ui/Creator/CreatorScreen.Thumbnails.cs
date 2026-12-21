@@ -139,7 +139,16 @@ public partial class CreatorScreen
                 continue;
 
             ulong buttonInstanceId = thumbnail.Button.GetInstanceId();
-            var request = new CreatorThumbnailRequest(thumbnail.CacheKey, thumbnail.CatalogField, thumbnail.Choice.Id, thumbnail.Gender, thumbnail.Choice.FileName, _thumbnailGeneration, renderSize) { PatternSlot = thumbnail.PatternSlot, FaceSlot = thumbnail.Choice.FaceSlot, EmbeddedTexture = thumbnail.Choice.EmbeddedTexture, TanMasks = thumbnail.Choice.TanMasks, ButtonInstanceId = buttonInstanceId };
+
+            var request = new CreatorThumbnailRequest(thumbnail.CacheKey, thumbnail.CatalogField, thumbnail.Choice.Id, thumbnail.Gender, thumbnail.Choice.FileName, _thumbnailGeneration, renderSize)
+            {
+                PatternSlot = thumbnail.PatternSlot,
+                FaceSlot = thumbnail.Choice.FaceSlot,
+                EmbeddedTexture = thumbnail.Choice.EmbeddedTexture,
+                TanMasks = thumbnail.Choice.TanMasks,
+                ButtonInstanceId = buttonInstanceId
+            };
+
             requests.Add(request);
         }
 

@@ -14,7 +14,11 @@ public partial class CreatorScreen
 
     private void ApplyShotFace()
     {
-        _preview.PhotoFace(_shotFace with { PhotoRightEye = _shotRightEye }, _shotEyes, _shotMouth, _shotTongue);
+        _preview.PhotoFace(_shotFace with
+        {
+            PhotoRightEye = _shotRightEye
+        }, _shotEyes, _shotMouth, _shotTongue);
+
         PhotoChanged();
     }
 
@@ -34,11 +38,21 @@ public partial class CreatorScreen
 
     private void BuildPoseActions(VBoxContainer page)
     {
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        var actions = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center
+        };
+
         page.AddChild(actions);
         PhotoAction(actions, "Load pose…", OpenPoseFile);
         PhotoAction(actions, "Save pose…", ChoosePoseDestination);
-        var physics = new Button { Text = _preview.PhotoPhysicsPaused ? "Resume physics" : "Pause physics", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var physics = new Button
+        {
+            Text = _preview.PhotoPhysicsPaused ? "Resume physics" : "Pause physics",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         actions.AddChild(physics);
         physics.Pressed += TogglePhysics;
 
@@ -65,7 +79,20 @@ public partial class CreatorScreen
         BuildPoseActions(page);
         TabContainer tabs = page.GetParent().GetParent<TabContainer>();
         PhotoJointControls state = null!;
-        state = new PhotoJointControls { Skeleton = _preview.PhotoSkeleton, Markers = _preview.JointMarkers, Bone = _shotJoint, Tool = _shotJointTool, Mirror = _mirrorShot, Adjustment = GetAdjustment, Rotate = _preview.RotatePhotoBone, ResetLimb = _preview.ResetPhotoIk, Selected = OnSelection };
+
+        state = new PhotoJointControls
+        {
+            Skeleton = _preview.PhotoSkeleton,
+            Markers = _preview.JointMarkers,
+            Bone = _shotJoint,
+            Tool = _shotJointTool,
+            Mirror = _mirrorShot,
+            Adjustment = GetAdjustment,
+            Rotate = _preview.RotatePhotoBone,
+            ResetLimb = _preview.ResetPhotoIk,
+            Selected = OnSelection
+        };
+
         PhotoCharacterControls.BuildPose(page, state);
 
         if (state.Pick is null)
@@ -115,7 +142,14 @@ public partial class CreatorScreen
         }
 
         CardSheet sheet = OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
-        var characters = new OptionButton { AccessibilityName = "Scene character", CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var characters = new OptionButton
+        {
+            AccessibilityName = "Scene character",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         sheet.Content.AddChild(characters);
 
         for (var index = 0; index < source.Count; index++)

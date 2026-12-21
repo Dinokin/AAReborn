@@ -46,14 +46,42 @@ public partial class CreatorScreen
 
         var fields = new HBoxContainer();
         row.AddChild(fields);
-        var track = new HSlider { AccessibilityName = control.Label, MinValue = 0, MaxValue = AauSliderTrackEnd, Step = 1, Scrollable = false, Value = AauSliderPosition(control, initialAmount), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight) };
+
+        var track = new HSlider
+        {
+            AccessibilityName = control.Label,
+            MinValue = 0,
+            MaxValue = AauSliderTrackEnd,
+            Step = 1,
+            Scrollable = false,
+            Value = AauSliderPosition(control, initialAmount),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight)
+        };
+
         fields.AddChild(track);
 
         var displayedAmount = initialAmount.ToString(CultureInfo.CurrentCulture);
-        var number = new LineEdit { AccessibilityName = $"{control.Label} value", Alignment = HorizontalAlignment.Center, Text = displayedAmount, TooltipText = displayedAmount, CustomMaximumSize = new Vector2(AauSliderAmountWidth, -1), CustomMinimumSize = new Vector2(AauSliderAmountWidth, CreatorRowHeight) };
+
+        var number = new LineEdit
+        {
+            AccessibilityName = $"{control.Label} value",
+            Alignment = HorizontalAlignment.Center,
+            Text = displayedAmount,
+            TooltipText = displayedAmount,
+            CustomMaximumSize = new Vector2(AauSliderAmountWidth, -1),
+            CustomMinimumSize = new Vector2(AauSliderAmountWidth, CreatorRowHeight)
+        };
+
         fields.AddChild(number);
 
-        var reset = new Button { AccessibilityName = $"Reset {control.Label}", Text = "Reset", CustomMinimumSize = new Vector2(0, CreatorRowHeight) };
+        var reset = new Button
+        {
+            AccessibilityName = $"Reset {control.Label}",
+            Text = "Reset",
+            CustomMinimumSize = new Vector2(0, CreatorRowHeight)
+        };
+
         fields.AddChild(reset);
 
         _continuousControls.Add(track);

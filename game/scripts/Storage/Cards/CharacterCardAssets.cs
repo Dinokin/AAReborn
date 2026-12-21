@@ -39,7 +39,11 @@ internal static class CharacterCardAssets
 
         bool retainMetadata = !usesNativeCard && nativeChunk.IsEmpty && !RosterCard.AauChunk(metadata.AsSpan(0, preview)).IsEmpty;
 
-        return member with { ImportedCardData = retainMetadata ? metadata : null, EmbeddedAssets = [] };
+        return member with
+        {
+            ImportedCardData = retainMetadata ? metadata : null,
+            EmbeddedAssets = []
+        };
     }
 
     internal static void InstallEmbeddedFiles(byte[] card, string directory)
@@ -62,7 +66,10 @@ internal static class CharacterCardAssets
         foreach (KeyValuePair<int, RosterMember> entry in classDetails.Roster)
             roster.Add(entry.Key, Install(entry.Value, directory));
 
-        return classDetails with { Roster = roster };
+        return classDetails with
+        {
+            Roster = roster
+        };
     }
 
     internal static ComposedCreatorCard BuildCard(CreatorDocument document, string directory, byte[]? existingCard, bool packImportedCard = false)

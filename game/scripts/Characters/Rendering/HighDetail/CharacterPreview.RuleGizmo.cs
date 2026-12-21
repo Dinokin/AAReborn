@@ -70,13 +70,20 @@ public partial class CharacterPreview
         if (_ruleGizmo is not null)
             return;
 
-        _ruleGizmo = new ModelRuleGizmo { Name = "ModelRuleGizmo" };
+        _ruleGizmo = new ModelRuleGizmo
+        {
+            Name = "ModelRuleGizmo"
+        };
+
         _viewport.AddChild(_ruleGizmo);
     }
 
     internal void SetMirrorDragTarget(AauModelRule source, string counterpart, Func<CreatorRuleTarget?> renderPair)
     {
-        AauModelRule opposite = source with { Frame = counterpart };
+        AauModelRule opposite = source with
+        {
+            Frame = counterpart
+        };
 
         if (source.Model.Length == 0 && source.Kind == AauModelRuleKind.Frame)
         {

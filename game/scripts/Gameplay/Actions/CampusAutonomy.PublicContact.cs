@@ -112,14 +112,23 @@ internal sealed partial class CampusAutonomy
 
         if (!recipientAvailable || _encounterParticipants.Contains(targetSeat))
         {
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat
+            });
 
             return true;
         }
 
         _routines.Remove(targetSeat);
         CheckOrdinaryContact(routine, actor.Room);
-        var contact = new PublicContact(routine, targetSeat, previousRecipientActivity) { PendingMover = previousMover };
+
+        var contact = new PublicContact(routine, targetSeat, previousRecipientActivity)
+        {
+            PendingMover = previousMover
+        };
+
         _publicContacts[routine] = contact;
         ProduceGreetingStartled(targetSeat);
         ClearIdleGreetingPose(targetSeat);
@@ -127,9 +136,15 @@ internal sealed partial class CampusAutonomy
         routine.Points.Clear();
         routine.MotionPending = false;
         routine.Stage = RoutineStage.ContactWaiting;
+
         //572A40 requests initiator6 and recipient5. The current initiator's
         //56E210 initializes6 now; recipient5 initializes in its own roster slot.
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+
         int initiatorSeat = routine.Seat;
         int initiatorRoom = actor.Room;
         Transform3D initiatorFacingPose = Face(actor.Pose, recipient.Pose.Origin);
@@ -140,7 +155,11 @@ internal sealed partial class CampusAutonomy
             if (previousRecipientActivity.AiState == (int)CampusAiState.ContactPursuit)
             {
                 // The old physical mover reads the replacement target before the recipient initializes task 5.
-                previousMover.Plan = previousMover.Plan with { TargetSeat = routine.Seat };
+                previousMover.Plan = previousMover.Plan with
+                {
+                    TargetSeat = routine.Seat
+                };
+
                 previousMover.Stage = RoutineStage.Approach;
                 previousMover.Points.Clear();
             }
@@ -151,7 +170,12 @@ internal sealed partial class CampusAutonomy
             bool pendingMoverRunning = previousMover.Running;
             int pendingMoverActionId = previousMover.MotionActionId;
             float pendingMoverAnimationRate = previousMover.AnimationRate * MovementScaleFor(targetSeat);
-            _world.SetMotion(targetSeat, new CampusActorMotion(pendingMoverWalking, pendingMoverRunning) { Action = pendingMoverActionId, Rate = pendingMoverAnimationRate });
+
+            _world.SetMotion(targetSeat, new CampusActorMotion(pendingMoverWalking, pendingMoverRunning)
+            {
+                Action = pendingMoverActionId,
+                Rate = pendingMoverAnimationRate
+            });
         }
 
         return true;
@@ -218,7 +242,13 @@ internal sealed partial class CampusAutonomy
             contact.TurnTo = Face(recipient.Pose, actor.Pose.Origin).Basis.GetRotationQuaternion();
             contact.PendingMover = null;
             contact.RecipientInitialized = true;
-            _world.SetMotion(actorSeat, new CampusActorMotion(true) { Action = contact.RecipientPreviousActionId, Partner = contact.Initiator.Seat, Rate = rate });
+
+            _world.SetMotion(actorSeat, new CampusActorMotion(true)
+            {
+                Action = contact.RecipientPreviousActionId,
+                Partner = contact.Initiator.Seat,
+                Rate = rate
+            });
 
             return true;
         }
@@ -240,8 +270,18 @@ internal sealed partial class CampusAutonomy
         //56FD30 requests7,570E60 stands both models and sets reciprocal7,
         //then438BE0/43C0E0 owns the response/effect controller in this slot.
         contact.ControllerStarting = true;
-        _world.SetMotion(contact.Initiator.Seat, new CampusActorMotion(false) { Action = contact.Initiator.Plan.Action, Partner = contact.Recipient });
-        _world.SetMotion(contact.Recipient, new CampusActorMotion(false) { Action = contact.Initiator.Plan.Action, Partner = contact.Initiator.Seat });
+
+        _world.SetMotion(contact.Initiator.Seat, new CampusActorMotion(false)
+        {
+            Action = contact.Initiator.Plan.Action,
+            Partner = contact.Recipient
+        });
+
+        _world.SetMotion(contact.Recipient, new CampusActorMotion(false)
+        {
+            Action = contact.Initiator.Plan.Action,
+            Partner = contact.Initiator.Seat
+        });
 
         if (BeginActivity(contact.Initiator))
         {
@@ -296,7 +336,10 @@ internal sealed partial class CampusAutonomy
         if (_routines.GetValueOrDefault(routine.Seat) == routine)
             _routines.Remove(routine.Seat);
 
-        foreach (int participantSeat in new[] { routine.Seat, contact.Recipient })
+        foreach (int participantSeat in new[]
+        {
+            routine.Seat, contact.Recipient
+        })
         {
             _world.SetMotion(participantSeat, new CampusActorMotion(false));
 

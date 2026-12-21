@@ -75,9 +75,15 @@ public partial class CampusAvatar
         var sample = new NativeFace.MorphVectors(reader, key);
         NativeFace.WriteVertices(vertices, new NativeFace.VertexMap(indices.Mesh, indices.Morph, surface.MorphNormals, 0), sample, sample);
 
-        surfaces[indices.Surface] = surface with { Vertices = vertices };
+        surfaces[indices.Surface] = surface with
+        {
+            Vertices = vertices
+        };
 
-        return frame with { Surfaces = surfaces };
+        return frame with
+        {
+            Surfaces = surfaces
+        };
     }
 
     private MeshInstance3D BuildFaceMesh(Prepared prepared, XxFrame frame)

@@ -217,7 +217,10 @@ internal sealed partial class AauModuleSession
         _game.Social.SchoolDay!.SetSkirtState(seat, effectiveBranch);
 
         if (HighDetailAt(seat) is { } appearance)
-            appearance.Wardrobe = (appearance.Wardrobe ?? new AauAppearanceWardrobeChange()) with { Skirt = effectiveBranch };
+            appearance.Wardrobe = (appearance.Wardrobe ?? new AauAppearanceWardrobeChange()) with
+            {
+                Skirt = effectiveBranch
+            };
     }
 
     private int? CurrentSkirt(int seat)

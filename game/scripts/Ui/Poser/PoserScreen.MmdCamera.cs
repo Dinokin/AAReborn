@@ -9,10 +9,29 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private static readonly string[] CameraSightlineBones = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Hip_010", "a01_J_LegL_01", "a01_J_LegR_01"];
-    private readonly RayCast3D _cameraFloorProbe = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer, HitBackFaces = false };
-    private readonly RayCast3D _cameraSightline = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
+
+    private readonly RayCast3D _cameraFloorProbe = new()
+    {
+        Enabled = false,
+        ExcludeParent = false,
+        CollisionMask = PoserObjectPhysics.ObjectLayer,
+        HitBackFaces = false
+    };
+
+    private readonly RayCast3D _cameraSightline = new()
+    {
+        Enabled = false,
+        ExcludeParent = false,
+        CollisionMask = PoserObjectPhysics.ObjectLayer
+    };
+
     private Vector3[] _cameraSightlinePoints = [];
-    private NativeSequence.CameraState _clearance = new() { Frame = double.NaN, Fraction = 1 };
+
+    private NativeSequence.CameraState _clearance = new()
+    {
+        Frame = double.NaN,
+        Fraction = 1
+    };
 
     private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
@@ -44,7 +63,11 @@ public partial class PoserScreen
             return;
         }
 
-        var shot = new VmdMotion.CameraPlacement { Placement = MotionCameraPlacement(), Scale = performance.CameraScale };
+        var shot = new VmdMotion.CameraPlacement
+        {
+            Placement = MotionCameraPlacement(),
+            Scale = performance.CameraScale
+        };
 
         if (FindSoloFocusPerformer() is { } solo)
         {
@@ -85,7 +108,11 @@ public partial class PoserScreen
 
         fixed (Vector3* points = _cameraSightlinePoints)
         {
-            var view = new NativeSequence.Sightlines { Camera = camera.GetInstanceId(), Points = points };
+            var view = new NativeSequence.Sightlines
+            {
+                Camera = camera.GetInstanceId(),
+                Points = points
+            };
 
             foreach (Performer performer in _performers.Values)
             {
@@ -100,7 +127,18 @@ public partial class PoserScreen
                 }
             }
 
-            var request = new NativeSequence.CameraRequest { Sight = _cameraSightline.GetInstanceId(), Floor = _cameraFloorProbe.GetInstanceId(), Frame = _frame, Focus = selectedFocus.GetValueOrDefault(), Selected = selectedFocus.HasValue ? 1 : 0, Cut = _clearance.Fraction < 1 && track.CrossesCut(_clearance.Source, frame) ? 1 : 0, Source = frame, Scale = _performance!.CameraScale };
+            var request = new NativeSequence.CameraRequest
+            {
+                Sight = _cameraSightline.GetInstanceId(),
+                Floor = _cameraFloorProbe.GetInstanceId(),
+                Frame = _frame,
+                Focus = selectedFocus.GetValueOrDefault(),
+                Selected = selectedFocus.HasValue ? 1 : 0,
+                Cut = _clearance.Fraction < 1 && track.CrossesCut(_clearance.Source, frame) ? 1 : 0,
+                Source = frame,
+                Scale = _performance!.CameraScale
+            };
+
             NativeSequence.Runtime->ClearCamera(ref _clearance, request, view);
         }
     }

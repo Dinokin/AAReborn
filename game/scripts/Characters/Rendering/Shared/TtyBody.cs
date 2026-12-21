@@ -188,7 +188,15 @@ internal sealed partial class TtyBody : Node
                 if (helper < 0 || _rig.FindBone(names[output]) < 0)
                     continue;
 
-                var chain = new Chain(bone, group, _chains.Count) { Anchor = origin, Output = target, Parent = _rig.GetBoneParent(helper), Side = side == 0 ? AnimationSides.Left : AnimationSides.Right, Mode = PoseMode.Spring, AnimatedRoot = index == 0 ? 1 : 0 };
+                var chain = new Chain(bone, group, _chains.Count)
+                {
+                    Anchor = origin,
+                    Output = target,
+                    Parent = _rig.GetBoneParent(helper),
+                    Side = side == 0 ? AnimationSides.Left : AnimationSides.Right,
+                    Mode = PoseMode.Spring,
+                    AnimatedRoot = index == 0 ? 1 : 0
+                };
 
                 if (index == 0)
                     BindContact(ref chain, side == 0, true);
@@ -280,7 +288,11 @@ internal sealed partial class TtyBody : Node
 
         string lower = ChestSuffixes[selected.Key];
         string upper = ChestSuffixes[selected.Key + 1];
-        var input = new ChestBinding { Weight = selected.Weight };
+
+        var input = new ChestBinding
+        {
+            Weight = selected.Weight
+        };
 
         for (var side = 0; side < SideCount; side++)
         {
@@ -387,7 +399,12 @@ internal sealed partial class TtyBody : Node
                 }
             }
 
-            static SpringEndpoint Endpoint(Group group, float* parameters) => new((nint)parameters, group.Translation, group.UpwardTranslation, group.Rotation) { Correction = group.CorrectionGain, Correct = group.CorrectRotation ? 1 : 0, Suppress = group.SuppressPositiveCorrection ? 1 : 0 };
+            static SpringEndpoint Endpoint(Group group, float* parameters) => new((nint)parameters, group.Translation, group.UpwardTranslation, group.Rotation)
+            {
+                Correction = group.CorrectionGain,
+                Correct = group.CorrectRotation ? 1 : 0,
+                Suppress = group.SuppressPositiveCorrection ? 1 : 0
+            };
         }
     }
 }

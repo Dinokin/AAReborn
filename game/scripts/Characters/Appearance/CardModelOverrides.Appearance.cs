@@ -51,13 +51,21 @@ internal sealed partial class CardModelOverrides
         AssetFile? overridden = FindFile(resolved.Pack, resolved.Member);
 
         if (overridden is not null)
-            return overridden with { IsReplacement = true };
+            return overridden with
+            {
+                IsReplacement = true
+            };
 
         byte[]? global = CharacterTextureFormat.IsSupported(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
         byte[]? bytes = global ?? Assets.Instance.ReadMember(resolved.Pack, resolved.Member, optional);
         bool redirected = !resolved.Pack.Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(member, StringComparison.OrdinalIgnoreCase);
 
-        return bytes is null ? null : new AssetFile(resolved.Member, bytes) { IsReplacement = redirected };
+        return bytes is null
+            ? null
+            : new AssetFile(resolved.Member, bytes)
+            {
+                IsReplacement = redirected
+            };
     }
 
     internal AssetFile? ReadTan(int component)

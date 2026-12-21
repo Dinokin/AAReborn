@@ -19,7 +19,14 @@ public partial class LoadGameScreen : ClassSetupScreen
     private readonly List<Entry> _records = [];
 
     private readonly Row[] _rows = new Row[RowCount];
-    private readonly VScrollBar _scroll = new() { Name = "Scroll", Step = 1, Page = RowCount };
+
+    private readonly VScrollBar _scroll = new()
+    {
+        Name = "Scroll",
+        Step = 1,
+        Page = RowCount
+    };
+
     private bool _ascending;
     private Label _boys = null!;
     private Label _className = null!;
@@ -58,7 +65,13 @@ public partial class LoadGameScreen : ClassSetupScreen
         for (var index = 0; index < RowCount; index++)
         {
             int slot = index;
-            var button = new Button { Name = $"SaveRow{index}", ToggleMode = true };
+
+            var button = new Button
+            {
+                Name = $"SaveRow{index}",
+                ToggleMode = true
+            };
+
             button.AddThemeStyleboxOverride("normal", index % 2 == 0 ? plain : stripe);
             Place(list, button, new Rect2(4, 54 + index * RowHeight, 503, RowHeight - 1));
             Label name = Caption(button, "", new Rect2(16, 0, 294, RowHeight), 16);
@@ -86,7 +99,14 @@ public partial class LoadGameScreen : ClassSetupScreen
         _girls = Detail(details, TextFor("load.girls", "Girls"), Selection, 166);
         _boys = Detail(details, TextFor("load.boys", "Boys"), Primary, 224);
         _playtime = Detail(details, TextFor("load.playtime", "Playtime"), Gold, 282);
-        _delete = new Button { Name = "Delete", Text = TextFor("load.delete", "Delete").ToUpperInvariant(), ClipText = true };
+
+        _delete = new Button
+        {
+            Name = "Delete",
+            Text = TextFor("load.delete", "Delete").ToUpperInvariant(),
+            ClipText = true
+        };
+
         Place(this, _delete, new Rect2(ListBounds.Position.X, 569, 176, 50));
         UiLayout.Anchor(_delete, LayoutPreset.Center);
         var danger = new Color("aa2244");
@@ -106,7 +126,13 @@ public partial class LoadGameScreen : ClassSetupScreen
 
     private Button SortButton(Control list, string name, Rect2 bounds)
     {
-        var button = new Button { Name = name, Alignment = HorizontalAlignment.Left, ClipText = true };
+        var button = new Button
+        {
+            Name = name,
+            Alignment = HorizontalAlignment.Left,
+            ClipText = true
+        };
+
         StyleBoxFlat normal = Box(new Color("ffffff19"), 7, new Color("ffffff55"));
         normal.ContentMarginLeft = 13;
         StyleBoxFlat hover = Box(Primary, 7, Colors.White);
@@ -123,7 +149,11 @@ public partial class LoadGameScreen : ClassSetupScreen
 
     private Label Detail(Control panel, string title, Color bullet, int top)
     {
-        Place(panel, new ColorRect { Color = Edge }, new Rect2(18, top, 250, 1));
+        Place(panel, new ColorRect
+        {
+            Color = Edge
+        }, new Rect2(18, top, 250, 1));
+
         Caption(panel, "●", new Rect2(18, top, 21, 58), 14).AddThemeColorOverride("font_color", bullet);
         Caption(panel, title, new Rect2(39, top, 112, 58), 16).RemoveThemeFontOverride("font");
         Label detail = Caption(panel, "", new Rect2(151, top, 117, 58), 18);
@@ -177,7 +207,14 @@ public partial class LoadGameScreen : ClassSetupScreen
 
     private void OrderRecords()
     {
-        using GodotArray? names = _sortByDate ? null : new GodotArray { "", "" };
+        using GodotArray? names = _sortByDate
+            ? null
+            : new GodotArray
+            {
+                "",
+                ""
+            };
+
         _records.Sort(Compare);
         string arrow = _ascending ? "  ▲" : "  ▼";
         _sortName.AddThemeColorOverride("font_color", _sortByDate ? Colors.White : Gold);

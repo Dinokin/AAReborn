@@ -166,7 +166,12 @@ internal static partial class ClassSaveFile
                 throw new InvalidDataException("The pending NPC planner has an empty frozen roster.");
 
             foreach ((int seat, RosterMember member) in roster)
-                roster[seat] = member with { CharacterId = new Guid(identities.ReadBytes(GuidBytes)) };
+            {
+                roster[seat] = member with
+                {
+                    CharacterId = new Guid(identities.ReadBytes(GuidBytes))
+                };
+            }
 
             if (!roster.ContainsKey(player))
                 player = roster.Keys.First();
@@ -178,15 +183,30 @@ internal static partial class ClassSaveFile
             {
                 foreach ((int seat, Guid identity) in campus.Session.CharacterIds)
                 {
-                    RosterMember member = roster[seat] with { CharacterId = identity };
+                    RosterMember member = roster[seat] with
+                    {
+                        CharacterId = identity
+                    };
+
                     roster[seat] = member;
-                    members[seat] = members[seat] with { CharacterId = member.CharacterId };
+
+                    members[seat] = members[seat] with
+                    {
+                        CharacterId = member.CharacterId
+                    };
                 }
 
                 foreach ((int seat, Guid identity) in campus.Session.RemovedCharacterIds)
                 {
                     RemovedClassMember departed = removedMembers[seat];
-                    removedMembers[seat] = departed with { Identity = departed.Identity with { CharacterId = identity } };
+
+                    removedMembers[seat] = departed with
+                    {
+                        Identity = departed.Identity with
+                        {
+                            CharacterId = identity
+                        }
+                    };
                 }
             }
             else
@@ -196,7 +216,17 @@ internal static partial class ClassSaveFile
         }
 
         var native = new NativeClassState(header, members, removedBytes, freeSeats, player);
-        var classDetails = new ClassData(university, year, classNumber, clubs) { Roster = roster, NativeState = identities is null ? native : null, RemovedMembers = removedMembers, CycleDay = header[^2] is >= 1 and <= MaximumCycleDay ? header[^2] : 1, Weekday = header[^1] <= (byte)DayOfWeek.Saturday ? (DayOfWeek)header[^1] : DayOfWeek.Sunday, SelectedPlayer = roster.TryGetValue(player, out RosterMember? selectedMember) ? new SelectedPlayerIdentity(player, selectedMember.CharacterId) : null };
+
+        var classDetails = new ClassData(university, year, classNumber, clubs)
+        {
+            Roster = roster,
+            NativeState = identities is null ? native : null,
+            RemovedMembers = removedMembers,
+            CycleDay = header[^2] is >= 1 and <= MaximumCycleDay ? header[^2] : 1,
+            Weekday = header[^1] <= (byte)DayOfWeek.Saturday ? (DayOfWeek)header[^1] : DayOfWeek.Sunday,
+            SelectedPlayer = roster.TryGetValue(player, out RosterMember? selectedMember) ? new SelectedPlayerIdentity(player, selectedMember.CharacterId) : null
+        };
+
         ClassProgress progress = NativeClassProgress.Read(classDetails, native);
 
         if (trailer?.Resume is { Snapshot: { } restored } validResume && (!restored.Social.MatchesHistory(progress) || !CampusAutonomyCheckpointFormat.MatchesPlanningHistory(restored.Autonomy, progress, restored.Social) || trailer.ModuleState?.ValidateWorld(classDetails) == false))
@@ -204,7 +234,13 @@ internal static partial class ClassSaveFile
 
         long playtime = (hours * SecondsPerHour + minutes * SecondsPerMinute + seconds) * MillisecondsPerSecond;
 
-        return new ClassSave(id, savedAt, playtime, classDetails with { Progress = progress }) { Trailer = trailer };
+        return new ClassSave(id, savedAt, playtime, classDetails with
+        {
+            Progress = progress
+        })
+        {
+            Trailer = trailer
+        };
     }
 
     private static ClassSaveTrailer? ReadTrailer(ref SaveReader reader, ReadOnlyMemory<byte> bytes)
@@ -240,14 +276,21 @@ internal static partial class ClassSaveFile
                 return new ClassSaveTrailer(resume, modules);
 
             if (campusBytes.Span[0] != CampusSnapshotFormat.Version)
-                return new ClassSaveTrailer(resume with { SnapshotStatus = CampusSnapshotStatus.UnsupportedVersion }, null);
+                return new ClassSaveTrailer(resume with
+                {
+                    SnapshotStatus = CampusSnapshotStatus.UnsupportedVersion
+                }, null);
 
             CampusSnapshot? snapshot = CampusSnapshotFormat.Read(campusBytes, period);
 
             if (snapshot is null)
                 return InvalidCampusTrailer(resume);
 
-            return new ClassSaveTrailer(resume with { Snapshot = snapshot, SnapshotStatus = CampusSnapshotStatus.Complete }, modules);
+            return new ClassSaveTrailer(resume with
+            {
+                Snapshot = snapshot,
+                SnapshotStatus = CampusSnapshotStatus.Complete
+            }, modules);
         }
         catch (InvalidDataException)
         {
@@ -264,7 +307,11 @@ internal static partial class ClassSaveFile
         return bytes.Slice(start, length);
     }
 
-    private static ClassSaveTrailer InvalidCampusTrailer(ClassSaveResume resume) => new(resume with { Snapshot = null, SnapshotStatus = CampusSnapshotStatus.Invalid }, null);
+    private static ClassSaveTrailer InvalidCampusTrailer(ClassSaveResume resume) => new(resume with
+    {
+        Snapshot = null,
+        SnapshotStatus = CampusSnapshotStatus.Invalid
+    }, null);
 
     private static bool CampusRosterMatches(CampusSnapshot snapshot, IReadOnlyDictionary<int, RosterMember> roster, IReadOnlyDictionary<int, RemovedClassMember> removed, int player)
     {
@@ -593,7 +640,12 @@ internal static partial class ClassSaveFile
         }
 
         if (original is not null)
-            return original with { Relationships = relationships, Opinions = opinions, Lovers = lovers };
+            return original with
+            {
+                Relationships = relationships,
+                Opinions = opinions,
+                Lovers = lovers
+            };
 
         var layout = NativeStatusLayout.Initial(version);
 

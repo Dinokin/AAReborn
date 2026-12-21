@@ -93,7 +93,11 @@ internal sealed partial record AauModuleSave
 
         foreach (ref AauDelayedEventSave delayed in events.AsSpan())
         {
-            delayed = new AauDelayedEventSave(ReadSeat(ref reader), reader.Identity(), reader.UInt32(), reader.Text()) { Period = reader.Int32(), Required = reader.Boolean() };
+            delayed = new AauDelayedEventSave(ReadSeat(ref reader), reader.Identity(), reader.UInt32(), reader.Text())
+            {
+                Period = reader.Int32(),
+                Required = reader.Boolean()
+            };
 
             if (delayed.Deadline < lastDeadline)
                 throw new InvalidDataException("Invalid module timer order.");
@@ -117,7 +121,17 @@ internal sealed partial record AauModuleSave
                 throw new InvalidDataException("Duplicate campus module member.");
         }
 
-        return new AauModuleWorldSave(elapsed, autoPlayer, events, changes) { Members = members, Gust = reader.Boolean(), NextEncounterRouteFlags = ReadOptionalInt32(ref reader), EncounterAiRequested = reader.Boolean(), EncounterExitLocked = reader.Boolean(), ProtectionOverride = reader.Boolean(), ProtectionValue = reader.Boolean(), PlayerEncounterTarget = ReadActor(ref reader) };
+        return new AauModuleWorldSave(elapsed, autoPlayer, events, changes)
+        {
+            Members = members,
+            Gust = reader.Boolean(),
+            NextEncounterRouteFlags = ReadOptionalInt32(ref reader),
+            EncounterAiRequested = reader.Boolean(),
+            EncounterExitLocked = reader.Boolean(),
+            ProtectionOverride = reader.Boolean(),
+            ProtectionValue = reader.Boolean(),
+            PlayerEncounterTarget = ReadActor(ref reader)
+        };
     }
 
     private static void WriteWorld(BinaryWriter writer, AauModuleWorldSave world)
@@ -202,7 +216,10 @@ internal sealed partial record AauModuleSave
         Guid identity = reader.Identity();
         string filename = reader.Text();
 
-        return RosterCard.ReadNative(reader.Bytes(Array.MaxLength), filename) with { CharacterId = identity };
+        return RosterCard.ReadNative(reader.Bytes(Array.MaxLength), filename) with
+        {
+            CharacterId = identity
+        };
     }
 
     private static AauModuleRuntimeMemberSave ReadRuntimeMember(ref PayloadReader reader)
@@ -231,7 +248,13 @@ internal sealed partial record AauModuleSave
         if (((overrides | shown) & ~AauModuleFaceMask.All) != AauModuleFaceMask.None || tiers.Length is not (0 or DecalRegionCount) || tiers.Any(tier => tier > MaximumDecalTier))
             throw new InvalidDataException("Invalid module appearance state.");
 
-        return new AauModuleRuntimeMemberSave(seat, aboutRoom, targetRoom, plan) { FaultedAttachments = faulted, FaceOverrides = overrides, FaceShown = shown, DecalTiers = tiers };
+        return new AauModuleRuntimeMemberSave(seat, aboutRoom, targetRoom, plan)
+        {
+            FaultedAttachments = faulted,
+            FaceOverrides = overrides,
+            FaceShown = shown,
+            DecalTiers = tiers
+        };
     }
 
     private static void WriteRuntimeMember(BinaryWriter writer, AauModuleRuntimeMemberSave member)

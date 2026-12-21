@@ -359,8 +359,16 @@ internal sealed partial class CampusSocialStatus
             }
             else if (assessmentOutcome == 5)
             {
-                _agreements[0][index] = agreement with { EarnedFlag = (agreement.EarnedFlag & ~255) | 1 };
-                counterpartStatus!._agreements[1][reciprocal] = counterpartStatus._agreements[1][reciprocal] with { EarnedFlag = (counterpartStatus._agreements[1][reciprocal].EarnedFlag & ~255) | 1 };
+                _agreements[0][index] = agreement with
+                {
+                    EarnedFlag = (agreement.EarnedFlag & ~255) | 1
+                };
+
+                counterpartStatus!._agreements[1][reciprocal] = counterpartStatus._agreements[1][reciprocal] with
+                {
+                    EarnedFlag = (counterpartStatus._agreements[1][reciprocal].EarnedFlag & ~255) | 1
+                };
+
                 counterpartStatus._planningCopy = null;
                 _planningCopy = null;
             }

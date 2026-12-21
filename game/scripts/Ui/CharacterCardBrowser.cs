@@ -54,10 +54,23 @@ internal static class CharacterCardBrowser
         owner.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         owner.GetViewport().GuiReleaseFocus();
 
-        var overlay = new ColorRect { Name = "CreatorCardSheet", Color = new Color(Colors.Black, ModalOverlayOpacity), MouseFilter = MouseFilterEnum.Stop, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled, ZIndex = ModalOverlayZIndex };
+        var overlay = new ColorRect
+        {
+            Name = "CreatorCardSheet",
+            Color = new Color(Colors.Black, ModalOverlayOpacity),
+            MouseFilter = MouseFilterEnum.Stop,
+            FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled,
+            ZIndex = ModalOverlayZIndex
+        };
+
         owner.AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+
+        var center = new CenterContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         overlay.AddChild(center);
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var panel = new PanelContainer();
@@ -90,7 +103,12 @@ internal static class CharacterCardBrowser
         error.Name = "CreatorCardSheetError";
         error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         error.Hide();
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
+
+        var actions = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.End
+        };
+
         actions.AddThemeConstantOverride("separation", separation);
         stack.AddChild(actions);
 
@@ -99,12 +117,25 @@ internal static class CharacterCardBrowser
         if (options.DismissText is null)
         {
             actions.Hide();
-            dismiss = new Button { Text = "×", Flat = true, AccessibilityName = "Close", CustomMinimumSize = new Vector2(CreatorControlHeight, CreatorControlHeight) };
+
+            dismiss = new Button
+            {
+                Text = "×",
+                Flat = true,
+                AccessibilityName = "Close",
+                CustomMinimumSize = new Vector2(CreatorControlHeight, CreatorControlHeight)
+            };
+
             header.AddChild(dismiss);
         }
         else
         {
-            dismiss = new Button { Text = options.DismissText, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+            dismiss = new Button
+            {
+                Text = options.DismissText,
+                CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            };
+
             actions.AddChild(dismiss);
         }
 
@@ -139,16 +170,48 @@ internal static class CharacterCardBrowser
             cards.Add(new BrowserCard(card, name, Path.GetFileName(card.Path), personalities.DisplayName(card.Member.Personality)));
         }
 
-        var columns = new GridContainer { Columns = 2, SizeFlagsVertical = SizeFlags.ExpandFill };
+        var columns = new GridContainer
+        {
+            Columns = 2,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+
         columns.AddThemeConstantOverride("h_separation", InspectorPadding);
         columns.AddThemeConstantOverride("v_separation", PanelHorizontalMargin);
         sheet.Content.AddChild(columns);
-        var search = new LineEdit { PlaceholderText = "Search by name or filename", AccessibilityName = "Search character cards", ClearButtonEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, ToolbarButtonSize) };
+
+        var search = new LineEdit
+        {
+            PlaceholderText = "Search by name or filename",
+            AccessibilityName = "Search character cards",
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, ToolbarButtonSize)
+        };
+
         columns.AddChild(search);
-        var filters = new HBoxContainer { AccessibilityName = "Card gender", CustomMinimumSize = new Vector2(CardDetailsWidth, 0) };
+
+        var filters = new HBoxContainer
+        {
+            AccessibilityName = "Card gender",
+            CustomMinimumSize = new Vector2(CardDetailsWidth, 0)
+        };
+
         filters.AddThemeConstantOverride("separation", 0);
         columns.AddChild(filters);
-        var gallery = new ItemList { AccessibilityName = "Character cards", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, IconMode = ItemList.IconModeEnum.Top, MaxColumns = 0, FixedColumnWidth = GalleryColumnWidth, FixedIconSize = GalleryPortraitSize, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+
+        var gallery = new ItemList
+        {
+            AccessibilityName = "Character cards",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            IconMode = ItemList.IconModeEnum.Top,
+            MaxColumns = 0,
+            FixedColumnWidth = GalleryColumnWidth,
+            FixedIconSize = GalleryPortraitSize,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         gallery.AddThemeStyleboxOverride("panel", Box(InputFill));
         gallery.AddThemeStyleboxOverride("selected", NavigationStyle(true));
         gallery.AddThemeStyleboxOverride("selected_focus", NavigationStyle(true));
@@ -162,7 +225,15 @@ internal static class CharacterCardBrowser
 
         var details = new VBoxContainer();
         columns.AddChild(details);
-        var cover = new CardCover { Name = "CoverPreview", SizeFlagsVertical = SizeFlags.ExpandFill, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+
+        var cover = new CardCover
+        {
+            Name = "CoverPreview",
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+        };
+
         details.AddChild(cover);
         Label characterName = Text(details, "", TitleFontSize);
         Label personality = Text(details, "");
@@ -170,7 +241,10 @@ internal static class CharacterCardBrowser
         Label filename = Text(details, "");
         Label modified = Text(details, "");
 
-        foreach (Label label in new[] { characterName, personality, filename, modified })
+        foreach (Label label in new[]
+        {
+            characterName, personality, filename, modified
+        })
         {
             label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             label.MouseFilter = MouseFilterEnum.Pass;
@@ -179,18 +253,32 @@ internal static class CharacterCardBrowser
         filename.Modulate = Muted;
         modified.Modulate = Muted;
 
-        var actions = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var actions = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         sheet.Actions.AddChild(actions);
         sheet.Actions.MoveChild(actions, 0);
         Text(actions, "Sort by");
-        var sort = new OptionButton { AccessibilityName = "Sort cards by" };
+
+        var sort = new OptionButton
+        {
+            AccessibilityName = "Sort cards by"
+        };
 
         foreach (CardSort order in Enum.GetValues<CardSort>())
             sort.AddItem(order == CardSort.LastModified ? "Last modified" : order.ToString(), (int)order);
 
         sort.Select(sort.GetItemIndex((int)CardSort.Filename));
         actions.AddChild(sort);
-        var direction = new Button { Text = "↑", AccessibilityName = "Reverse sort order" };
+
+        var direction = new Button
+        {
+            Text = "↑",
+            AccessibilityName = "Reverse sort order"
+        };
+
         actions.AddChild(direction);
         Label count = Text(actions, "");
         count.Modulate = Muted;
@@ -204,9 +292,20 @@ internal static class CharacterCardBrowser
         StyleBoxFlat selectedStyle = NavigationStyle(true);
         CardGender selectedGender = CardGender.All;
 
-        foreach (CardGender gender in new[] { CardGender.All, CardGender.Male, CardGender.Female })
+        foreach (CardGender gender in new[]
         {
-            var filter = new Button { Text = gender.ToString(), ToggleMode = true, ButtonGroup = group, ButtonPressed = gender == selectedGender, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            CardGender.All, CardGender.Male, CardGender.Female
+        })
+        {
+            var filter = new Button
+            {
+                Text = gender.ToString(),
+                ToggleMode = true,
+                ButtonGroup = group,
+                ButtonPressed = gender == selectedGender,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             filter.AddThemeStyleboxOverride("normal", idleStyle);
             filter.AddThemeStyleboxOverride("hover", idleStyle);
             filter.AddThemeStyleboxOverride("pressed", selectedStyle);

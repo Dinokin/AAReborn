@@ -12,7 +12,13 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
     internal PhotoFaceSettings FromPose(AauPhotoFace? face)
     {
         if (face is null)
-            return this with { Expression = Expression with { PhotoGazeDegrees = Vector2.Zero } };
+            return this with
+            {
+                Expression = Expression with
+                {
+                    PhotoGazeDegrees = Vector2.Zero
+                }
+            };
 
         var limit = (Vector2)PhotoExpression.GazeLimitDegrees;
 
@@ -31,5 +37,12 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
         return new PhotoFaceSettings(expression, Math.Clamp(face.EyeOpen, 0, MaximumEyeOpening), Math.Clamp(face.RightEyeOpen ?? face.EyeOpen, 0, MaximumEyeOpening), Math.Clamp(face.ExtendedMouthOpen ?? face.MouthOpen, 0, 18), Math.Clamp(face.Tongue, 0, 9));
     }
 
-    internal AauPhotoFace ToPose() => new(Expression.Eyes, LeftEye, Expression.Brow, Expression.Mouth, Math.Min(9, Mouth), Expression.Blush * 9, Expression.TearMode, Tongue) { RightEyeOpen = RightEye != LeftEye ? RightEye : null, GazeDegrees = Expression.PhotoGazeDegrees, BlushLines = Expression.BlushLines * 9, ExtendedMouthOpen = Mouth > 9 ? Mouth : null, TongueSample = Expression.PhotoTongueSample };
+    internal AauPhotoFace ToPose() => new(Expression.Eyes, LeftEye, Expression.Brow, Expression.Mouth, Math.Min(9, Mouth), Expression.Blush * 9, Expression.TearMode, Tongue)
+    {
+        RightEyeOpen = RightEye != LeftEye ? RightEye : null,
+        GazeDegrees = Expression.PhotoGazeDegrees,
+        BlushLines = Expression.BlushLines * 9,
+        ExtendedMouthOpen = Mouth > 9 ? Mouth : null,
+        TongueSample = Expression.PhotoTongueSample
+    };
 }

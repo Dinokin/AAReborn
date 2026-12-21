@@ -67,7 +67,10 @@ internal sealed partial class CampusSocialState
 
         //456ED0 contacts all three unordered pairs once. No43DC30 second
         //contact and no ordinary response/action tally exist in this stream.
-        foreach ((int firstSeat, int secondSeat) in new[] { (observer, selected), (observer, otherSeat), (selected, otherSeat) })
+        foreach ((int firstSeat, int secondSeat) in new[]
+        {
+            (observer, selected), (observer, otherSeat), (selected, otherSeat)
+        })
             RecordConversationContact(firstSeat, secondSeat);
 
         return task;

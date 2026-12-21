@@ -24,6 +24,5 @@
         <Compile Include="game/scripts/**/*.cs"/>
         <EmbeddedResource Include="game/scripts/Storage/Hardlinker/pathmap.json" LogicalName="Hardlinker.pathmap.json"/>
         <PackageReference Include="System.IO.Hashing" Version="10.0.0"/>
-        <EmbeddedResource Include="licenses/Opus-LICENSE.txt" LogicalName="Opus-LICENSE.txt"/>
     </ItemGroup>
 </Project>

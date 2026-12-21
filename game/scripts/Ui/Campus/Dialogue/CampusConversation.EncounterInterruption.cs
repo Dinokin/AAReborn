@@ -316,7 +316,13 @@ internal sealed partial class CampusConversation
         _session.BeginContestChoice(fight);
         bool deaf = _session.CanPardon;
         _interruptionChoices?.QueueFree();
-        _interruptionChoices = new Control { Name = "EncounterChoices", MouseFilter = MouseFilterEnum.Ignore };
+
+        _interruptionChoices = new Control
+        {
+            Name = "EncounterChoices",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_interruptionChoices);
         UiLayout.CenterFrame(_interruptionChoices);
         Add(fight ? DialogueAnswer.Fight : DialogueAnswer.FirstPartner, FirstEncounterChoice);

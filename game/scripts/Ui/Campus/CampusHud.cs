@@ -33,7 +33,6 @@ public partial class CampusHud : Control
     internal static readonly Vector2 CommandSize = new(176, 44);
 
     private readonly List<Button> _commandChoices = [];
-    private UiLayout.ControlInsets _insets;
     private Button _advance = null!;
     private Label _advanceCaption = null!;
     private string _autoLabel = "";
@@ -43,6 +42,7 @@ public partial class CampusHud : Control
     private Button _commands = null!;
 
     private DayOfWeek _day;
+    private UiLayout.ControlInsets _insets;
     private Button _mapButton = null!;
     private CampusPeriod _period;
     private Button _roster = null!;
@@ -69,12 +69,26 @@ public partial class CampusHud : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         Font font = GetThemeDefaultFont();
-        _bold = font is SystemFont system ? new SystemFont { FontNames = system.FontNames, Fallbacks = system.Fallbacks, FontWeight = 700 } : font;
+
+        _bold = font is SystemFont system
+            ? new SystemFont
+            {
+                FontNames = system.FontNames,
+                Fallbacks = system.Fallbacks,
+                FontWeight = 700
+            }
+            : font;
+
         UiAppearance appearance = Assets.Instance.Appearance;
         _autoLabel = TextFor("auto", "PC AUTO MODE");
         _targetName = Caption(this, "TargetName", new Rect2(DayWidth, 0, NameWidth, StripHeight), 16);
         _targetName.HorizontalAlignment = HorizontalAlignment.Left;
-        StyleBoxFlat strip = Box(appearance.Header with { A = .82f }, 0);
+
+        StyleBoxFlat strip = Box(appearance.Header with
+        {
+            A = .82f
+        }, 0);
+
         strip.BorderColor = appearance.Primary.Lightened(.65f);
         strip.BorderWidthBottom = 2;
         strip.ContentMarginLeft = 10;
@@ -95,21 +109,41 @@ public partial class CampusHud : Control
         _roster.Pressed += () => RosterRequested?.Invoke();
 
         Vector2 advanceSize = Mobile ? new Vector2(150, 50) : new Vector2(136, 44);
-        _advance = new Button { Name = "AdvancePeriod" };
+
+        _advance = new Button
+        {
+            Name = "AdvancePeriod"
+        };
+
         Place(this, _advance, new Rect2(Vector2.Zero, advanceSize));
         _advance.SetAnchorsPreset(LayoutPreset.BottomRight);
         _advance.Position = Size - advanceSize - new Vector2(_insets.Right, _insets.Bottom);
         Style(_advance, ButtonTheme(new Color("ffbf30"), RowRadius), Gloss(advanceSize, RowRadius));
         const int skipWidth = 22;
         const int skipInset = 10;
-        var skip = new TextureRect { Name = "Skip", Texture = RosterBars.Icon("skip", "campus"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+        var skip = new TextureRect
+        {
+            Name = "Skip",
+            Texture = RosterBars.Icon("skip", "campus"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(_advance, skip, new Rect2(advanceSize.X - skipWidth - skipInset, 0, skipWidth, advanceSize.Y));
         _advanceCaption = Caption(_advance, "Caption", new Rect2(skipInset, 0, advanceSize.X - 2 * skipInset - skipWidth, advanceSize.Y), Mobile ? 18 : 17);
         _advanceCaption.AddThemeColorOverride("font_color", Ink);
         _advanceCaption.AddThemeColorOverride("font_outline_color", new Color("fff2ad"));
         _advance.Pressed += () => AdvanceRequested?.Invoke();
 
-        _commandList = new Control { Name = "CommandList", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        _commandList = new Control
+        {
+            Name = "CommandList",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false
+        };
+
         AddChild(_commandList);
         _commandList.SetAnchorsPreset(LayoutPreset.TopRight);
         _commandList.Position = new Vector2(Size.X - _insets.Right - CommandListGap - TileSize - CommandSize.X, _insets.Top);
@@ -120,7 +154,13 @@ public partial class CampusHud : Control
         {
             int actionId = index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
             string text = TextFor($"command.{index}", CommandLabels[index]);
-            var choice = new Button { Name = $"Command{index:00}", AccessibilityName = text };
+
+            var choice = new Button
+            {
+                Name = $"Command{index:00}",
+                AccessibilityName = text
+            };
+
             Place(_commandList, choice, new Rect2(Vector2.Zero, CommandSize));
             _commandChoices.Add(choice);
             Style(choice, rowTheme, rowGloss);
@@ -143,13 +183,26 @@ public partial class CampusHud : Control
 
     internal static TextureRect AddWeekday(Control parent, DayOfWeek dayOfWeek, Font font)
     {
-        var marker = new Panel { Name = "Weekday", MouseFilter = MouseFilterEnum.Ignore };
+        var marker = new Panel
+        {
+            Name = "Weekday",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(parent, marker, new Rect2(0, 0, DayWidth, StripHeight));
         StyleBoxFlat dayStyle = Box(Assets.Instance.Appearance.Primary.Darkened(.32f), 0);
         dayStyle.BorderWidthBottom = 2;
         dayStyle.BorderColor = Assets.Instance.Appearance.Primary.Lightened(.65f);
         marker.AddThemeStyleboxOverride("panel", dayStyle);
-        var timeIcon = new TextureRect { Name = "TimeOfDay", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+        var timeIcon = new TextureRect
+        {
+            Name = "TimeOfDay",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(marker, timeIcon, new Rect2(6, 3, 25, 25));
         Label day = Caption(marker, "Day", new Rect2(32, 0, DayWidth - 36, StripHeight), font);
         day.AddThemeFontSizeOverride("font_size", 16);
@@ -239,7 +292,10 @@ public partial class CampusHud : Control
             _ => CampusHudFocus.None
         };
 
-        return new CampusHudCheckpoint(_selectedTargetName.Length != 0, _commandList.Visible, focus, commandIndex) { FocusHidden = focusOwner?.HasFocus(true) != true };
+        return new CampusHudCheckpoint(_selectedTargetName.Length != 0, _commandList.Visible, focus, commandIndex)
+        {
+            FocusHidden = focusOwner?.HasFocus(true) != true
+        };
     }
 
     internal void RestoreCheckpoint(CampusHudCheckpoint checkpoint)
@@ -343,12 +399,27 @@ public partial class CampusHud : Control
     private Button Tile(string name, int row, Color accent, ShaderMaterial gloss)
     {
         string id = name.ToLowerInvariant();
-        var button = new Button { Name = name, AccessibilityName = TextFor(id, name) };
+
+        var button = new Button
+        {
+            Name = name,
+            AccessibilityName = TextFor(id, name)
+        };
+
         Place(this, button, new Rect2(0, 0, TileSize, TileSize));
         button.SetAnchorsPreset(LayoutPreset.TopRight);
         button.Position = new Vector2(Size.X - _insets.Right - TileSize, _insets.Top + row * (TileSize + TileGap));
         Style(button, ButtonTheme(accent, TileRadius), gloss);
-        var icon = new TextureRect { Name = "Icon", Texture = RosterBars.Icon(id, "campus"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+        var icon = new TextureRect
+        {
+            Name = "Icon",
+            Texture = RosterBars.Icon(id, "campus"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         const int inset = 5;
         Place(button, icon, new Rect2(Vector2.Zero, button.Size).Grow(-inset));
 
@@ -357,7 +428,11 @@ public partial class CampusHud : Control
 
     internal static ShaderMaterial Gloss(Vector2 size, int radius, float tilt = 0)
     {
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/campus_gloss.gdshader") };
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/campus_gloss.gdshader")
+        };
+
         material.SetShaderParameter("extent", size);
         material.SetShaderParameter("radius", radius);
         material.SetShaderParameter("tilt", tilt);
@@ -395,7 +470,13 @@ public partial class CampusHud : Control
         if (size.HasValue)
             button.Size = size.Value;
 
-        var shine = new ColorRect { Name = "Gloss", Material = gloss, MouseFilter = MouseFilterEnum.Ignore };
+        var shine = new ColorRect
+        {
+            Name = "Gloss",
+            Material = gloss,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(button, shine, new Rect2(Vector2.Zero, button.Size));
     }
 
@@ -409,7 +490,15 @@ public partial class CampusHud : Control
 
     private static Label Caption(Control parent, string name, Rect2 bounds, Font font)
     {
-        var label = new Label { Name = name, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var label = new Label
+        {
+            Name = name,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         label.AddThemeFontOverride("font", font);
         label.AddThemeColorOverride("font_color", Colors.White);
         label.AddThemeColorOverride("font_outline_color", Ink);

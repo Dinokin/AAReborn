@@ -25,25 +25,102 @@ public partial class RosterTransfer : ClassSetupScreen
     private const int PanelTop = (RosterBars.HeaderHeight + RosterBars.FooterTop - PanelHeight) / 2;
     private static readonly Rect2 SummaryBounds = new(RosterBars.SideInset, PanelTop, 340, PanelHeight);
     private static readonly Rect2 CatalogBounds = new(1280 - RosterBars.SideInset - CatalogWidth, PanelTop, CatalogWidth, PanelHeight);
-    private readonly TextureButton _advance = new() { Name = "Done", IgnoreTextureSize = true };
-    private readonly Panel _browser = new() { Name = "Browser" };
-    private readonly Panel _choices = new() { Name = "Choices" };
-    private readonly CardCover _cover = new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
-    private readonly Button _direction = new() { Name = "Direction" };
+
+    private readonly TextureButton _advance = new()
+    {
+        Name = "Done",
+        IgnoreTextureSize = true
+    };
+
+    private readonly Panel _browser = new()
+    {
+        Name = "Browser"
+    };
+
+    private readonly Panel _choices = new()
+    {
+        Name = "Choices"
+    };
+
+    private readonly CardCover _cover = new()
+    {
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
+    private readonly Button _direction = new()
+    {
+        Name = "Direction"
+    };
+
     private readonly List<Entry> _matches = [];
-    private readonly Node2D _modelLayer = new() { Name = "ModelLayer" };
+
+    private readonly Node2D _modelLayer = new()
+    {
+        Name = "ModelLayer"
+    };
+
     private readonly Expression _naturalCompare = new();
     private readonly Texture2D?[] _portraits = new Texture2D?[Rows * Columns];
-    private readonly TextureButton _previous = new() { Name = "Previous", IgnoreTextureSize = true };
+
+    private readonly TextureButton _previous = new()
+    {
+        Name = "Previous",
+        IgnoreTextureSize = true
+    };
+
     private readonly Row[] _rows = new Row[Rows * Columns];
-    private readonly VScrollBar _scroll = new() { Name = "Scroll", Step = 1, CustomStep = 1, Page = Rows };
-    private readonly Button _show = new() { Name = "Show", ClipText = true };
-    private readonly Button _sort = new() { Name = "Sort", ClipText = true };
-    private readonly Control _sortOverlay = new() { Name = "SortOverlay", Visible = false };
-    private readonly Panel _stage = new() { Name = "Stage", Visible = false };
-    private readonly Panel _summary = new() { Name = "Summary" };
-    private readonly Panel _tools = new() { Name = "Tools" };
-    private readonly Button _zoom = new() { Name = "Zoom", Text = "+", ToggleMode = true };
+
+    private readonly VScrollBar _scroll = new()
+    {
+        Name = "Scroll",
+        Step = 1,
+        CustomStep = 1,
+        Page = Rows
+    };
+
+    private readonly Button _show = new()
+    {
+        Name = "Show",
+        ClipText = true
+    };
+
+    private readonly Button _sort = new()
+    {
+        Name = "Sort",
+        ClipText = true
+    };
+
+    private readonly Control _sortOverlay = new()
+    {
+        Name = "SortOverlay",
+        Visible = false
+    };
+
+    private readonly Panel _stage = new()
+    {
+        Name = "Stage",
+        Visible = false
+    };
+
+    private readonly Panel _summary = new()
+    {
+        Name = "Summary"
+    };
+
+    private readonly Panel _tools = new()
+    {
+        Name = "Tools"
+    };
+
+    private readonly Button _zoom = new()
+    {
+        Name = "Zoom",
+        Text = "+",
+        ToggleMode = true
+    };
+
     private bool _ascending = true;
     private Entry[] _catalog = [];
     private int _club;
@@ -53,13 +130,13 @@ public partial class RosterTransfer : ClassSetupScreen
     private Label _name = null!;
     private CharacterPreview? _preview;
     private bool _returnToClubs;
+    private float _scrollPosition;
     private LineEdit _search = null!;
     private Entry? _selected;
     private SortColumn _sortColumn;
+    private bool _swiping;
     private int? _touchIndex;
     private float _touchY;
-    private float _scrollPosition;
-    private bool _swiping;
     private Label _trait = null!;
     private int ColumnCount => _stage.Visible ? 1 : Columns;
 
@@ -84,10 +161,22 @@ public partial class RosterTransfer : ClassSetupScreen
         // DEVIATION: keep the roster behind the searchable card grid and load the live model only on request.
         _naturalCompare.Parse("left.naturalnocasecmp_to(right)", ["left", "right"]);
         ApplyControlTheme();
-        var shade = new ColorRect { Color = new Color("061736c9") };
+
+        var shade = new ColorRect
+        {
+            Color = new Color("061736c9")
+        };
+
         AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var close = new TextureButton { Name = "Cancel", AccessibilityName = TextFor("common.close", "Close"), IgnoreTextureSize = true };
+
+        var close = new TextureButton
+        {
+            Name = "Cancel",
+            AccessibilityName = TextFor("common.close", "Close"),
+            IgnoreTextureSize = true
+        };
+
         AddChild(close);
         var bars = new RosterBars(this, close);
         bars.Refresh(TextFor("roster.transferIn", "Transfer in"));
@@ -123,7 +212,12 @@ public partial class RosterTransfer : ClassSetupScreen
         UpdateStep();
     }
 
-    private static TextureRect Picture() => new() { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+    private static TextureRect Picture() => new()
+    {
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
     private void BuildSummary()
     {
@@ -155,7 +249,12 @@ public partial class RosterTransfer : ClassSetupScreen
 
         void StepButton(string name, string text, int left, int delta)
         {
-            var button = new Button { Name = name, Text = text };
+            var button = new Button
+            {
+                Name = name,
+                Text = text
+            };
+
             button.AddThemeFontSizeOverride("font_size", 30);
             Place(_stage, button, new Rect2(left, 223, 48, 48));
             button.Pressed += () => StepCard(delta);
@@ -196,7 +295,16 @@ public partial class RosterTransfer : ClassSetupScreen
 
         void AddTab(CardGender gender, string text, int left)
         {
-            var tab = new Button { Name = gender.ToString(), Text = text, ToggleMode = true, ButtonGroup = tabs, ButtonPressed = _gender == gender, ClipText = true };
+            var tab = new Button
+            {
+                Name = gender.ToString(),
+                Text = text,
+                ToggleMode = true,
+                ButtonGroup = tabs,
+                ButtonPressed = _gender == gender,
+                ClipText = true
+            };
+
             Place(_tools, tab, new Rect2(left, 9, 72, 42));
             tab.Pressed += () => SwitchGender(gender);
         }
@@ -204,7 +312,12 @@ public partial class RosterTransfer : ClassSetupScreen
 
     private void BuildRow(int index)
     {
-        var button = new Button { Name = $"CardRow{index}", ToggleMode = true };
+        var button = new Button
+        {
+            Name = $"CardRow{index}",
+            ToggleMode = true
+        };
+
         _browser.AddChild(button);
         TextureRect portrait = Picture();
         portrait.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
@@ -255,7 +368,10 @@ public partial class RosterTransfer : ClassSetupScreen
         var group = new ButtonGroup();
         _clubs.Theme = new Theme();
 
-        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        foreach (string state in new[]
+        {
+            "normal", "hover", "pressed", "hover_pressed"
+        })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();
             style.ContentMarginLeft = style.ContentMarginRight = 16;
@@ -266,7 +382,19 @@ public partial class RosterTransfer : ClassSetupScreen
         {
             int slot = index;
             Club club = Clubs[index];
-            var button = new Button { Name = $"ClubRow{index}", Text = club.Name, Icon = ClubSetupScreen.ActivityIcon(club.Category), ExpandIcon = true, ClipText = true, Alignment = HorizontalAlignment.Left, ToggleMode = true, ButtonGroup = group };
+
+            var button = new Button
+            {
+                Name = $"ClubRow{index}",
+                Text = club.Name,
+                Icon = ClubSetupScreen.ActivityIcon(club.Category),
+                ExpandIcon = true,
+                ClipText = true,
+                Alignment = HorizontalAlignment.Left,
+                ToggleMode = true,
+                ButtonGroup = group
+            };
+
             button.AddThemeConstantOverride("icon_max_width", 48);
             button.AddThemeConstantOverride("h_separation", 14);
             button.AddThemeFontSizeOverride("font_size", 21);
@@ -333,7 +461,16 @@ public partial class RosterTransfer : ClassSetupScreen
 
         void AddChoice(SortColumn column, string text)
         {
-            var choice = new Button { Name = column.ToString(), Text = text, ClipText = true, ToggleMode = true, ButtonGroup = group, ButtonPressed = column == _sortColumn };
+            var choice = new Button
+            {
+                Name = column.ToString(),
+                Text = text,
+                ClipText = true,
+                ToggleMode = true,
+                ButtonGroup = group,
+                ButtonPressed = column == _sortColumn
+            };
+
             Place(_choices, choice, new Rect2(6, 6 + (int)column * 46, 172, 42));
             choice.Pressed += () => ChangeSort(column);
         }
@@ -383,7 +520,12 @@ public partial class RosterTransfer : ClassSetupScreen
 
     private void OrderCards()
     {
-        using var inputs = new Array { "", "" };
+        using var inputs = new Array
+        {
+            "",
+            ""
+        };
+
         System.Array.Sort(_catalog, Compare);
         _sort.Text = _choices.GetChild<Button>((int)_sortColumn).Text;
         _direction.Text = _ascending ? "↑" : "↓";
@@ -566,7 +708,15 @@ public partial class RosterTransfer : ClassSetupScreen
     private void ShowCharacter()
     {
         Vector2I size = (Vector2I)_stage.Size - Vector2I.One * (PreviewInset * 2);
-        _preview = new CharacterPreview { Name = "CharacterPreview", LightingProfile = 0, RenderSize = size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+
+        _preview = new CharacterPreview
+        {
+            Name = "CharacterPreview",
+            LightingProfile = 0,
+            RenderSize = size,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
+        };
+
         _modelLayer.AddChild(_preview);
         AlignPreview();
         _returnToClubs = _clubs.Visible;
@@ -699,6 +849,7 @@ public partial class RosterTransfer : ClassSetupScreen
 
             return;
         }
+
         if (_sortOverlay.Visible)
         {
             if (input.IsActionPressed("ui_cancel"))

@@ -101,7 +101,17 @@ internal sealed class PhotoLimbIk
         string upper = rig.GetBoneName(anchor);
         string? bend = bones.Upper >= 0 ? rig.GetBoneName(bones.Bend) : null;
         string end = rig.GetBoneName(bones.End);
-        var capture = new Capture { World = rig.GlobalBasis, Upper = anchor, Bend = bend is null ? -1 : bones.Bend, End = bones.End, Foot = end is LeftFoot or RightFoot ? 1 : 0, Mirror = mirror ? 1 : 0 };
+
+        var capture = new Capture
+        {
+            World = rig.GlobalBasis,
+            Upper = anchor,
+            Bend = bend is null ? -1 : bones.Bend,
+            End = bones.End,
+            Foot = end is LeftFoot or RightFoot ? 1 : 0,
+            Mirror = mirror ? 1 : 0
+        };
+
         capture.Chain.Upper.Adjustment = joints.GetValueOrDefault(upper, Transform3D.Identity);
         capture.Chain.End.Adjustment = joints.GetValueOrDefault(end, Transform3D.Identity);
 
@@ -111,7 +121,10 @@ internal sealed class PhotoLimbIk
         if (rig.Send(CharacterSkeleton.Command.CaptureLimb, fields: &capture) == 0)
             return null;
 
-        return new PhotoIkDrag(upper, bend, end) { Chain = capture.Chain };
+        return new PhotoIkDrag(upper, bend, end)
+        {
+            Chain = capture.Chain
+        };
     }
 
     private static unsafe void SolvePhotoIk(PhotoIkDrag drag, Vector3 worldDelta, Dictionary<string, Transform3D> joints)

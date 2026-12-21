@@ -48,7 +48,12 @@ internal sealed partial class CampusAutonomy
         }
 
         routine.Stage = RoutineStage.PlayerPrompt;
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = selected });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = selected
+        });
 
         return true;
     }
@@ -99,7 +104,10 @@ internal sealed partial class CampusAutonomy
         if (cancelled)
             ManualInterventionCancelled?.Invoke(routine.Seat);
 
-        foreach (int participantSeat in new[] { routine.Seat, roles.Selected, roles.OtherSeat })
+        foreach (int participantSeat in new[]
+        {
+            routine.Seat, roles.Selected, roles.OtherSeat
+        })
         {
             _world.SetMotion(participantSeat, new CampusActorMotion(false));
 

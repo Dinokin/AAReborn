@@ -103,7 +103,10 @@ internal sealed class CharacterConversationFace
         // 472290 skips both setters for out-of-range values (one installed
         // line uses 5); it does not clear an effect left by the previous line.
         if ((uint)expressionState.TearMode >= TearModeCount)
-            expressionState = expressionState with { TearMode = _expressionState.TearMode };
+            expressionState = expressionState with
+            {
+                TearMode = _expressionState.TearMode
+            };
         else if (expressionState.EncounterHighlights is null)
             _highlight.Restart(); // 50C0E0 restarts at25ms, retaining the alternating phase.
 

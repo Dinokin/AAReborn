@@ -39,13 +39,26 @@ internal sealed partial class CreatorDocument
             }
 
         bool missing = selectedName.Length > 0 && sources.TryAdd(selectedName, null);
-        var choices = new List<CreatorCatalog.Choice>(sources.Count + 1) { new(0, "Default") { IsEmpty = true } };
+
+        var choices = new List<CreatorCatalog.Choice>(sources.Count + 1)
+        {
+            new(0, "Default")
+            {
+                IsEmpty = true
+            }
+        };
 
         foreach ((string name, CharacterEmbeddedAsset? embedded) in sources)
         {
             bool unavailable = missing && name.Equals(selectedName, StringComparison.OrdinalIgnoreCase);
             string label = HighlightLabel(name);
-            choices.Add(new CreatorCatalog.Choice(choices.Count, unavailable ? $"{label} (missing)" : label) { FileName = name, EmbeddedTexture = embedded, IsEmpty = unavailable });
+
+            choices.Add(new CreatorCatalog.Choice(choices.Count, unavailable ? $"{label} (missing)" : label)
+            {
+                FileName = name,
+                EmbeddedTexture = embedded,
+                IsEmpty = unavailable
+            });
         }
 
         return choices;

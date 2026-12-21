@@ -73,7 +73,14 @@ public partial class PoserScreen
                     [new ScalarRange(first.R, last.R, weight), new ScalarRange(first.G, last.G, weight), new ScalarRange(first.B, last.B, weight), new ScalarRange(first.A, last.A, weight), intensity is { } energy ? new ScalarRange(energy.First.Item!.Intensity, energy.Last.Item!.Intensity, energy.Weight) : new ScalarRange(current.Intensity), range is { } radius ? new ScalarRange(radius.First.Item!.LightRange, radius.Last.Item!.LightRange, radius.Weight) : new ScalarRange(current.LightRange), angle],
                     sampled);
 
-                current = current with { LightColor = new Color(sampled[0], sampled[1], sampled[2], sampled[3]), CastShadows = shadows?.First.Item!.CastShadows ?? current.CastShadows, Intensity = sampled[4], LightRange = sampled[5], Fov = sampled[6] };
+                current = current with
+                {
+                    LightColor = new Color(sampled[0], sampled[1], sampled[2], sampled[3]),
+                    CastShadows = shadows?.First.Item!.CastShadows ?? current.CastShadows,
+                    Intensity = sampled[4],
+                    LightRange = sampled[5],
+                    Fov = sampled[6]
+                };
             }
         }
         else
@@ -85,7 +92,13 @@ public partial class PoserScreen
             {
                 Span<float> sampled = stackalloc float[3];
                 NativeSequence.SampleScalars([angle, focus is { } distance ? new ScalarRange(distance.First.Item!.FocusDistance, distance.Last.Item!.FocusDistance, distance.Weight) : new ScalarRange(current.FocusDistance), blur is { } strength ? new ScalarRange(strength.First.Item!.BlurStrength, strength.Last.Item!.BlurStrength, strength.Weight) : new ScalarRange(current.BlurStrength)], sampled);
-                current = current with { Fov = sampled[0], FocusDistance = sampled[1], BlurStrength = sampled[2] };
+
+                current = current with
+                {
+                    Fov = sampled[0],
+                    FocusDistance = sampled[1],
+                    BlurStrength = sampled[2]
+                };
             }
         }
 
@@ -100,7 +113,11 @@ public partial class PoserScreen
 
     private static unsafe void ApplySequenceLight(Light3D light, PoserItem item)
     {
-        var settings = new NativeSequence.Light(item.LightColor, item.Intensity, item.LightRange, item.Fov) { Shadows = item.CastShadows ? 1 : 0 };
+        var settings = new NativeSequence.Light(item.LightColor, item.Intensity, item.LightRange, item.Fov)
+        {
+            Shadows = item.CastShadows ? 1 : 0
+        };
+
         NativeSequence.Runtime->Illuminate(light.GetInstanceId(), settings, GameSettings.ShadowsEnabled ? 1 : 0);
 
         if (light is SpotLight3D spot)
@@ -112,7 +129,13 @@ public partial class PoserScreen
         PhotoFaceSettings a = span.First.Item!.Pose.Face;
         PhotoFaceSettings b = span.Last.Item!.Pose.Face;
         NativeSequence.Features features = NativeSequence.BlendFace(NativeSequence.Features.From(a), NativeSequence.Features.From(b), span.Weight);
-        CharacterFaceExpression expression = a.Expression with { Blush = features.Blush, BlushLines = features.Lines, PhotoGazeDegrees = features.Gaze };
+
+        CharacterFaceExpression expression = a.Expression with
+        {
+            Blush = features.Blush,
+            BlushLines = features.Lines,
+            PhotoGazeDegrees = features.Gaze
+        };
 
         return new PhotoFaceSettings(expression, features.LeftEye, features.RightEye, features.Mouth, features.Tongue);
     }
@@ -146,7 +169,30 @@ public partial class PoserScreen
             SkyRange(SequenceChannel.MoonStrength, static sky => sky.Moon.Strength)
         ], sampled);
 
-        return backdrop with { RotationDegrees = sampled[0], Brightness = sampled[1], StarTwinkle = sampled[2], Bloom = sampled[3], LensFlare = sampled[4], Sun = baseline.Sun with { Azimuth = sampled[5], Elevation = sampled[6], Diameter = sampled[7], Cover = sampled[8], Strength = sampled[9] }, Moon = baseline.Moon with { Azimuth = sampled[10], Elevation = sampled[11], Diameter = sampled[12], Cover = sampled[13], Strength = sampled[14] } };
+        return backdrop with
+        {
+            RotationDegrees = sampled[0],
+            Brightness = sampled[1],
+            StarTwinkle = sampled[2],
+            Bloom = sampled[3],
+            LensFlare = sampled[4],
+            Sun = baseline.Sun with
+            {
+                Azimuth = sampled[5],
+                Elevation = sampled[6],
+                Diameter = sampled[7],
+                Cover = sampled[8],
+                Strength = sampled[9]
+            },
+            Moon = baseline.Moon with
+            {
+                Azimuth = sampled[10],
+                Elevation = sampled[11],
+                Diameter = sampled[12],
+                Cover = sampled[13],
+                Strength = sampled[14]
+            }
+        };
 
         ScalarRange SkyRange(SequenceChannel channel, Func<PoserEnvironment, float> select) => skyCurves.At(channel) is { } span ? new ScalarRange(select(span.First.Sky!), select(span.Last.Sky!), span.Weight) : new ScalarRange(select(baseline));
     }
@@ -178,7 +224,12 @@ public partial class PoserScreen
                 if (!curves.TryGetValue(new SequenceTrack(role, channels[i]), out SequenceCurve? source))
                     continue;
 
-                group._curves[i] = new NativeSequence.SceneCurve { Offset = offset, Count = source.Keys.Length };
+                group._curves[i] = new NativeSequence.SceneCurve
+                {
+                    Offset = offset,
+                    Count = source.Keys.Length
+                };
+
                 source.Samples.CopyTo(group._samples, offset);
                 source.Keys.CopyTo(group._keys, offset);
                 offset += source.Keys.Length;

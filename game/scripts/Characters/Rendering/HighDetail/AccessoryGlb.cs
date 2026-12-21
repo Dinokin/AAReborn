@@ -19,7 +19,12 @@ internal static class AccessoryGlb
             return null;
 
         using var importer = new GltfDocument();
-        using var state = new GltfState { HandleBinaryImageMode = GltfState.HandleBinaryImageModeEnum.EmbedAsUncompressed, CreateAnimations = false };
+
+        using var state = new GltfState
+        {
+            HandleBinaryImageMode = GltfState.HandleBinaryImageModeEnum.EmbedAsUncompressed,
+            CreateAnimations = false
+        };
 
         // Godot takes the base directory of this argument when resolving relative buffer and image URIs.
         if (importer.AppendFromBuffer(document, source?.Replace('\\', '/') ?? "", state, 0) != Error.Ok)
@@ -58,7 +63,10 @@ internal static class AccessoryGlb
         {
             if (node.GetType() != typeof(Node3D) && node is not (MeshInstance3D or Skeleton3D or BoneAttachment3D))
             {
-                var pivot = new Node3D { Name = node.Name };
+                var pivot = new Node3D
+                {
+                    Name = node.Name
+                };
 
                 if (node is Node3D spatial)
                 {

@@ -73,7 +73,12 @@ internal sealed partial class AauCardMetadata
 
     internal static AauCardMetadata? ReadForModel(byte[] card, int previewLength, int? styleIndex)
     {
-        AauCardMetadata? requested = styleIndex is { } index ? new AauCardMetadata { _styleWalk = new StyleWalk(index) } : null;
+        AauCardMetadata? requested = styleIndex is { } index
+            ? new AauCardMetadata
+            {
+                _styleWalk = new StyleWalk(index)
+            }
+            : null;
 
         return ReadCard(card, previewLength, AssetLoadingMode.OnDemand, requested);
     }
@@ -304,7 +309,10 @@ internal sealed partial class AauCardMetadata
                     IReadOnlyList<AauGlobal> globals = _moduleReader.ReadGlobals();
 
                     if (!_moduleReader.DiscardPrograms)
-                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Globals = globals };
+                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with
+                        {
+                            Globals = globals
+                        };
 
                     TrackProgramTag(tagStart, stream);
 
@@ -317,7 +325,10 @@ internal sealed partial class AauCardMetadata
                     IReadOnlyList<AauModule> modules = _moduleReader.ReadModules();
 
                     if (!_moduleReader.DiscardPrograms)
-                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { Modules = modules };
+                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with
+                        {
+                            Modules = modules
+                        };
 
                     TrackProgramTag(tagStart, stream);
 
@@ -326,7 +337,10 @@ internal sealed partial class AauCardMetadata
                     IReadOnlyDictionary<string, AauValue> cardStorage = _moduleReader.ReadCardStorage();
 
                     if (!_moduleReader.DiscardPrograms)
-                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with { CardStorage = cardStorage };
+                        _moduleData = (_moduleData ?? AauModuleCardData.Empty) with
+                        {
+                            CardStorage = cardStorage
+                        };
 
                     break;
                 default:

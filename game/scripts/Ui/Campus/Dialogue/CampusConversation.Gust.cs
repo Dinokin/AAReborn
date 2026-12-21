@@ -29,7 +29,12 @@ internal sealed partial class CampusConversation
         _gustStageElapsed = 0;
         _gustAdvanceRequested = false;
         string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_session.Partner].Personality);
-        var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip) { CameraMode = GustOpeningCameraPreset };
+
+        var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip)
+        {
+            CameraMode = GustOpeningCameraPreset
+        };
+
         BeginLines(Phase.GustOpening, [opening]);
     }
 
@@ -37,7 +42,12 @@ internal sealed partial class CampusConversation
     {
         if (Assets.Instance.Sound("dse_00_13.wav") is { } sound)
         {
-            _gustEffect = new AudioStreamPlayer { Stream = sound, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+            _gustEffect = new AudioStreamPlayer
+            {
+                Stream = sound,
+                VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+            };
+
             AddChild(_gustEffect);
             _gustEffect.Play();
         }
@@ -127,7 +137,13 @@ internal sealed partial class CampusConversation
         _phase = Phase.GustChoice;
         _session.ObserveTalk(AauPlayerTalkState.Reply, 0);
         _gustStageElapsed = 0;
-        _gustChoices = new Control { Name = "GustChoices", MouseFilter = MouseFilterEnum.Ignore };
+
+        _gustChoices = new Control
+        {
+            Name = "GustChoices",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_gustChoices);
         UiLayout.CenterFrame(_gustChoices);
         AddGustChoice(DialogueAnswer.Yes, CampusResponse.Accepted);

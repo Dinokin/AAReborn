@@ -52,7 +52,14 @@ public partial class EncounterScreen
         if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
             viewport.ProcessMode = ProcessModeEnum.Disabled;
 
-        var conversation = new CampusConversation { Name = "EncounterInterruption", RoomId = Session.Request.EncounterRoom, Period = period, PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null };
+        var conversation = new CampusConversation
+        {
+            Name = "EncounterInterruption",
+            RoomId = Session.Request.EncounterRoom,
+            Period = period,
+            PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null
+        };
+
         conversation.Configure(details, GameSession.Instance.Social, interruption.ObserverSeat);
 
         conversation.ConfigureEncounterInterruption(interruption, Session.Request, interruptionResult =>

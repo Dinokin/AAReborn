@@ -19,8 +19,24 @@ internal static unsafe class NativeFace
             {
                 fixed (Vector3* start = first.Positions, end = last.Positions, startNormals = first.Normals, endNormals = last.Normals)
                 {
-                    var mapping = new Mapping { Vertices = mesh, Indices = indices, Count = map.Mesh.Length, Limit = Math.Min(first.Positions.Length, last.Positions.Length) };
-                    var samples = new ShapeMesh { Count = vertices.Length, First = start, Last = end, Amount = map.Blend, FirstNormals = map.Normals ? startNormals : null, LastNormals = endNormals };
+                    var mapping = new Mapping
+                    {
+                        Vertices = mesh,
+                        Indices = indices,
+                        Count = map.Mesh.Length,
+                        Limit = Math.Min(first.Positions.Length, last.Positions.Length)
+                    };
+
+                    var samples = new ShapeMesh
+                    {
+                        Count = vertices.Length,
+                        First = start,
+                        Last = end,
+                        Amount = map.Blend,
+                        FirstNormals = map.Normals ? startNormals : null,
+                        LastNormals = endNormals
+                    };
+
                     Runtime->Vertices(output, mapping, samples);
                 }
             }
@@ -44,7 +60,13 @@ internal static unsafe class NativeFace
         {
             fixed (Vector3* points = positions, directions = normals)
             {
-                var geometry = new Geometry { Vertices = source, Positions = points, Normals = directions };
+                var geometry = new Geometry
+                {
+                    Vertices = source,
+                    Positions = points,
+                    Normals = directions
+                };
+
                 Runtime->CopyGeometry(geometry, positions.Length);
             }
         }

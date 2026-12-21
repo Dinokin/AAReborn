@@ -142,7 +142,11 @@ internal sealed partial class AauModuleCompatibility
         if (SupplementalInteger(arguments, 1) is not int storageSeat || !_members.TryGetValue(storageSeat, out ModuleMember? storage) || SupplementalInteger(arguments, 2) is not int target || SnapshotTargetKey(target) is not { } key || storage.Storage.GetValueOrDefault(arguments[0]).Table is not { } previous || !previous.ContainsKey(OutgoingSnapshotPrefix + key))
             return;
 
-        var points = new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal) { [OutgoingSnapshotPrefix + key] = new AauRelationshipPoints().ToStoredValue() };
+        var points = new Dictionary<string, AauStoredValue>(previous, StringComparer.Ordinal)
+        {
+            [OutgoingSnapshotPrefix + key] = new AauRelationshipPoints().ToStoredValue()
+        };
+
         storage.Store(arguments[0], new AauStoredValue(points));
     }
 

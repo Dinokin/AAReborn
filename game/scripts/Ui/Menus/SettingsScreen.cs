@@ -14,9 +14,22 @@ public partial class SettingsScreen : Control
     private readonly ShaderMaterial _backdrop = new();
     private readonly Dictionary<(string Group, string Key), List<Action>> _bindings = new();
     private readonly AudioStreamPlayer _cue = new();
-    private readonly AcceptDialog _errorDialog = new() { Title = "Settings" };
-    private readonly AudioStreamPlayer _preview = new() { Name = "VolumePreview" };
-    private readonly StyleBoxFlat _selection = new() { BorderWidthLeft = 5 };
+
+    private readonly AcceptDialog _errorDialog = new()
+    {
+        Title = "Settings"
+    };
+
+    private readonly AudioStreamPlayer _preview = new()
+    {
+        Name = "VolumePreview"
+    };
+
+    private readonly StyleBoxFlat _selection = new()
+    {
+        BorderWidthLeft = 5
+    };
+
     private readonly Dictionary<Category, Button> _tabs = [];
     private UiAppearance _appearance = null!;
     private Category _category;
@@ -126,7 +139,12 @@ public partial class SettingsScreen : Control
             _rows.QueueFree();
         }
 
-        _rows = new VBoxContainer { Name = _category.ToString(), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _rows = new VBoxContainer
+        {
+            Name = _category.ToString(),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         _rows.AddThemeConstantOverride("separation", 0);
         _inset.AddChild(_rows);
         _scroll.ScrollVertical = 0;

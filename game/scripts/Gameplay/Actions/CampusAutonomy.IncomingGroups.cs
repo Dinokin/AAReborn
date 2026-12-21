@@ -36,7 +36,12 @@ internal sealed partial class CampusAutonomy
             return false;
         }
 
-        CampusGroupTask group = invitation with { Participants = participants, PlayerResponded = true, Deadline = Clock + IncomingGroupDeadlineSeconds };
+        CampusGroupTask group = invitation with
+        {
+            Participants = participants,
+            PlayerResponded = true,
+            Deadline = Clock + IncomingGroupDeadlineSeconds
+        };
 
         // The passive handlers commit group contact before releasing the actors for travel.
         if (group.ActionId is >= FirstPassiveGatheringAction and <= (int)CampusAction.GroupGoToKaraoke)

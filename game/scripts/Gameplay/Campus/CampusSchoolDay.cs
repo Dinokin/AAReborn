@@ -23,7 +23,16 @@ internal sealed class CampusSchoolDay(ClassData details)
         var students = new Dictionary<int, CampusStudentCheckpoint>(_students.Count);
 
         foreach ((int seat, Student student) in _students)
-            students.Add(seat, new CampusStudentCheckpoint((WardrobeSlot)student.Outfit, student.Clothing, student.Room) { Skirt = student.Skirt, Ready = student.Ready, Bag = student.Bag, VisitedClassroom = student.VisitedClassroom, OutingAbsent = student.OutingAbsent });
+        {
+            students.Add(seat, new CampusStudentCheckpoint((WardrobeSlot)student.Outfit, student.Clothing, student.Room)
+            {
+                Skirt = student.Skirt,
+                Ready = student.Ready,
+                Bag = student.Bag,
+                VisitedClassroom = student.VisitedClassroom,
+                OutingAbsent = student.OutingAbsent
+            });
+        }
 
         return new CampusSchoolDayCheckpoint(Period, students);
     }
@@ -52,7 +61,10 @@ internal sealed class CampusSchoolDay(ClassData details)
 
     internal CampusSchoolDay CaptureForPlanning(ClassData roster)
     {
-        var copy = new CampusSchoolDay(roster) { Period = Period };
+        var copy = new CampusSchoolDay(roster)
+        {
+            Period = Period
+        };
 
         foreach ((int seat, Student student) in _students)
         {
@@ -74,7 +86,10 @@ internal sealed class CampusSchoolDay(ClassData details)
         Student student = _students[actorSeat];
 
         if (student.PendingStyle is { } pending)
-            return new CharacterAppearanceState((WardrobeSlot)student.Outfit, student.Clothing, pending.Style, student.Skirt) { UseStoredStyle = true };
+            return new CharacterAppearanceState((WardrobeSlot)student.Outfit, student.Clothing, pending.Style, student.Skirt)
+            {
+                UseStoredStyle = true
+            };
 
         return new CharacterAppearanceState((WardrobeSlot)student.Outfit, student.Clothing, details.Roster[actorSeat].ActiveAauAppearance, student.Skirt);
     }
@@ -83,7 +98,13 @@ internal sealed class CampusSchoolDay(ClassData details)
     {
         CharacterAppearanceState appearance = Appearance(actorSeat);
 
-        return _students[actorSeat].Room == roomId ? appearance : appearance with { Clothing = RoomClothing(actorSeat, roomId), Skirt = null };
+        return _students[actorSeat].Room == roomId
+            ? appearance
+            : appearance with
+            {
+                Clothing = RoomClothing(actorSeat, roomId),
+                Skirt = null
+            };
     }
 
     internal int Room(int actorSeat) => _students[actorSeat].Room;

@@ -56,7 +56,13 @@ internal sealed class CampusMusicTiming
 
     internal int Category { get; private set; } = CampusMusicRules.EmptyRoomCategory;
 
-    internal CampusAmbienceCheckpoint CaptureCheckpoint() => new(DelayMilliseconds, ElapsedMilliseconds, SampleElapsedMilliseconds, LastWinningScore) { Category = Category, MillisecondFraction = _millisecondFraction, ResampleAfterOverride = _resampleAfterOverride, Initialized = _initialized };
+    internal CampusAmbienceCheckpoint CaptureCheckpoint() => new(DelayMilliseconds, ElapsedMilliseconds, SampleElapsedMilliseconds, LastWinningScore)
+    {
+        Category = Category,
+        MillisecondFraction = _millisecondFraction,
+        ResampleAfterOverride = _resampleAfterOverride,
+        Initialized = _initialized
+    };
 
     internal void RestoreCheckpoint(CampusAmbienceCheckpoint checkpoint)
     {
@@ -114,10 +120,18 @@ internal sealed class CampusMusicTiming
             CampusAiActivity activity = social.ActiveAutonomy?.ReadAiActivity(seat) ?? CampusAiActivity.Initial;
 
             if (observed.ConversationPartner == seat && observed.ConversationAction is { } action)
-                activity = activity with { AiState = CampusMusicRules.ExecutingAiState, ActionId = action };
+                activity = activity with
+                {
+                    AiState = CampusMusicRules.ExecutingAiState,
+                    ActionId = action
+                };
 
             if (observed.FightOutcome is { } fight && (fight.InitiatorSeat == seat || fight.RecipientSeat == seat))
-                activity = activity with { AiState = CampusMusicRules.ExecutingAiState, ActionId = (int)CampusAction.Fight };
+                activity = activity with
+                {
+                    AiState = CampusMusicRules.ExecutingAiState,
+                    ActionId = (int)CampusAction.Fight
+                };
 
             occupants.Add(new CampusMusicOccupant(seat, location.Room, social.MoodAxis(seat), social.PopularityTier(seat), activity.AiState, activity.ActionId, activity.IsEncounterActive, social.LeadingRelationshipAxis(seat, observed.PlayerSeat)));
         }
@@ -126,10 +140,18 @@ internal sealed class CampusMusicTiming
         CampusAiActivity playerActivity = social.ActiveAutonomy?.ReadAiActivity(observed.PlayerSeat) ?? CampusAiActivity.Initial;
 
         if (observed.ConversationAction is { } conversation)
-            playerActivity = playerActivity with { AiState = CampusMusicRules.ExecutingAiState, ActionId = conversation };
+            playerActivity = playerActivity with
+            {
+                AiState = CampusMusicRules.ExecutingAiState,
+                ActionId = conversation
+            };
 
         if (observed.FightActive)
-            playerActivity = playerActivity with { AiState = CampusMusicRules.ExecutingAiState, ActionId = (int)CampusAction.Fight };
+            playerActivity = playerActivity with
+            {
+                AiState = CampusMusicRules.ExecutingAiState,
+                ActionId = (int)CampusAction.Fight
+            };
 
         return new CampusMusicSnapshot(observed.PlayerSeat, observed.PlayerRoom, observed.PlayerGender == FemaleGender, occupants)
         {

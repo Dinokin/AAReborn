@@ -72,7 +72,15 @@ internal static partial class CharacterModel
                 AddSurface(mesh, surface, bones, pose, material, slots, fallback, null, null, pose);
             }
 
-            var instance = new CharacterSurface { Name = frame.Name, Mesh = mesh, Skin = skin, Skeleton = new NodePath("../LiquidRig"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var instance = new CharacterSurface
+            {
+                Name = frame.Name,
+                Mesh = mesh,
+                Skin = skin,
+                Skeleton = new NodePath("../LiquidRig"),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+
             root.AddChild(instance);
         }
 

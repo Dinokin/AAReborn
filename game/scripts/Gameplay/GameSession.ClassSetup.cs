@@ -41,7 +41,11 @@ public partial class GameSession
 
             int maximumClubIndex = active.Clubs.Count - 1;
             int club = GD.RandRange(0, maximumClubIndex);
-            roster[vacancies.Dequeue()] = card.Member with { Club = club };
+
+            roster[vacancies.Dequeue()] = card.Member with
+            {
+                Club = club
+            };
         }
 
         if (roster.Count == initialSize)

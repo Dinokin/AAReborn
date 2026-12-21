@@ -79,7 +79,10 @@ internal static partial class CharacterModel
         byte[] card = member.ModelCard!;
         Span<byte> fields = card.AsSpan(RosterCard.PreviewLength(card));
 
-        if (ReadHair(HairKey.FromCard(fields, part) with { Flip = 0 }, null) is not { } hair)
+        if (ReadHair(HairKey.FromCard(fields, part) with
+        {
+            Flip = 0
+        }, null) is not { } hair)
             return;
 
         XxFrame root = Attachment(hair.Model, "AS00_N_kami");
@@ -95,7 +98,11 @@ internal static partial class CharacterModel
         Span<byte> cardFields = nativeCardBytes.AsSpan(previewLength);
         bool male = member.ModelGender == 0;
         Appearance colors = CatalogAppearance(member, cardFields);
-        var model = new Node3D { Name = "CatalogHead" };
+
+        var model = new Node3D
+        {
+            Name = "CatalogHead"
+        };
 
         try
         {
@@ -132,7 +139,12 @@ internal static partial class CharacterModel
             Dictionary<string, Transform3D> facePose = CharacterAppearanceMotion.ApplyFace(Frames(faceRoot), faceMotion, faceEdit, cardFields, null).Pose;
             var fixedMeshes = new List<MeshInstance3D>();
             Dictionary<string, Transform3D> anchors = AddMeshes(model, face, faceRoot, CatalogHeadTransform, colors, IsFixedFrame, pose: facePose, created: fixedMeshes);
-            var light = new CharacterLighting { Name = "CharacterLighting" };
+
+            var light = new CharacterLighting
+            {
+                Name = "CharacterLighting"
+            };
+
             light.Configure(lighting);
             model.AddChild(light);
             model.AddChild(new CharacterDisplaySettings());
@@ -313,11 +325,19 @@ internal static partial class CharacterModel
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : motionPalette is not null ? CreatorReferenceClip : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         Dictionary<string, Transform3D> rig = ReadPreviewRig(initialClip);
-        var model = new Node3D { Name = "CharacterModel" };
+
+        var model = new Node3D
+        {
+            Name = "CharacterModel"
+        };
+
         model.SetMeta("preview_clip", initialClip);
 
         if (transfer || encounter is { BodyOnly: true })
-            sharedTextures!.Building = new RenderedMeshes { Model = model };
+            sharedTextures!.Building = new RenderedMeshes
+            {
+                Model = model
+            };
 
         Dictionary<string, Transform3D> ReadPreviewRig(int clip)
         {
@@ -346,7 +366,11 @@ internal static partial class CharacterModel
 
         try
         {
-            var physics = new CharacterPhysics { Name = "CharacterPhysics" };
+            var physics = new CharacterPhysics
+            {
+                Name = "CharacterPhysics"
+            };
+
             model.AddChild(physics);
 
             var bodyRig = new CharacterRig(model, "BodyRig");
@@ -380,7 +404,12 @@ internal static partial class CharacterModel
             string bodyName = bodyAsset.Name;
             AssetFile? body = bodyAsset.File;
             XxModel bodyModel = catalog ? null! : preparedBody?.Model ?? ParseModelAsset(bodyName, body, overrides);
-            bodyAsset = bodyAsset with { File = null };
+
+            bodyAsset = bodyAsset with
+            {
+                File = null
+            };
+
             FormattableString legsNameFormat = $"{sex}01_00_{height:D2}_00.xx";
             string legsModelName = FormattableString.Invariant(legsNameFormat);
             XxModel legs = prepared?.Legs ?? ReadModel(legsModelName, overrides);
@@ -398,7 +427,10 @@ internal static partial class CharacterModel
                 legs = FitLegs(legs, BodyFigureSuffix(figure), overrides);
 
             if (!catalog && preparedBody is null)
-                bodyModel = FitBodyModel(bodyModel, bodyKey with { Slot = slot }, new BodyFit(figure, chest, appearance[OriginalCardFields.AreolaSize]), overrides);
+                bodyModel = FitBodyModel(bodyModel, bodyKey with
+                {
+                    Slot = slot
+                }, new BodyFit(figure, chest, appearance[OriginalCardFields.AreolaSize]), overrides);
 
             ruleTargets?.Add(CreatorModelTargets.Defer(legs, bodyRig));
             WardrobeSlot activeUseCase = appearanceState.Outfit;
@@ -473,7 +505,11 @@ internal static partial class CharacterModel
 
             if (!male)
             {
-                physics.Cloth = new JoltGarment { Name = "Garment" };
+                physics.Cloth = new JoltGarment
+                {
+                    Name = "Garment"
+                };
+
                 bodyRig.Skeleton.AddChild(physics.Cloth);
             }
 
@@ -483,7 +519,11 @@ internal static partial class CharacterModel
             {
                 RenderedOutfit? renderedOutfit = sharedTextures?.Building is { } meshes ? new RenderedOutfit(preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel), skirt, meshes) : null;
 
-                return new BuildResult(model, null, null) { Clothing = encounterClothing, Replacement = renderedOutfit };
+                return new BuildResult(model, null, null)
+                {
+                    Clothing = encounterClothing,
+                    Replacement = renderedOutfit
+                };
             }
 
             void FitSprings(ReadOnlySpan<byte> fields)
@@ -550,7 +590,18 @@ internal static partial class CharacterModel
 
                 if (encounter is not null)
                 {
-                    encounterClothing = new EncounterClothing { Rig = bodyRig, BaseBoneCount = baseBoneCount, BodyNodes = model.GetChildren().Where(IsReplaceableBodyNode).ToArray(), HasSkirt = hasSkirt, ReadFootwear = ReadEncounterFootwear, BuildLegs = geometry!.BuildLegs!, BuildSkirt = geometry.BuildSkirt!, ReleaseBodyAssets = encounter.BodyOnly ? null : ReleaseOriginalBodyAssets };
+                    encounterClothing = new EncounterClothing
+                    {
+                        Rig = bodyRig,
+                        BaseBoneCount = baseBoneCount,
+                        BodyNodes = model.GetChildren().Where(IsReplaceableBodyNode).ToArray(),
+                        HasSkirt = hasSkirt,
+                        ReadFootwear = ReadEncounterFootwear,
+                        BuildLegs = geometry!.BuildLegs!,
+                        BuildSkirt = geometry.BuildSkirt!,
+                        ReleaseBodyAssets = encounter.BodyOnly ? null : ReleaseOriginalBodyAssets
+                    };
+
                     model.AddChild(encounterClothing);
                     encounterClothing.Initialize(context.Target, encounter.Outfit, physics);
 
@@ -624,8 +675,20 @@ internal static partial class CharacterModel
 
             if (transfer)
             {
-                var request = new EncounterModelRequest(member, style, appearanceState.Outfit, bodyVariant) { Conversation = true };
-                partner = new PreparedEncounterModels(request, skeleton, legs, face) { SharedTextures = sharedTextures, Rendered = sharedTextures!.Building, Body = preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel), Skirt = skirt, Colliders = physics.Hair.Colliders, Tongue = prepared?.Tongue };
+                var request = new EncounterModelRequest(member, style, appearanceState.Outfit, bodyVariant)
+                {
+                    Conversation = true
+                };
+
+                partner = new PreparedEncounterModels(request, skeleton, legs, face)
+                {
+                    SharedTextures = sharedTextures,
+                    Rendered = sharedTextures!.Building,
+                    Body = preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel),
+                    Skirt = skirt,
+                    Colliders = physics.Hair.Colliders,
+                    Tongue = prepared?.Tongue
+                };
             }
 
             FaceBuild builtFace = BuildFace(model, face, appearance, cardPose?.Face, faceMeshes);
@@ -644,7 +707,11 @@ internal static partial class CharacterModel
             if (faceRenderRig is not null && faceMeshes is not null)
             {
                 PreparedGaze gaze = prepared?.Gaze ?? ReadGaze(faceName, male, overrides);
-                faceController = new CharacterConversationFace(model, faceRenderRig.Skeleton, bodyRig.Skeleton, faceMeshes, gaze.Controller, gaze.Routing, gaze.EyeTargets, gaze.NeckTargets) { ModuleVisuals = member.ModuleVisuals };
+
+                faceController = new CharacterConversationFace(model, faceRenderRig.Skeleton, bodyRig.Skeleton, faceMeshes, gaze.Controller, gaze.Routing, gaze.EyeTargets, gaze.NeckTargets)
+                {
+                    ModuleVisuals = member.ModuleVisuals
+                };
 
                 if (tongue is not null)
                     faceController.ApplyTongueWidth = tongue.SetWidth;
@@ -697,7 +764,11 @@ internal static partial class CharacterModel
 
             ConversationPose BindConversationPose()
             {
-                playbackPose = new ConversationPose(skeleton.Root, FittedChest) { Ribbons = ribbons, WaistScale = WaistScale(male, figure, waist) };
+                playbackPose = new ConversationPose(skeleton.Root, FittedChest)
+                {
+                    Ribbons = ribbons,
+                    WaistScale = WaistScale(male, figure, waist)
+                };
 
                 return playbackPose;
             }
@@ -706,7 +777,13 @@ internal static partial class CharacterModel
             MotionRig? motionRig = null;
 
             if (creatorPreview?.SequencePlayback == true)
-                motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics) { Controller = faceController, Tongue = tongue, FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!), MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]) };
+                motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics)
+                {
+                    Controller = faceController,
+                    Tongue = tongue,
+                    FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!),
+                    MoveHead = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"])
+                };
 
             bool fixedPreview = wardrobeMode == WardrobePreviewMode.Neutral || (wardrobeMode == WardrobePreviewMode.ReadOnly && encounter is null && conversationClip is null);
 
@@ -746,7 +823,15 @@ internal static partial class CharacterModel
                     if (activeFaceAnimation is not null)
                         activeFaceAnimation.PhotoRightEye = expression.PhotoRightEye;
 
-                    if (previous is { } last && tongueOpening.HasValue && last with { PhotoRightEye = expression.PhotoRightEye, PhotoTongueSample = expression.PhotoTongueSample, PhotoGazeDegrees = expression.PhotoGazeDegrees } == expression)
+                    if (previous is { } last &&
+                        tongueOpening.HasValue &&
+                        last with
+                        {
+                            PhotoRightEye = expression.PhotoRightEye,
+                            PhotoTongueSample = expression.PhotoTongueSample,
+                            PhotoGazeDegrees = expression.PhotoGazeDegrees
+                        } ==
+                        expression)
                         return;
 
                     if (previous is not { } previousShape || !tongueOpening.HasValue || previousShape.Eyes != expression.Eyes || previousShape.Mouth != expression.Mouth || previousShape.Brow != expression.Brow)
@@ -769,7 +854,11 @@ internal static partial class CharacterModel
                 }
                 else if (dialoguePoses is not null)
                 {
-                    var playback = new CharacterConversationAnimation.Playback(dialoguePoses, initialClip, BindConversationPose()) { Previous = conversation.PreviousAnimation };
+                    var playback = new CharacterConversationAnimation.Playback(dialoguePoses, initialClip, BindConversationPose())
+                    {
+                        Previous = conversation.PreviousAnimation
+                    };
+
                     bodyAnimation = CharacterConversationAnimation.Create(model, new CharacterConversationAnimation.PoseRig(bodyRig, playbackAttachments, originalNeck, physics), playback, faceController);
 
                     if (geometry?.AnimateSkirt == true)
@@ -842,7 +931,11 @@ internal static partial class CharacterModel
             else if (bindShape is null && cardPose is null && wardrobeActions is { } actions && editable)
             {
                 Node3D[] headAttachments = model.GetChildren().Skip(headAttachmentStart).OfType<Node3D>().ToArray();
-                wardrobeActions = actions with { UpdatePose = WardrobePose.Create(model, bodyRig.Skeleton, physics, headAttachments, rig["a01_J_Neck_03"], ReadPreviewRig, male, initialClip, editingClip) };
+
+                wardrobeActions = actions with
+                {
+                    UpdatePose = WardrobePose.Create(model, bodyRig.Skeleton, physics, headAttachments, rig["a01_J_Neck_03"], ReadPreviewRig, male, initialClip, editingClip)
+                };
             }
 
             // Build callbacks share a closure. Only live shape edits rebuild meshes from the original files.
@@ -913,7 +1006,12 @@ internal static partial class CharacterModel
                     if (!male && (changes.ChestSize || changes.BodyDetailSize))
                     {
                         XxModel updated = ParseModelAsset(bodyName, body, overrides);
-                        updated = FitBodyModel(updated, bodyKey with { Slot = slot }, new BodyFit(figure, updatedCardFields[OriginalCardFields.ChestSize], updatedCardFields[OriginalCardFields.AreolaSize]), overrides);
+
+                        updated = FitBodyModel(updated, bodyKey with
+                        {
+                            Slot = slot
+                        }, new BodyFit(figure, updatedCardFields[OriginalCardFields.ChestSize], updatedCardFields[OriginalCardFields.AreolaSize]), overrides);
+
                         ruleTargets!.Remove(geometry!.BodyRuleTargets!);
                         ruleTargets.Add(geometry!.BodyRuleTargets = CreatorModelTargets.Defer(updated, bodyRig));
 
@@ -1125,7 +1223,13 @@ internal static partial class CharacterModel
                         model.GetChild(firstBodyNode).Reparent(retired, false);
 
                     prepared = next.Prepared;
-                    sharedTextures!.Building = new RenderedMeshes { Model = model, Previous = partner.Rendered };
+
+                    sharedTextures!.Building = new RenderedMeshes
+                    {
+                        Model = model,
+                        Previous = partner.Rendered
+                    };
+
                     encounter = next.Encounter;
                     conversation = next.Conversation;
                     conversationClip = next.Clip;
@@ -1140,8 +1244,18 @@ internal static partial class CharacterModel
                     bodyAsset = preparedBody?.Source ?? ReadBodyAsset(bodyKey, overrides);
                     slot = bodyAsset.Slot;
                     ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
-                    bodyModel = preparedBody?.Model ?? FitBodyModel(ParseModelAsset(bodyAsset.Name, bodyAsset.File, overrides), bodyKey with { Slot = slot }, new BodyFit(figure, chest, fields[OriginalCardFields.AreolaSize]), overrides);
-                    bodyAsset = bodyAsset with { File = null };
+
+                    bodyModel = preparedBody?.Model ??
+                        FitBodyModel(ParseModelAsset(bodyAsset.Name, bodyAsset.File, overrides), bodyKey with
+                        {
+                            Slot = slot
+                        }, new BodyFit(figure, chest, fields[OriginalCardFields.AreolaSize]), overrides);
+
+                    bodyAsset = bodyAsset with
+                    {
+                        File = null
+                    };
+
                     legs = partner.Legs;
                     skinLiquidState = encounter is not null ? member.Liquid.Skin : conversation.Liquid?.Skin ?? member.ModuleVisuals.Decals;
                     colors.SkinLiquid?.Rebind(skinLiquidState);
@@ -1182,7 +1296,11 @@ internal static partial class CharacterModel
                     BindPlayback(next.BindFace);
                     AttachScene(next.Lighting);
 
-                    return new BuildResult(model, null, changeConversationPose) { Partner = partner, Clothing = encounterClothing };
+                    return new BuildResult(model, null, changeConversationPose)
+                    {
+                        Partner = partner,
+                        Clothing = encounterClothing
+                    };
                 }
                 catch
                 {
@@ -1202,14 +1320,22 @@ internal static partial class CharacterModel
             {
                 if (sceneLighting is not null)
                 {
-                    var lightBinding = new CharacterLighting { Name = "CharacterLighting" };
+                    var lightBinding = new CharacterLighting
+                    {
+                        Name = "CharacterLighting"
+                    };
+
                     lightBinding.Configure(sceneLighting);
                     model.AddChild(lightBinding);
                 }
 
                 if (!staged)
                 {
-                    var shadows = new CharacterShadows { Name = "CharacterShadows" };
+                    var shadows = new CharacterShadows
+                    {
+                        Name = "CharacterShadows"
+                    };
+
                     model.AddChild(shadows);
 
                     if (partner?.Rendered is { } rendered)
@@ -1242,17 +1368,43 @@ internal static partial class CharacterModel
             void DressCatalogModel(RosterMember selection)
             {
                 WardrobeOutfit garment = CharacterAppearanceState.Uniform.ReadOutfit(selection);
-                BodyModelKey key = bodyKey with { Slot = garment.Style };
+
+                BodyModelKey key = bodyKey with
+                {
+                    Slot = garment.Style
+                };
+
                 BodyAsset source = ReadBodyAsset(key, overrides);
                 var fit = new BodyFit(figure, chest, context.CardFields![OriginalCardFields.AreolaSize]);
-                XxModel fitted = FitBodyModel(ParseModelAsset(source.Name, source.File, overrides), key with { Slot = source.Slot }, fit, overrides);
+
+                XxModel fitted = FitBodyModel(ParseModelAsset(source.Name, source.File, overrides), key with
+                {
+                    Slot = source.Slot
+                }, fit, overrides);
+
                 XxModel? selectedSkirt = male ? null : ReadSkirtModel(source.Slot, figure, overrides);
-                var meshes = new EditorOutfitMeshes { Name = "CatalogOutfit" };
+
+                var meshes = new EditorOutfitMeshes
+                {
+                    Name = "CatalogOutfit"
+                };
+
                 model.AddChild(meshes);
                 model.MoveChild(meshes, 0);
                 catalogRig!.ResetCatalogOutfit();
-                OutfitBuildContext garmentContext = context with { Target = new EncounterClothing.Target(meshes, catalogRig), EditWardrobe = false };
-                var palette = new Appearance(context.CardFields, garment, male, height, source.Slot, overrides, outdoorShoes, false) { MosaicAnimation = new CharacterMosaicAnimation(), UseCase = activeUseCase };
+
+                OutfitBuildContext garmentContext = context with
+                {
+                    Target = new EncounterClothing.Target(meshes, catalogRig),
+                    EditWardrobe = false
+                };
+
+                var palette = new Appearance(context.CardFields, garment, male, height, source.Slot, overrides, outdoorShoes, false)
+                {
+                    MosaicAnimation = new CharacterMosaicAnimation(),
+                    UseCase = activeUseCase
+                };
+
                 meshes.AddChild(palette.MosaicAnimation);
                 OutfitGeometry catalogGeometry = BuildOutfitGeometry(garmentContext, new OutfitSource(garment, fitted, selectedSkirt), palette);
                 physics.Cloth?.SetSkirt(catalogGeometry.SkirtMeshes ?? []);
@@ -1581,7 +1733,12 @@ internal static partial class CharacterModel
                     IEnumerable<XxFrame> animationFrames = Frames(root);
                     int browStyle = cardFields[OriginalCardFields.Eyebrow];
                     CharacterFaceExpression initialExpression = creatorPreview?.PerformanceFace?.Expression ?? expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, photoPosing ? MaximumOpenness : 0, false);
-                    animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression) { Palette = motionPalette, ExpressionMotion = photoPosing || motionPalette is not null ? null : faceMotion };
+
+                    animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression)
+                    {
+                        Palette = motionPalette,
+                        ExpressionMotion = photoPosing || motionPalette is not null ? null : faceMotion
+                    };
                 }
 
                 PreparedFace? preparedFace = expression is null && ReferenceEquals(faceModel, prepared?.Face) ? prepared?.MorphedFace : null;
@@ -1597,7 +1754,13 @@ internal static partial class CharacterModel
 
                 Dictionary<string, XxVertex[]> blink = facePose.Blink;
                 Transform3D? brow = facePose.ClosedBrow;
-                Dictionary<string, Transform3D>? closedPose = brow is { } closedBrow ? new Dictionary<string, Transform3D>(facePose.Pose, StringComparer.Ordinal) { [CharacterAppearanceMotion.BrowBone] = closedBrow } : null;
+
+                Dictionary<string, Transform3D>? closedPose = brow is { } closedBrow
+                    ? new Dictionary<string, Transform3D>(facePose.Pose, StringComparer.Ordinal)
+                    {
+                        [CharacterAppearanceMotion.BrowBone] = closedBrow
+                    }
+                    : null;
 
                 Func<string, bool> isFaceFrameVisible = FaceVisibility(faceModel, bindShape is not null);
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
@@ -1854,7 +2017,12 @@ internal static partial class CharacterModel
         if (personality?.Face is not { } face)
             return null;
 
-        return new CharacterFaceExpression(face.Eyes, face.EyeOpenness, face.Mouth, face.MouthOpenness, false) { Brow = face.Brow, MouthWidthMaximum = face.MouthWidthMaximum ?? DefaultMouthWidthMaximum, MouthWidthMinimum = face.MouthWidthMinimum ?? DefaultMouthWidthMinimum };
+        return new CharacterFaceExpression(face.Eyes, face.EyeOpenness, face.Mouth, face.MouthOpenness, false)
+        {
+            Brow = face.Brow,
+            MouthWidthMaximum = face.MouthWidthMaximum ?? DefaultMouthWidthMaximum,
+            MouthWidthMinimum = face.MouthWidthMinimum ?? DefaultMouthWidthMinimum
+        };
     }
 
     private static int PreviewClip(OriginalPersonality? personality, bool editing = false, bool conversation = false)
@@ -1905,8 +2073,17 @@ internal static partial class CharacterModel
             return;
 
         // AA2 attaches null_item to the right-hand marker, leaving the package's own track local to it.
-        var mount = new CharacterMount { Name = "CondomPackageMount", BoneName = handFrame };
-        var package = new Node3D { Name = "CondomPackage" };
+        var mount = new CharacterMount
+        {
+            Name = "CondomPackageMount",
+            BoneName = handFrame
+        };
+
+        var package = new Node3D
+        {
+            Name = "CondomPackage"
+        };
+
         AddMeshes(package, source, frame, Transform3D.Identity, colors, static _ => true);
         mount.AddChild(package);
         bodyRig.Skeleton.AddChild(mount);
@@ -2144,12 +2321,18 @@ internal static partial class CharacterModel
 
                 if (!sourceModel.IsReplacement && !frame.IsObjectReplacement && frame.Name == StockFemaleMosaicFrame && IsStockFemaleMosaicMaterial(native))
                     // DEVIATION: original culls the reverse side of the stock female mosaic; now both sides draw. Reason: keep the mosaic visible when its reverse side is exposed.
-                    surface = surface with { TwoSided = true };
+                    surface = surface with
+                    {
+                        TwoSided = true
+                    };
 
                 XxOutline? outline = native.Color.A == 1 ? surface.Outline : null;
 
                 if (!frame.ShadowReceiver)
-                    surface = surface with { ShadowReceiver = false };
+                    surface = surface with
+                    {
+                        ShadowReceiver = false
+                    };
 
                 var shadow = new SurfaceShadowMaterialKey(surface.ShadowColor, surface.ShadowFacing, surface.ShadowBlur, surface.ShadowReceiver);
                 (int MaterialIndex, bool Toon, bool TwoSided, byte AlphaCutoff, XxOutline? outline, bool Gloss, XxHairGloss? SphericalGloss, byte Flags, XxMeshStencil Stencil, bool HasShadowOverride, SurfaceShadowMaterialKey shadow, CharacterDrawPass drawPass) materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff, outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow, drawPass);
@@ -2207,7 +2390,19 @@ internal static partial class CharacterModel
 
             if (mesh.GetSurfaceCount() > 0)
             {
-                OrderedCharacterMesh instance = reused ?? new OrderedCharacterMesh { Name = frame.Name, Mesh = mesh, SortingUseAabbCenter = false, SortedDraw = frame.SortedDraw, CreatorRuleModel = appearance.KeepHiddenMeshes ? sourceModel.Name : null, DrawPass = drawPass, Stencil = frame.Surfaces[0].Stencil, CastsNativeShadow = frame.CastsShadow };
+                OrderedCharacterMesh instance = reused ??
+                    new OrderedCharacterMesh
+                    {
+                        Name = frame.Name,
+                        Mesh = mesh,
+                        SortingUseAabbCenter = false,
+                        SortedDraw = frame.SortedDraw,
+                        CreatorRuleModel = appearance.KeepHiddenMeshes ? sourceModel.Name : null,
+                        DrawPass = drawPass,
+                        Stencil = frame.Surfaces[0].Stencil,
+                        CastsNativeShadow = frame.CastsShadow
+                    };
+
                 instance.FrameTransform = openFrame;
                 instance.RigFrame = frameBoneIndex;
 
@@ -2549,7 +2744,11 @@ internal static partial class CharacterModel
             bool barefoot = clothing == ClothingPreviewState.Naked || footwear == CampusFootwearMode.Barefoot;
 
             // 50D7D0 and 491C20 retain integrated socks in the high-detail model.
-            return new EncounterOutfit((int)clothing, false, skirtBranch == -1 || clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear, barefoot && outfit.Socks != OriginalLegSelection.IntegratedSockSelection ? 0 : null, barefoot || footwear == CampusFootwearMode.SocksOnly ? 0 : null) { SkirtBranch = skirtBranch, CampusBarefoot = barefoot };
+            return new EncounterOutfit((int)clothing, false, skirtBranch == -1 || clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear, barefoot && outfit.Socks != OriginalLegSelection.IntegratedSockSelection ? 0 : null, barefoot || footwear == CampusFootwearMode.SocksOnly ? 0 : null)
+            {
+                SkirtBranch = skirtBranch,
+                CampusBarefoot = barefoot
+            };
         }
     }
 
@@ -2559,7 +2758,10 @@ internal static partial class CharacterModel
         {
             var outfit = EncounterOutfit.ForCampus(State, Footwear, wardrobe, SkirtBranch);
 
-            return outfit with { HideSkirt = HideSkirt ?? outfit.HideSkirt };
+            return outfit with
+            {
+                HideSkirt = HideSkirt ?? outfit.HideSkirt
+            };
         }
     }
 

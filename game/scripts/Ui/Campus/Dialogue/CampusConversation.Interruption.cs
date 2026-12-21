@@ -33,7 +33,13 @@ internal sealed partial class CampusConversation
 
     private void AddInterruptionPreview()
     {
-        _interruptionPreview = new CharacterPreview(_preview) { Name = "InterruptionCloseup", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Size = _preview.Size };
+        _interruptionPreview = new CharacterPreview(_preview)
+        {
+            Name = "InterruptionCloseup",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Size = _preview.Size
+        };
+
         AddChild(_interruptionPreview);
         _interruptionPreview.SetAnchorsAndOffsetsPreset(LayoutPreset.HcenterWide, LayoutPresetMode.KeepHeight);
     }
@@ -58,7 +64,13 @@ internal sealed partial class CampusConversation
             _session.Action = (int)CampusAction.EndInterruptedConversation;
 
         _session.ObserveTalk(AauPlayerTalkState.Opening, 0);
-        _interruptionChoices = new Control { Name = "InterruptionChoices", MouseFilter = MouseFilterEnum.Ignore };
+
+        _interruptionChoices = new Control
+        {
+            Name = "InterruptionChoices",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_interruptionChoices);
         UiLayout.CenterFrame(_interruptionChoices);
         // Native menu mode 4 uses the Contest and Whatdo buttons from TriSelect.lst.
@@ -172,6 +184,12 @@ internal sealed partial class CampusConversation
     private static void SetContestGaze(CampusConversationLine[] lines)
     {
         if (lines[0].Face is { } face)
-            lines[0] = lines[0] with { Face = face with { Gaze = ContestDecisionGaze } };
+            lines[0] = lines[0] with
+            {
+                Face = face with
+                {
+                    Gaze = ContestDecisionGaze
+                }
+            };
     }
 }

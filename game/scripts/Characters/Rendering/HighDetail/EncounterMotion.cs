@@ -121,7 +121,12 @@ internal sealed partial class EncounterMotion
 
         return new PreparingPair(new CharacterModel.PreparingCharacter(assets, initiator, cancellation, initiator.Partner is null), new CharacterModel.PreparingCharacter(assets, recipient, cancellation, recipient.Partner is null), request, playback);
 
-        static CharacterModel.EncounterModelRequest Reduced(CharacterModel.EncounterModelRequest model) => model.BodyVariant is (int)BodyVariant.Dressed or (int)BodyVariant.Underwear ? model with { BodyVariant = model.BodyVariant + 1 } : model;
+        static CharacterModel.EncounterModelRequest Reduced(CharacterModel.EncounterModelRequest model) => model.BodyVariant is (int)BodyVariant.Dressed or (int)BodyVariant.Underwear
+            ? model with
+            {
+                BodyVariant = model.BodyVariant + 1
+            }
+            : model;
     }
 
     internal void AnimateFace(bool initiator, CharacterFaceExpression expression, float eyes, float mouth, double delta)
@@ -174,12 +179,19 @@ internal sealed partial class EncounterMotion
             CharacterAppearanceState? appearance = participant.InitializeAppearance?.Invoke(participant.Appearance);
 
             if (appearance is not null || femalePair)
-                participant = participant with { Appearance = appearance ?? participant.Appearance, IncludeStrapOn = femalePair };
+                participant = participant with
+                {
+                    Appearance = appearance ?? participant.Appearance,
+                    IncludeStrapOn = femalePair
+                };
 
             CharacterModel.PreparedEncounterModels? prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
 
             if (prepared?.SharedTextures is { } textures && prepared.Matches(participant.Member, participant.Appearance.ResolveStyle(participant.Member)))
-                participant = participant with { Textures = textures };
+                participant = participant with
+                {
+                    Textures = textures
+                };
 
             var role = new Role(participant, motion, InitialOutfit(participant, intro.Selection, secondary), prepared);
             participant.AppearanceLoaded?.Invoke();
@@ -218,7 +230,11 @@ internal sealed partial class EncounterMotion
         if (secondary && intro.HalfDress && bodyVariant is (int)BodyVariant.Dressed or (int)BodyVariant.Underwear)
             bodyVariant++;
 
-        return outfit with { BodyVariant = bodyVariant, LiftSkirt = intro.LiftSkirt };
+        return outfit with
+        {
+            BodyVariant = bodyVariant,
+            LiftSkirt = intro.LiftSkirt
+        };
     }
 
     internal void PreparePositionModels()
@@ -304,7 +320,10 @@ internal sealed partial class EncounterMotion
         MotionSet WithoutPositionTracks(string member, MotionSet? timing)
         {
             if (timing is null)
-                return new MotionSet(new Motion(member, motionSlot, 0, 0, 0, 1, false, []) { MissingAsset = true });
+                return new MotionSet(new Motion(member, motionSlot, 0, 0, 0, 1, false, [])
+                {
+                    MissingAsset = true
+                });
 
             // DEVIATION: original leaves this role without clip timing; now its partner supplies timing so playback can progress. Reason: Reborn's phase controller uses the primary role's clip timing.
             MotionSet empty = WithoutTracks(timing);
@@ -315,13 +334,24 @@ internal sealed partial class EncounterMotion
             var sequence = new LoopSequence(archive, empty.Main, roleSequence.VoiceSlot);
 
             foreach ((int clipSlot, MotionSet clip) in roleSequence.Clips)
-                sequence.Clips.Add(clipSlot, WithoutTracks(clip) with { Sequence = sequence });
+            {
+                sequence.Clips.Add(clipSlot, WithoutTracks(clip) with
+                {
+                    Sequence = sequence
+                });
+            }
 
             return sequence.Clips[motionSlot];
 
             MotionSet WithoutTracks(MotionSet clips) => new(WithoutTracksForClip(clips.Main), clips.FirstVariation is { } first ? WithoutTracksForClip(first) : null, clips.SecondVariation is { } second ? WithoutTracksForClip(second) : null);
 
-            Motion WithoutTracksForClip(Motion clip) => clip with { Member = member, Tracks = [], Keys = [], MissingAsset = true };
+            Motion WithoutTracksForClip(Motion clip) => clip with
+            {
+                Member = member,
+                Tracks = [],
+                Keys = [],
+                MissingAsset = true
+            };
         }
 
         MotionSet? ReadPosition(string member, Role role, MotionSet? primaryTiming = null)
@@ -384,7 +414,10 @@ internal sealed partial class EncounterMotion
 
             if (endingIndex == CompletionMotionIndex && main.NextSlot is null)
                 // 4967D0 restarts completion when it reaches the end of a clip without a successor.
-                main = main with { Cycles = 0 };
+                main = main with
+                {
+                    Cycles = 0
+                };
 
             bool hasVariations = endingIndex is CompletionMotionIndex or RecoveryMotionIndex;
             Motion? first = hasVariations && (primaryTiming is null || primaryTiming.FirstVariation is not null) ? animation.ReadVariation(motionSlots[endingIndex + FirstEndingVariationOffset]) : null;
@@ -408,7 +441,10 @@ internal sealed partial class EncounterMotion
                 clip = animation.Read(next, primaryClip);
 
                 if (endingIndex == CompletionMotionIndex && primaryClip is null && clip.NextSlot is null && clip.Cycles > 0)
-                    clip = clip with { NextSlot = motionSlot };
+                    clip = clip with
+                    {
+                        NextSlot = motionSlot
+                    };
 
                 timing = primaryClip ?? clip;
             }
@@ -425,7 +461,11 @@ internal sealed partial class EncounterMotion
             if (female && (style.HalfDressRoleMask & roleBit) != 0 && body is (int)BodyVariant.Dressed or (int)BodyVariant.Underwear)
                 body++;
 
-            return role.Outfit with { BodyVariant = body, LiftSkirt = female && (style.SkirtLiftRoleMask & roleBit) != 0 };
+            return role.Outfit with
+            {
+                BodyVariant = body,
+                LiftSkirt = female && (style.SkirtLiftRoleMask & roleBit) != 0
+            };
         }
     }
 
@@ -521,7 +561,14 @@ internal sealed partial class EncounterMotion
             // 0x47EB50 cycles dressed, bare, translucent and hidden.
             if (nextDisplayMode != BodyRoleDisplayMode.Hidden)
             {
-                CharacterModel.EncounterOutfit displayOutfit = bodyRole.Outfit with { BodyVariant = nextBodyVariant, CampusBarefoot = false, Socks = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0, Shoes = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0 };
+                CharacterModel.EncounterOutfit displayOutfit = bodyRole.Outfit with
+                {
+                    BodyVariant = nextBodyVariant,
+                    CampusBarefoot = false,
+                    Socks = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0,
+                    Shoes = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0
+                };
+
                 bodyRole.ChangeOutfit(displayOutfit);
             }
 
@@ -540,7 +587,10 @@ internal sealed partial class EncounterMotion
         switch (wardrobeControl)
         {
             case EncounterWardrobeControl.Skirt:
-                outfit = outfit with { HideSkirt = !outfit.HideSkirt };
+                outfit = outfit with
+                {
+                    HideSkirt = !outfit.HideSkirt
+                };
 
                 break;
             case EncounterWardrobeControl.Shoes:
@@ -649,10 +699,20 @@ internal sealed partial class EncounterMotion
         CharacterModel.EncounterOutfit outfit = role.Outfit;
 
         if (change.Clothing is { } clothing)
-            outfit = outfit with { BodyVariant = (int)clothing, HideSkirt = clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear, SkirtBranch = null };
+            outfit = outfit with
+            {
+                BodyVariant = (int)clothing,
+                HideSkirt = clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear,
+                SkirtBranch = null
+            };
 
         if (change.Skirt is { } skirt)
-            outfit = outfit with { SkirtBranch = skirt, HideSkirt = skirt < 0, LiftSkirt = false };
+            outfit = outfit with
+            {
+                SkirtBranch = skirt,
+                HideSkirt = skirt < 0,
+                LiftSkirt = false
+            };
 
         if (outfit != role.Outfit)
         {
@@ -879,7 +939,10 @@ internal sealed partial class EncounterMotion
                 _ => throw new ArgumentOutOfRangeException(nameof(outfit))
             });
 
-            Model = new Node3D { Name = "EncounterParticipant" };
+            Model = new Node3D
+            {
+                Name = "EncounterParticipant"
+            };
 
             try
             {
@@ -1006,7 +1069,11 @@ internal sealed partial class EncounterMotion
                 return;
 
             // Positions can promote the current outfit by one variant, never demote it.
-            var request = new CharacterModel.EncounterModelRequest(Member, Member.ActiveAauAppearance, _participant.Appearance.Outfit, Outfit.BodyVariant + 1) { BodyOnly = true };
+            var request = new CharacterModel.EncounterModelRequest(Member, Member.ActiveAauAppearance, _participant.Appearance.Outfit, Outfit.BodyVariant + 1)
+            {
+                BodyOnly = true
+            };
+
             _positionGeneration = Assets.Instance.ClassCacheGeneration;
             _positionStop = new CancellationTokenSource();
             _positionModel = new CharacterModel.PreparingCharacter(Assets.Instance, request.WithPartner(DialogueModels), _positionStop.Token);
@@ -1080,7 +1147,11 @@ internal sealed partial class EncounterMotion
                 BoundTrack[] firstVariationTracks = motions.FirstVariation is { } firstVariation ? visual.Bind(firstVariation, clothing, sides.Chest) : [];
                 BoundTrack[] secondVariationTracks = motions.SecondVariation is { } secondVariation ? visual.Bind(secondVariation, clothing, sides.Chest) : [];
 
-                return new Prepared(visual, motions, mainTracks, firstVariationTracks, secondVariationTracks) { Clothing = clothing, Animation = sides };
+                return new Prepared(visual, motions, mainTracks, firstVariationTracks, secondVariationTracks)
+                {
+                    Clothing = clothing,
+                    Animation = sides
+                };
             }
         }
 
@@ -1307,7 +1378,10 @@ internal sealed partial class EncounterMotion
 
             while (!restarted.Clips.ContainsKey(clip.Main.Slot))
             {
-                restarted.Clips.Add(clip.Main.Slot, clip with { Sequence = restarted });
+                restarted.Clips.Add(clip.Main.Slot, clip with
+                {
+                    Sequence = restarted
+                });
 
                 if (clip.Main.Cycles == 0 || clip.Main.NextSlot is not { } next)
                     break;
@@ -1459,7 +1533,13 @@ internal sealed partial class EncounterMotion
             _card = Member.ModelCard;
             _cardStyle = Member.ActiveAauAppearance;
             Dictionary<string, Transform3D> pose = motion.PreparePose();
-            _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame) { IncludeStrapOn = participant.IncludeStrapOn, Textures = participant.Textures };
+
+            _binding = new CharacterModel.EncounterBinding(pose, BindRig, outfit, () => RelativeMotionFrame)
+            {
+                IncludeStrapOn = participant.IncludeStrapOn,
+                Textures = participant.Textures
+            };
+
             CharacterModel.BuildResult built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared);
             Model = built.Model;
             DialogueModels = built.Partner;
@@ -1525,16 +1605,30 @@ internal sealed partial class EncounterMotion
             if (sameBody && !refit)
                 return new ClothingChange(outfit, null, _clothing.Prepare(outfit));
 
-            CharacterModel.EncounterBinding binding = _binding with { Outfit = outfit };
+            CharacterModel.EncounterBinding binding = _binding with
+            {
+                Outfit = outfit
+            };
 
             if (refit)
-                binding = binding with { Pose = fit.Motion.Tracks.ToDictionary(static track => track.Name, track => fit.Motion.InitialPose(track), StringComparer.Ordinal) };
+                binding = binding with
+                {
+                    Pose = fit.Motion.Tracks.ToDictionary(static track => track.Name, track => fit.Motion.InitialPose(track), StringComparer.Ordinal)
+                };
 
-            CharacterModel.BuildResult body = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, binding with { BodyOnly = true }, preparedModels: prepared ?? DialogueModels);
+            CharacterModel.BuildResult body = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, binding with
+            {
+                BodyOnly = true
+            }, preparedModels: prepared ?? DialogueModels);
+
             EncounterClothing incoming = body.Clothing!;
 
             if (incoming.BaseBoneCount == _clothing.BaseBoneCount && _clothing.Rig.MatchesPrefix(incoming.Rig, incoming.BaseBoneCount, refit))
-                return new ClothingChange(outfit, body, null) { Binding = binding, Fitting = refit ? fit.Motion : _fittingMotion };
+                return new ClothingChange(outfit, body, null)
+                {
+                    Binding = binding,
+                    Fitting = refit ? fit.Motion : _fittingMotion
+                };
 
             body.Model.Free();
 
@@ -1629,7 +1723,11 @@ internal sealed partial class EncounterMotion
 
         internal bool AddsBones(ClothingChange clothing) => clothing.StagedRig is { } rig && rig.Skeleton.GetBoneCount() != _baseline.Length;
 
-        internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing) => new(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks) { Clothing = clothing, Animation = Physics.Secondary.AnimatedSides };
+        internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing) => new(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks)
+        {
+            Clothing = clothing,
+            Animation = Physics.Secondary.AnimatedSides
+        };
 
         private static bool IsFittedTrack(string name) => name is CharacterModel.RibbonBone or CharacterModel.AlternateRibbonBone || name.StartsWith("a01_J_Mune", StringComparison.Ordinal) || name.StartsWith("a01_J_Chiku", StringComparison.Ordinal);
 
@@ -1705,7 +1803,11 @@ internal sealed partial class EncounterMotion
             {
                 fixed (BoundTrack* main = _tracks, first = _firstVariationTracks, second = _secondVariationTracks)
                 {
-                    Bindings* layers = stackalloc Bindings[] { new((nint)main, _tracks.Length), new((nint)first, _firstVariationTracks.Length), new((nint)second, _secondVariationTracks.Length) };
+                    Bindings* layers = stackalloc Bindings[]
+                    {
+                        new((nint)main, _tracks.Length), new((nint)first, _firstVariationTracks.Length), new((nint)second, _secondVariationTracks.Length)
+                    };
+
                     Runtime->ResetTracks(new Baseline(_rig.Handle, (nint)baseline, _baseline.Length), layers, 3);
                 }
             }
@@ -1946,7 +2048,11 @@ internal sealed partial class EncounterMotion
 
             bool isReversed = clip.Reverse;
 
-            return new Motion(member, slot, duration, startFrame, endFrame, cycles, isReversed, motionTracks, nextSlot) { MouthMotionOrigin = mouthOrigin, Keys = keys };
+            return new Motion(member, slot, duration, startFrame, endFrame, cycles, isReversed, motionTracks, nextSlot)
+            {
+                MouthMotionOrigin = mouthOrigin,
+                Keys = keys
+            };
         }
 
         private IEnumerable<CharacterPose.Track> ReadTracks() => CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count.", _clipTableOffset);
@@ -2020,7 +2126,11 @@ internal sealed partial class EncounterMotion
                 else
                     authored!.CopyTo(source.Offset, keys, offset, source.Count);
 
-                motionTracks[index] = new Track(track.Name, source with { Offset = offset });
+                motionTracks[index] = new Track(track.Name, source with
+                {
+                    Offset = offset
+                });
+
                 offset += source.Count;
             }
 

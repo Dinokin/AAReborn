@@ -157,7 +157,13 @@ internal static class PoserObjectLoader
     private static Node3D LoadNative(XxFrame frame, XxModel? model, PoserAssetSource source, PoserAssetSource? host)
     {
         var missing = new SortedSet<int>();
-        Node3D root = AccessoryAssets.CreateNative(frame, new AccessoryAssets.NativeMaterials(model) { ReadMissingTexture = ReadMissingTexture, MissingSlots = missing }) ?? throw new InvalidDataException($"'{source.Name}' contains no visible mesh geometry.");
+
+        Node3D root = AccessoryAssets.CreateNative(frame, new AccessoryAssets.NativeMaterials(model)
+            {
+                ReadMissingTexture = ReadMissingTexture,
+                MissingSlots = missing
+            }) ??
+            throw new InvalidDataException($"'{source.Name}' contains no visible mesh geometry.");
 
         if (missing.Count != 0)
             root.SetMeta(MissingMaterials, $"Unresolved material slots: {string.Join(", ", missing)}. Choose a host XX to supply their materials.");

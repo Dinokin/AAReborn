@@ -48,7 +48,16 @@ internal static partial class NativeClassProgress
             partnerNames[index] = ReadPartnerName(fixedFields.Slice(PartnerNamesOffset - FixedStartOffset + index * PartnerNameSize, PartnerNameSize));
 
         reader.BaseStream.Position = member.StatusLayout.FixedStart;
-        var fixedCounters = new FixedStatusCounters { FightVictories = reader.ReadInt32(), ClassesSkipped = reader.ReadInt32(), WinsOverOthers = reader.ReadInt32(), PartnerCount = reader.ReadInt32(), Rejections = reader.ReadInt32() };
+
+        var fixedCounters = new FixedStatusCounters
+        {
+            FightVictories = reader.ReadInt32(),
+            ClassesSkipped = reader.ReadInt32(),
+            WinsOverOthers = reader.ReadInt32(),
+            PartnerCount = reader.ReadInt32(),
+            Rejections = reader.ReadInt32()
+        };
+
         reader.BaseStream.Position = member.StatusLayout.FixedStart + ActivityOffset - FixedStartOffset;
         int[] activity = ReadWords(reader, ActivityWordCount);
         reader.BaseStream.Position = member.StatusLayout.HistoryStart;
@@ -218,7 +227,12 @@ internal static partial class NativeClassProgress
 
     private static AgreementProgress ReadAgreement(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
 
-    private static RoomRequestProgress ReadRequest(BinaryReader reader) => new(reader.ReadByte(), reader.ReadInt32(), reader.ReadInt32()) { ActionGroupIndex = reader.ReadInt32(), MeetingRoom = reader.ReadInt32(), Action = (CampusAction)reader.ReadInt32() };
+    private static RoomRequestProgress ReadRequest(BinaryReader reader) => new(reader.ReadByte(), reader.ReadInt32(), reader.ReadInt32())
+    {
+        ActionGroupIndex = reader.ReadInt32(),
+        MeetingRoom = reader.ReadInt32(),
+        Action = (CampusAction)reader.ReadInt32()
+    };
 
     private static T[] ReadVector<T>(BinaryReader reader, Func<BinaryReader, T> readRecord)
     {

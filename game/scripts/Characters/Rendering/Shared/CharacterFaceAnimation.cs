@@ -53,7 +53,11 @@ internal sealed partial class CharacterFaceAnimation
 
     internal CharacterFaceAnimation(IEnumerable<XxFrame> frames, Motion motion, int browStyle, CharacterFaceExpression expression)
     {
-        _sourceSurfacesByMesh = frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Surfaces.Select(surface => surface with { Vertices = (XxVertex[])surface.Vertices.Clone() }).ToArray(), StringComparer.Ordinal);
+        _sourceSurfacesByMesh = frames.GroupBy(frame => frame.Name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Surfaces.Select(surface => surface with
+        {
+            Vertices = (XxVertex[])surface.Vertices.Clone()
+        }).ToArray(), StringComparer.Ordinal);
+
         _tracksByMesh = motion.Tracks.GroupBy(track => track.Mesh, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
         _brows = motion.Brows;
         _browStyle = browStyle;
@@ -123,7 +127,10 @@ internal sealed partial class CharacterFaceAnimation
 
     internal unsafe void ApplyBrow(CharacterSkeleton rig, int bone, float openness)
     {
-        var request = new NativeFace.Brow(rig.Handle, bone, openness, _expression.EyeOpenness) { Expression = _expression.Eyes };
+        var request = new NativeFace.Brow(rig.Handle, bone, openness, _expression.EyeOpenness)
+        {
+            Expression = _expression.Eyes
+        };
 
         fixed (KeyValuePair<int, Vector3>* keys = _brows)
         {
@@ -168,7 +175,10 @@ internal sealed partial class CharacterFaceAnimation
         // magnitude (even a zero delta becomes a direction). Store absolute targets.
         // Eye and mouth weights each sum to one: normalized blending contributes
         // -baseline + eyeTarget + mouthTarget, retaining independent channels.
-        var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
+        var mesh = new ArrayMesh
+        {
+            BlendShapeMode = Mesh.BlendShapeMode.Normalized
+        };
 
         for (var blendShapeIndex = 0; blendShapeIndex < ChannelBlendShapeCount; blendShapeIndex++)
         {
@@ -215,7 +225,11 @@ internal sealed partial class CharacterFaceAnimation
                 {
                     NativeFace.CopyWeights(surface.Instance, live);
                     surface.Instance = live;
-                    _paletteBindings[index] = _paletteBindings[index] with { Instance = live.GetInstanceId() };
+
+                    _paletteBindings[index] = _paletteBindings[index] with
+                    {
+                        Instance = live.GetInstanceId()
+                    };
                 }
                 else
                 {
@@ -241,7 +255,11 @@ internal sealed partial class CharacterFaceAnimation
             if (liveMeshes.TryGetValue(animated.Mesh.Name, out MeshInstance3D? live))
             {
                 NativeFace.CopyWeights(animated.Mesh, live);
-                _meshes[index] = animated with { Mesh = live };
+
+                _meshes[index] = animated with
+                {
+                    Mesh = live
+                };
             }
             else
             {
@@ -268,7 +286,10 @@ internal sealed partial class CharacterFaceAnimation
         CharacterMorphChannel channel = Channel(track.MorphMode);
         NativeFace.ExpressionMode mode = track.MorphMode == CharacterMorphMode.TimedMouth ? NativeFace.ExpressionMode.Timed : usePreviousExpression ? NativeFace.ExpressionMode.Previous : NativeFace.ExpressionMode.Current;
 
-        return Interval(track, new NativeFace.ExpressionRequest(ChannelPose(channel), coordinate, mode, channel) { Style = _browStyle });
+        return Interval(track, new NativeFace.ExpressionRequest(ChannelPose(channel), coordinate, mode, channel)
+        {
+            Style = _browStyle
+        });
     }
 
     private static BakedVertices VertexGeometry(XxVertex[] vertices)
@@ -346,7 +367,12 @@ internal sealed partial class CharacterFaceAnimation
         BakedVertices geometry = VertexGeometry(vertices);
         arrays[(int)Mesh.ArrayType.Vertex] = geometry.Positions;
         arrays[(int)Mesh.ArrayType.Normal] = geometry.Normals;
-        var mesh = new ArrayMesh { BlendShapeMode = surface.Original.BlendShapeMode };
+
+        var mesh = new ArrayMesh
+        {
+            BlendShapeMode = surface.Original.BlendShapeMode
+        };
+
         var shapes = new Array<Godot.Collections.Array>();
 
         if (surface.Original.GetBlendShapeCount() > 0)
@@ -368,7 +394,11 @@ internal sealed partial class CharacterFaceAnimation
 
     private ArrayMesh CompileSkinnedMesh(SkinnedSurface surface, MorphLayout layout)
     {
-        var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
+        var mesh = new ArrayMesh
+        {
+            BlendShapeMode = Mesh.BlendShapeMode.Normalized
+        };
+
         var shapes = new Array<Godot.Collections.Array>();
 
         foreach (ChannelTracks group in layout.Groups)
@@ -465,7 +495,18 @@ internal sealed partial class CharacterFaceAnimation
                             }
                         };
 
-                        var mesh = new NativeFace.ShapeMesh { Positions = positions, Normals = target.MorphNormals ? normals : null, Count = target.Positions.Length, First = start, Last = end, FirstNormals = startNormals, LastNormals = endNormals, Amount = interval.Blend };
+                        var mesh = new NativeFace.ShapeMesh
+                        {
+                            Positions = positions,
+                            Normals = target.MorphNormals ? normals : null,
+                            Count = target.Positions.Length,
+                            First = start,
+                            Last = end,
+                            FirstNormals = startNormals,
+                            LastNormals = endNormals,
+                            Amount = interval.Blend
+                        };
+
                         NativeFace.Runtime->Interpolate(mesh, batch);
                     }
                 }
@@ -488,7 +529,11 @@ internal sealed partial class CharacterFaceAnimation
 
             CharacterMorphChannel channel = Channel(track.MorphMode);
             NativeFace.ExpressionMode mode = track.MorphMode == CharacterMorphMode.TimedMouth ? NativeFace.ExpressionMode.Timed : NativeFace.ExpressionMode.Static;
-            var request = new NativeFace.ExpressionRequest(ChannelPose(channel), channel == CharacterMorphChannel.Mouth ? mouthOpenness : eyeOpenness, mode, channel) { Style = _browStyle };
+
+            var request = new NativeFace.ExpressionRequest(ChannelPose(channel), channel == CharacterMorphChannel.Mouth ? mouthOpenness : eyeOpenness, mode, channel)
+            {
+                Style = _browStyle
+            };
 
             if (Interval(track, request) is not { } selected)
                 continue;

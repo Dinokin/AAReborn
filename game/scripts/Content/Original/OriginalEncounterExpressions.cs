@@ -106,7 +106,14 @@ internal sealed class OriginalEncounterExpressions
         // 0x48C482 and 0x48CA45 pass the doubled low byte to the iris scale setter.
         bool narrowEyes = int.TryParse(faceRow[firstFaceColumn + IrisScaleColumn], NumberStyles.Integer, CultureInfo.InvariantCulture, out int irisScale) && unchecked((byte)(irisScale << 1)) != 0;
 
-        return new FaceEntry(eyes, mouth, brow, maximumMouthOpenness) { TimedMouth = timedMouth, NarrowEyes = narrowEyes, MouthMinimum = minimumMouthOpenness, MouthWidthMinimum = minimumWidth, MouthWidthMaximum = maximumWidth };
+        return new FaceEntry(eyes, mouth, brow, maximumMouthOpenness)
+        {
+            TimedMouth = timedMouth,
+            NarrowEyes = narrowEyes,
+            MouthMinimum = minimumMouthOpenness,
+            MouthWidthMinimum = minimumWidth,
+            MouthWidthMaximum = maximumWidth
+        };
     }
 
     internal sealed record FaceEntry(int Eyes, int Mouth, int Brow, float MouthMaximum)

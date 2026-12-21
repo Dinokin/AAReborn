@@ -33,5 +33,14 @@ public partial class CampusScreen
             MusicRequested?.Invoke(request);
     }
 
-    private CampusAmbienceObservation ObserveAmbience() => new(_details.PlayerSeat, _currentRoom, _player.Gender) { ConversationPartner = _conversation?.PartnerSeat, ConversationAction = _conversation?.ActiveActionId, FightOutcome = ActiveFight?.Outcome, FightActive = ActiveFight is not null, PlayerBusy = _playerActivity, IsRenderedEncounterForced = _worldEncounter is { ModuleRoute: not null } encounter && encounter.GetForcedParticipants(_details.PlayerSeat).Any, ReadPlayback = ReadMusicPlayback };
+    private CampusAmbienceObservation ObserveAmbience() => new(_details.PlayerSeat, _currentRoom, _player.Gender)
+    {
+        ConversationPartner = _conversation?.PartnerSeat,
+        ConversationAction = _conversation?.ActiveActionId,
+        FightOutcome = ActiveFight?.Outcome,
+        FightActive = ActiveFight is not null,
+        PlayerBusy = _playerActivity,
+        IsRenderedEncounterForced = _worldEncounter is { ModuleRoute: not null } encounter && encounter.GetForcedParticipants(_details.PlayerSeat).Any,
+        ReadPlayback = ReadMusicPlayback
+    };
 }

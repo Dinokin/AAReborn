@@ -99,7 +99,13 @@ internal sealed partial class AauModuleSession
         if (!ReferenceEquals(_playerTalk, conversation))
             return;
 
-        AauPlayerTalkContext? closingFrame = _lastTalkState is { } snapshot ? snapshot with { State = AauPlayerTalkState.Closed, Line = _lastTalkLine } : null;
+        AauPlayerTalkContext? closingFrame = _lastTalkState is { } snapshot
+            ? snapshot with
+            {
+                State = AauPlayerTalkState.Closed,
+                Line = _lastTalkLine
+            }
+            : null;
 
         if (_moduleEncounterView is { } view && ReferenceEquals(view.EndingTalk, conversation))
         {
@@ -134,8 +140,15 @@ internal sealed partial class AauModuleSession
         if (!HasListeners(AauEventId.ConversationEnded))
             return;
 
-        EndConversation(initiator, new AauConversationEndContext(recipient, action) { Outcome = outcome });
-        EndConversation(recipient, new AauConversationEndContext(initiator, action) { Outcome = outcome });
+        EndConversation(initiator, new AauConversationEndContext(recipient, action)
+        {
+            Outcome = outcome
+        });
+
+        EndConversation(recipient, new AauConversationEndContext(initiator, action)
+        {
+            Outcome = outcome
+        });
     }
 
     internal void EndConversation(int seat, int target, int action, CampusConversationSession? conversation = null)
@@ -149,7 +162,10 @@ internal sealed partial class AauModuleSession
     private void EndConversation(int seat, AauConversationEndContext context)
     {
         if (context.Action == (int)CampusAction.None && _game.Social.AiActivity(seat).ControllerTargetSeat is { } interruptedTarget)
-            context = context with { Action = _game.Social.AiActivity(interruptedTarget).ActionId };
+            context = context with
+            {
+                Action = _game.Social.AiActivity(interruptedTarget).ActionId
+            };
 
         Dispatch(new AauTriggerEvent(AauEventId.ConversationEnded, seat, context));
     }
@@ -160,14 +176,24 @@ internal sealed partial class AauModuleSession
         if (PlayerTargetOverride() is not { } target || target == player)
             return request;
 
-        CampusEncounterRequest redirected = request.InitiatorSeat == player ? request with { RecipientSeat = target } : request.RecipientSeat == player ? request with { InitiatorSeat = target } : request;
+        CampusEncounterRequest redirected = request.InitiatorSeat == player ? request with
+            {
+                RecipientSeat = target
+            } :
+            request.RecipientSeat == player ? request with
+            {
+                InitiatorSeat = target
+            } : request;
 
         if (ReferenceEquals(redirected, request) || request.ModuleRoute is not { } route)
             return redirected;
 
         bool sameOwners = CurrentActor(request.InitiatorSeat)?.CharacterId == route.InitiatorId && CurrentActor(request.RecipientSeat)?.CharacterId == route.RecipientId;
 
-        return redirected with { ModuleRoute = sameOwners ? _game.Social.BindModuleEncounterRoute(redirected.InitiatorSeat, redirected.RecipientSeat, route.Flags) : null };
+        return redirected with
+        {
+            ModuleRoute = sameOwners ? _game.Social.BindModuleEncounterRoute(redirected.InitiatorSeat, redirected.RecipientSeat, route.Flags) : null
+        };
     }
 
     private static void SetPlayerEncounterTarget(Invocation invocation, AauValue[] operands)

@@ -68,8 +68,22 @@ internal sealed partial class CampusWorld
         // DEVIATION: original AAReborn moved the partner to the player's starting pose. Both now commit the midpoint. Reason: gameplay and presentation must agree.
         SetPairedPlayerLocation(playerSeat, new CampusActorLocation(PlayerLocation.Room, pose));
         Move(partnerSeat, PlayerLocation.Room, pose);
-        SetMotion(playerSeat, new CampusActorMotion(false) { Action = actionId, Partner = partnerSeat, Gesture = playerGesture, EyeExpression = playerInitiated ? gestures.InitiatorEyes : gestures.RecipientEyes });
-        SetMotion(partnerSeat, new CampusActorMotion(false) { Action = actionId, Partner = playerSeat, Gesture = partnerGesture, EyeExpression = playerInitiated ? gestures.RecipientEyes : gestures.InitiatorEyes });
+
+        SetMotion(playerSeat, new CampusActorMotion(false)
+        {
+            Action = actionId,
+            Partner = partnerSeat,
+            Gesture = playerGesture,
+            EyeExpression = playerInitiated ? gestures.InitiatorEyes : gestures.RecipientEyes
+        });
+
+        SetMotion(partnerSeat, new CampusActorMotion(false)
+        {
+            Action = actionId,
+            Partner = playerSeat,
+            Gesture = partnerGesture,
+            EyeExpression = playerInitiated ? gestures.RecipientEyes : gestures.InitiatorEyes
+        });
 
         return playerGesture;
     }

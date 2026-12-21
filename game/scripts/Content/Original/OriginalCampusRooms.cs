@@ -232,7 +232,12 @@ internal sealed class OriginalCampusRooms
 
             string seatGroup = end3DRowIndex + SeatGroupRowOffset < rows.Length ? rows[end3DRowIndex + SeatGroupRowOffset][0] : "";
             int[] exits = doors.Where(door => !door.Route.RequiresFollower).Select(door => door.Route.Destination).Distinct().ToArray();
-            var room = new Room(backdrops.ToArray(), model, navigation, new CampusRoomAnchorGroups(wanderGroup, exitGroup, seatGroup), registration[4], camera.ToArray(), doors.ToArray(), new CampusRoomRouteData(registration[3], exits, doors.Select(door => door.Route).ToArray()), statue, clothes) { ClubChange = clubChange };
+
+            var room = new Room(backdrops.ToArray(), model, navigation, new CampusRoomAnchorGroups(wanderGroup, exitGroup, seatGroup), registration[4], camera.ToArray(), doors.ToArray(), new CampusRoomRouteData(registration[3], exits, doors.Select(door => door.Route).ToArray()), statue, clothes)
+            {
+                ClubChange = clubChange
+            };
+
             rooms.TryAdd(roomId, room);
         }
 
@@ -390,7 +395,16 @@ internal sealed class OriginalCampusRooms
     private static CampusRoomNavigationData ReadNavigationLayout(XxModel model, CampusRoomAnchorGroups groups, string[][] rows)
     {
         var poses = new Dictionary<string, Transform3D>(StringComparer.OrdinalIgnoreCase);
-        var frames = new Dictionary<string, CampusRoomFrame>(StringComparer.OrdinalIgnoreCase) { ["jimen"] = default, ["NO_jimen"] = default, ["kabe"] = default, [groups.Wander] = default, [groups.Exit] = default, [groups.Seats] = default };
+
+        var frames = new Dictionary<string, CampusRoomFrame>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["jimen"] = default,
+            ["NO_jimen"] = default,
+            ["kabe"] = default,
+            [groups.Wander] = default,
+            [groups.Exit] = default,
+            [groups.Seats] = default
+        };
 
         foreach (CampusRoomFrame frame in Frames(model.Root, Transform3D.Identity))
         {
@@ -405,7 +419,13 @@ internal sealed class OriginalCampusRooms
         CampusRoomAnchor[] wander = ReadAnchors(frames.GetValueOrDefault(groups.Wander)).ToArray();
         CampusRoomAnchor[] exits = ReadAnchors(frames.GetValueOrDefault(groups.Exit)).ToArray();
 
-        return new CampusRoomNavigationData(poses, floor, forbidden, walls) { Wander = wander, Exits = exits, Seats = ReadAnchors(frames.GetValueOrDefault(groups.Seats)).ToArray(), Routes = ReadRoutes(rows, wander.Length + exits.Length) };
+        return new CampusRoomNavigationData(poses, floor, forbidden, walls)
+        {
+            Wander = wander,
+            Exits = exits,
+            Seats = ReadAnchors(frames.GetValueOrDefault(groups.Seats)).ToArray(),
+            Routes = ReadRoutes(rows, wander.Length + exits.Length)
+        };
     }
 
     private static IEnumerable<CampusRoomTriangle> Triangles(XxFrame? frame)

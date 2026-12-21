@@ -42,9 +42,24 @@ internal sealed partial class NpcPlanner
 
     internal PlanningWork BeginPlanning(PlanningInputs live)
     {
-        ClassData details = live.Details with { Roster = live.Details.Roster.ToDictionary(entry => entry.Key, CaptureMember), Clubs = [.. live.Details.Clubs], Progress = null, RemovedMembers = [] };
+        ClassData details = live.Details with
+        {
+            Roster = live.Details.Roster.ToDictionary(entry => entry.Key, CaptureMember),
+            Clubs = [.. live.Details.Clubs],
+            Progress = null,
+            RemovedMembers = []
+        };
+
         CampusSchoolDay? day = schoolDay?.CaptureForPlanning(details);
-        PlanningInputs inputs = live with { Details = details, Social = live.Social.CapturePlanningState(day), Candidates = live.Candidates.ToArray(), Subjects = live.Subjects?.ToArray() };
+
+        PlanningInputs inputs = live with
+        {
+            Details = details,
+            Social = live.Social.CapturePlanningState(day),
+            Candidates = live.Candidates.ToArray(),
+            Subjects = live.Subjects?.ToArray()
+        };
+
         var preferences = new PlanningPreferences(AutoPlayer, PlanningFlags.Where(Setting).ToHashSet());
         var draws = new PlanningDraws(draw);
         var copy = new NpcPlanner(this, day, preferences, draws.Next);
@@ -61,7 +76,10 @@ internal sealed partial class NpcPlanner
         {
             RosterMember member = entry.Value;
 
-            return new RosterMember(member.Family, member.Given, member.Gender, member.Club, member.Portrait) { CharacterId = member.CharacterId };
+            return new RosterMember(member.Family, member.Given, member.Gender, member.Club, member.Portrait)
+            {
+                CharacterId = member.CharacterId
+            };
         }
     }
 
@@ -85,7 +103,13 @@ internal sealed partial class NpcPlanner
     {
         PlanningInputsCheckpoint saved = checkpoint.Input;
         var social = CampusSocialState.RestorePlanning(checkpoint.World, saved.Actor.Seat, liveSocial);
-        var inputs = new PlanningInputs(saved.Actor, saved.Period, checkpoint.World.Details, social) { Candidates = saved.Candidates, Subjects = saved.Subjects };
+
+        var inputs = new PlanningInputs(saved.Actor, saved.Period, checkpoint.World.Details, social)
+        {
+            Candidates = saved.Candidates,
+            Subjects = saved.Subjects
+        };
+
         var draws = new PlanningDraws(draw);
         var copy = new NpcPlanner(this, social.SchoolDay, checkpoint.Preferences, draws.Next);
         copy.RestorePlanningRetry(saved.Actor.Seat, checkpoint.Progress.InitialRetry);

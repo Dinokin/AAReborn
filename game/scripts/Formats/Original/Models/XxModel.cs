@@ -107,12 +107,20 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             if (_offset != bytes.Length)
                 throw new InvalidDataException("Unexpected data after the AA2 model footer.");
 
-            return new XxModel(root, materials, textures) { Name = modelName, SupportsObjectOverrides = _format == ObjectOverrideFormat };
+            return new XxModel(root, materials, textures)
+            {
+                Name = modelName,
+                SupportsObjectOverrides = _format == ObjectOverrideFormat
+            };
         }
 
         internal static XxFrame ReadReplacementFrame(byte[] bytes, string name)
         {
-            var reader = new Reader(bytes, true) { _format = ObjectOverrideFormat };
+            var reader = new Reader(bytes, true)
+            {
+                _format = ObjectOverrideFormat
+            };
+
             XxFrame frame = reader.ReadFrame(1);
 
             if (reader._offset != bytes.Length)
@@ -179,7 +187,11 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                     string boneName = ReadName();
                     int vertexBoneIndex = ReadInt32();
                     Transform3D bind = ReadTransform();
-                    bones[i] = new XxBone(boneName, bind) { VertexBoneIndex = vertexBoneIndex };
+
+                    bones[i] = new XxBone(boneName, bind)
+                    {
+                        VertexBoneIndex = vertexBoneIndex
+                    };
                 }
             }
 
@@ -200,7 +212,15 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
                 children = decoded.ToArray();
             }
 
-            return new XxFrame(name, transform, surfaces, bones, children) { IsObjectReplacement = isObjectReplacement, Hidden = hidden, Toon = toon, CastsShadow = castsShadow, ShadowReceiver = shadowReceiver, SortedDraw = sortedDraw };
+            return new XxFrame(name, transform, surfaces, bones, children)
+            {
+                IsObjectReplacement = isObjectReplacement,
+                Hidden = hidden,
+                Toon = toon,
+                CastsShadow = castsShadow,
+                ShadowReceiver = shadowReceiver,
+                SortedDraw = sortedDraw
+            };
         }
 
         private XxSurface ReadSurface(int extraUvCount, XxMeshStencil stencil)
@@ -370,7 +390,11 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
             ReadOnlySpan<byte> slots = Take(MaterialSlotBytes);
             int secondaryTextureIndex = slots[SecondaryTextureSlot];
 
-            return new XxMaterial(name, diffuse, Slot(slots[0]) ?? "", ambient, emissive, specular, power, Slot(slots[3])) { SecondaryLayer = ReadSecondaryLayer(), ToonRamp = Slot(slots[ToonRampTextureSlot]) };
+            return new XxMaterial(name, diffuse, Slot(slots[0]) ?? "", ambient, emissive, specular, power, Slot(slots[3]))
+            {
+                SecondaryLayer = ReadSecondaryLayer(),
+                ToonRamp = Slot(slots[ToonRampTextureSlot])
+            };
 
             XxTextureLayer? ReadSecondaryLayer()
             {

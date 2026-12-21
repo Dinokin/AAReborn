@@ -113,7 +113,10 @@ internal static partial class PoserSceneFormat
             var role = new SequenceRole(ReadId(), (PoserItemKind)reader.ReadByte(), reader.ReadString());
 
             if (reader.ReadBoolean())
-                role = role with { Pending = ReadPerformer(reader, directories, true) };
+                role = role with
+                {
+                    Pending = ReadPerformer(reader, directories, true)
+                };
 
             if (id == Guid.Empty || !Enum.IsDefined(role.Kind) || !roles.TryAdd(id, role))
                 throw new InvalidDataException("Invalid sequence role.");
@@ -126,7 +129,18 @@ internal static partial class PoserSceneFormat
             Guid primary = ReadId();
             var kind = (SequenceSource)reader.ReadByte();
             Guid partner = ReadId();
-            var clip = new SequenceClip(primary, ReadSource(reader, directories), reader.ReadInt32(), reader.ReadDouble()) { Kind = kind, Partner = partner, Length = reader.ReadDouble(), In = reader.ReadDouble(), Out = reader.ReadDouble(), Speed = reader.ReadDouble(), Repeat = reader.ReadBoolean(), Channels = (MotionChannels)reader.ReadByte() };
+
+            var clip = new SequenceClip(primary, ReadSource(reader, directories), reader.ReadInt32(), reader.ReadDouble())
+            {
+                Kind = kind,
+                Partner = partner,
+                Length = reader.ReadDouble(),
+                In = reader.ReadDouble(),
+                Out = reader.ReadDouble(),
+                Speed = reader.ReadDouble(),
+                Repeat = reader.ReadBoolean(),
+                Channels = (MotionChannels)reader.ReadByte()
+            };
 
             if (!Enum.IsDefined(kind) || kind == SequenceSource.Encounter != (clip.Source.Length == 0) || (kind == SequenceSource.Encounter && (partner == primary || !roles.ContainsKey(partner))))
                 throw new InvalidDataException("Invalid sequence motion source.");
@@ -150,7 +164,12 @@ internal static partial class PoserSceneFormat
         while (keys.Count < keys.Capacity)
         {
             var track = new SequenceTrack(ReadId(), (SequenceChannel)reader.ReadByte(), reader.ReadString());
-            var key = new SequenceKey(track, reader.ReadDouble()) { Amount = ReadAmount(reader, 1), Blend = (JointBlend)reader.ReadByte() };
+
+            var key = new SequenceKey(track, reader.ReadDouble())
+            {
+                Amount = ReadAmount(reader, 1),
+                Blend = (JointBlend)reader.ReadByte()
+            };
 
             if (!Enum.IsDefined(track.Channel) || !Enum.IsDefined(key.Blend) || !double.IsFinite(key.Time) || key.Time < (keys.Count == 0 ? 0 : keys[^1].Time))
                 throw new InvalidDataException("Invalid sequence key.");
@@ -158,7 +177,12 @@ internal static partial class PoserSceneFormat
             if (keys.Count != 0 && key.Time != keys[^1].Time)
                 simultaneous.Clear();
 
-            if (!simultaneous.Add(track.Channel == SequenceChannel.Cut ? track with { Role = Guid.Empty } : track))
+            if (!simultaneous.Add(track.Channel == SequenceChannel.Cut
+                ? track with
+                {
+                    Role = Guid.Empty
+                }
+                : track))
                 throw new InvalidDataException("Duplicate key at the same time.");
 
             bool global = track.Channel.IsSky() || track.Channel is SequenceChannel.Volume or SequenceChannel.Audio;
@@ -168,7 +192,10 @@ internal static partial class PoserSceneFormat
 
             if (track.Channel.IsSky())
             {
-                key = key with { Sky = ReadSky(reader, directories, true) };
+                key = key with
+                {
+                    Sky = ReadSky(reader, directories, true)
+                };
             }
             else if (track.Channel is not (SequenceChannel.Audio or SequenceChannel.Volume))
             {
@@ -214,14 +241,25 @@ internal static partial class PoserSceneFormat
                 if (track.Channel is SequenceChannel.Light or SequenceChannel.Fov && item.Fov is not (>= PoserItem.MinimumFov and <= PoserItem.MaximumFov))
                     throw new InvalidDataException("Invalid sequence light or camera angle.");
 
-                key = key with { Item = item };
+                key = key with
+                {
+                    Item = item
+                };
             }
 
             ValidateJointKey(key);
             keys.Add(key);
         }
 
-        return new PoserSequence { Duration = duration, Speed = speed, Loop = loop, Roles = roles.ToImmutable(), Clips = clips.MoveToImmutable(), Keys = keys.MoveToImmutable() };
+        return new PoserSequence
+        {
+            Duration = duration,
+            Speed = speed,
+            Loop = loop,
+            Roles = roles.ToImmutable(),
+            Clips = clips.MoveToImmutable(),
+            Keys = keys.MoveToImmutable()
+        };
 
         Guid ReadId()
         {

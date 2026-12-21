@@ -13,7 +13,12 @@ internal partial class EncounterSubtitles : Control
 
     private readonly List<Caption> _captions = [];
 
-    private readonly VBoxContainer _rows = new() { Name = "Lines", Alignment = BoxContainer.AlignmentMode.End, MouseFilter = MouseFilterEnum.Ignore };
+    private readonly VBoxContainer _rows = new()
+    {
+        Name = "Lines",
+        Alignment = BoxContainer.AlignmentMode.End,
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
     public override void _Ready()
     {
@@ -43,7 +48,13 @@ internal partial class EncounterSubtitles : Control
         if (previous >= 0)
             RemoveCaption(previous);
 
-        var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+        var label = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         label.AddThemeFontSizeOverride("font_size", FontSize);
         label.AddThemeColorOverride("font_color", new Color("fff8ed"));
         label.AddThemeColorOverride("font_outline_color", Colors.Black);
@@ -53,13 +64,22 @@ internal partial class EncounterSubtitles : Control
 
         if (loop)
         {
-            loopTimer = new Timer { OneShot = true, IgnoreTimeScale = true };
+            loopTimer = new Timer
+            {
+                OneShot = true,
+                IgnoreTimeScale = true
+            };
+
             AddChild(loopTimer);
             loopTimer.Timeout += () => Clear(player);
             loopTimer.Start(player.Stream.GetLength() / player.PitchScale);
         }
 
-        _captions.Add(new Caption(player, text, speakerName, label) { LoopTimer = loopTimer });
+        _captions.Add(new Caption(player, text, speakerName, label)
+        {
+            LoopTimer = loopTimer
+        });
+
         RefreshText();
         SetProcess(true);
     }

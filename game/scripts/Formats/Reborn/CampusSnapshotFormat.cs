@@ -146,7 +146,12 @@ internal static partial class CampusSnapshotFormat
         WriteNullable(writer, plan.DisplacedCommand, WriteCommand);
     }
 
-    internal static NpcPlan ReadPlan(BinaryReader reader) => new(reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadInt32(), ReadNullable(reader, ReadInt)) { OrdinaryGroup = ReadNullable(reader, ReadInt), OrderRoom = ReadNullable(reader, ReadInt), DisplacedCommand = ReadNullable(reader, ReadCommand) };
+    internal static NpcPlan ReadPlan(BinaryReader reader) => new(reader.ReadInt32(), ReadNullable(reader, ReadInt), reader.ReadInt32(), ReadNullable(reader, ReadInt))
+    {
+        OrdinaryGroup = ReadNullable(reader, ReadInt),
+        OrderRoom = ReadNullable(reader, ReadInt),
+        DisplacedCommand = ReadNullable(reader, ReadCommand)
+    };
 
     internal static void WriteCommand(BinaryWriter writer, CampusDeferredCommand command)
     {
@@ -169,7 +174,10 @@ internal static partial class CampusSnapshotFormat
         writer.Write((int)outcome.ReplyFlags);
     }
 
-    internal static CampusSocialOutcome ReadOutcome(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadNullable(reader, ReadInt)) { ReplyFlags = (CampusEncounterReplyFlags)reader.ReadInt32() };
+    internal static CampusSocialOutcome ReadOutcome(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadNullable(reader, ReadInt))
+    {
+        ReplyFlags = (CampusEncounterReplyFlags)reader.ReadInt32()
+    };
 
     internal static void WriteGroup(BinaryWriter writer, CampusGroupTask group)
     {
@@ -194,7 +202,12 @@ internal static partial class CampusSnapshotFormat
         if (!double.IsFinite(deadline) || deadline < 0)
             throw new InvalidDataException("Invalid saved group deadline.");
 
-        return new CampusGroupTask(action, initiator, destination, participants, deadline) { SubjectSeat = ReadNullable(reader, ReadSeat), Encounters = ReadList(reader, ReadEncounter, ClassData.SeatCount), PlayerResponded = reader.ReadBoolean() };
+        return new CampusGroupTask(action, initiator, destination, participants, deadline)
+        {
+            SubjectSeat = ReadNullable(reader, ReadSeat),
+            Encounters = ReadList(reader, ReadEncounter, ClassData.SeatCount),
+            PlayerResponded = reader.ReadBoolean()
+        };
     }
 
     internal static void WriteEncounter(BinaryWriter writer, CampusEncounterRequest request)
@@ -209,5 +222,8 @@ internal static partial class CampusSnapshotFormat
         writer.Write(request.ModuleStarted);
     }
 
-    internal static CampusEncounterRequest ReadEncounter(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadEnum<CampusEncounterRoute>(reader), ReadNullable(reader, ReadInt), (CampusEncounterReplyFlags)reader.ReadInt32()) { ModuleStarted = reader.ReadBoolean() };
+    internal static CampusEncounterRequest ReadEncounter(BinaryReader reader) => new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadEnum<CampusEncounterRoute>(reader), ReadNullable(reader, ReadInt), (CampusEncounterReplyFlags)reader.ReadInt32())
+    {
+        ModuleStarted = reader.ReadBoolean()
+    };
 }

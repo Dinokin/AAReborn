@@ -14,7 +14,14 @@ internal sealed class CampusAssetWorker : IDisposable
     {
         _source = assets;
         assets.Closing += Dispose;
-        _worker = new Thread(() => Run(assets)) { IsBackground = true, Name = "Campus asset preparation", Priority = ThreadPriority.BelowNormal };
+
+        _worker = new Thread(() => Run(assets))
+        {
+            IsBackground = true,
+            Name = "Campus asset preparation",
+            Priority = ThreadPriority.BelowNormal
+        };
+
         _worker.Start();
     }
 

@@ -23,8 +23,15 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
 
             items[index] = item.Kind switch
             {
-                PoserItemKind.Character => item with { Source = Add(item.Source, AssetKind.Card) },
-                PoserItemKind.Object => item with { Source = Add(item.Source, AssetKind.Object, item.HostSource), HostSource = Add(item.HostSource) },
+                PoserItemKind.Character => item with
+                {
+                    Source = Add(item.Source, AssetKind.Card)
+                },
+                PoserItemKind.Object => item with
+                {
+                    Source = Add(item.Source, AssetKind.Object, item.HostSource),
+                    HostSource = Add(item.HostSource)
+                },
                 _ => item
             };
         }
@@ -38,7 +45,15 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             var performers = performance.Performers.ToBuilder();
 
             foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
-                performers[actor] = tracks with { Body = Add(tracks.Body), Lips = Add(tracks.Lips), Expression = Add(tracks.Expression), Gaze = Add(tracks.Gaze) };
+            {
+                performers[actor] = tracks with
+                {
+                    Body = Add(tracks.Body),
+                    Lips = Add(tracks.Lips),
+                    Expression = Add(tracks.Expression),
+                    Gaze = Add(tracks.Gaze)
+                };
+            }
 
             PoserSequence sequence = performance.Sequence;
             var clips = sequence.Clips.ToBuilder();
@@ -47,14 +62,28 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
                 PackMotions(clips);
             else
                 for (var i = 0; i < clips.Count; i++)
-                    clips[i] = clips[i] with { Source = Add(clips[i].Source) };
+                {
+                    clips[i] = clips[i] with
+                    {
+                        Source = Add(clips[i].Source)
+                    };
+                }
 
             var roles = sequence.Roles.ToBuilder();
 
             foreach ((Guid id, SequenceRole role) in sequence.Roles)
             {
                 if (role.Pending is { } pending)
-                    roles[id] = role with { Pending = pending with { Body = Add(pending.Body), Lips = Add(pending.Lips), Expression = Add(pending.Expression), Gaze = Add(pending.Gaze) } };
+                    roles[id] = role with
+                    {
+                        Pending = pending with
+                        {
+                            Body = Add(pending.Body),
+                            Lips = Add(pending.Lips),
+                            Expression = Add(pending.Expression),
+                            Gaze = Add(pending.Gaze)
+                        }
+                    };
             }
 
             var keys = sequence.Keys.ToBuilder();
@@ -62,11 +91,26 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             for (var i = 0; i < keys.Count; i++)
             {
                 if (keys[i].Sky is { } sky)
-                    keys[i] = keys[i] with { Sky = PackSky(sky) };
+                    keys[i] = keys[i] with
+                    {
+                        Sky = PackSky(sky)
+                    };
             }
 
-            sequence = sequence with { Roles = roles.ToImmutable(), Clips = clips.ToImmutable(), Keys = keys.ToImmutable() };
-            performance = performance with { Sequence = sequence, Performers = performers.ToImmutable(), CameraMotion = Add(performance.CameraMotion), Audio = Add(performance.Audio) };
+            sequence = sequence with
+            {
+                Roles = roles.ToImmutable(),
+                Clips = clips.ToImmutable(),
+                Keys = keys.ToImmutable()
+            };
+
+            performance = performance with
+            {
+                Sequence = sequence,
+                Performers = performers.ToImmutable(),
+                CameraMotion = Add(performance.CameraMotion),
+                Audio = Add(performance.Audio)
+            };
         }
 
         return new PoserScene(items, environment, performance);
@@ -76,14 +120,20 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
     {
         if (environment.Sky == PoserSkyKind.Panorama)
         {
-            environment = environment with { PanoramaSource = Add(environment.PanoramaSource) };
+            environment = environment with
+            {
+                PanoramaSource = Add(environment.PanoramaSource)
+            };
         }
         else if (environment.CubeSources is { } faces)
         {
             foreach (PoserCubeFace face in PoserCubeSources.Faces)
                 faces = faces.Assign(face, Add(faces[face]));
 
-            environment = environment with { CubeSources = faces };
+            environment = environment with
+            {
+                CubeSources = faces
+            };
         }
 
         return environment;
@@ -228,7 +278,12 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
                 string source = Add(group.Key);
 
                 foreach (int index in group)
-                    clips[index] = clips[index] with { Source = source };
+                {
+                    clips[index] = clips[index] with
+                    {
+                        Source = source
+                    };
+                }
 
                 continue;
             }
@@ -247,7 +302,11 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
                     takes.Add(clip.Take, take);
                 }
 
-                clips[index] = clip with { Source = path, Take = take };
+                clips[index] = clip with
+                {
+                    Source = path,
+                    Take = take
+                };
             }
 
             using MemoryStream packed = PoserMotionFormat.Pack(asset.Read(), takes);

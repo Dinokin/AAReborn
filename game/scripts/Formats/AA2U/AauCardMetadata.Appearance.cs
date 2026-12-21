@@ -13,7 +13,13 @@ internal sealed partial class AauCardMetadata
     internal static byte[] WriteTan(ReadOnlyMemory<byte> chunk, AauTanEdits edits)
     {
         ReadOnlyMemory<byte> metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
-        var parsed = new AauCardMetadata { _tanEdits = edits, _tanBlocks = [] };
+
+        var parsed = new AauCardMetadata
+        {
+            _tanEdits = edits,
+            _tanBlocks = []
+        };
+
         parsed.ReadMetadata(metadata);
         using var output = new MemoryStream();
         using var writer = new BinaryWriter(output);

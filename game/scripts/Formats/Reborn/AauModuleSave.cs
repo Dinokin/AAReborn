@@ -117,7 +117,11 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
             if (reader.Remaining != 0 || (world is not null && encounter is not null))
                 return null;
 
-            return new AauModuleSave(classStorage, members) { Encounter = encounter, World = world };
+            return new AauModuleSave(classStorage, members)
+            {
+                Encounter = encounter,
+                World = world
+            };
         }
         catch (InvalidDataException)
         {
@@ -150,7 +154,10 @@ internal sealed partial record AauModuleSave(IReadOnlyDictionary<string, AauStor
         Dictionary<string, AauValue> globals = ReadMap(ref reader);
         Dictionary<string, AauValue> modifiers = ReadMap(ref reader);
 
-        return new AauModuleMemberSave(cardStorage, globals, reader.Int32()) { Modifiers = modifiers };
+        return new AauModuleMemberSave(cardStorage, globals, reader.Int32())
+        {
+            Modifiers = modifiers
+        };
     }
 
     private static void WriteMember(BinaryWriter writer, AauModuleMemberSave member)

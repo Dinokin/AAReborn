@@ -15,24 +15,41 @@ public partial class CharacterPreview
         CharacterModel.ConversationClothing clothing = currentClothing;
 
         if (change.Clothing is { } state)
-            clothing = clothing with { State = state, HideSkirt = null, SkirtBranch = null };
+            clothing = clothing with
+            {
+                State = state,
+                HideSkirt = null,
+                SkirtBranch = null
+            };
 
         if (change.Skirt is { } skirt)
-            clothing = clothing with { SkirtBranch = skirt, HideSkirt = skirt < 0 };
+            clothing = clothing with
+            {
+                SkirtBranch = skirt,
+                HideSkirt = skirt < 0
+            };
 
         if (clothing == currentClothing)
             return;
 
         CharacterConversationAnimation? animation = previousModel.GetNodeOrNull<CharacterConversationAnimation>("ConversationAnimation");
         int clip = animation?.CurrentClip ?? previousModel.GetMeta("preview_clip").AsInt32();
-        CharacterModel.ConversationPresentation presentation = wardrobe.Presentation with { Clothing = clothing };
+
+        CharacterModel.ConversationPresentation presentation = wardrobe.Presentation with
+        {
+            Clothing = clothing
+        };
+
         Action<float, float, double>? animateFace = null;
         Action<Func<int, Vector3?>?>? setGazeTarget = null;
         CharacterModel.BuildResult rebuilt;
 
         try
         {
-            rebuilt = CharacterModel.Build(wardrobe.Member, wardrobe.UseCase, clothing.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, clip, bindFaceAnimation: animate => animateFace = animate, bindGazeTarget: setter => setGazeTarget = setter, lighting: (_conversationView ?? this).PrepareLighting(false), conversation: presentation with { PreviousAnimation = animation });
+            rebuilt = CharacterModel.Build(wardrobe.Member, wardrobe.UseCase, clothing.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, clip, bindFaceAnimation: animate => animateFace = animate, bindGazeTarget: setter => setGazeTarget = setter, lighting: (_conversationView ?? this).PrepareLighting(false), conversation: presentation with
+            {
+                PreviousAnimation = animation
+            });
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -46,7 +63,12 @@ public partial class CharacterPreview
         _animateFace = animateFace;
         _setGazeTarget = setGazeTarget;
         _updatePalette = null;
-        _conversationWardrobe = wardrobe with { Presentation = presentation };
+
+        _conversationWardrobe = wardrobe with
+        {
+            Presentation = presentation
+        };
+
         PartnerModels = rebuilt.Partner;
         AttachModel(rebuilt);
 

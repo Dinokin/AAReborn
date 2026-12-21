@@ -52,7 +52,12 @@ internal sealed partial class CampusAutonomy
     {
         CampusGroupTask group = gathering.Group!;
         EncounterGroupRoute route = IsManualPlayer(group.Initiator) ? EncounterGroupRoute.PlayerInitiator : HasManualPlayer(gathering) ? EncounterGroupRoute.PlayerParticipant : EncounterGroupRoute.NonChat;
-        var groupState = new EncounterGroupState(group, route) { Holding = route != EncounterGroupRoute.NonChat };
+
+        var groupState = new EncounterGroupState(group, route)
+        {
+            Holding = route != EncounterGroupRoute.NonChat
+        };
+
         gathering.EncounterGroup = groupState;
         _gatherings.Add(gathering);
 
@@ -62,9 +67,19 @@ internal sealed partial class CampusAutonomy
                 continue;
 
             var plan = new NpcPlan(EncounterGroupAction, null, gathering.DestinationRoom);
-            var routine = new Routine(participantSeat, plan, false) { Gathering = gathering, Stage = RoutineStage.Gathering };
+
+            var routine = new Routine(participantSeat, plan, false)
+            {
+                Gathering = gathering,
+                Stage = RoutineStage.Gathering
+            };
+
             _routines[participantSeat] = routine;
-            _world.SetMotion(participantSeat, new CampusActorMotion(false) { Action = EncounterGroupAction });
+
+            _world.SetMotion(participantSeat, new CampusActorMotion(false)
+            {
+                Action = EncounterGroupAction
+            });
         }
     }
 
@@ -169,7 +184,11 @@ internal sealed partial class CampusAutonomy
             if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
                 PlayerGroupCall?.Invoke();
             else
-                _world.SetMotion(gathering.Initiator, new CampusActorMotion(false) { Action = EncounterGroupAction, Gesture = CampusGesture.CallGroup });
+                _world.SetMotion(gathering.Initiator, new CampusActorMotion(false)
+                {
+                    Action = EncounterGroupAction,
+                    Gesture = CampusGesture.CallGroup
+                });
 
             if (groupState.Route == EncounterGroupRoute.NonChat)
                 groupState.Encounters = SelectEncounterGroupPairs(groupState.Task, groupState.Task.DestinationRoom);
@@ -259,7 +278,13 @@ internal sealed partial class CampusAutonomy
         EncounterGroupState groupState = gathering.EncounterGroup!;
         bool playerAccepted = responseCode == (int)CampusResponse.Accepted;
         IReadOnlyList<int> participants = playerAccepted ? invitation.Participants : invitation.Participants.Where(seat => seat != _class.PlayerSeat).ToArray();
-        groupState.Task = invitation with { Participants = participants, PlayerResponded = true };
+
+        groupState.Task = invitation with
+        {
+            Participants = participants,
+            PlayerResponded = true
+        };
+
         groupState.Phase = participants.Count == 0 ? EncounterGroupPhase.CancelAfterProposal : EncounterGroupPhase.Dispatch;
 
         return playerAccepted;
@@ -287,7 +312,12 @@ internal sealed partial class CampusAutonomy
     {
         EncounterGroupState groupState = gathering.EncounterGroup!;
         IReadOnlyList<CampusEncounterRequest> encounters = dispatch ? groupState.Encounters : [];
-        var paired = encounters.SelectMany(request => new[] { request.InitiatorSeat, request.RecipientSeat }).ToHashSet();
+
+        var paired = encounters.SelectMany(request => new[]
+        {
+            request.InitiatorSeat, request.RecipientSeat
+        }).ToHashSet();
+
         _gatherings.Remove(gathering);
 
         foreach (int participantSeat in gathering.Seats)
@@ -331,14 +361,23 @@ internal sealed partial class CampusAutonomy
         double until = Clock + IdleDelay(participantSeat, true);
         _ready[participantSeat] = until;
         var fallenRecoveryPlan = new NpcPlan((int)CampusAction.None, null, recoveryRoom);
-        var fallen = new Routine(participantSeat, fallenRecoveryPlan, false) { Stage = RoutineStage.Acting, Until = until };
+
+        var fallen = new Routine(participantSeat, fallenRecoveryPlan, false)
+        {
+            Stage = RoutineStage.Acting,
+            Until = until
+        };
+
         _routines[participantSeat] = fallen;
         _publicSlapRecovery[participantSeat] = (fallen, until);
 
         if (IsManualPlayer(participantSeat))
             PlayerEncounterGroupFall?.Invoke();
         else
-            _world.SetMotion(participantSeat, new CampusActorMotion(false) { Gesture = CampusGesture.FightFall });
+            _world.SetMotion(participantSeat, new CampusActorMotion(false)
+            {
+                Gesture = CampusGesture.FightFall
+            });
     }
 
     internal enum EncounterGroupRoute

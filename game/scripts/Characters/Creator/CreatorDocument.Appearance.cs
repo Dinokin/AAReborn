@@ -81,13 +81,20 @@ internal sealed partial class CreatorDocument
 
     internal void SetTanPattern(string name, int nativeSlot)
     {
-        CurrentLook.TanEdits = CurrentLook.TanEdits with { Name = name };
+        CurrentLook.TanEdits = CurrentLook.TanEdits with
+        {
+            Name = name
+        };
+
         Set("tanType", (uint)nativeSlot);
     }
 
     internal void SetTanColor(uint color)
     {
-        CurrentLook.TanEdits = CurrentLook.TanEdits with { Color = color };
+        CurrentLook.TanEdits = CurrentLook.TanEdits with
+        {
+            Color = color
+        };
     }
 
     internal void AddCustomTans(List<CreatorCatalog.Choice> choices, string selectedName)
@@ -130,7 +137,14 @@ internal sealed partial class CreatorDocument
         int id = byte.MaxValue + 1;
 
         foreach ((string name, SortedDictionary<int, CreatorCatalog.TanMask> components) in sets)
-            choices.Add(new CreatorCatalog.Choice(id++, name) { FileName = $"{folder}/{name}", TanMasks = [.. components.Values], IsEmpty = components.Count == 0 });
+        {
+            choices.Add(new CreatorCatalog.Choice(id++, name)
+            {
+                FileName = $"{folder}/{name}",
+                TanMasks = [.. components.Values],
+                IsEmpty = components.Count == 0
+            });
+        }
 
         bool MissingTanMask(string path)
         {
@@ -258,7 +272,10 @@ internal sealed partial class CreatorDocument
 
     internal void SetOutfitGarments(WardrobeSlot slot, OutfitGarments garments)
     {
-        Wardrobe[(int)slot] = Wardrobe[(int)slot] with { Garments = garments };
+        Wardrobe[(int)slot] = Wardrobe[(int)slot] with
+        {
+            Garments = garments
+        };
     }
 
     internal ImmutableArray<uint> OutfitPalette(WardrobeSlot slot) => Wardrobe[(int)slot].Palette;

@@ -56,7 +56,11 @@ public partial class GameSettings : Node
         },
         ["sound"] = new Dictionary<string, Setting>(),
         [ExtendedSaveOptions.Group] = new Dictionary<string, Setting>(),
-        [EncounterAiOptions.Group] = new Dictionary<string, Setting> { [EncounterAiOptions.MasterKey] = new(false), [EncounterAiOptions.EvilLoversKey] = new(false) },
+        [EncounterAiOptions.Group] = new Dictionary<string, Setting>
+        {
+            [EncounterAiOptions.MasterKey] = new(false),
+            [EncounterAiOptions.EvilLoversKey] = new(false)
+        },
         ["additional"] = new Dictionary<string, Setting>
         {
             [AssetCacheSizeKey] = AssetCacheSizeSetting,

@@ -238,7 +238,12 @@ internal sealed partial class NpcPlanner
             // 57AAA0 rejects individual active factors, without another draw.
             bool canResume = CanResume();
 
-            return meeting with { Action = canResume ? saved.Action : (int)CampusAction.NeverMind, AboutSeat = canResume ? saved.AboutSeat : null, OrdinaryGroup = saved.Group };
+            return meeting with
+            {
+                Action = canResume ? saved.Action : (int)CampusAction.NeverMind,
+                AboutSeat = canResume ? saved.AboutSeat : null,
+                OrdinaryGroup = saved.Group
+            };
 
             bool CanResume()
             {
@@ -537,7 +542,10 @@ internal sealed partial class NpcPlanner
         int? selectedTargetSeat = recipient;
         int selectedTargetRoom = recipientTargets.First(candidate => candidate.Seat == recipient).Room;
 
-        work.Result = new NpcPlan(actionId, selectedTargetSeat, selectedTargetRoom, about) { OrdinaryGroup = group };
+        work.Result = new NpcPlan(actionId, selectedTargetSeat, selectedTargetRoom, about)
+        {
+            OrdinaryGroup = group
+        };
 
         void CalculateGroups()
         {

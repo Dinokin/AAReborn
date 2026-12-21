@@ -383,7 +383,10 @@ internal sealed class CampusEncounterSession
 
     internal EncounterPlaybackRoles PlanOutsideFinishRoles() =>
         // 497130 puts native role 1 in the second physical slot before scoring.
-        PlaybackRoles with { InitiatorPrimary = !InitiatorHasNativeRoleOne(PlaybackRoles.InitiatorFeminine, PlaybackRoles.Swapped) };
+        PlaybackRoles with
+        {
+            InitiatorPrimary = !InitiatorHasNativeRoleOne(PlaybackRoles.InitiatorFeminine, PlaybackRoles.Swapped)
+        };
 
     private bool InitiatorHasNativeRoleOne(bool initiatorFeminine, bool swapped) =>
         // 0x481EB0 assigns campus clips by this role code, independently of the detailed animation order.

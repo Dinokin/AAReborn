@@ -45,7 +45,10 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
     {
         clock.ChargeConversation(trip.Outcome, timed);
 
-        return new CampusEncounterRequest((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation) { ModuleRoute = trip.Outcome.ModuleRoute };
+        return new CampusEncounterRequest((int)CampusAction.SpecialDoorEncounter, player, trip.Follower, trip.Destination, CampusEncounterRoute.Invitation)
+        {
+            ModuleRoute = trip.Outcome.ModuleRoute
+        };
     }
 
     internal static bool AdvanceAfterOuting(DayOfWeek weekday, CampusPeriod period) => weekday != DayOfWeek.Sunday && period != CampusPeriod.Evening;
@@ -62,7 +65,12 @@ internal sealed class CampusPlayerActivities(CampusSocialState social)
         return _effortElapsed >= EffortChoiceTimeoutSeconds ? CampusEffortChoice.WorkNormally : null;
     }
 
-    internal CampusPlayerActivitiesCheckpoint CaptureCheckpoint() => new(Departure, PromisedDateOutcome) { HomeActivity = _homeActivity, SkipClass = _skipClass, HomeEncounter = _homeEncounter };
+    internal CampusPlayerActivitiesCheckpoint CaptureCheckpoint() => new(Departure, PromisedDateOutcome)
+    {
+        HomeActivity = _homeActivity,
+        SkipClass = _skipClass,
+        HomeEncounter = _homeEncounter
+    };
 
     internal void RestoreCheckpoint(CampusPlayerActivitiesCheckpoint checkpoint)
     {

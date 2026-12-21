@@ -24,14 +24,36 @@ internal sealed class RosterBars
     {
         _root = root;
         Font font = root.GetThemeDefaultFont();
-        Lettering = root is RosterScreen && font is SystemFont system ? new SystemFont { FontNames = system.FontNames, FontWeight = 600, Hinting = TextServer.Hinting.Normal } : new FontVariation { BaseFont = font, VariationEmbolden = 1.15f };
+
+        Lettering = root is RosterScreen && font is SystemFont system
+            ? new SystemFont
+            {
+                FontNames = system.FontNames,
+                FontWeight = 600,
+                Hinting = TextServer.Hinting.Normal
+            }
+            : new FontVariation
+            {
+                BaseFont = font,
+                VariationEmbolden = 1.15f
+            };
     }
 
     internal RosterBars(Control root, TextureButton back, bool includeFooter = true, bool showBackArrow = false) : this(root)
     {
         _includeFooter = includeFooter;
-        var header = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/class_menu.gdshader") };
-        var strip = new ColorRect { Name = "Header", Material = header };
+
+        var header = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/class_menu.gdshader")
+        };
+
+        var strip = new ColorRect
+        {
+            Name = "Header",
+            Material = header
+        };
+
         root.AddChild(strip);
         strip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
         strip.OffsetBottom = HeaderHeight;
@@ -40,11 +62,20 @@ internal sealed class RosterBars
 
         if (includeFooter)
         {
-            var footer = new ColorRect { Name = "Footer" };
+            var footer = new ColorRect
+            {
+                Name = "Footer"
+            };
+
             root.AddChild(footer);
             footer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
             footer.OffsetTop = FooterTop - UiLayout.Frame.Y;
-            var edge = new ColorRect { Name = "Edge" };
+
+            var edge = new ColorRect
+            {
+                Name = "Edge"
+            };
+
             root.AddChild(edge);
             edge.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
             edge.OffsetTop = footer.OffsetTop;
@@ -76,7 +107,16 @@ internal sealed class RosterBars
             return;
         }
 
-        var cross = new TextureRect { Name = "Close", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = Icon("close", "roster"), Size = new Vector2(22, 22), StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var cross = new TextureRect
+        {
+            Name = "Close",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = Icon("close", "roster"),
+            Size = new Vector2(22, 22),
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+
         fill.AddChild(cross);
         cross.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, Control.LayoutPresetMode.KeepSize);
     }
@@ -127,7 +167,15 @@ internal sealed class RosterBars
 
     internal Label RoomLabel(Control parent, string name, Rect2 bounds, int size)
     {
-        var label = new Label { Name = name, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var label = new Label
+        {
+            Name = name,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeFontOverride("font", Lettering);
         label.AddThemeColorOverride("font_color", Colors.White);
@@ -140,7 +188,13 @@ internal sealed class RosterBars
     {
         button.Position = bounds.Position;
         button.Size = bounds.Size;
-        var fill = new ColorRect { Name = "Fill", MouseFilter = Control.MouseFilterEnum.Ignore };
+
+        var fill = new ColorRect
+        {
+            Name = "Fill",
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+
         Place(button, fill, new Rect2(Vector2.Zero, button.Size));
         fill.PivotOffset = fill.Size / 2;
         button.MouseEntered += Highlight;
@@ -161,7 +215,15 @@ internal sealed class RosterBars
         _root.MoveChild(button, -1);
         SetupAction(button, new Rect2(left, (FooterTop + FooterEdge + 720 - FooterButtonHeight) / 2, FooterButtonWidth, FooterButtonHeight));
         UiLayout.Anchor(button, anchor);
-        var icon = new TextureRect { Name = "Icon", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
+
+        var icon = new TextureRect
+        {
+            Name = "Icon",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+
         Place(button, icon, new Rect2(15, 14, 28, 28));
         Label caption = RoomLabel(button, "Caption", new Rect2(46, 0, FooterButtonWidth - 64, FooterButtonHeight), 16);
         caption.AddThemeColorOverride("font_outline_color", new Color("081d48"));

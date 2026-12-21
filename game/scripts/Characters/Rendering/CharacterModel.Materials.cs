@@ -277,7 +277,12 @@ internal static partial class CharacterModel
             _highlight = card[OriginalCardFields.EyeHighlight];
             _skin = ReadAppearanceColor(card, OriginalCardFields.SkinColor);
             _bodyHairTexture = BodyHairName(_prefix, card[OriginalCardFields.PubicShape]);
-            _bodyHairTint = ReadAppearanceColor(card, OriginalCardFields.PubicColor) with { A = card[OriginalCardFields.PubicOpacity] * PercentReciprocal };
+
+            _bodyHairTint = ReadAppearanceColor(card, OriginalCardFields.PubicColor) with
+            {
+                A = card[OriginalCardFields.PubicOpacity] * PercentReciprocal
+            };
+
             _bodyDetailTexture = SkinTextures.Texture("tikubi_00", _height, male ? 0 : card[OriginalCardFields.NippleType], card[OriginalCardFields.NippleColor]) ?? "";
             float bodyDetailOpacity = card[OriginalCardFields.NippleOpacity] * PercentReciprocal;
             _bodyDetailOpacity = Mathf.Min(1, bodyDetailOpacity);
@@ -434,7 +439,12 @@ internal static partial class CharacterModel
             }
 
             var hairTexture = $"{_prefix}_02_00_00_{cardFields[OriginalCardFields.PubicShape]:D2}.tga";
-            Color hairTint = ReadAppearanceColor(cardFields, OriginalCardFields.PubicColor) with { A = cardFields[OriginalCardFields.PubicOpacity] * PercentReciprocal };
+
+            Color hairTint = ReadAppearanceColor(cardFields, OriginalCardFields.PubicColor) with
+            {
+                A = cardFields[OriginalCardFields.PubicOpacity] * PercentReciprocal
+            };
+
             string detailTexture = SkinTextures.Texture("tikubi_00", _height, _prefix == "s00" ? 0 : cardFields[OriginalCardFields.NippleType], cardFields[OriginalCardFields.NippleColor]) ?? "";
             float unclampedDetailOpacity = cardFields[OriginalCardFields.NippleOpacity] * PercentReciprocal;
             float detailOpacity = Mathf.Min(1, unclampedDetailOpacity);
@@ -559,7 +569,11 @@ internal static partial class CharacterModel
 
                 if (track)
                 {
-                    XxSurface properties = surface with { Vertices = [], Indices = [] };
+                    XxSurface properties = surface with
+                    {
+                        Vertices = [],
+                        Indices = []
+                    };
 
                     _bodyDetailUpdates.Add(() =>
                     {
@@ -704,7 +718,12 @@ internal static partial class CharacterModel
             bool additive = part == "mehi" || surfaceBlend == SurfaceAdditiveBlend;
             Material? layered = surfaceBlend is SurfaceAdditiveBlend or SurfaceMultiplyBlend ? ReflectionMaterial(native, surface, texture, textures) : null;
             layered ??= LayeredAdditiveMaterial(native, surface, texture, textures);
-            Color albedo = (tint == Colors.White && texture is null ? native.Color : tint) with { A = native.Color.A * garmentOpacity };
+
+            Color albedo = (tint == Colors.White && texture is null ? native.Color : tint) with
+            {
+                A = native.Color.A * garmentOpacity
+            };
+
             Material material = layered ?? (toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 }) ? ToonMaterial(native, texture, tint, tights ? Palette.Tights : layer.Palette, garment, surface, textureCutoff, pattern, textures, glossFrame, track) : UnlitMaterial());
 
             CharacterStencil.ApplyCharacterPass(material, stencil, drawPass);
@@ -714,7 +733,10 @@ internal static partial class CharacterModel
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
-                var pass = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/characters/character_outline.gdshader") };
+                var pass = new ShaderMaterial
+                {
+                    Shader = GD.Load<Shader>("res://game/shaders/characters/character_outline.gdshader")
+                };
 
                 if (texture is not null && textureCutoff > 0)
                     pass.SetShaderParameter("decal", texture);
@@ -737,19 +759,34 @@ internal static partial class CharacterModel
                     _garmentUpdates.Add(garment, garmentMaterialUpdates);
                 }
 
-                XxSurface properties = surface with { Vertices = [], Indices = [] };
+                XxSurface properties = surface with
+                {
+                    Vertices = [],
+                    Indices = []
+                };
+
                 updates.Add(() => RefreshMaterial(material, native, new MaterialSource(textures, properties), options));
             }
 
             if (track && part == "Smoza_00" && _garmentUpdates is not null)
             {
-                XxSurface properties = surface with { Vertices = [], Indices = [] };
+                XxSurface properties = surface with
+                {
+                    Vertices = [],
+                    Indices = []
+                };
+
                 _mosaicUpdates.Add(() => RefreshMaterial(material, native, new MaterialSource(textures, properties), options));
             }
 
             if (track && part == "kutibil" && _garmentUpdates is not null)
             {
-                XxSurface properties = surface with { Vertices = [], Indices = [] };
+                XxSurface properties = surface with
+                {
+                    Vertices = [],
+                    Indices = []
+                };
+
                 _lipUpdates.Add(() => RefreshMaterial(material, native, new MaterialSource(textures, properties), options));
             }
 
@@ -775,7 +812,12 @@ internal static partial class CharacterModel
                         _paletteUpdates.Add(colorOffset, paletteMaterialUpdates);
                     }
 
-                    XxSurface properties = surface with { Vertices = [], Indices = [] };
+                    XxSurface properties = surface with
+                    {
+                        Vertices = [],
+                        Indices = []
+                    };
+
                     Action update = () => RefreshMaterial(material, native, new MaterialSource(textures, properties), options);
                     updates.Add(update);
 
@@ -863,7 +905,12 @@ internal static partial class CharacterModel
                 _ => throw new ArgumentOutOfRangeException(nameof(options))
             };
 
-            var material = new ShaderMaterial { ResourceName = name, Shader = GD.Load<Shader>(shader) };
+            var material = new ShaderMaterial
+            {
+                ResourceName = name,
+                Shader = GD.Load<Shader>(shader)
+            };
+
             material.SetShaderParameter("use_sharp_decal", options.SharpDecal);
 
             if (texture is not null)
@@ -879,7 +926,10 @@ internal static partial class CharacterModel
 
         private void RefreshMaterial(Material currentMaterial, XxMaterial native, MaterialSource source, MaterialOptions options)
         {
-            using Material updated = Material(native, source, options with { Track = false });
+            using Material updated = Material(native, source, options with
+            {
+                Track = false
+            });
 
             if (currentMaterial is ShaderMaterial shader && updated is ShaderMaterial replacement)
                 foreach (StringName parameter in GarmentShaderParameters)
@@ -902,7 +952,11 @@ internal static partial class CharacterModel
 
             if (hair)
             {
-                var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>("res://game/shaders/characters/character_body_hair.gdshader") };
+                var material = new ShaderMaterial
+                {
+                    ResourceName = native.Name,
+                    Shader = GD.Load<Shader>("res://game/shaders/characters/character_body_hair.gdshader")
+                };
 
                 if (texture is not null)
                 {
@@ -932,7 +986,11 @@ internal static partial class CharacterModel
             if (!hair && texture is not null && SkinLiquid is not null)
             {
                 texture = ApplySkinLiquid("tikubi_00", texture, tint.A);
-                tint = tint with { A = 1 };
+
+                tint = tint with
+                {
+                    A = 1
+                };
             }
 
             return OrderedUnlitMaterial(native.Name, texture, texture is null ? Colors.Transparent : tint, new UnlitOptions(UnlitDrawMode.Alpha, false, surface.TwoSided, 0f));
@@ -958,7 +1016,12 @@ internal static partial class CharacterModel
             ImageTexture? texture = ModelTexture(reflection.Name, textures);
             // AA2 blend mode 2 uses ZERO / INVSRCCOLOR (0x60b27c, 0x5ddbc5).
             bool multiply = (surface.Flags & SurfaceBlendMask) == SurfaceMultiplyBlend;
-            var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>(multiply ? "res://game/shaders/characters/character_reflection_multiply.gdshader" : "res://game/shaders/characters/character_reflection.gdshader") };
+
+            var material = new ShaderMaterial
+            {
+                ResourceName = native.Name,
+                Shader = GD.Load<Shader>(multiply ? "res://game/shaders/characters/character_reflection_multiply.gdshader" : "res://game/shaders/characters/character_reflection.gdshader")
+            };
 
             if (mask is not null)
                 material.SetShaderParameter("reflection_mask", mask);
@@ -1007,7 +1070,11 @@ internal static partial class CharacterModel
                 _ => CharacterLighting.ToonShader
             };
 
-            var material = new ShaderMaterial { ResourceName = native.Name, Shader = GD.Load<Shader>(shaderPath) };
+            var material = new ShaderMaterial
+            {
+                ResourceName = native.Name,
+                Shader = GD.Load<Shader>(shaderPath)
+            };
 
             if (shaderPath != CharacterLighting.ToonShader)
                 material.SetShaderParameter("opacity", garment >= 0 ? native.Color.A * tint.A : native.Color.A);

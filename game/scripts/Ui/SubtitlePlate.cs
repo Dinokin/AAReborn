@@ -16,7 +16,15 @@ internal partial class SubtitlePlate : Control
     internal const float PointerHeight = 9;
     private static readonly Color BackingColor = new(0.07f, 0.075f, 0.085f, 0.50f);
 
-    private readonly Label _label = new() { Name = "Text", AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Position = new Vector2(HorizontalPadding, VerticalPadding), MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Label _label = new()
+    {
+        Name = "Text",
+        AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Position = new Vector2(HorizontalPadding, VerticalPadding),
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
     private Vector2 _pointerTarget;
 

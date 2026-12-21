@@ -28,7 +28,14 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
     private const int BufferSize = 65536;
     private const int MaxListBytes = 16 * 1024 * 1024;
 
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri("https://cdn-hardlinker.aa2d.net/"), MaxResponseContentBufferSize = MaxListBytes };
+    private static readonly HttpClient Client = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    })
+    {
+        BaseAddress = new Uri("https://cdn-hardlinker.aa2d.net/"),
+        MaxResponseContentBufferSize = MaxListBytes
+    };
 
     private readonly List<Texture> _updates = [];
     private int _count;

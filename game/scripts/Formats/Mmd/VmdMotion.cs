@@ -51,7 +51,12 @@ internal sealed unsafe class VmdMotion
                 throw new InvalidDataException("Unrecognized VMD signature.");
 
             stream.ReadExactly(header[..modelNameLength]);
-            var motion = new VmdMotion { ModelName = ShiftJis.GetString(NullTerminated(header[..modelNameLength])) };
+
+            var motion = new VmdMotion
+            {
+                ModelName = ShiftJis.GetString(NullTerminated(header[..modelNameLength]))
+            };
+
             motion.ReadBones(stream);
             motion.ReadMorphs(stream);
             motion.ReadCamera(stream);
@@ -120,7 +125,15 @@ internal sealed unsafe class VmdMotion
         for (var index = 0; index < count; index++)
         {
             stream.ReadExactly(record);
-            var pose = new CameraPose { Distance = ReadFloat(record[4..]), Target = ReadVector(record[8..]), Rotation = ReadVector(record[20..]), Fov = BinaryPrimitives.ReadUInt32LittleEndian(record[56..]), Perspective = record[60] == 0 };
+
+            var pose = new CameraPose
+            {
+                Distance = ReadFloat(record[4..]),
+                Target = ReadVector(record[8..]),
+                Rotation = ReadVector(record[20..]),
+                Fov = BinaryPrimitives.ReadUInt32LittleEndian(record[56..]),
+                Perspective = record[60] == 0
+            };
 
             if (pose.Perspective && !pose.HasPerspectiveFov)
                 throw new InvalidDataException("VMD perspective field of view must be between 1 and 179 degrees.");

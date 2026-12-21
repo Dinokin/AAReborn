@@ -30,7 +30,11 @@ internal sealed partial class CharacterFaceAnimation
 
             if (surface.PhotoSelection != selection)
             {
-                var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized };
+                var mesh = new ArrayMesh
+                {
+                    BlendShapeMode = Mesh.BlendShapeMode.Normalized
+                };
+
                 var shapes = new Array<Array>();
 
                 foreach (ChannelTracks group in layout.Groups)
@@ -74,7 +78,11 @@ internal sealed partial class CharacterFaceAnimation
     private unsafe void ApplyPhoto(float left, float right, float mouth)
     {
         Span<float> pose = stackalloc float[3 * ChannelSampleCount];
-        var request = new NativeFace.Morph(left, mouth, 0, 0, 0) { RightEye = right };
+
+        var request = new NativeFace.Morph(left, mouth, 0, 0, 0)
+        {
+            RightEye = right
+        };
 
         if (!SampleWeights(request, NativeFace.SamplingMode.Photo, pose))
             return;

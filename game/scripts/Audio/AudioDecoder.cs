@@ -204,7 +204,13 @@ internal static class AudioDecoder
         if (NativeAnimation.ReadOpus(bytes, soundtrack, pcm) != audio)
             throw new InvalidDataException("Unexpected Ogg Opus sample count.");
 
-        return new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = OpusRate, Stereo = audio.Channels == StereoChannels, Data = pcm };
+        return new AudioStreamWav
+        {
+            Format = AudioStreamWav.FormatEnum.Format16Bits,
+            MixRate = OpusRate,
+            Stereo = audio.Channels == StereoChannels,
+            Data = pcm
+        };
     }
 
     private enum AudioEncoding

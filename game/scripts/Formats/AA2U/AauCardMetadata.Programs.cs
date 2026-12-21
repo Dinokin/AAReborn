@@ -69,7 +69,10 @@ internal sealed partial class AauCardMetadata
 
     private static AauCardMetadata ReadProgramMetadata(ReadOnlyMemory<byte> metadata, bool rewriting = false)
     {
-        var parsed = new AauCardMetadata { _programTags = rewriting ? [] : null };
+        var parsed = new AauCardMetadata
+        {
+            _programTags = rewriting ? [] : null
+        };
 
         if (!metadata.Span.StartsWith("sreV"u8))
             return parsed;

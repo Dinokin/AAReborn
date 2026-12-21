@@ -191,7 +191,12 @@ public static partial class RosterCard
                 BinaryPrimitives.WriteInt32LittleEndian(imported.AsSpan(lengthOffset), layout.NativeBytes);
         }
 
-        return new RosterMember(family, given, layout.Gender, club, portrait, filename) { NativeCard = native, ImportedCardData = imported, Personality = nativeFields[NativePersonalityOffset] };
+        return new RosterMember(family, given, layout.Gender, club, portrait, filename)
+        {
+            NativeCard = native,
+            ImportedCardData = imported,
+            Personality = nativeFields[NativePersonalityOffset]
+        };
     }
 
     internal static void WriteNative(BinaryWriter writer, RosterMember member)

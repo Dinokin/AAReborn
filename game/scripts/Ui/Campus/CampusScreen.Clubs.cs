@@ -40,7 +40,15 @@ public partial class CampusScreen
         StopNpcVoice();
         _playerActivity = true;
         PauseRoomActors(true);
-        var picker = new ClubPicker { Name = "ClubPicker", Clubs = _details.Clubs, SelectedClub = _player.Club, MouseFilter = MouseFilterEnum.Stop };
+
+        var picker = new ClubPicker
+        {
+            Name = "ClubPicker",
+            Clubs = _details.Clubs,
+            SelectedClub = _player.Club,
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         picker.SelectionChanged += () => CueRequested?.Invoke(CampusCue.Open);
         picker.Confirmed += ApplyPlayerClub;
         picker.Closed += CancelClubPicker;

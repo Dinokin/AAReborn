@@ -9,11 +9,29 @@ internal sealed partial class EditorInspector : Panel
     private const int SeparatorTop = InspectorPadding + CategoryButtonHeight + PropertiesSeparation;
     private const int TabsTop = SeparatorTop + PropertiesSeparation * 2;
     internal const int ContentWidth = InspectorWidth - InspectorPadding * 2;
-    private readonly MarginContainer _margin = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+    private readonly MarginContainer _margin = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
     internal HBoxContainer Toolbar { get; private set; } = null!;
-    internal HBoxContainer Tabs { get; } = new() { Visible = false };
-    internal ScrollContainer Scroll { get; } = new() { Name = "PropertiesScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-    internal VBoxContainer Properties { get; } = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+    internal HBoxContainer Tabs { get; } = new()
+    {
+        Visible = false
+    };
+
+    internal ScrollContainer Scroll { get; } = new()
+    {
+        Name = "PropertiesScroll",
+        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+    };
+
+    internal VBoxContainer Properties { get; } = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
 
     internal void ReleasePointerFocus(Control editor, InputEvent input)
     {
@@ -36,7 +54,13 @@ internal sealed partial class EditorInspector : Panel
         Toolbar = ToolbarRow(this);
         Toolbar.Position = new Vector2(InspectorPadding, InspectorPadding);
         Toolbar.Size = new Vector2(ContentWidth, CategoryButtonHeight);
-        AddChild(new HSeparator { Position = new Vector2(InspectorPadding, SeparatorTop), Size = new Vector2(ContentWidth, PropertiesSeparation) });
+
+        AddChild(new HSeparator
+        {
+            Position = new Vector2(InspectorPadding, SeparatorTop),
+            Size = new Vector2(ContentWidth, PropertiesSeparation)
+        });
+
         Tabs.Position = new Vector2(InspectorPadding, TabsTop);
         Tabs.Size = new Vector2(ContentWidth, SectionTabHeight);
         Tabs.AddThemeConstantOverride("separation", PropertiesSeparation);

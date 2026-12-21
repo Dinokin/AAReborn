@@ -16,7 +16,14 @@ public partial class PoserScreen
     private const int CreatorLightingProfile = 0;
     private readonly PhotoLimbIk _limbIk = new();
     private readonly PhotoJointMarkers _markerMap = new();
-    private readonly Control _markers = new() { Name = "PhotoJointMarkers", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+
+    private readonly Control _markers = new()
+    {
+        Name = "PhotoJointMarkers",
+        MouseFilter = MouseFilterEnum.Ignore,
+        Visible = false
+    };
+
     private CharacterLightingBinding? _characterLighting;
     private CardSheet? _characterSheet;
 
@@ -31,7 +38,15 @@ public partial class PoserScreen
         void AddCharacter(CharacterCard card)
         {
             string name = $"{card.Member.Family} {card.Member.Given}".Trim();
-            var item = new PoserItem { ParentId = parent, Kind = PoserItemKind.Character, Source = card.Path, Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name };
+
+            var item = new PoserItem
+            {
+                ParentId = parent,
+                Kind = PoserItemKind.Character,
+                Source = card.Path,
+                Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name
+            };
+
             AddItem(item, BuildCharacter(item));
         }
     }
@@ -51,7 +66,10 @@ public partial class PoserScreen
 
         void ReplaceCard(CharacterCard card)
         {
-            ReplaceCharacter(entry, entry.Item with { Source = card.Path }, null);
+            ReplaceCharacter(entry, entry.Item with
+            {
+                Source = card.Path
+            }, null);
         }
     }
 
@@ -120,10 +138,25 @@ public partial class PoserScreen
 
         OptionButton Picker(string label)
         {
-            var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var column = new VBoxContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             row.AddChild(column);
-            column.AddChild(new Label { Text = label });
-            var picker = new OptionButton { AccessibilityName = label, FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+
+            column.AddChild(new Label
+            {
+                Text = label
+            });
+
+            var picker = new OptionButton
+            {
+                AccessibilityName = label,
+                FitToLongestItem = false,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            };
+
             column.AddChild(picker);
 
             return picker;
@@ -131,17 +164,26 @@ public partial class PoserScreen
 
         void ChangeStyle(long index)
         {
-            ChangeAppearance(entry.Item with { StyleIndex = styles.GetItemId((int)index) });
+            ChangeAppearance(entry.Item with
+            {
+                StyleIndex = styles.GetItemId((int)index)
+            });
         }
 
         void ChangeOutfit(long index)
         {
-            ChangeAppearance(entry.Item with { Outfit = (WardrobeSlot)outfits.GetItemId((int)index) });
+            ChangeAppearance(entry.Item with
+            {
+                Outfit = (WardrobeSlot)outfits.GetItemId((int)index)
+            });
         }
 
         void ChangeClothing(long index)
         {
-            ChangeAppearance(entry.Item with { Clothing = (ClothingPreviewState)states.GetItemId((int)index) });
+            ChangeAppearance(entry.Item with
+            {
+                Clothing = (ClothingPreviewState)states.GetItemId((int)index)
+            });
         }
 
         void ChangeAppearance(PoserItem item)
@@ -177,13 +219,30 @@ public partial class PoserScreen
             return;
         }
 
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        var actions = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center
+        };
+
         _properties.AddChild(actions);
         CreatorScreen.PhotoAction(actions, "Load pose…", ChoosePose);
         CreatorScreen.PhotoAction(actions, "Save pose…", ChoosePoseDestination);
         Button physics = null!;
         physics = CreatorScreen.PhotoAction(actions, pose.PhysicsPaused ? "Resume physics" : "Pause physics", TogglePhysics);
-        _jointControls = new PhotoJointControls { Skeleton = actor.Rig, Markers = _markerMap, Bone = actor.SelectedJoint, Tool = actor.JointTool, Mirror = actor.MirrorJoints, Selected = ChangeJoint, Adjustment = Adjustment, Rotate = Rotate, ResetLimb = ResetLimb };
+
+        _jointControls = new PhotoJointControls
+        {
+            Skeleton = actor.Rig,
+            Markers = _markerMap,
+            Bone = actor.SelectedJoint,
+            Tool = actor.JointTool,
+            Mirror = actor.MirrorJoints,
+            Selected = ChangeJoint,
+            Adjustment = Adjustment,
+            Rotate = Rotate,
+            ResetLimb = ResetLimb
+        };
+
         PhotoCharacterControls.BuildPose(_properties, _jointControls);
         Number("Base pose", pose.Clip, new NumberRange(0, actor.LastClip, 1), ChangeClip);
         Vector2 range = actor.FrameRange(pose.Clip);
@@ -191,12 +250,20 @@ public partial class PoserScreen
 
         void ChangeFrame(double frame)
         {
-            SetCharacterPose(CurrentItem.Pose with { Frame = (float)frame });
+            SetCharacterPose(CurrentItem.Pose with
+            {
+                Frame = (float)frame
+            });
         }
 
         void ChangeClip(double clip)
         {
-            SetCharacterPose(CurrentItem.Pose with { Clip = (int)clip, Frame = actor.FrameRange((int)clip).X });
+            SetCharacterPose(CurrentItem.Pose with
+            {
+                Clip = (int)clip,
+                Frame = actor.FrameRange((int)clip).X
+            });
+
             RefreshInspector();
         }
 
@@ -226,7 +293,14 @@ public partial class PoserScreen
         void TogglePhysics()
         {
             PoserPose pose = CurrentItem.Pose;
-            SetCharacterPose(pose.PhysicsPaused ? pose with { PhysicsPaused = false } : actor.PausePhysics(pose));
+
+            SetCharacterPose(pose.PhysicsPaused
+                ? pose with
+                {
+                    PhysicsPaused = false
+                }
+                : actor.PausePhysics(pose));
+
             physics.Text = CurrentItem.Pose.PhysicsPaused ? "Resume physics" : "Pause physics";
         }
     }
@@ -262,7 +336,10 @@ public partial class PoserScreen
             if (dragging)
                 pendingFace = face;
             else
-                SetCharacterPose(CurrentItem.Pose with { Face = face });
+                SetCharacterPose(CurrentItem.Pose with
+                {
+                    Face = face
+                });
         }
 
         void BindFaceSlider(Slider slider)
@@ -291,12 +368,19 @@ public partial class PoserScreen
 
     private void SetCharacterPose(PoserPose pose)
     {
-        EditItem(CurrentItem with { Pose = pose });
+        EditItem(CurrentItem with
+        {
+            Pose = pose
+        });
     }
 
     private void SaveJointChanges(PoserCharacter actor)
     {
-        SetCharacterPose(CurrentItem.Pose with { Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal) });
+        SetCharacterPose(CurrentItem.Pose with
+        {
+            Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal)
+        });
+
         _jointControls?.Refresh?.Invoke();
     }
 
@@ -329,7 +413,13 @@ public partial class PoserScreen
 
         CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Choose a character pose", new Vector2I(320, 0)), () => _characterSheet = null);
         _characterSheet = sheet;
-        var picker = new OptionButton { AccessibilityName = "Scene character", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var picker = new OptionButton
+        {
+            AccessibilityName = "Scene character",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         sheet.Content.AddChild(picker);
 
         for (var index = 0; index < source.Count; index++)
@@ -367,7 +457,14 @@ public partial class PoserScreen
                     joints.Add(bone, transform);
             }
 
-            SetCharacterPose(CurrentItem.Pose with { Clip = clip, Frame = Mathf.Clamp(imported.Frame ?? range.X, range.X, range.Y), Joints = joints, Face = CurrentItem.Pose.Face.FromPose(imported.Face) });
+            SetCharacterPose(CurrentItem.Pose with
+            {
+                Clip = clip,
+                Frame = Mathf.Clamp(imported.Frame ?? range.X, range.X, range.Y),
+                Joints = joints,
+                Face = CurrentItem.Pose.Face.FromPose(imported.Face)
+            });
+
             RefreshInspector();
         }
     }

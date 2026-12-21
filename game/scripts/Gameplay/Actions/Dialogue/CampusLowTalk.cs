@@ -145,7 +145,10 @@ internal sealed partial class CampusLowTalk
             OriginalLowTalkRow? row = FindSpeechRow(rows, outcome.Response, MatchCondition);
 
             if (SpeechSuffix(row, member.Gender) is { } suffix)
-                yield return new CampusSpeechLine(speaker, member.Personality, suffix, outcome.AboutSeat) { ExchangeItemNames = exchangeItemNames };
+                yield return new CampusSpeechLine(speaker, member.Personality, suffix, outcome.AboutSeat)
+                {
+                    ExchangeItemNames = exchangeItemNames
+                };
 
             bool? MatchCondition(string condition) => Matches(condition, speaker, listener, outcome.AboutSeat, details, social, outcome.Action == (int)CampusAction.StudyAtHome ? true : null, outcome.Action, role == "Ans");
         }

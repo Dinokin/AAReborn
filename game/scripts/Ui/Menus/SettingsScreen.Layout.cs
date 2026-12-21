@@ -30,17 +30,33 @@ public partial class SettingsScreen
             _tabs.Clear();
         }
 
-        _layout = new Control { Name = "Layout" };
+        _layout = new Control
+        {
+            Name = "Layout"
+        };
+
         AddChild(_layout);
         _layout.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _layout.Resized += ResizeBoard;
         ResizeBoard();
         _backdrop.SetShaderParameter("board_origin", new Vector2(SidebarWidth, RosterBars.HeaderHeight));
-        var background = new ColorRect { Material = _backdrop, MouseFilter = MouseFilterEnum.Ignore };
+
+        var background = new ColorRect
+        {
+            Material = _backdrop,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _layout.AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        var close = new TextureButton { Name = "Close", IgnoreTextureSize = true, AccessibilityName = TextFor("close", Assets.Instance.Strings.Get("common.close", "Close")) };
+        var close = new TextureButton
+        {
+            Name = "Close",
+            IgnoreTextureSize = true,
+            AccessibilityName = TextFor("close", Assets.Instance.Strings.Get("common.close", "Close"))
+        };
+
         _layout.AddChild(close);
         close.Pressed += () => CloseSettings();
         _bars = new RosterBars(_layout, close, false);
@@ -60,11 +76,22 @@ public partial class SettingsScreen
         foreach (Category category in Enum.GetValues<Category>())
             AddTab(category);
 
-        _scroll = new ScrollContainer { Name = "Content", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        _scroll = new ScrollContainer
+        {
+            Name = "Content",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true
+        };
+
         Place(_scroll, new Rect2(ContentLeft, RosterBars.HeaderHeight + BoardPadding, 1280 - ContentLeft - BoardPadding, 720 - RosterBars.HeaderHeight - 2 * BoardPadding));
         UiLayout.Anchor(_scroll, LayoutPreset.FullRect);
         _scroll.GetVScrollBar().AddThemeStyleboxOverride("grabber", Box(new Color("75aca8"), 4));
-        _inset = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        _inset = new MarginContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         _inset.AddThemeConstantOverride("margin_right", 34);
         _scroll.AddChild(_inset);
         _rows = null!;
@@ -84,7 +111,12 @@ public partial class SettingsScreen
         _actionStyle.BgColor = _appearance.Sidebar.Lightened(.07f);
         _actionHover.BgColor = _appearance.Primary.Darkened(.22f);
         _tabHover.BgColor = _appearance.Sidebar.Lightened(.18f);
-        _selection.BgColor = _appearance.Primary.Darkened(.32f) with { A = .66f };
+
+        _selection.BgColor = _appearance.Primary.Darkened(.32f) with
+        {
+            A = .66f
+        };
+
         _selection.BorderColor = UiAppearance.Highlight;
     }
 
@@ -99,8 +131,25 @@ public partial class SettingsScreen
     {
         var name = category.ToString();
         string id = name.ToLowerInvariant();
-        var tab = new Button { Name = "Tab" + name, Text = TextFor(id, name), ToggleMode = true, Alignment = HorizontalAlignment.Left, Icon = CategoryIcon(category, id), ExpandIcon = true, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
-        var normal = new StyleBoxEmpty { ContentMarginLeft = 32, ContentMarginRight = 24 };
+
+        var tab = new Button
+        {
+            Name = "Tab" + name,
+            Text = TextFor(id, name),
+            ToggleMode = true,
+            Alignment = HorizontalAlignment.Left,
+            Icon = CategoryIcon(category, id),
+            ExpandIcon = true,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
+        var normal = new StyleBoxEmpty
+        {
+            ContentMarginLeft = 32,
+            ContentMarginRight = 24
+        };
+
         _tabHover.ContentMarginLeft = _selection.ContentMarginLeft = 32;
         _tabHover.ContentMarginRight = _selection.ContentMarginRight = 24;
         tab.AddThemeConstantOverride("icon_max_width", 24);
@@ -122,11 +171,23 @@ public partial class SettingsScreen
         }
     }
 
-    private static Button ActionButton(string name, string text) => new() { Name = name, Text = text, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+    private static Button ActionButton(string name, string text) => new()
+    {
+        Name = name,
+        Text = text,
+        ClipText = true,
+        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+    };
 
     private static Label Caption(string text, int size = 17)
     {
-        var label = new Label { Text = text, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+        var label = new Label
+        {
+            Text = text,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         label.AddThemeFontSizeOverride("font_size", size);
 
         return label;
@@ -134,7 +195,11 @@ public partial class SettingsScreen
 
     private static StyleBoxFlat Box(Color color, int radius, Color? border = null)
     {
-        var style = new StyleBoxFlat { BgColor = color };
+        var style = new StyleBoxFlat
+        {
+            BgColor = color
+        };
+
         style.SetCornerRadiusAll(radius);
 
         if (border.HasValue)
@@ -148,7 +213,16 @@ public partial class SettingsScreen
 
     private Theme MakeTheme()
     {
-        var theme = new Theme { DefaultFont = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = .65f }, DefaultFontSize = 16 };
+        var theme = new Theme
+        {
+            DefaultFont = new FontVariation
+            {
+                BaseFont = GetThemeDefaultFont(),
+                VariationEmbolden = .65f
+            },
+            DefaultFontSize = 16
+        };
+
         StyleBoxFlat focus = Box(Colors.Transparent, 6, new Color("83ecff"));
         focus.SetBorderWidthAll(2);
         focus.DrawCenter = false;
@@ -159,7 +233,10 @@ public partial class SettingsScreen
         fieldHover.ContentMarginLeft = 15;
         fieldHover.ContentMarginRight = 12;
 
-        foreach (string type in new[] { "OptionButton", "LineEdit" })
+        foreach (string type in new[]
+        {
+            "OptionButton", "LineEdit"
+        })
         {
             theme.SetStylebox("normal", type, field);
             theme.SetStylebox("hover", type, fieldHover);
@@ -176,7 +253,10 @@ public partial class SettingsScreen
         theme.SetConstant("v_separation", "PopupMenu", 13);
         StyleBoxFlat pressed = Box(new Color("084f91"), 22, Border);
 
-        foreach (StyleBoxFlat style in new[] { _actionStyle, _actionHover, pressed })
+        foreach (StyleBoxFlat style in new[]
+        {
+            _actionStyle, _actionHover, pressed
+        })
         {
             style.ContentMarginLeft = 22;
             style.ContentMarginRight = 22;
@@ -193,7 +273,10 @@ public partial class SettingsScreen
 
         var empty = new StyleBoxEmpty();
 
-        foreach (string state in new[] { "normal", "pressed", "disabled" })
+        foreach (string state in new[]
+        {
+            "normal", "pressed", "disabled"
+        })
             theme.SetStylebox(state, "CheckButton", empty);
 
         StyleBoxFlat rollover = Box(new Color("5cd4ff55"), 19);
@@ -249,18 +332,34 @@ public partial class SettingsScreen
 
     private void Heading(string id, string title)
     {
-        var line = new HBoxContainer { CustomMinimumSize = new Vector2(0, _category == Category.Appearance ? 46 : 52), Alignment = BoxContainer.AlignmentMode.Begin };
+        var line = new HBoxContainer
+        {
+            CustomMinimumSize = new Vector2(0, _category == Category.Appearance ? 46 : 52),
+            Alignment = BoxContainer.AlignmentMode.Begin
+        };
+
         line.AddThemeConstantOverride("separation", 13);
         _rows.AddChild(line);
         Label caption = Caption("✦  " + TextFor(id, title), 19);
         caption.AddThemeColorOverride("font_color", Gold);
         line.AddChild(caption);
-        line.AddChild(new ColorRect { Color = new Color("f9e6ac66"), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, CustomMinimumSize = new Vector2(0, 1) });
+
+        line.AddChild(new ColorRect
+        {
+            Color = new Color("f9e6ac66"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            CustomMinimumSize = new Vector2(0, 1)
+        });
     }
 
     private HBoxContainer Row(string label)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, RowHeight) };
+        var row = new HBoxContainer
+        {
+            CustomMinimumSize = new Vector2(0, RowHeight)
+        };
+
         row.AddThemeConstantOverride("separation", 16);
         _rows.AddChild(row);
         Label title = Caption(label);
@@ -293,7 +392,12 @@ public partial class SettingsScreen
 
     private Button Toggle(HBoxContainer row, string group, string key, string label)
     {
-        var toggle = new CheckButton { Name = key, AccessibilityName = label };
+        var toggle = new CheckButton
+        {
+            Name = key,
+            AccessibilityName = label
+        };
+
         Field(row, toggle, 64);
         Bind(group, key, Refresh);
         toggle.Toggled += Change;
@@ -314,7 +418,15 @@ public partial class SettingsScreen
 
     private HSlider Slider(HBoxContainer row, string group, string key, string label)
     {
-        var slider = new HSlider { Name = key, AccessibilityName = label, Scrollable = false, MaxValue = 100, Step = 1 };
+        var slider = new HSlider
+        {
+            Name = key,
+            AccessibilityName = label,
+            Scrollable = false,
+            MaxValue = 100,
+            Step = 1
+        };
+
         Field(row, slider, 228);
         Label percent = Caption("");
         percent.HorizontalAlignment = HorizontalAlignment.Right;
@@ -334,7 +446,15 @@ public partial class SettingsScreen
 
     private void Number(HBoxContainer row, string key, string caption)
     {
-        var input = new LineEdit { Name = key, AccessibilityName = caption, Alignment = HorizontalAlignment.Center, MaxLength = 10, SelectAllOnFocus = true };
+        var input = new LineEdit
+        {
+            Name = key,
+            AccessibilityName = caption,
+            Alignment = HorizontalAlignment.Center,
+            MaxLength = 10,
+            SelectAllOnFocus = true
+        };
+
         Field(row, input, 154);
         Bind(Additional, key, Refresh);
         input.FocusExited += Commit;
@@ -358,7 +478,15 @@ public partial class SettingsScreen
     private OptionButton Picker(string key, string caption)
     {
         string label = TextFor(key, caption);
-        var picker = new OptionButton { Name = key, AccessibilityName = label, FitToLongestItem = false, ClipText = true };
+
+        var picker = new OptionButton
+        {
+            Name = key,
+            AccessibilityName = label,
+            FitToLongestItem = false,
+            ClipText = true
+        };
+
         Field(Row(label), picker);
 
         return picker;

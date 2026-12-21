@@ -26,9 +26,17 @@ internal sealed partial class CampusSocialState
 
     internal CampusHomeroomSelection SelectHomeroomAnnouncement(DayOfWeek weekday, int cycleDay, Func<int> draw, int newcomerSeat)
     {
-        CampusHomeroomNotices notices = PendingHomeroomNotices with { NewcomerSeat = newcomerSeat };
+        CampusHomeroomNotices notices = PendingHomeroomNotices with
+        {
+            NewcomerSeat = newcomerSeat
+        };
+
         CampusHomeroomSelection selection = CampusScheduledMessages.SelectHomeroom(weekday, cycleDay, draw, notices);
-        PendingHomeroomNotices = selection.RemainingNotices with { NewcomerSeat = NoticeNoSeat };
+
+        PendingHomeroomNotices = selection.RemainingNotices with
+        {
+            NewcomerSeat = NoticeNoSeat
+        };
 
         return selection;
     }
@@ -41,7 +49,12 @@ internal sealed partial class CampusSocialState
             return null;
 
         Actor teacher = _actors[GameSession.TeacherSeat];
-        PendingHomeroomNotices = PendingHomeroomNotices with { DismissedTeacherPersonality = teacher.Personality, DismissedTeacherName = teacher.EncounterName };
+
+        PendingHomeroomNotices = PendingHomeroomNotices with
+        {
+            DismissedTeacherPersonality = teacher.Personality,
+            DismissedTeacherName = teacher.EncounterName
+        };
 
         return new CampusSpecialRemoval(GameSession.TeacherSeat, removedTeacherReason);
     }

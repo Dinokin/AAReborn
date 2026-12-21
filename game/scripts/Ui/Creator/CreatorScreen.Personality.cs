@@ -26,7 +26,11 @@ public partial class CreatorScreen
 
     private void BuildPreferences()
     {
-        var grid = new GridContainer { Columns = PreferenceColumns };
+        var grid = new GridContainer
+        {
+            Columns = PreferenceColumns
+        };
+
         grid.AddThemeConstantOverride("h_separation", PreferenceHorizontalSeparation);
         grid.AddThemeConstantOverride("v_separation", PreferenceVerticalSeparation);
         _properties.AddChild(grid);
@@ -34,7 +38,17 @@ public partial class CreatorScreen
         foreach ((CreatorPreference Preference, string Label) preference in CreatorPersonality.Preferences)
         {
             string preferenceKey = CreatorPersonality.PreferenceKey(preference.Preference);
-            var preferenceButton = new Button { Name = $"Preference{(int)preference.Preference}", Text = preference.Label, ToggleMode = true, MouseDefaultCursorShape = CursorShape.PointingHand, ButtonPressed = Document.Get(preferenceKey) != 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = PreferenceButtonMinimumSize };
+
+            var preferenceButton = new Button
+            {
+                Name = $"Preference{(int)preference.Preference}",
+                Text = preference.Label,
+                ToggleMode = true,
+                MouseDefaultCursorShape = CursorShape.PointingHand,
+                ButtonPressed = Document.Get(preferenceKey) != 0,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = PreferenceButtonMinimumSize
+            };
 
             void OnToggled(bool enabled)
             {
@@ -60,8 +74,25 @@ public partial class CreatorScreen
         Label caption = Text(row, label);
         caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        var edit = new LineEdit { Name = $"{item}Item", Text = Document.GetItem(item), AccessibilityName = label, MaxLength = CreatorPersonality.MaximumItemCharacters, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = ItemEditMinimumSize };
-        var random = new Button { Name = $"Random{item}Item", Text = "Random", AccessibilityName = $"Random {label}", MouseDefaultCursorShape = CursorShape.PointingHand, CustomMinimumSize = RandomItemMinimumSize };
+
+        var edit = new LineEdit
+        {
+            Name = $"{item}Item",
+            Text = Document.GetItem(item),
+            AccessibilityName = label,
+            MaxLength = CreatorPersonality.MaximumItemCharacters,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = ItemEditMinimumSize
+        };
+
+        var random = new Button
+        {
+            Name = $"Random{item}Item",
+            Text = "Random",
+            AccessibilityName = $"Random {label}",
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+            CustomMinimumSize = RandomItemMinimumSize
+        };
 
         void OnTextChanged(string itemText)
         {

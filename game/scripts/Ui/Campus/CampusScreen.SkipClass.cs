@@ -29,7 +29,13 @@ public partial class CampusScreen
 
         if (Assets.Instance.Sound("dse_00_04.wav") is { } bell)
         {
-            var player = new AudioStreamPlayer { Name = "SkipClassBell", Stream = bell, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+            var player = new AudioStreamPlayer
+            {
+                Name = "SkipClassBell",
+                Stream = bell,
+                VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+            };
+
             _activityPresentation!.AddChild(player);
             player.Play();
         }

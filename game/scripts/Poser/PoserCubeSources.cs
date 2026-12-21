@@ -38,12 +38,30 @@ internal sealed partial record PoserCubeSources
     {
         return face switch
         {
-            PoserCubeFace.PositiveX => this with { PositiveX = source },
-            PoserCubeFace.NegativeX => this with { NegativeX = source },
-            PoserCubeFace.PositiveY => this with { PositiveY = source },
-            PoserCubeFace.NegativeY => this with { NegativeY = source },
-            PoserCubeFace.PositiveZ => this with { PositiveZ = source },
-            PoserCubeFace.NegativeZ => this with { NegativeZ = source },
+            PoserCubeFace.PositiveX => this with
+            {
+                PositiveX = source
+            },
+            PoserCubeFace.NegativeX => this with
+            {
+                NegativeX = source
+            },
+            PoserCubeFace.PositiveY => this with
+            {
+                PositiveY = source
+            },
+            PoserCubeFace.NegativeY => this with
+            {
+                NegativeY = source
+            },
+            PoserCubeFace.PositiveZ => this with
+            {
+                PositiveZ = source
+            },
+            PoserCubeFace.NegativeZ => this with
+            {
+                NegativeZ = source
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(face))
         };
     }

@@ -64,7 +64,12 @@ public partial class CampusAvatar
 
             if (frame.Bones.Length == 0)
             {
-                var mount = new CharacterMount { Name = frame.Name + suffix + "Mount", BoneName = rig.GetBoneName(frameBone) };
+                var mount = new CharacterMount
+                {
+                    Name = frame.Name + suffix + "Mount",
+                    BoneName = rig.GetBoneName(frameBone)
+                };
+
                 rig.AddChild(mount);
                 mount.AddChild(Mesh(body.Source.Model, frame, palette));
                 instance = mount;
@@ -125,7 +130,15 @@ public partial class CampusAvatar
         {
             int bone = rig.GetBoneCount();
             rig.RegisterName(frame.Name);
-            batch[pending++] = new CharacterSkeleton.CampusFrame { Local = frame.Transform, Parent = parent, Identity = modelRoot && !frame.AauTransformParent ? 1 : 0, ScaleHeight = frame.Name == heightRoot ? 1 : 0, Height = prepared.HeightScale };
+
+            batch[pending++] = new CharacterSkeleton.CampusFrame
+            {
+                Local = frame.Transform,
+                Parent = parent,
+                Identity = modelRoot && !frame.AauTransformParent ? 1 : 0,
+                ScaleHeight = frame.Name == heightRoot ? 1 : 0,
+                Height = prepared.HeightScale
+            };
 
             if (pending == batch.Length)
             {
@@ -147,7 +160,13 @@ public partial class CampusAvatar
         internal OutfitSelection(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style)
         {
             _member = member;
-            _state = state with { Style = style, UseStoredStyle = true };
+
+            _state = state with
+            {
+                Style = style,
+                UseStoredStyle = true
+            };
+
             byte[] card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
             _fields = card.AsMemory(RosterCard.PreviewLength(card));
             Overrides = CardModelOverrides.FromMember(member, style);
@@ -184,7 +203,13 @@ public partial class CampusAvatar
 
             XxFrame[] frames = CharacterModel.Frames(model.Root).ToArray();
             var names = frames.Select(static frame => frame.Name).ToHashSet(StringComparer.Ordinal);
-            var selection = new BodyFrameSelection(names, Parts.FrameGroups, RigPrefix + "_O_", Gender) { SkirtLength = !undressed && Gender != 0 && _state.Skirt != -1 ? _state.Skirt ?? outfit.SkirtLength : null, Detail = Fields[OriginalCardFields.TanType] };
+
+            var selection = new BodyFrameSelection(names, Parts.FrameGroups, RigPrefix + "_O_", Gender)
+            {
+                SkirtLength = !undressed && Gender != 0 && _state.Skirt != -1 ? _state.Skirt ?? outfit.SkirtLength : null,
+                Detail = Fields[OriginalCardFields.TanType]
+            };
+
             bool naked = _state.Clothing == ClothingPreviewState.Naked;
             int socks = naked ? 0 : outfit.Socks;
             BodyVisibility[] modes = [HiddenBodyFrames(selection, socks, naked ? 0 : outfit.IndoorShoes), HiddenBodyFrames(selection, socks, naked ? 0 : outfit.OutdoorShoes), HiddenBodyFrames(selection, socks, naked ? 0 : SocksOnlyShoeSelection), HiddenBodyFrames(selection, 0, 0)];
@@ -205,7 +230,10 @@ public partial class CampusAvatar
                     AddFrame(frame);
             }
 
-            return new OutfitBody(model, outfit, meshes, supportedModes) { FrameNames = names };
+            return new OutfitBody(model, outfit, meshes, supportedModes)
+            {
+                FrameNames = names
+            };
 
             void AddFrame(XxFrame frame)
             {
@@ -216,8 +244,15 @@ public partial class CampusAvatar
                 {
                     if (frameName.StartsWith(footPrefix, StringComparison.Ordinal))
                     {
-                        meshes.Add(new BodyMesh(frame, visibility with { OutdoorShoePalette = true }));
-                        visibility = visibility with { OutdoorShoePalette = false };
+                        meshes.Add(new BodyMesh(frame, visibility with
+                        {
+                            OutdoorShoePalette = true
+                        }));
+
+                        visibility = visibility with
+                        {
+                            OutdoorShoePalette = false
+                        };
                     }
 
                     meshes.Add(new BodyMesh(frame, visibility));

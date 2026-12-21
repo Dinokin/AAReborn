@@ -185,7 +185,10 @@ internal sealed partial class CampusSocialState
         int[] points = _reactionRelationships[observationRelationshipRow].Select(relationshipPoint => (int)relationshipPoint).ToArray();
 
         if (points.Sum() != 0)
-            foreach (Actor? observedTargetActor in new[] { firstTargetActor, secondTargetActor })
+            foreach (Actor? observedTargetActor in new[]
+            {
+                firstTargetActor, secondTargetActor
+            })
             {
                 if (observedTargetActor is null)
                     continue;

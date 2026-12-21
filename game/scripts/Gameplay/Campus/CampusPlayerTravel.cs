@@ -90,7 +90,19 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
         return destination is >= 0 and < PublicNavigationRoomCount && destination != currentRoom ? destination : null;
     }
 
-    internal CampusPlayerTravelCheckpoint CaptureCheckpoint() => new(_rooms.ToArray(), _waypoints.ToArray(), ManualMotion) { ExitFrame = _exitFrame, ApproachGoal = _approachGoal, PursuitRefresh = _pursuitRefresh, Arriving = InDoorway, AdvanceRequested = AdvanceRequested, PursuitSeat = PursuitSeat, QueuedPursuitSeat = QueuedPursuitSeat, ActivityDestination = ActivityDestination, DismissalDestination = DismissalDestination, WalkInsideOnArrival = WalkInsideOnArrival };
+    internal CampusPlayerTravelCheckpoint CaptureCheckpoint() => new(_rooms.ToArray(), _waypoints.ToArray(), ManualMotion)
+    {
+        ExitFrame = _exitFrame,
+        ApproachGoal = _approachGoal,
+        PursuitRefresh = _pursuitRefresh,
+        Arriving = InDoorway,
+        AdvanceRequested = AdvanceRequested,
+        PursuitSeat = PursuitSeat,
+        QueuedPursuitSeat = QueuedPursuitSeat,
+        ActivityDestination = ActivityDestination,
+        DismissalDestination = DismissalDestination,
+        WalkInsideOnArrival = WalkInsideOnArrival
+    };
 
     internal void RestoreCheckpoint(CampusPlayerTravelCheckpoint checkpoint)
     {
@@ -129,7 +141,10 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 
     internal void SetRate(float rate)
     {
-        ManualMotion = ManualMotion with { Rate = rate };
+        ManualMotion = ManualMotion with
+        {
+            Rate = rate
+        };
     }
 
     internal IReadOnlyList<int>? PlanRoute(int origin, int destination)

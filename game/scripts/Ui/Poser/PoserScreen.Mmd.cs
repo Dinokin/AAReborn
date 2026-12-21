@@ -14,8 +14,21 @@ public partial class PoserScreen
 {
     private static readonly TrackSlot CameraSlot = new(Guid.Empty, PerformanceTrack.Camera);
     private static readonly TrackSlot AudioSlot = new(Guid.Empty, PerformanceTrack.Audio);
-    private readonly RayCast3D _pelvisSupport = new() { Enabled = false, ExcludeParent = false, CollisionMask = PoserObjectPhysics.ObjectLayer };
-    private readonly Camera3D _performanceCamera = new() { Name = "PerformanceCamera", Far = PoserItem.CameraFarDistance, CullMask = CameraCullMask };
+
+    private readonly RayCast3D _pelvisSupport = new()
+    {
+        Enabled = false,
+        ExcludeParent = false,
+        CollisionMask = PoserObjectPhysics.ObjectLayer
+    };
+
+    private readonly Camera3D _performanceCamera = new()
+    {
+        Name = "PerformanceCamera",
+        Far = PoserItem.CameraFarDistance,
+        CullMask = CameraCullMask
+    };
+
     private readonly Dictionary<Guid, Performer> _performers = [];
     private readonly AudioStreamPlayer _soundtrack = new();
     private readonly Dictionary<TrackSlot, string> _trackErrors = [];
@@ -42,7 +55,10 @@ public partial class PoserScreen
                 if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter actor)
                     continue;
 
-                next = next with { CameraScale = MmdBodyMotion.TranslationScale(actor.Rig) };
+                next = next with
+                {
+                    CameraScale = MmdBodyMotion.TranslationScale(actor.Rig)
+                };
 
                 break;
             }
@@ -53,13 +69,19 @@ public partial class PoserScreen
                     if (target.Visual is not PoserCharacter actor || !target.Pivot.IsVisibleInTree())
                         continue;
 
-                    next = next with { CameraScale = MmdBodyMotion.TranslationScale(actor.Rig) };
+                    next = next with
+                    {
+                        CameraScale = MmdBodyMotion.TranslationScale(actor.Rig)
+                    };
 
                     break;
                 }
 
             if (next.CameraScale == 0)
-                next = next with { CameraScale = 1 };
+                next = next with
+                {
+                    CameraScale = 1
+                };
         }
 
         if (owner != Guid.Empty)

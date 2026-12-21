@@ -54,7 +54,12 @@ internal sealed partial class JoltGarment : Node
 
     internal void EnableStage(uint layer)
     {
-        _stage = new RayCast3D { Enabled = false, CollisionMask = layer };
+        _stage = new RayCast3D
+        {
+            Enabled = false,
+            CollisionMask = layer
+        };
+
         AddChild(_stage);
     }
 

@@ -133,7 +133,16 @@ public partial class RosterScreen : ClassMenuScreen
             return;
 
         int seat = _selected;
-        _wardrobe = new WardrobeScreen { Name = "Wardrobe", Member = member, Seat = seat, Thumbnails = _wardrobeThumbnails ??= new CreatorThumbnailCache(), ProcessMode = ProcessModeEnum.Always };
+
+        _wardrobe = new WardrobeScreen
+        {
+            Name = "Wardrobe",
+            Member = member,
+            Seat = seat,
+            Thumbnails = _wardrobeThumbnails ??= new CreatorThumbnailCache(),
+            ProcessMode = ProcessModeEnum.Always
+        };
+
         _wardrobe.SelectionChanged += () => CardSelected?.Invoke();
         _wardrobe.PresetCue += cue => WardrobePresetCue?.Invoke(cue);
         _wardrobe.Closed += () => WardrobeClosing?.Invoke(CloseWardrobe, false);
@@ -167,7 +176,14 @@ public partial class RosterScreen : ClassMenuScreen
         if (_transferIn.Disabled || _transfer is not null || _draft is null)
             return;
 
-        _transfer = new RosterTransfer { Name = "CharacterSelector", ProcessMode = ProcessModeEnum.Always, Cards = CharacterCards.Catalog(), Clubs = _draft.Clubs };
+        _transfer = new RosterTransfer
+        {
+            Name = "CharacterSelector",
+            ProcessMode = ProcessModeEnum.Always,
+            Cards = CharacterCards.Catalog(),
+            Clubs = _draft.Clubs
+        };
+
         _transfer.Closed += ClosePicker;
         _transfer.SelectionChanged += () => PickerOpened?.Invoke();
         _transfer.ListAction += () => CardSelected?.Invoke();
@@ -199,7 +215,11 @@ public partial class RosterScreen : ClassMenuScreen
         {
             GameSession saves = GameSession.Instance;
             int seat = _selected;
-            RosterMember selectedMember = member with { Club = club };
+
+            RosterMember selectedMember = member with
+            {
+                Club = club
+            };
 
             try
             {

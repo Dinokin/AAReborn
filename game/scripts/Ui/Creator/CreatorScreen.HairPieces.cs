@@ -45,7 +45,14 @@ public partial class CreatorScreen
         Label title = Text(heading, "Hair pieces");
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         title.VerticalAlignment = VerticalAlignment.Center;
-        var add = new Button { Name = "AddHairPiece", Text = "+ Add piece", ToggleMode = true };
+
+        var add = new Button
+        {
+            Name = "AddHairPiece",
+            Text = "+ Add piece",
+            ToggleMode = true
+        };
+
         heading.AddChild(add);
         add.Pressed += OpenAdd;
         AddRow(0, (int)Document.Get(field));
@@ -65,7 +72,10 @@ public partial class CreatorScreen
             foreach (CreatorCatalog.Hair hair in styles)
             {
                 if (!additional || hair.Model.Length > 0)
-                    choices.Add(new CreatorCatalog.Choice(hair.Id, hair.Name) { HasHairModel = hair.Model.Length > 0 });
+                    choices.Add(new CreatorCatalog.Choice(hair.Id, hair.Name)
+                    {
+                        HasHairModel = hair.Model.Length > 0
+                    });
             }
 
             return choices;
@@ -86,17 +96,45 @@ public partial class CreatorScreen
             string label = isBase ? "Base" : $"Piece {rowIndex + 1}";
             var row = new HBoxContainer();
             panel.AddChild(row);
-            var fold = new Button { Name = $"HairPieceFold{rowIndex}", Text = $"{(expanded ? "⌄" : "›")}  {label}", AccessibilityName = $"{label} settings", Alignment = HorizontalAlignment.Left, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+            var fold = new Button
+            {
+                Name = $"HairPieceFold{rowIndex}",
+                Text = $"{(expanded ? "⌄" : "›")}  {label}",
+                AccessibilityName = $"{label} settings",
+                Alignment = HorizontalAlignment.Left,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             row.AddChild(fold);
             fold.Pressed += ToggleFold;
             CreatorCatalog.Hair? selected = styles.Find(hair => hair.Id == slot);
             string styleName = selected?.Name ?? $"Style {slot:00} (missing)";
-            var pick = new Button { Name = $"HairPieceStyle{rowIndex}", Text = styleName + "  ›", AccessibilityName = $"{label} hairstyle: {styleName}", TooltipText = styleName, CustomMinimumSize = new Vector2(0, CatalogMiniatureWidth), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, ExpandIcon = true, ToggleMode = true };
+
+            var pick = new Button
+            {
+                Name = $"HairPieceStyle{rowIndex}",
+                Text = styleName + "  ›",
+                AccessibilityName = $"{label} hairstyle: {styleName}",
+                TooltipText = styleName,
+                CustomMinimumSize = new Vector2(0, CatalogMiniatureWidth),
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ExpandIcon = true,
+                ToggleMode = true
+            };
+
             row.AddChild(pick);
             pick.AddThemeConstantOverride("icon_max_width", CatalogMiniatureWidth);
 
             if (selected is { Model.Length: > 0 })
-                RegisterCatalogThumbnail(new CatalogThumbnail(pick, field, new CreatorCatalog.Choice(slot, styleName) { HasHairModel = true }, Document.Gender, _propertyScroll) { KeepCaption = true });
+                RegisterCatalogThumbnail(new CatalogThumbnail(pick, field, new CreatorCatalog.Choice(slot, styleName)
+                {
+                    HasHairModel = true
+                }, Document.Gender, _propertyScroll)
+                {
+                    KeepCaption = true
+                });
 
             pick.Pressed += OpenStyles;
 
@@ -116,17 +154,42 @@ public partial class CreatorScreen
 
             var actions = new HBoxContainer();
             panel.AddChild(actions);
-            var flip = new CheckBox { Text = "Flip", ButtonPressed = isBase ? Document.Get(flipKey) != 0 : pieces[rowIndex - 1].Flip != 0, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+            var flip = new CheckBox
+            {
+                Text = "Flip",
+                ButtonPressed = isBase ? Document.Get(flipKey) != 0 : pieces[rowIndex - 1].Flip != 0,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             actions.AddChild(flip);
             SpinBox? variant = null;
             flip.Toggled += Flip;
 
             if (!isBase)
             {
-                variant = new SpinBox { Name = "HairFlipVariant", AccessibilityName = "Flip variant", TooltipText = "Flip variant", MinValue = 1, MaxValue = byte.MaxValue, Value = Math.Max(1, (int)pieces[rowIndex - 1].Flip), Visible = flip.ButtonPressed, CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight) };
+                variant = new SpinBox
+                {
+                    Name = "HairFlipVariant",
+                    AccessibilityName = "Flip variant",
+                    TooltipText = "Flip variant",
+                    MinValue = 1,
+                    MaxValue = byte.MaxValue,
+                    Value = Math.Max(1, (int)pieces[rowIndex - 1].Flip),
+                    Visible = flip.ButtonPressed,
+                    CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight)
+                };
+
                 actions.AddChild(variant);
                 variant.ValueChanged += SetFlipVariant;
-                var remove = new Button { Name = "RemoveHairPiece", Text = "Remove", AccessibilityName = $"Remove {label}" };
+
+                var remove = new Button
+                {
+                    Name = "RemoveHairPiece",
+                    Text = "Remove",
+                    AccessibilityName = $"Remove {label}"
+                };
+
                 actions.AddChild(remove);
                 remove.Pressed += Remove;
             }
@@ -149,7 +212,10 @@ public partial class CreatorScreen
                 if (isBase)
                     Change(document => document.Set(field, (uint)chosen));
                 else if (chosen != slot)
-                    SetExtra(CurrentExtra() with { Slot = checked((byte)chosen) });
+                    SetExtra(CurrentExtra() with
+                    {
+                        Slot = checked((byte)chosen)
+                    });
 
                 _expandedHairPieces[part] = rowIndex;
                 RefreshHairOptions(panel);
@@ -157,7 +223,10 @@ public partial class CreatorScreen
 
             void Adjust(uint amount)
             {
-                SetExtra(CurrentExtra() with { Adjustment = (byte)amount });
+                SetExtra(CurrentExtra() with
+                {
+                    Adjustment = (byte)amount
+                });
             }
 
             void Flip(bool enabled)
@@ -175,7 +244,10 @@ public partial class CreatorScreen
 
             void SetFlipVariant(double number)
             {
-                SetExtra(CurrentExtra() with { Flip = (byte)number });
+                SetExtra(CurrentExtra() with
+                {
+                    Flip = (byte)number
+                });
             }
 
             void Remove()

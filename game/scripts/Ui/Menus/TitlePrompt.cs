@@ -11,15 +11,42 @@ public partial class TitlePrompt : ColorRect
     private const int HighlightSize = 25;
     private static readonly Vector2 LeftAnswer = new(37, 99);
     private static readonly Vector2 RightAnswer = new(243, 99);
-    private readonly Button _cancel = new() { Name = "Cancel" };
-    private readonly Button _exit = new() { Name = "Exit" };
-    private readonly ColorRect _noFill = new() { MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true };
 
-    private readonly Label _question = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, MaxLinesVisible = 2, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+    private readonly Button _cancel = new()
+    {
+        Name = "Cancel"
+    };
 
-    private readonly ColorRect _quit = new() { Name = "Quit" };
+    private readonly Button _exit = new()
+    {
+        Name = "Exit"
+    };
 
-    private readonly ColorRect _yesFill = new() { MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true };
+    private readonly ColorRect _noFill = new()
+    {
+        MouseFilter = MouseFilterEnum.Ignore,
+        ShowBehindParent = true
+    };
+
+    private readonly Label _question = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        MaxLinesVisible = 2,
+        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+    };
+
+    private readonly ColorRect _quit = new()
+    {
+        Name = "Quit"
+    };
+
+    private readonly ColorRect _yesFill = new()
+    {
+        MouseFilter = MouseFilterEnum.Ignore,
+        ShowBehindParent = true
+    };
 
     internal event Action? Confirmed;
     internal event Action? Cancelled;
@@ -30,7 +57,13 @@ public partial class TitlePrompt : ColorRect
         _quit.Size = new Vector2(464, 192);
         AddChild(_quit);
         _quit.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
-        var lettering = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1.1f };
+
+        var lettering = new FontVariation
+        {
+            BaseFont = GetThemeDefaultFont(),
+            VariationEmbolden = 1.1f
+        };
+
         _question.AddThemeFontOverride("font", lettering);
         _question.AddThemeFontSizeOverride("font_size", 24);
         _question.AddThemeColorOverride("font_color", Colors.White);
@@ -97,7 +130,12 @@ public partial class TitlePrompt : ColorRect
     internal static void StyleMessage(ColorRect panel)
     {
         UiAppearance appearance = Assets.Instance.Appearance;
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/menu_message.gdshader") };
+
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/menu_message.gdshader")
+        };
+
         panel.PivotOffsetRatio = Vector2.One / 2;
         panel.Scale = Vector2.One * MessageScale;
         material.SetShaderParameter("panel_size", panel.Size);

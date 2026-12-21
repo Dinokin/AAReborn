@@ -43,7 +43,17 @@ internal static class CreatorCardRenderer
         // DEVIATION: original rolled a 1% Rainbow chance on save; now the Traits checkbox selects the Rainbow flag and cover. Reason: save the selected Rainbow state.
         int background = document.Get("rainbowCard") != 0 ? RainbowBackground : orientation;
         RosterMember renderMember = document.ToBaseMember();
-        var preview = new CharacterPreview { Name = "CardRenderModel", LightingProfile = 0, FixedResolution = true, Position = PreviewPosition, Size = CreatorCoverOverlay.RenderSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+
+        var preview = new CharacterPreview
+        {
+            Name = "CardRenderModel",
+            LightingProfile = 0,
+            FixedResolution = true,
+            Position = PreviewPosition,
+            Size = CreatorCoverOverlay.RenderSize,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+
         owner.AddChild(preview);
 
         try
@@ -100,7 +110,14 @@ internal static class CreatorCardRenderer
         if (photo.LoadPngFromBuffer(cover) != Error.Ok)
             throw new InvalidDataException("Could not read the cover image.");
 
-        var viewport = new SubViewport { Size = CreatorCoverOverlay.RenderSize, TransparentBg = true, Disable3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+        var viewport = new SubViewport
+        {
+            Size = CreatorCoverOverlay.RenderSize,
+            TransparentBg = true,
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once
+        };
+
         owner.AddChild(viewport);
 
         try
@@ -124,7 +141,15 @@ internal static class CreatorCardRenderer
     private static async Task<byte[]> Compose(Node owner, Image model, int background, bool portrait)
     {
         Vector2I renderSize = portrait ? PortraitRenderSize : CreatorCoverOverlay.RenderSize;
-        var viewport = new SubViewport { Name = "CardComposite", Size = renderSize, Disable3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
+
+        var viewport = new SubViewport
+        {
+            Name = "CardComposite",
+            Size = renderSize,
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+
         owner.AddChild(viewport);
 
         try
@@ -156,7 +181,15 @@ internal static class CreatorCardRenderer
 
         void AddTexture(Texture2D texture, Vector2 dimensions, Material? material = null)
         {
-            var textureRect = new TextureRect { Texture = texture, Material = material, Size = dimensions, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+            var textureRect = new TextureRect
+            {
+                Texture = texture,
+                Material = material,
+                Size = dimensions,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+
             viewport.AddChild(textureRect);
         }
     }

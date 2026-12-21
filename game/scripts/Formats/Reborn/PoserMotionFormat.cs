@@ -51,7 +51,11 @@ internal static class PoserMotionFormat
 
                 foreach (JsonElement sampler in animation.GetProperty("samplers").EnumerateArray())
                 {
-                    var curve = new JsonObject { ["input"] = CopyAccessor(sampler.GetProperty("input").GetInt32()), ["output"] = CopyAccessor(sampler.GetProperty("output").GetInt32()) };
+                    var curve = new JsonObject
+                    {
+                        ["input"] = CopyAccessor(sampler.GetProperty("input").GetInt32()),
+                        ["output"] = CopyAccessor(sampler.GetProperty("output").GetInt32())
+                    };
 
                     if (sampler.TryGetProperty("interpolation", out JsonElement mode))
                         curve["interpolation"] = mode.GetString();
@@ -59,17 +63,40 @@ internal static class PoserMotionFormat
                     samplers.Add(curve);
                 }
 
-                animations[packed] = new JsonObject { ["name"] = animation.TryGetProperty("name", out JsonElement name) ? name.GetString() : $"Take {original + 1}", ["channels"] = JsonSerializer.SerializeToNode(animation.GetProperty("channels")), ["samplers"] = samplers };
+                animations[packed] = new JsonObject
+                {
+                    ["name"] = animation.TryGetProperty("name", out JsonElement name) ? name.GetString() : $"Take {original + 1}",
+                    ["channels"] = JsonSerializer.SerializeToNode(animation.GetProperty("channels")),
+                    ["samplers"] = samplers
+                };
             }
 
-            var motion = new JsonObject { ["asset"] = new JsonObject { ["version"] = "2.0" }, ["nodes"] = nodes, ["animations"] = new JsonArray(animations), ["accessors"] = accessors, ["bufferViews"] = views, ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = binary.Length }) };
+            var motion = new JsonObject
+            {
+                ["asset"] = new JsonObject
+                {
+                    ["version"] = "2.0"
+                },
+                ["nodes"] = nodes,
+                ["animations"] = new JsonArray(animations),
+                ["accessors"] = accessors,
+                ["bufferViews"] = views,
+                ["buffers"] = new JsonArray(new JsonObject
+                {
+                    ["byteLength"] = binary.Length
+                })
+            };
 
             const string vrma = "VRMC_vrm_animation";
 
             if (root.TryGetProperty("extensions", out JsonElement extensions) && extensions.TryGetProperty(vrma, out JsonElement metadata))
             {
                 motion["extensionsUsed"] = new JsonArray(vrma);
-                motion["extensions"] = new JsonObject { [vrma] = JsonSerializer.SerializeToNode(metadata) };
+
+                motion["extensions"] = new JsonObject
+                {
+                    [vrma] = JsonSerializer.SerializeToNode(metadata)
+                };
             }
 
             return Write(motion, binary);
@@ -102,7 +129,14 @@ internal static class PoserMotionFormat
                 ReadOnlySpan<byte> samples = bytes.AsSpan(start).Slice(Offset(view), view.GetProperty("byteLength").GetInt32()).Slice(Offset(accessor), checked((count - 1) * stride + width));
                 mapped = accessors.Count;
                 indices.Add(index, mapped);
-                var compact = new JsonObject { ["bufferView"] = mapped, ["componentType"] = floatComponent, ["type"] = type, ["count"] = count };
+
+                var compact = new JsonObject
+                {
+                    ["bufferView"] = mapped,
+                    ["componentType"] = floatComponent,
+                    ["type"] = type,
+                    ["count"] = count
+                };
 
                 if (accessor.TryGetProperty("min", out JsonElement minimum))
                     compact["min"] = JsonSerializer.SerializeToNode(minimum);
@@ -111,7 +145,13 @@ internal static class PoserMotionFormat
                     compact["max"] = JsonSerializer.SerializeToNode(maximum);
 
                 accessors.Add(compact);
-                views.Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = binary.Position, ["byteLength"] = count * width });
+
+                views.Add(new JsonObject
+                {
+                    ["buffer"] = 0,
+                    ["byteOffset"] = binary.Position,
+                    ["byteLength"] = count * width
+                });
 
                 if (stride == width)
                     binary.Write(samples);

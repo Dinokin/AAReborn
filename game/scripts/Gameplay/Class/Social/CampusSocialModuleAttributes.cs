@@ -160,9 +160,20 @@ internal sealed partial class CampusSocialState
 
             RosterMember updated = field switch
             {
-                CampusCardText.Family => member with { Family = stored, NativeCard = Card },
-                CampusCardText.Given => member with { Given = stored, NativeCard = Card },
-                CampusCardText.Description => member with { NativeCard = Card },
+                CampusCardText.Family => member with
+                {
+                    Family = stored,
+                    NativeCard = Card
+                },
+                CampusCardText.Given => member with
+                {
+                    Given = stored,
+                    NativeCard = Card
+                },
+                CampusCardText.Description => member with
+                {
+                    NativeCard = Card
+                },
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
 

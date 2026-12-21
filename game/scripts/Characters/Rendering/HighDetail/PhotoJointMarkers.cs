@@ -175,7 +175,27 @@ internal sealed class PhotoJointMarkers
         }
     }
 
-    private static GradientTexture2D CreateAllBonesMarkerTexture() => new() { Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(.5f, .5f), FillTo = new Vector2(1, .5f), Gradient = new Gradient { Offsets = [(FingerRadius - .25f) / MarkerTextureRadius, (FingerRadius + .75f) / MarkerTextureRadius, (FingerRadius + 1.75f) / MarkerTextureRadius], Colors = [MarkerOutline.Blend(MarkerFill), MarkerOutline, MarkerOutline with { A = 0 }] } };
+    private static GradientTexture2D CreateAllBonesMarkerTexture() => new()
+    {
+        Width = 64,
+        Height = 64,
+        Fill = GradientTexture2D.FillEnum.Radial,
+        FillFrom = new Vector2(.5f, .5f),
+        FillTo = new Vector2(1, .5f),
+        Gradient = new Gradient
+        {
+            Offsets = [(FingerRadius - .25f) / MarkerTextureRadius, (FingerRadius + .75f) / MarkerTextureRadius, (FingerRadius + 1.75f) / MarkerTextureRadius],
+            Colors =
+            [
+                MarkerOutline.Blend(MarkerFill),
+                MarkerOutline,
+                MarkerOutline with
+                {
+                    A = 0
+                }
+            ]
+        }
+    };
 
     internal string? Pick(Vector2 point, CharacterSkeleton rig, View viewArea, string selected)
     {

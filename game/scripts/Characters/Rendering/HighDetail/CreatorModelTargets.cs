@@ -74,7 +74,12 @@ internal sealed class CreatorModelTargets
             if (frame.Parent is not null && parent != _rig.Find(frame.Parent))
                 return null;
 
-            return parent < 0 ? new CreatorRuleTarget(skeleton, joint, adjusted, new Transform3D(_rootCorrection, Vector3.Zero)) { WrappedRoot = frame.Wrapped } : new CreatorRuleTarget(skeleton, joint, parent, Transform3D.Identity);
+            return parent < 0
+                ? new CreatorRuleTarget(skeleton, joint, adjusted, new Transform3D(_rootCorrection, Vector3.Zero))
+                {
+                    WrappedRoot = frame.Wrapped
+                }
+                : new CreatorRuleTarget(skeleton, joint, parent, Transform3D.Identity);
         }
 
         if (_baked is null || !_baked.Frames.TryGetValue(name, out Transform3D posed))
@@ -96,7 +101,11 @@ internal sealed class CreatorModelTargets
 
         var materialsByFrame = materials.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToArray(), StringComparer.Ordinal);
 
-        return new Catalog([.. frames], [.. bones], materialsByFrame) { FrameSpaces = frameSpaces, BoneSpaces = boneSpaces };
+        return new Catalog([.. frames], [.. bones], materialsByFrame)
+        {
+            FrameSpaces = frameSpaces,
+            BoneSpaces = boneSpaces
+        };
 
         void Visit(XxFrame frame, string? parent, bool wrapped, bool rendered)
         {
@@ -200,7 +209,12 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
             return true;
 
         _appliedDelta = delta;
-        var input = new NativeAnimation.SliderPreview(Adjustment.Baseline, Adjustment.Factors, delta, Offset.Basis) { Frame = frame ? 1 : 0 };
+
+        var input = new NativeAnimation.SliderPreview(Adjustment.Baseline, Adjustment.Factors, delta, Offset.Basis)
+        {
+            Frame = frame ? 1 : 0
+        };
+
         NativeAnimation.SliderResult result = NativeAnimation.PreviewSlider(input);
         binding?.Update(result.Modifier);
         figure?.Update(result.Modifier);

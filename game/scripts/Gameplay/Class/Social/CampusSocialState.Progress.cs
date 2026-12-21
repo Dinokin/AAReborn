@@ -42,7 +42,12 @@ internal sealed partial class CampusSocialState
                     lovers.Add(identity, lover);
             }
 
-            return new MemberProgress(Mood.Snapshot(), (initialStatus ?? Status).Snapshot()) { Relationships = relationships, Opinions = opinions, Lovers = lovers };
+            return new MemberProgress(Mood.Snapshot(), (initialStatus ?? Status).Snapshot())
+            {
+                Relationships = relationships,
+                Opinions = opinions,
+                Lovers = lovers
+            };
         }
 
         private LoverProgress ReadLoverProgress(int target) => _lovers.GetValueOrDefault(target);

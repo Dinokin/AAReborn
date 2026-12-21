@@ -79,7 +79,16 @@ internal static class CharacterPose
     {
         ReadOnlySpan<byte> clip = animation.Slice(clipTableOffset + slot * ClipSize, ClipSize);
 
-        return new ClipFields(Float(clip, ClipDurationOffset), Float(clip, ClipStartOffset), Float(clip, ClipEndOffset)) { LoopFlag = clip[ClipLoopOffset], LoopLimit = clip[ClipLoopLimitOffset], HasSuccessor = clip[ClipSuccessorFlagOffset] == 1, Successor = BinaryPrimitives.ReadInt32LittleEndian(clip[ClipSuccessorOffset..]), Reverse = clip[ClipReverseOffset] == 1, FadeMilliseconds = BinaryPrimitives.ReadUInt32LittleEndian(clip[ClipFadeOffset..]), Easing = clip[ClipEasingOffset] };
+        return new ClipFields(Float(clip, ClipDurationOffset), Float(clip, ClipStartOffset), Float(clip, ClipEndOffset))
+        {
+            LoopFlag = clip[ClipLoopOffset],
+            LoopLimit = clip[ClipLoopLimitOffset],
+            HasSuccessor = clip[ClipSuccessorFlagOffset] == 1,
+            Successor = BinaryPrimitives.ReadInt32LittleEndian(clip[ClipSuccessorOffset..]),
+            Reverse = clip[ClipReverseOffset] == 1,
+            FadeMilliseconds = BinaryPrimitives.ReadUInt32LittleEndian(clip[ClipFadeOffset..]),
+            Easing = clip[ClipEasingOffset]
+        };
     }
 
     private static int ReadTrackCount(BinaryReader reader, int minimum, string failure, int clipTableOffset)

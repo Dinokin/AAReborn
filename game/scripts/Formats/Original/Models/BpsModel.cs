@@ -105,7 +105,11 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         {
             for (var i = 0; i < bodies.Length; i++)
             {
-                bodies[i] = bodies[i] with { CopyTranslation = reader.ReadByte() != 0 };
+                bodies[i] = bodies[i] with
+                {
+                    CopyTranslation = reader.ReadByte() != 0
+                };
+
                 reader.ReadByte();
             }
 
@@ -116,7 +120,11 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                 if (attachmentFields[16] == 1)
                 {
                     Vector3 parentAngles = Vector(attachmentFields, 17);
-                    joints[i] = joints[i] with { ParentBasis = Euler(parentAngles) };
+
+                    joints[i] = joints[i] with
+                    {
+                        ParentBasis = Euler(parentAngles)
+                    };
                 }
 
                 if (version == 7)
@@ -170,7 +178,12 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                     Skip(reader, AttachmentReservedBytes);
                 }
 
-                bodies[i] = body with { ScaleShape = scaleShape, LocalGravity = localGravity, LinearFactor = linearFactor };
+                bodies[i] = body with
+                {
+                    ScaleShape = scaleShape,
+                    LocalGravity = localGravity,
+                    LinearFactor = linearFactor
+                };
             }
 
         if (reader.BaseStream.Position != bytes.Length)

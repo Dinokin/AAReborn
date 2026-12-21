@@ -455,7 +455,10 @@ internal sealed partial class CampusSocialState
         int? outcomeTier = ApplyActivityOutcome(action, 3, initiator, attendees, CampusRandom.Draw, null);
 
         if (outcomeTier is not null && IsCampusTime(details, period))
-            foreach (Actor actor in new[] { initiator, partner })
+            foreach (Actor actor in new[]
+            {
+                initiator, partner
+            })
             {
                 int[] absenceSeats = [initiatorSeat, partnerSeat];
                 RecordOutingAbsence(actor, period, absenceSeats);

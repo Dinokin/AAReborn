@@ -38,7 +38,13 @@ public partial class CampusScreen
         _playerActivity = true;
         PlayFightStance();
         _fightRemaining = FightFadeDuration;
-        _fightFade = new ColorRect { Name = "FightFade", Color = Colors.Transparent };
+
+        _fightFade = new ColorRect
+        {
+            Name = "FightFade",
+            Color = Colors.Transparent
+        };
+
         AddChild(_fightFade);
         _fightFade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
@@ -90,7 +96,12 @@ public partial class CampusScreen
         int player = _details.PlayerSeat;
 
         if (winner == player)
-            _world.SetMotion(fight.Partner, new CampusActorMotion(false) { Action = (int)CampusAction.Fight, Partner = player, Gesture = CampusGesture.FightFall });
+            _world.SetMotion(fight.Partner, new CampusActorMotion(false)
+            {
+                Action = (int)CampusAction.Fight,
+                Partner = player,
+                Gesture = CampusGesture.FightFall
+            });
         else
             PlayPlayerGesture(CampusGesture.FightFall);
 
@@ -140,7 +151,13 @@ public partial class CampusScreen
         CampusGesture playerGesture = CampusAutonomy.FightStance(social.FightStyle(player));
         CampusGesture partnerGesture = CampusAutonomy.FightStance(social.FightStyle(partner));
         PlayPlayerGesture(playerGesture);
-        _world.SetMotion(partner, new CampusActorMotion(false) { Action = (int)CampusAction.Fight, Partner = player, Gesture = partnerGesture });
+
+        _world.SetMotion(partner, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.Fight,
+            Partner = player,
+            Gesture = partnerGesture
+        });
     }
 
     private double PlayActivitySound(int slot)
@@ -151,7 +168,12 @@ public partial class CampusScreen
         if (assets.Sound(file) is not { } stream)
             return 0;
 
-        var player = new AudioStreamPlayer { Stream = stream, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+        var player = new AudioStreamPlayer
+        {
+            Stream = stream,
+            VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+        };
+
         player.Finished += player.QueueFree;
         AddChild(player);
 
@@ -220,11 +242,21 @@ public partial class CampusScreen
             int partner = playerInitiates ? recipient : initiator;
 
             if (_world.Location(partner) is { } location && location.Room == _currentRoom)
-                AlignPairedGesture(actionId, partner, new CampusAffectionGestures(CampusGesture.MassageGive, CampusGesture.MassageReceive) { RecipientEyes = CampusEyeExpression.Closed }, playerIsGiver);
+                AlignPairedGesture(actionId, partner, new CampusAffectionGestures(CampusGesture.MassageGive, CampusGesture.MassageReceive)
+                {
+                    RecipientEyes = CampusEyeExpression.Closed
+                }, playerIsGiver);
         }
 
         BeginActivityPresentation(CampusGroupRules.UsesRoomArrival(actionId));
-        _effortPrompt = new Control { Name = "ActivityEffort", MouseFilter = MouseFilterEnum.Stop, Visible = false };
+
+        _effortPrompt = new Control
+        {
+            Name = "ActivityEffort",
+            MouseFilter = MouseFilterEnum.Stop,
+            Visible = false
+        };
+
         _activityPresentation!.AddChild(_effortPrompt);
         UiLayout.CenterFrame(_effortPrompt);
         AddEffortChoices(_effortPrompt, ChooseEffort);
@@ -279,7 +311,13 @@ public partial class CampusScreen
             return false;
 
         BeginActivityPresentation();
-        var panel = new Control { Name = "ActivityOutcome", Visible = false };
+
+        var panel = new Control
+        {
+            Name = "ActivityOutcome",
+            Visible = false
+        };
+
         _activityResult = panel;
         _activityResultRemaining = ActivityResultHoldSeconds;
         _activityPresentation!.AddChild(panel);

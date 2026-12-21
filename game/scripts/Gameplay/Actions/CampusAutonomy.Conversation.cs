@@ -129,7 +129,12 @@ internal sealed partial class CampusAutonomy
                 routine.Stage = RoutineStage.PlayerPrompt;
                 BeginNpcContact(routine.Seat);
                 BeginNpcContact(targetSeat);
-                _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = plan.Action, Partner = targetSeat });
+
+                _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+                {
+                    Action = plan.Action,
+                    Partner = targetSeat
+                });
 
                 return true;
             }
@@ -144,7 +149,14 @@ internal sealed partial class CampusAutonomy
                 _social.CompletePublicMeetingContact(routine.Seat, targetSeat, actor.Room, _draw);
 
             var conversation = new CampusConversationRequest((CampusAction)plan.Action, routine.Seat, targetSeat, plan.AboutSeat);
-            var context = new CampusConversationContext(_class, _period, actor.Room, RoomOccupants(actor.Room)) { MeetingRoom = plan.OrderRoom, FollowRoom = plan.Action == (int)CampusAction.FollowMe ? SelectFollowResponseRoom(routine.Seat, actor.Room) : null, DisplacedCommand = plan.DisplacedCommand };
+
+            var context = new CampusConversationContext(_class, _period, actor.Room, RoomOccupants(actor.Room))
+            {
+                MeetingRoom = plan.OrderRoom,
+                FollowRoom = plan.Action == (int)CampusAction.FollowMe ? SelectFollowResponseRoom(routine.Seat, actor.Room) : null,
+                DisplacedCommand = plan.DisplacedCommand
+            };
+
             CampusSocialOutcome? outcome = _conversations.ResolveNpc(conversation, context, _draw, QueueSpeech);
 
             if (CampusSocialState.IsEncounterConversation(plan.Action))
@@ -156,7 +168,10 @@ internal sealed partial class CampusAutonomy
             routine.Accepted = outcome.Response == (int)CampusResponse.Accepted;
 
             if (plan.Action == (int)CampusAction.FollowMe)
-                routine.Plan = plan with { OrderRoom = context.FollowRoom };
+                routine.Plan = plan with
+                {
+                    OrderRoom = context.FollowRoom
+                };
 
             routine.RefusalGesture = outcome.Response == (int)CampusResponse.Refused && HasRefusal(plan.Action);
             int initiatorFacingSeat = routine.Seat;
@@ -166,14 +181,24 @@ internal sealed partial class CampusAutonomy
             int recipientRoom = partner.Room;
             Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
             _world.Move(targetSeat, recipientRoom, recipientFacingPose);
-            _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = plan.Action, Partner = routine.Seat });
+
+            _world.SetMotion(targetSeat, new CampusActorMotion(false)
+            {
+                Action = plan.Action,
+                Partner = routine.Seat
+            });
         }
 
         routine.Stage = RoutineStage.Acting;
         int actingSeat = routine.Seat;
         int actingAction = plan.Action;
         int actingPartnerSeat = plan.TargetSeat ?? NoActivitySeat;
-        _world.SetMotion(actingSeat, new CampusActorMotion(false) { Action = actingAction, Partner = actingPartnerSeat });
+
+        _world.SetMotion(actingSeat, new CampusActorMotion(false)
+        {
+            Action = actingAction,
+            Partner = actingPartnerSeat
+        });
 
         if (plan.TargetSeat.HasValue)
             PlayNextLine(routine);

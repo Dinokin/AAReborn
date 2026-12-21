@@ -55,7 +55,12 @@ internal sealed partial class CampusAutonomy
             if (_world.Routes.SeatPose(location.Room, seat) is { } deskPose)
                 _world.Move(seat, location.Room, deskPose);
 
-            _world.SetMotion(seat, new CampusActorMotion(false) { Gesture = CampusGesture.DeskSleep, Rate = 0, EyeExpression = CampusEyeExpression.Closed });
+            _world.SetMotion(seat, new CampusActorMotion(false)
+            {
+                Gesture = CampusGesture.DeskSleep,
+                Rate = 0,
+                EyeExpression = CampusEyeExpression.Closed
+            });
         }
     }
 }

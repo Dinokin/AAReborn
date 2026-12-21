@@ -27,18 +27,31 @@ internal sealed partial class CardModelOverrides
 
                 if (surface.Outline is { } original)
                 {
-                    XxOutline outline = _metadata.OutlineColor is { } color ? original with { Color = color, Rate = AauCardMetadata.OutlineRateScale } : original;
+                    XxOutline outline = _metadata.OutlineColor is { } color
+                        ? original with
+                        {
+                            Color = color,
+                            Rate = AauCardMetadata.OutlineRateScale
+                        }
+                        : original;
 
                     foreach (AauCardMetadata.SubmeshOutlineRule rule in _metadata.SubmeshOutlines)
                     {
                         if (!Matches(rule.Selector, frame.Name, materialName))
                             continue;
 
-                        outline = original with { Color = rule.Color, Rate = rule.Rate };
+                        outline = original with
+                        {
+                            Color = rule.Color,
+                            Rate = rule.Rate
+                        };
                     }
 
                     if (outline != original)
-                        surface = surface with { Outline = outline };
+                        surface = surface with
+                        {
+                            Outline = outline
+                        };
                 }
 
                 foreach (AauCardMetadata.SubmeshShadowRule rule in _metadata.SubmeshShadows)
@@ -46,7 +59,13 @@ internal sealed partial class CardModelOverrides
                     if (!Matches(rule.Selector, frame.Name, materialName))
                         continue;
 
-                    surface = surface with { ShadowColor = rule.Color, ShadowFacing = rule.Facing ?? surface.ShadowFacing, ShadowBlur = rule.Blur ?? surface.ShadowBlur, HasShadowOverride = true };
+                    surface = surface with
+                    {
+                        ShadowColor = rule.Color,
+                        ShadowFacing = rule.Facing ?? surface.ShadowFacing,
+                        ShadowBlur = rule.Blur ?? surface.ShadowBlur,
+                        HasShadowOverride = true
+                    };
                 }
 
                 frame.Surfaces[i] = surface;

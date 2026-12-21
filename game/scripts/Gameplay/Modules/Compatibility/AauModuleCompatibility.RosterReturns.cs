@@ -36,7 +36,14 @@ internal sealed partial class AauModuleCompatibility
 
         queue.Add(new AauStoredValue(new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
         {
-            ["seat"] = new AauValue(seat), ["character"] = new AauValue(departing.CharacterId.ToString("N")), ["file"] = new AauValue(fileName), ["female"] = new AauValue(female), ["storage"] = new(new Dictionary<string, AauStoredValue>(departing.Storage, StringComparer.Ordinal)), ["globals"] = new(AauModuleSession.StoreScalars(departing.Globals)), ["modifiers"] = new(AauModuleSession.StoreScalars(departing.Modifiers)), ["style"] = new AauValue(departing.Style)
+            ["seat"] = new AauValue(seat),
+            ["character"] = new AauValue(departing.CharacterId.ToString("N")),
+            ["file"] = new AauValue(fileName),
+            ["female"] = new AauValue(female),
+            ["storage"] = new(new Dictionary<string, AauStoredValue>(departing.Storage, StringComparer.Ordinal)),
+            ["globals"] = new(AauModuleSession.StoreScalars(departing.Globals)),
+            ["modifiers"] = new(AauModuleSession.StoreScalars(departing.Modifiers)),
+            ["style"] = new AauValue(departing.Style)
         }));
 
         _classStorage[RosterReturnsStorageKey] = new AauStoredValue(queue);
@@ -76,7 +83,10 @@ internal sealed partial class AauModuleCompatibility
             else
                 _classStorage[RosterReturnsStorageKey] = new AauStoredValue(remaining);
 
-            return new AauModuleMemberSave(queued.Storage, ReadScalars(queued.Globals), queued.Style) { Modifiers = ReadScalars(queued.Modifiers) };
+            return new AauModuleMemberSave(queued.Storage, ReadScalars(queued.Globals), queued.Style)
+            {
+                Modifiers = ReadScalars(queued.Modifiers)
+            };
         }
 
         return null;

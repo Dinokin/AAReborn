@@ -290,7 +290,10 @@ internal sealed partial class CampusSocialState
         // 568910 commits date history, deletes the promises, and dispatches 545140 and 53DF80.
         int[] seats = [initiator, recipient];
 
-        foreach (Actor actor in new[] { asker, responder })
+        foreach (Actor actor in new[]
+        {
+            asker, responder
+        })
         {
             actor.Status.RecordEvent(20, activityOutcomeTier, seats);
 

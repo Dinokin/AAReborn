@@ -45,8 +45,18 @@ internal sealed partial class CampusAutonomy
         _world.Move(victimSeat, victimRoom, victimFacingPose);
         routine.Stage = RoutineStage.Acting;
         _publicSlaps[routine] = new PublicSlap(Clock, outcome);
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = victimSeat });
-        _world.SetMotion(victimSeat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = routine.Seat });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.PublicSlap,
+            Partner = victimSeat
+        });
+
+        _world.SetMotion(victimSeat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.PublicSlap,
+            Partner = routine.Seat
+        });
 
         return true;
     }
@@ -92,7 +102,13 @@ internal sealed partial class CampusAutonomy
 
             // 43F4B0/43F590 selector10 maps through56CDD0 to44/46/48.
             CampusGesture slapGesture = FightReceive(_social.FightStyle(routine.Seat));
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = victimSeat, Gesture = slapGesture });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = (int)CampusAction.PublicSlap,
+                Partner = victimSeat,
+                Gesture = slapGesture
+            });
 
             foreach (CampusSpeechLine line in _lowTalk.Select(slap.Outcome, _class, _social))
                 routine.Speech.Enqueue(line);
@@ -114,8 +130,21 @@ internal sealed partial class CampusAutonomy
         // Selectors9/7 map to active fight stance43/45/47 and fall49.
         int slapperSeat = routine.Seat;
         CampusGesture? standingGesture = FightStance(_social.FightStyle(routine.Seat));
-        _world.SetMotion(slapperSeat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = victimSeat, Gesture = standingGesture });
-        _world.SetMotion(victimSeat, new CampusActorMotion(false) { Action = (int)CampusAction.PublicSlap, Partner = routine.Seat, Gesture = CampusGesture.FightFall });
+
+        _world.SetMotion(slapperSeat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.PublicSlap,
+            Partner = victimSeat,
+            Gesture = standingGesture
+        });
+
+        _world.SetMotion(victimSeat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.PublicSlap,
+            Partner = routine.Seat,
+            Gesture = CampusGesture.FightFall
+        });
+
         _publicSlaps.Remove(routine);
         _routines.Remove(routine.Seat);
         _world.SetMotion(routine.Seat, new CampusActorMotion(false));
@@ -125,7 +154,13 @@ internal sealed partial class CampusAutonomy
         double until = Clock + IdleDelay(victimSeat, true);
         _ready[victimSeat] = until;
         var fallenRecoveryPlan = new NpcPlan((int)CampusAction.PublicSlap, null, victim.Room);
-        var fallen = new Routine(victimSeat, fallenRecoveryPlan, false) { Stage = RoutineStage.Acting, Until = until };
+
+        var fallen = new Routine(victimSeat, fallenRecoveryPlan, false)
+        {
+            Stage = RoutineStage.Acting,
+            Until = until
+        };
+
         _routines[victimSeat] = fallen;
         _publicSlapRecovery[victimSeat] = (fallen, until);
 

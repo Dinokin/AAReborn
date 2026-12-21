@@ -108,7 +108,11 @@ internal sealed record SequenceClip(Guid Role, string Source, int Take, double S
     internal bool Repeat { get; init; }
     internal MotionChannels Channels { get; init; } = MotionChannels.All;
 
-    internal NativeSequence.Timing Timing => new(Start, Length, In, Out) { Speed = Speed, Repeat = Repeat ? 1 : 0 };
+    internal NativeSequence.Timing Timing => new(Start, Length, In, Out)
+    {
+        Speed = Speed,
+        Repeat = Repeat ? 1 : 0
+    };
 
     internal unsafe bool Contains(double seconds, bool final) => NativeSequence.Runtime->Contains(Timing, seconds, final ? 1 : 0) != 0;
 
@@ -161,7 +165,13 @@ internal sealed record PoserSequence
         while (index < Keys.Length && Keys[index].Time <= key.Time + TimeTolerance)
         {
             if (Math.Abs(Keys[index].Time - key.Time) <= TimeTolerance && (Keys[index].Track == key.Track || (key.Track.Channel == SequenceChannel.Cut && Keys[index].Track.Channel == SequenceChannel.Cut)))
-                return this with { Keys = Keys.SetItem(index, key with { Time = Keys[index].Time }) };
+                return this with
+                {
+                    Keys = Keys.SetItem(index, key with
+                    {
+                        Time = Keys[index].Time
+                    })
+                };
 
             index++;
         }
@@ -169,6 +179,9 @@ internal sealed record PoserSequence
         while (index > 0 && Keys[index - 1].Time > key.Time)
             index--;
 
-        return this with { Keys = Keys.Insert(index, key) };
+        return this with
+        {
+            Keys = Keys.Insert(index, key)
+        };
     }
 }

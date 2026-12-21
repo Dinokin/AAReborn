@@ -228,7 +228,13 @@ public partial class EncounterScreen
             }
 
             float eyes = face.Blink.Update(delta);
-            _motion.AnimateFace(face.Initiator, expression with { EyeOpenness = face.EyeOpenness, EyeHighlights = face.EyeHighlightsVisible, EncounterHighlights = face.HighlightMotion }, eyes, mouth, delta);
+
+            _motion.AnimateFace(face.Initiator, expression with
+            {
+                EyeOpenness = face.EyeOpenness,
+                EyeHighlights = face.EyeHighlightsVisible,
+                EncounterHighlights = face.HighlightMotion
+            }, eyes, mouth, delta);
         }
     }
 
@@ -258,7 +264,11 @@ public partial class EncounterScreen
 
         if (!_encounterEffects.TryGetValue(slot, out AudioStreamPlayer? player))
         {
-            player = new AudioStreamPlayer { Name = "EncounterEffect" + slot };
+            player = new AudioStreamPlayer
+            {
+                Name = "EncounterEffect" + slot
+            };
+
             AddChild(player);
             _encounterEffects.Add(slot, player);
         }

@@ -57,7 +57,10 @@ internal sealed partial class CampusAutonomy
         var candidates = new List<int>();
 
         if (useParticipantsOutgoingLove)
-            foreach (int observedParticipantSeat in new[] { choice.TargetSeat, choice.OtherSeat ?? NoActivitySeat })
+            foreach (int observedParticipantSeat in new[]
+            {
+                choice.TargetSeat, choice.OtherSeat ?? NoActivitySeat
+            })
             {
                 if (observedParticipantSeat < 0)
                     continue;
@@ -134,7 +137,10 @@ internal sealed partial class CampusAutonomy
         CampusActorMotion motion = _world.Motion(seat);
 
         if (motion.Action != (int)CampusAction.None)
-            _world.SetMotion(seat, motion with { Action = (int)CampusAction.None });
+            _world.SetMotion(seat, motion with
+            {
+                Action = (int)CampusAction.None
+            });
     }
 
     private bool CanSummonEncounterObserver(int candidateSeat)

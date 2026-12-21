@@ -434,7 +434,10 @@ public partial class CampusRoomView : Control
         if (!Rooms.TryGetValue(roomId, out Room? room))
             return null;
 
-        var layers = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        var layers = new Control
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
 
         try
         {
@@ -457,7 +460,11 @@ public partial class CampusRoomView : Control
                 frame = AddBackdrop(layers, backdrop, texture, frame);
             }
 
-            var hint = new CampusIndicator { Name = "DoorHint" };
+            var hint = new CampusIndicator
+            {
+                Name = "DoorHint"
+            };
+
             SubViewport viewport = AddViewport(layers, frame);
             Camera3D camera = MakeCamera(room.Camera);
             float roomFov = camera.Fov;
@@ -467,7 +474,11 @@ public partial class CampusRoomView : Control
             if (art.Geometry is { } geometry)
                 viewport.AddChild(geometry.Duplicate());
 
-            var actorRoot = new Node3D { Name = "Actors" };
+            var actorRoot = new Node3D
+            {
+                Name = "Actors"
+            };
+
             viewport.AddChild(actorRoot);
 
             if (CampusRooms.ArrivalSpawn(roomId, PresentedRoom, SpawnTransform, crossing) is not { } spawn)
@@ -483,7 +494,12 @@ public partial class CampusRoomView : Control
                     AddBackdrop(layers, backdrop, texture, frame);
             }
 
-            var hotspots = new Control { Name = "Hotspots", MouseFilter = MouseFilterEnum.Ignore };
+            var hotspots = new Control
+            {
+                Name = "Hotspots",
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             layers.AddChild(hotspots);
             var specialDoors = new List<TextureButton>();
 
@@ -593,7 +609,11 @@ public partial class CampusRoomView : Control
         XxModel? model = prepared is null ? ReadRoomModel(room, key.Evening) : prepared.Model;
 
         if (model is not null)
-            geometry = new CampusRoomGeometry(model, additive) { ArtworkFrame = frame.Source, ArtworkWidth = frame.Width }.Build();
+            geometry = new CampusRoomGeometry(model, additive)
+            {
+                ArtworkFrame = frame.Source,
+                ArtworkWidth = frame.Width
+            }.Build();
 
         art = new RoomArt(backdrops, geometry);
         _roomArt.Add(key, art);
@@ -635,12 +655,22 @@ public partial class CampusRoomView : Control
 
     internal static SubViewport CreateBackdropSnapshot(Node parent, int roomId)
     {
-        var viewport = new SubViewport { Size = FrameSize, RenderTargetUpdateMode = SubViewport.UpdateMode.Once, OwnWorld3D = true };
+        var viewport = new SubViewport
+        {
+            Size = FrameSize,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+            OwnWorld3D = true
+        };
+
         parent.AddChild(viewport);
 
         try
         {
-            var room = new CampusRoomView { Size = FrameSize };
+            var room = new CampusRoomView
+            {
+                Size = FrameSize
+            };
+
             viewport.AddChild(room);
             Control layers = room.CreateEncounterBackdrop(roomId, false, true);
             room.AddChild(layers);
@@ -653,13 +683,18 @@ public partial class CampusRoomView : Control
         catch
         {
             viewport.QueueFree();
+
             throw;
         }
     }
 
     internal Control CreateEncounterBackdrop(int roomId, bool evening, bool includeStaticGeometry = false)
     {
-        var layers = new Control { Name = "CampusBackdrop", MouseFilter = MouseFilterEnum.Ignore };
+        var layers = new Control
+        {
+            Name = "CampusBackdrop",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
 
         if (!Rooms.TryGetValue(roomId, out Room? room))
         {
@@ -689,7 +724,15 @@ public partial class CampusRoomView : Control
         // their current meshes here freezes both movement and animation.
         if (roomId == PresentedRoom && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom } roomImage)
         {
-            var background = new TextureRect { Name = "LiveRoomGeometry", Texture = liveRoom, StretchMode = TextureRect.StretchModeEnum.Scale, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+            var background = new TextureRect
+            {
+                Name = "LiveRoomGeometry",
+                Texture = liveRoom,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             layers.AddChild(background);
             background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             background.OffsetLeft = roomImage.OffsetLeft;
@@ -764,7 +807,16 @@ public partial class CampusRoomView : Control
 
     private static RoomFrame AddBackdrop(Control parent, Backdrop backdrop, Texture2D texture, RoomFrame frame)
     {
-        var image = new TextureRect { Name = Path.GetFileNameWithoutExtension(backdrop.File), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = texture, Position = backdrop.Bounds.Position, Size = backdrop.Bounds.Size, MouseFilter = MouseFilterEnum.Ignore };
+        var image = new TextureRect
+        {
+            Name = Path.GetFileNameWithoutExtension(backdrop.File),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = texture,
+            Position = backdrop.Bounds.Position,
+            Size = backdrop.Bounds.Size,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         parent.AddChild(image);
 
         if (backdrop.Mode == BackdropMode.Base && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
@@ -802,11 +854,18 @@ public partial class CampusRoomView : Control
 
         if (backdrop.Mode == BackdropMode.Additive)
         {
-            image.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+            image.Material = new CanvasItemMaterial
+            {
+                BlendMode = CanvasItemMaterial.BlendModeEnum.Add
+            };
         }
         else if (backdrop.Mode == BackdropMode.Foreground && extra > 1 && (backdrop.Bounds.Position.Y == 0 || backdrop.Bounds.End.Y == FrameSize.Y))
         {
-            var edges = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/foreground_edges.gdshader") };
+            var edges = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/ui/foreground_edges.gdshader")
+            };
+
             edges.SetShaderParameter("height", bounds.Size.Y * overlay.Source.Size.Y / FrameSize.Y);
             edges.SetShaderParameter("extend_top", backdrop.Bounds.Position.Y == 0);
             edges.SetShaderParameter("extend_bottom", backdrop.Bounds.End.Y == FrameSize.Y);
@@ -840,10 +899,24 @@ public partial class CampusRoomView : Control
 
     private static SubViewport AddViewport(Control parent, RoomFrame frame, Vector2I? logicalSize = null)
     {
-        var viewportImage = new TextureRect { Name = "RoomGeometry", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+        var viewportImage = new TextureRect
+        {
+            Name = "RoomGeometry",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         parent.AddChild(viewportImage);
         viewportImage.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var viewport = new SubViewport { Size = FrameSize, OwnWorld3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
+
+        var viewport = new SubViewport
+        {
+            Size = FrameSize,
+            OwnWorld3D = true,
+            TransparentBg = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible
+        };
+
         viewportImage.AddChild(viewport);
         ViewportResolution.FitWindow(viewport, logicalSize, widthFactor: frame.ViewportWidthFactor);
         viewportImage.Texture = viewport.GetTexture();
@@ -873,7 +946,17 @@ public partial class CampusRoomView : Control
     private static Camera3D MakeCamera(float[] cameraValues)
     {
         var frame = new RoomCameraFrame(cameraValues);
-        var camera = new Camera3D { Name = "RoomCamera", Current = true, Near = RoomCameraNear, Far = RoomCameraFar, Fov = frame.Fov, KeepAspect = Camera3D.KeepAspectEnum.Height };
+
+        var camera = new Camera3D
+        {
+            Name = "RoomCamera",
+            Current = true,
+            Near = RoomCameraNear,
+            Far = RoomCameraFar,
+            Fov = frame.Fov,
+            KeepAspect = Camera3D.KeepAspectEnum.Height
+        };
+
         camera.Transform = frame.Transform;
 
         return camera;
@@ -908,7 +991,13 @@ public partial class CampusRoomView : Control
 
     private void AddDoor(Control parent, Door door, CampusIndicator hint, List<TextureButton> specialDoors)
     {
-        var button = new TextureButton { Name = $"Door{door.Route.Destination}", Position = door.Bounds.Position, Size = door.Bounds.Size, IgnoreTextureSize = true };
+        var button = new TextureButton
+        {
+            Name = $"Door{door.Route.Destination}",
+            Position = door.Bounds.Position,
+            Size = door.Bounds.Size,
+            IgnoreTextureSize = true
+        };
 
         button.Pressed += EnterDoor;
         hint.Bind(button, CampusIndicator.RoomName(door.Route.Destination));
@@ -946,7 +1035,13 @@ public partial class CampusRoomView : Control
 
     private void AddStatue(Control parent, Hotspot statue, CampusIndicator hint)
     {
-        var button = new TextureButton { Name = "BuddhistStatue", Position = statue.Bounds.Position, Size = statue.Bounds.Size, IgnoreTextureSize = true };
+        var button = new TextureButton
+        {
+            Name = "BuddhistStatue",
+            Position = statue.Bounds.Position,
+            Size = statue.Bounds.Size,
+            IgnoreTextureSize = true
+        };
 
         button.Pressed += VisitStatue;
         hint.Bind(button, Assets.Instance.Strings.Get("campus.statue", "Buddhist statue"));
@@ -961,7 +1056,13 @@ public partial class CampusRoomView : Control
 
     private TextureButton AddClothes(Control parent, Clothes clothes, CampusIndicator hint)
     {
-        var button = new TextureButton { Name = "ChangeClothes", Position = clothes.Bounds.Position, Size = clothes.Bounds.Size, IgnoreTextureSize = true };
+        var button = new TextureButton
+        {
+            Name = "ChangeClothes",
+            Position = clothes.Bounds.Position,
+            Size = clothes.Bounds.Size,
+            IgnoreTextureSize = true
+        };
 
         void OnPressed()
         {
@@ -983,7 +1084,14 @@ public partial class CampusRoomView : Control
 
     private void AddClubChange(Control parent, Hotspot clubChange, CampusIndicator hint)
     {
-        var button = new TextureButton { Name = "ChangeClub", Position = clubChange.Bounds.Position, Size = clubChange.Bounds.Size, IgnoreTextureSize = true };
+        var button = new TextureButton
+        {
+            Name = "ChangeClub",
+            Position = clubChange.Bounds.Position,
+            Size = clubChange.Bounds.Size,
+            IgnoreTextureSize = true
+        };
+
         button.Pressed += OnPressed;
         hint.Bind(button, Assets.Instance.Strings.Get("campus.changeClub", "Change club"), CanChangeClub);
         parent.AddChild(button);

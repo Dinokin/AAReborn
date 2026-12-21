@@ -76,7 +76,12 @@ internal static partial class CharacterModel
     {
         XxModel model = ParseModel(name, file?.Bytes, overrides);
 
-        return file!.IsReplacement ? model with { IsReplacement = true } : model;
+        return file!.IsReplacement
+            ? model with
+            {
+                IsReplacement = true
+            }
+            : model;
     }
 
     private static XxModel ParseFaceModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
@@ -153,7 +158,10 @@ internal static partial class CharacterModel
             XxModel hairModel = ParseModelAsset(name, hair, overrides);
 
             if (lowDetail)
-                return new HairPart(hairModel, null) { Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides) };
+                return new HairPart(hairModel, null)
+                {
+                    Kys = ReadModelBytes(pack, Path.ChangeExtension(name, ".kys"), null, overrides)
+                };
 
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
             byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase) ? overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes : null;
@@ -281,7 +289,28 @@ internal static partial class CharacterModel
                             {
                                 var request = new NativeFace.SurfaceInput
                                 {
-                                    Open = new NativeFace.Geometry { Vertices = source, Positions = positions, Normals = normals, Frame = pose.Frame }, Closed = new NativeFace.Geometry { Vertices = alternate == null ? source : alternate, Positions = closedPositions, Normals = closedNormals, Frame = closed.Frame }, Uvs = uvs, Joints = joints, Weights = weights, Slots = indices, Bones = transforms, Blink = blinkTransforms, Count = vertices.Length, Fallback = palette.Fallback
+                                    Open = new NativeFace.Geometry
+                                    {
+                                        Vertices = source,
+                                        Positions = positions,
+                                        Normals = normals,
+                                        Frame = pose.Frame
+                                    },
+                                    Closed = new NativeFace.Geometry
+                                    {
+                                        Vertices = alternate == null ? source : alternate,
+                                        Positions = closedPositions,
+                                        Normals = closedNormals,
+                                        Frame = closed.Frame
+                                    },
+                                    Uvs = uvs,
+                                    Joints = joints,
+                                    Weights = weights,
+                                    Slots = indices,
+                                    Bones = transforms,
+                                    Blink = blinkTransforms,
+                                    Count = vertices.Length,
+                                    Fallback = palette.Fallback
                                 };
 
                                 NativeFace.Runtime->PrepareSurface(request);
@@ -340,14 +369,22 @@ internal static partial class CharacterModel
     private static SurfaceArrays PrepareSkinnedBlink(SurfaceArrays surface, XxVertex[]? vertices)
     {
         if (vertices is null)
-            return surface with { ClosedPositions = surface.Positions, ClosedNormals = surface.Normals };
+            return surface with
+            {
+                ClosedPositions = surface.Positions,
+                ClosedNormals = surface.Normals
+            };
 
         var positions = new Vector3[surface.Positions.Length];
         var normals = new Vector3[positions.Length];
 
         NativeFace.CopyGeometry(vertices, positions, normals);
 
-        return surface with { ClosedPositions = positions, ClosedNormals = normals };
+        return surface with
+        {
+            ClosedPositions = positions,
+            ClosedNormals = normals
+        };
     }
 
     internal readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose Closed);

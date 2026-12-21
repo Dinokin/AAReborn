@@ -56,7 +56,13 @@ public partial class CampusScreen
 
     private void OpenEndingConversation(int actionId, int partner, Action finished)
     {
-        var conversation = new CampusConversation { Name = "EndingConversation", RoomId = _currentRoom, Period = Period };
+        var conversation = new CampusConversation
+        {
+            Name = "EndingConversation",
+            RoomId = _currentRoom,
+            Period = Period
+        };
+
         CampusSocialState social = GameSession.Instance.Social;
         conversation.Configure(_details, social, partner);
         conversation.ConfigureGameEnding(actionId, _events.AwaitCue(finished));
@@ -83,14 +89,27 @@ public partial class CampusScreen
     private void BeginSpecialAttackFade(int sound)
     {
         _specialAttackElapsed = 0;
-        _specialAttackCover = new ColorRect { Name = "SpecialAttackCover", Color = Colors.Transparent, MouseFilter = MouseFilterEnum.Stop };
+
+        _specialAttackCover = new ColorRect
+        {
+            Name = "SpecialAttackCover",
+            Color = Colors.Transparent,
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         AddChild(_specialAttackCover);
         _specialAttackCover.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var file = $"dse_00_{sound:D2}.wav";
 
         if (Assets.Instance.Sound(file) is { } effect)
         {
-            _specialAttackSound = new AudioStreamPlayer { Name = "SpecialAttackSound", Stream = effect, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+            _specialAttackSound = new AudioStreamPlayer
+            {
+                Name = "SpecialAttackSound",
+                Stream = effect,
+                VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+            };
+
             AddChild(_specialAttackSound);
             _specialAttackSound.Play();
         }

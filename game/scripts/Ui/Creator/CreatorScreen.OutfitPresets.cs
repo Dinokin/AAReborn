@@ -14,8 +14,21 @@ public partial class CreatorScreen
     {
         var row = new HBoxContainer();
         _properties.AddChild(row);
-        var load = new Button { Text = "Load preset", SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
-        var save = new Button { Text = "Save preset", SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var load = new Button
+        {
+            Text = "Load preset",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
+        var save = new Button
+        {
+            Text = "Save preset",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         row.AddChild(load);
         row.AddChild(save);
         load.Pressed += () => LoadOutfitPreset(styles);
@@ -46,7 +59,14 @@ public partial class CreatorScreen
 
         presets.Sort(static (left, right) => right.ModifiedAt.CompareTo(left.ModifiedAt));
         CardSheet sheet = OpenCardSheet("Load outfit preset", OutfitPresetDialogSize);
-        var choices = new OptionButton { AccessibilityName = "Outfit preset", FitToLongestItem = false, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var choices = new OptionButton
+        {
+            AccessibilityName = "Outfit preset",
+            FitToLongestItem = false,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         sheet.Content.AddChild(choices);
 
         foreach (ClothingPresetFile.Preset preset in presets)
@@ -88,7 +108,14 @@ public partial class CreatorScreen
     private void SaveOutfitPreset()
     {
         CardSheet sheet = OpenCardSheet("Save outfit preset", OutfitPresetDialogSize);
-        var name = new LineEdit { AccessibilityName = "Preset name", PlaceholderText = "Preset name (blank for timestamp)", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var name = new LineEdit
+        {
+            AccessibilityName = "Preset name",
+            PlaceholderText = "Preset name (blank for timestamp)",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         sheet.Content.AddChild(name);
         DialogAction(sheet, "Save preset").Pressed += SaveNamedPreset;
         name.TextSubmitted += _ => SaveNamedPreset();

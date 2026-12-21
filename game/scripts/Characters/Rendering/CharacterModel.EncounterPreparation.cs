@@ -237,7 +237,11 @@ internal static partial class CharacterModel
             cancellation.ThrowIfCancellationRequested();
 
             // The actual intro can change the second actor's clothing. Unmatched variants use the live build.
-            var buildAppearance = new CharacterAppearanceState(wardrobe, ClothingPreviewState.Dressed, style) { UseStoredStyle = true };
+            var buildAppearance = new CharacterAppearanceState(wardrobe, ClothingPreviewState.Dressed, style)
+            {
+                UseStoredStyle = true
+            };
+
             WardrobeOutfit? outfit = bodyVariant == 0 ? null : buildAppearance.ReadOutfit(member);
             var bodyKey = new BodyModelKey(prefix, height, outfit?.Style ?? 0, bodyVariant);
             PreparedBody? body = request.BodyOnly ? null : previous?.Body;
@@ -248,8 +252,16 @@ internal static partial class CharacterModel
                 BodyAsset source = ReadBodyAsset(bodyKey, overrides);
                 XxModel parsed = ParseModelAsset(source.Name, source.File, overrides);
                 var fit = new BodyFit(figure, fields[OriginalCardFields.ChestSize], fields[OriginalCardFields.AreolaSize]);
-                XxModel fitted = FitBodyModel(parsed, bodyKey with { Slot = source.Slot }, fit, overrides);
-                body = new PreparedBody(bodyKey, source with { File = null }, fitted);
+
+                XxModel fitted = FitBodyModel(parsed, bodyKey with
+                {
+                    Slot = source.Slot
+                }, fit, overrides);
+
+                body = new PreparedBody(bodyKey, source with
+                {
+                    File = null
+                }, fitted);
             }
 
             if (previous is null && !male && figure < FigureCount)
@@ -262,7 +274,17 @@ internal static partial class CharacterModel
             if (colliders is null && !request.BodyOnly && (male || figure < FigureCount))
                 colliders = ReadPhysics(Maker, FormattableString.Invariant($"{prefix}_00_{(male ? height : figure):D2}_00.bps"), null, overrides);
 
-            var result = new PreparedEncounterModels(request with { Partner = null }, skeleton, legs, face) { Body = body, Colliders = colliders, SharedTextures = transfer?.SharedTextures, Rendered = transfer?.Rendered, Resume = transfer?.Resume };
+            var result = new PreparedEncounterModels(request with
+            {
+                Partner = null
+            }, skeleton, legs, face)
+            {
+                Body = body,
+                Colliders = colliders,
+                SharedTextures = transfer?.SharedTextures,
+                Rendered = transfer?.Rendered,
+                Resume = transfer?.Resume
+            };
 
             if (!male && figure < FigureCount)
                 result.ChestPreset = ReadModelBytes(Maker, FormattableString.Invariant($"A00_00_00_{fields[OriginalCardFields.ChestSoftness]:D2}.tty"), null, overrides);
@@ -381,9 +403,16 @@ internal static partial class CharacterModel
             var surfaces = (XxSurface[])frame.Surfaces.Clone();
 
             if (surfaces.Length > 0)
-                surfaces[0] = surfaces[0] with { Vertices = (XxVertex[])surfaces[0].Vertices.Clone() };
+                surfaces[0] = surfaces[0] with
+                {
+                    Vertices = (XxVertex[])surfaces[0].Vertices.Clone()
+                };
 
-            XxFrame clone = frame with { Surfaces = surfaces, Children = Array.ConvertAll(frame.Children, CloneFace) };
+            XxFrame clone = frame with
+            {
+                Surfaces = surfaces,
+                Children = Array.ConvertAll(frame.Children, CloneFace)
+            };
 
             if (AauSliderTransform.ForFrame(frame) is { } slider)
                 AauSliderTransform.BindFrame(clone, slider);
@@ -468,7 +497,10 @@ internal static partial class CharacterModel
             if (partner is null || !partner.Matches(Member, Style))
                 return this;
 
-            return this with { Partner = partner };
+            return this with
+            {
+                Partner = partner
+            };
         }
     }
 

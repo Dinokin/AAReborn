@@ -10,10 +10,36 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private static readonly PerformanceTrack[] FacialTracks = [PerformanceTrack.Lips, PerformanceTrack.Expression, PerformanceTrack.Gaze];
-    private readonly Label _performerName = new() { TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
-    private readonly HSlider _scrubber = new() { Name = "PerformanceFrame", Step = 0, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, AccessibilityName = "Playback position" };
-    private readonly Label _timecode = new() { TooltipText = "Elapsed time", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly PanelContainer _transport = new() { Name = "PerformanceTimeline", Visible = false };
+
+    private readonly Label _performerName = new()
+    {
+        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private readonly HSlider _scrubber = new()
+    {
+        Name = "PerformanceFrame",
+        Step = 0,
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        AccessibilityName = "Playback position"
+    };
+
+    private readonly Label _timecode = new()
+    {
+        TooltipText = "Elapsed time",
+        VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Right
+    };
+
+    private readonly PanelContainer _transport = new()
+    {
+        Name = "PerformanceTimeline",
+        Visible = false
+    };
+
     private int _displayedTenth = -1;
     private Button _play = null!, _cameraView = null!, _music = null!;
 
@@ -95,13 +121,19 @@ public partial class PoserScreen
     private void SetAvoidObstructions(bool enabled)
     {
         if (_performance is not null)
-            ChangePerformance(_performance with { AvoidObstructions = enabled });
+            ChangePerformance(_performance with
+            {
+                AvoidObstructions = enabled
+            });
     }
 
     private void SetCharacterRelativeCamera(bool enabled)
     {
         if (_performance is not null && SoloCameraActor is not null)
-            ChangePerformance(_performance with { CharacterRelativeCamera = enabled });
+            ChangePerformance(_performance with
+            {
+                CharacterRelativeCamera = enabled
+            });
     }
 
     private void BeginScrub()
@@ -210,11 +242,26 @@ public partial class PoserScreen
         TrackField(Guid.Empty, PerformanceTrack.Camera, performance.CameraMotion);
         var cameraOptions = new HBoxContainer();
         _properties.AddChild(cameraOptions);
-        var avoid = new CheckBox { Text = "Avoid obstructions", ButtonPressed = performance.AvoidObstructions, TooltipText = "Move the MMD camera in front of scenery that blocks visible MMD performers." };
+
+        var avoid = new CheckBox
+        {
+            Text = "Avoid obstructions",
+            ButtonPressed = performance.AvoidObstructions,
+            TooltipText = "Move the MMD camera in front of scenery that blocks visible MMD performers."
+        };
+
         cameraOptions.AddChild(avoid);
         avoid.Toggled += SetAvoidObstructions;
         bool canUseCharacterRelative = SoloCameraActor is not null;
-        var relative = new CheckBox { Text = "Character-relative", ButtonPressed = canUseCharacterRelative && performance.CharacterRelativeCamera, Disabled = !canUseCharacterRelative, TooltipText = "Use the character's placement as the camera origin. Available in scenes with one character." };
+
+        var relative = new CheckBox
+        {
+            Text = "Character-relative",
+            ButtonPressed = canUseCharacterRelative && performance.CharacterRelativeCamera,
+            Disabled = !canUseCharacterRelative,
+            TooltipText = "Use the character's placement as the camera origin. Available in scenes with one character."
+        };
+
         cameraOptions.AddChild(relative);
         relative.Toggled += SetCharacterRelativeCamera;
         CameraFocusInspector(performance);
@@ -242,7 +289,12 @@ public partial class PoserScreen
         if (!canAddTrack)
             return;
 
-        var addTrack = new Button { Text = "Add facial track…", Flat = true };
+        var addTrack = new Button
+        {
+            Text = "Add facial track…",
+            Flat = true
+        };
+
         _properties.AddChild(addTrack);
         addTrack.Pressed += OpenFacialTracks;
 
@@ -279,14 +331,27 @@ public partial class PoserScreen
 
         var row = new HBoxContainer();
         _properties.AddChild(row);
-        var choose = new Button { Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}", TooltipText = source, SizeFlagsHorizontal = SizeFlags.ExpandFill, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+
+        var choose = new Button
+        {
+            Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}",
+            TooltipText = source,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         row.AddChild(choose);
         choose.Pressed += () => PickTrack(performer, track);
 
         if (source.Length == 0)
             return;
 
-        var remove = new Button { Text = "×", TooltipText = $"Remove {label.ToLowerInvariant()}" };
+        var remove = new Button
+        {
+            Text = "×",
+            TooltipText = $"Remove {label.ToLowerInvariant()}"
+        };
+
         row.AddChild(remove);
         remove.Pressed += () => ClearTrack(performer, track);
 

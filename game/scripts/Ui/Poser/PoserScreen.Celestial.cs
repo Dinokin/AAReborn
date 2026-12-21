@@ -38,48 +38,80 @@ public partial class PoserScreen
 
         void SetAzimuth(double degrees)
         {
-            EditCelestial(_environment.Celestial with { Azimuth = (float)degrees });
+            EditCelestial(_environment.Celestial with
+            {
+                Azimuth = (float)degrees
+            });
         }
 
         void SetElevation(double degrees)
         {
-            EditCelestial(_environment.Celestial with { Elevation = (float)degrees });
+            EditCelestial(_environment.Celestial with
+            {
+                Elevation = (float)degrees
+            });
         }
 
         void SetDiameter(double degrees)
         {
-            EditCelestial(_environment.Celestial with { Diameter = (float)degrees });
+            EditCelestial(_environment.Celestial with
+            {
+                Diameter = (float)degrees
+            });
         }
 
         void SetLightStrength(double energy)
         {
-            EditCelestial(_environment.Celestial with { Strength = (float)energy });
+            EditCelestial(_environment.Celestial with
+            {
+                Strength = (float)energy
+            });
         }
 
         void SetClouds(double percent)
         {
-            EditCelestial(_environment.Celestial with { Cover = (float)(percent / 100) });
+            EditCelestial(_environment.Celestial with
+            {
+                Cover = (float)(percent / 100)
+            });
         }
 
         void SetTwinkle(double percent)
         {
-            EditEnvironment(_environment with { StarTwinkle = (float)(percent / 100) });
+            EditEnvironment(_environment with
+            {
+                StarTwinkle = (float)(percent / 100)
+            });
         }
 
         void SetFlare(double strength)
         {
-            EditEnvironment(_environment with { LensFlare = (float)strength });
+            EditEnvironment(_environment with
+            {
+                LensFlare = (float)strength
+            });
         }
 
         void SetBloom(double strength)
         {
-            EditEnvironment(_environment with { Bloom = (float)strength });
+            EditEnvironment(_environment with
+            {
+                Bloom = (float)strength
+            });
         }
     }
 
     private void EditCelestial(PoserCelestialSettings body)
     {
-        EditEnvironment(_environment.Sky == PoserSkyKind.Night ? _environment with { Moon = body } : _environment with { Sun = body });
+        EditEnvironment(_environment.Sky == PoserSkyKind.Night
+            ? _environment with
+            {
+                Moon = body
+            }
+            : _environment with
+            {
+                Sun = body
+            });
     }
 
     private unsafe void ApplySkyLighting(PoserEnvironment settings, Environment environment, bool skyChanged)
@@ -116,7 +148,23 @@ public partial class PoserScreen
 
         if (_lensFlare is null && settings.LensFlare > 0)
         {
-            _lensFlare = new MeshInstance3D { Name = "LensFlare", Layers = OpticsLayer, Mesh = new QuadMesh { Size = new Vector2(2, 2) }, MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/poser_lens_flare.gdshader"), RenderPriority = (int)Material.RenderPriorityMax }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = new Aabb(new Vector3(-100000, -100000, -100000), new Vector3(200000, 200000, 200000)) };
+            _lensFlare = new MeshInstance3D
+            {
+                Name = "LensFlare",
+                Layers = OpticsLayer,
+                Mesh = new QuadMesh
+                {
+                    Size = new Vector2(2, 2)
+                },
+                MaterialOverride = new ShaderMaterial
+                {
+                    Shader = GD.Load<Shader>("res://game/shaders/poser_lens_flare.gdshader"),
+                    RenderPriority = (int)Material.RenderPriorityMax
+                },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                CustomAabb = new Aabb(new Vector3(-100000, -100000, -100000), new Vector3(200000, 200000, 200000))
+            };
+
             _stage.AddChild(_lensFlare);
         }
 

@@ -53,7 +53,15 @@ internal static class SviFigureFormat
         if (ReadFlag(reader))
             throw new InvalidDataException("Unsupported SVI vertex data.");
 
-        return new Section(name, surface, indices) { Positions = positions, Weights = weights, BoneIndices = boneIndices, Bones = bones, Normals = normals, Uvs = uvs };
+        return new Section(name, surface, indices)
+        {
+            Positions = positions,
+            Weights = weights,
+            BoneIndices = boneIndices,
+            Bones = bones,
+            Normals = normals,
+            Uvs = uvs
+        };
     }
 
     private static bool ReadFlag(BinaryReader reader)
@@ -117,7 +125,10 @@ internal static class SviFigureFormat
         Vector3 basisZ = ReadMatrixRow(reader);
         Vector3 origin = ReadMatrixRow(reader);
 
-        return new XxBone(name, new Transform3D(basisX, basisY, basisZ, origin)) { VertexBoneIndex = vertexBoneSlot };
+        return new XxBone(name, new Transform3D(basisX, basisY, basisZ, origin))
+        {
+            VertexBoneIndex = vertexBoneSlot
+        };
     }
 
     private static Vector3 ReadMatrixRow(BinaryReader reader)

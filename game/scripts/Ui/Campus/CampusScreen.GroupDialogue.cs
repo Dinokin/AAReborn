@@ -74,7 +74,12 @@ public partial class CampusScreen
             return duration;
         }
 
-        var panel = new Control { Name = "GroupDialogue", MouseFilter = MouseFilterEnum.Ignore };
+        var panel = new Control
+        {
+            Name = "GroupDialogue",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _groupDialogue = panel;
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -93,7 +98,14 @@ public partial class CampusScreen
 
         float pitch = CharacterVoice.PitchScale(member);
         _groupVoiceSpeakerSeat = speakerSeat;
-        _groupVoice = new AudioStreamPlayer { Name = "GroupVoice", PitchScale = pitch, Stream = voice };
+
+        _groupVoice = new AudioStreamPlayer
+        {
+            Name = "GroupVoice",
+            PitchScale = pitch,
+            Stream = voice
+        };
+
         AddChild(_groupVoice);
         RefreshGroupVoiceVolume();
         _groupVoice.Play();

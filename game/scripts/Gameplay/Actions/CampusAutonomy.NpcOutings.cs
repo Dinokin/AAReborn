@@ -272,7 +272,11 @@ internal sealed partial class CampusAutonomy
             else
             {
                 routine.Stage = RoutineStage.PendingRoute;
-                _world.SetMotion(participantSeat, new CampusActorMotion(false) { Action = gathering.ActionId });
+
+                _world.SetMotion(participantSeat, new CampusActorMotion(false)
+                {
+                    Action = gathering.ActionId
+                });
             }
         }
     }
@@ -332,7 +336,12 @@ internal sealed partial class CampusAutonomy
             {
                 int? leader = participantSeat == gathering.Initiator ? null : gathering.Initiator;
                 var homeTravelPlan = new NpcPlan((int)CampusAction.GoHome, leader, home);
-                var routine = new Routine(participantSeat, homeTravelPlan, true) { Gathering = gathering };
+
+                var routine = new Routine(participantSeat, homeTravelPlan, true)
+                {
+                    Gathering = gathering
+                };
+
                 _routines[participantSeat] = routine;
 
                 if (routine.FollowsActivityLeader)
@@ -344,7 +353,12 @@ internal sealed partial class CampusAutonomy
                     // 573E20 retains the home destination when geometry is unavailable.
                     routine.Stage = RoutineStage.PendingRoute;
                     int waitingPartnerSeat = gathering.Partner(participantSeat);
-                    _world.SetMotion(participantSeat, new CampusActorMotion(false) { Action = (int)CampusAction.GoHome, Partner = waitingPartnerSeat });
+
+                    _world.SetMotion(participantSeat, new CampusActorMotion(false)
+                    {
+                        Action = (int)CampusAction.GoHome,
+                        Partner = waitingPartnerSeat
+                    });
                 }
             }
 

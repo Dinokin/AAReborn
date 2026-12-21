@@ -26,7 +26,12 @@ public partial class EncounterScreen
     private const float MinimumCameraDolly = 1.5f;
     private const float MaximumCameraDolly = 200f;
     private readonly CameraTouchGestures _cameraTouch = new();
-    private NativePlayback.EncounterClock _clock = new() { Speed = StandardPlaybackSpeed };
+
+    private NativePlayback.EncounterClock _clock = new()
+    {
+        Speed = StandardPlaybackSpeed
+    };
+
     private int[] _endingSlots = [];
     private bool _paused;
     private TouchMode _touchMode;
@@ -213,13 +218,22 @@ public partial class EncounterScreen
         if (gesture.Orbit != Vector2.Zero)
         {
             Vector2 rotation = gesture.Rotation;
-            ApplyCamera(_cameraPose with { Angles = _cameraPose.Angles - new Vector3(rotation.Y, rotation.X, 0) });
+
+            ApplyCamera(_cameraPose with
+            {
+                Angles = _cameraPose.Angles - new Vector3(rotation.Y, rotation.X, 0)
+            });
         }
         else if (gesture.Pan != Vector2.Zero || gesture.Scale != 1f)
         {
             Vector3 offset = gesture.PanOffset(_camera, _cameraPose.Dolly, Size.Y);
             float dolly = Mathf.Clamp(_cameraPose.Dolly / Mathf.Sqrt(gesture.Scale), MinimumCameraDolly, MaximumCameraDolly);
-            ApplyCamera(_cameraPose with { Target = _cameraPose.Target + offset, Dolly = dolly });
+
+            ApplyCamera(_cameraPose with
+            {
+                Target = _cameraPose.Target + offset,
+                Dolly = dolly
+            });
         }
 
         RefreshCameraMarker();
@@ -291,21 +305,37 @@ public partial class EncounterScreen
         float pitch = -delta.Y;
         float yaw = -delta.X;
         Vector3 change = new Vector3(pitch, yaw, 0) * CameraRotationScale;
-        GameCameraPose pose = _cameraPose with { Angles = _cameraPose.Angles + change };
+
+        GameCameraPose pose = _cameraPose with
+        {
+            Angles = _cameraPose.Angles + change
+        };
+
         ApplyCamera(pose);
     }
 
     private void MoveCameraTarget(Vector2 delta)
     {
         float requestedDolly = _cameraPose.Dolly + delta.X * CameraDragScale;
-        GameCameraPose pose = _cameraPose with { Dolly = Mathf.Clamp(requestedDolly, MinimumCameraDolly, MaximumCameraDolly), Target = _cameraPose.Target + Vector3.Up * (-delta.Y * CameraDragScale) };
+
+        GameCameraPose pose = _cameraPose with
+        {
+            Dolly = Mathf.Clamp(requestedDolly, MinimumCameraDolly, MaximumCameraDolly),
+            Target = _cameraPose.Target + Vector3.Up * (-delta.Y * CameraDragScale)
+        };
+
         ApplyCamera(pose);
     }
 
     private void PanCamera(Vector2 delta)
     {
         Vector3 pan = _camera.Transform.Basis * new Vector3(delta.X, 0, delta.Y) * CameraDragScale;
-        GameCameraPose pose = _cameraPose with { Target = _cameraPose.Target + pan };
+
+        GameCameraPose pose = _cameraPose with
+        {
+            Target = _cameraPose.Target + pan
+        };
+
         ApplyCamera(pose);
     }
 

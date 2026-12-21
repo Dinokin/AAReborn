@@ -29,7 +29,11 @@ public partial class EncounterScreen
 
     private void AddEncounterSubtitles()
     {
-        _subtitles = new EncounterSubtitles { Name = "EncounterSubtitles" };
+        _subtitles = new EncounterSubtitles
+        {
+            Name = "EncounterSubtitles"
+        };
+
         AddChild(_subtitles);
         _subtitles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
@@ -66,7 +70,11 @@ public partial class EncounterScreen
             if (Assets.Instance.Personalities.Find(member.Personality) is null)
                 return;
 
-            var player = new AudioStreamPlayer { Name = isInitiator ? "InitiatorVoice" : "RecipientVoice" };
+            var player = new AudioStreamPlayer
+            {
+                Name = isInitiator ? "InitiatorVoice" : "RecipientVoice"
+            };
+
             AddChild(player);
             var speaker = new EncounterSpeaker(member, isInitiator, player);
             _encounterSpeakers.Add(speaker);
@@ -506,7 +514,11 @@ public partial class EncounterScreen
 
     private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, EncounterVoiceCondition eventFlags)
     {
-        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat) { EventFlags = eventFlags, OutsideFinishEffectActive = OutsideFinishEffectActive };
+        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat)
+        {
+            EventFlags = eventFlags,
+            OutsideFinishEffectActive = OutsideFinishEffectActive
+        };
 
         return EncounterVoiceTable.ContextForPlayback(Session, playback, speaker.Initiator, GameSession.Instance.Social);
     }

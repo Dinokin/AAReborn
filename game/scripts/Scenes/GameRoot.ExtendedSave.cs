@@ -121,7 +121,10 @@ public partial class GameRoot
         if (request is null || !MatchesSaveMoment(request) || !CanSaveRequestedMoment(request))
             return;
 
-        request = request with { Confirmed = true };
+        request = request with
+        {
+            Confirmed = true
+        };
 
         if (request.Trigger == SaveTrigger.BedroomButton)
             await SaveClassAsync(request);

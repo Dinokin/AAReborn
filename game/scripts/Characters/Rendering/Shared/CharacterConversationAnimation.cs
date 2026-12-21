@@ -268,7 +268,14 @@ internal partial class CharacterConversationAnimation : Node
                 continue;
 
             int parent = _rig.GetBoneParent(bone);
-            _bones[count++] = new NativeAnimation.Bone { Index = bone, Frame = frame, ParentBone = parent, ParentFrame = parent < 0 ? -1 : _pose.Index(_rig.GetBoneName(parent)) };
+
+            _bones[count++] = new NativeAnimation.Bone
+            {
+                Index = bone,
+                Frame = frame,
+                ParentBone = parent,
+                ParentFrame = parent < 0 ? -1 : _pose.Index(_rig.GetBoneName(parent))
+            };
         }
 
         Array.Resize(ref _bones, count);

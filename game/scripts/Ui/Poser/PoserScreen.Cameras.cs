@@ -16,8 +16,20 @@ public partial class PoserScreen
     private const float DefaultAmbientEnergy = 0.8f;
     private const float MaximumIntensitySlider = 1000;
     private readonly List<NativeSequence.AmbientLight> _ambientLights = [];
-    private readonly Camera3D _shotCamera = new() { Far = PoserItem.CameraFarDistance, Current = true, CullMask = CameraCullMask };
-    private readonly SubViewport _shotView = new() { Name = "CameraPreviewViewport", RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
+
+    private readonly Camera3D _shotCamera = new()
+    {
+        Far = PoserItem.CameraFarDistance,
+        Current = true,
+        CullMask = CameraCullMask
+    };
+
+    private readonly SubViewport _shotView = new()
+    {
+        Name = "CameraPreviewViewport",
+        RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+    };
+
     private bool _ambientDirty = true;
     private Camera3D? _captureCamera;
     private bool _capturing;
@@ -38,7 +50,14 @@ public partial class PoserScreen
         _swatchHadVisibleFocus = swatch.HasFocus(true);
         _previousColorFocus = FocusBehaviorRecursive;
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
-        var overlay = new Control { Name = "LightColorPopover", MouseFilter = MouseFilterEnum.Stop, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+
+        var overlay = new Control
+        {
+            Name = "LightColorPopover",
+            MouseFilter = MouseFilterEnum.Stop,
+            FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
+        };
+
         _lightPopover = overlay;
         AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -138,7 +157,13 @@ public partial class PoserScreen
 
     private void AddCamera(Guid parent)
     {
-        var item = new PoserItem { Kind = PoserItemKind.Camera, Name = "Camera", Position = _editor.Position, Rotation = _editor.RotationDegrees };
+        var item = new PoserItem
+        {
+            Kind = PoserItemKind.Camera,
+            Name = "Camera",
+            Position = _editor.Position,
+            Rotation = _editor.RotationDegrees
+        };
 
         if (parent != Guid.Empty)
             item = item.RelativeTo(parent, _byId[parent].Pivot.GlobalTransform.AffineInverse() * _editor.GlobalTransform);
@@ -146,7 +171,12 @@ public partial class PoserScreen
         AddItem(item, CameraMarker(item));
     }
 
-    private static MeshInstance3D CameraMarker(PoserItem item) => new() { Mesh = Frustum(item), Layers = EditorLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    private static MeshInstance3D CameraMarker(PoserItem item) => new()
+    {
+        Mesh = Frustum(item),
+        Layers = EditorLayer,
+        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+    };
 
     private static ImmediateMesh Frustum(PoserItem item)
     {
@@ -155,7 +185,13 @@ public partial class PoserScreen
         float halfWidth = halfHeight * item.Output.X / item.Output.Y;
         Vector3[] corners = [new(-halfWidth, halfHeight, -depth), new(halfWidth, halfHeight, -depth), new(halfWidth, -halfHeight, -depth), new(-halfWidth, -halfHeight, -depth)];
         var mesh = new ImmediateMesh();
-        var material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color("e7b877") };
+
+        var material = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color("e7b877")
+        };
+
         mesh.SurfaceBegin(Mesh.PrimitiveType.Lines, material);
 
         for (var corner = 0; corner < corners.Length; corner++)
@@ -178,34 +214,64 @@ public partial class PoserScreen
         PropertyKey(SliderField("Blur strength", item.BlurStrength, new NumberRange(0, 1, 0.01), ChangeBlur), SequenceChannel.BlurStrength);
         Number("Output width", item.Output.X, new NumberRange(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeWidth);
         Number("Output height", item.Output.Y, new NumberRange(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeHeight);
-        _previewImage = new TextureRect { Name = "CameraPreview", Texture = _shotView.GetTexture(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+        _previewImage = new TextureRect
+        {
+            Name = "CameraPreview",
+            Texture = _shotView.GetTexture(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _properties.AddChild(_previewImage);
         ActionButton("Take photo", TakePhoto);
         UpdatePreview();
 
         void ChangeLens(double lens)
         {
-            EditItem(CurrentItem with { Fov = (float)lens });
+            EditItem(CurrentItem with
+            {
+                Fov = (float)lens
+            });
         }
 
         void ChangeWidth(double width)
         {
-            EditItem(CurrentItem with { Output = CurrentItem.Output with { X = (int)width } });
+            EditItem(CurrentItem with
+            {
+                Output = CurrentItem.Output with
+                {
+                    X = (int)width
+                }
+            });
         }
 
         void ChangeFocus(double distance)
         {
-            EditItem(CurrentItem with { FocusDistance = (float)distance });
+            EditItem(CurrentItem with
+            {
+                FocusDistance = (float)distance
+            });
         }
 
         void ChangeBlur(double strength)
         {
-            EditItem(CurrentItem with { BlurStrength = (float)strength });
+            EditItem(CurrentItem with
+            {
+                BlurStrength = (float)strength
+            });
         }
 
         void ChangeHeight(double height)
         {
-            EditItem(CurrentItem with { Output = CurrentItem.Output with { Y = (int)height } });
+            EditItem(CurrentItem with
+            {
+                Output = CurrentItem.Output with
+                {
+                    Y = (int)height
+                }
+            });
         }
     }
 
@@ -245,10 +311,24 @@ public partial class PoserScreen
         if (_playing)
             _soundtrack.Stop();
 
-        var capture = new SubViewport { World3D = _stage.World3D, Size = item.Output, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+        var capture = new SubViewport
+        {
+            World3D = _stage.World3D,
+            Size = item.Output,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once
+        };
+
         ApplyViewportSettings(capture);
         AddChild(capture);
-        _captureCamera = new Camera3D { Transform = _selected.Pivot.GlobalTransform.Orthonormalized(), Far = _editor.Far, CullMask = CameraCullMask, Current = true };
+
+        _captureCamera = new Camera3D
+        {
+            Transform = _selected.Pivot.GlobalTransform.Orthonormalized(),
+            Far = _editor.Far,
+            CullMask = CameraCullMask,
+            Current = true
+        };
+
         ApplyCameraLens(_captureCamera, _selected.PreviewSettings ?? item);
         capture.AddChild(_captureCamera);
 
@@ -287,13 +367,29 @@ public partial class PoserScreen
 
     private void AddLight(Guid parent)
     {
-        var item = new PoserItem { ParentId = parent, Kind = PoserItemKind.Light, Name = "Light", Position = new Vector3(0, 12, 4), Rotation = new Vector3(-45, 25, 0) };
+        var item = new PoserItem
+        {
+            ParentId = parent,
+            Kind = PoserItemKind.Light,
+            Name = "Light",
+            Position = new Vector3(0, 12, 4),
+            Rotation = new Vector3(-45, 25, 0)
+        };
+
         AddItem(item, LightVisual(item));
     }
 
     private static DirectionalLight3D CreateDirectionalLight() =>
         // Keep the first cascades on the cast and set even in shots with a distant background.
-        new() { DirectionalShadowMaxDistance = PoserItem.CameraFarDistance, DirectionalShadowSplit1 = 48f / PoserItem.CameraFarDistance, DirectionalShadowSplit2 = 256f / PoserItem.CameraFarDistance, DirectionalShadowSplit3 = 1_500f / PoserItem.CameraFarDistance, DirectionalShadowBlendSplits = true, DirectionalShadowFadeStart = 0.98f };
+        new()
+        {
+            DirectionalShadowMaxDistance = PoserItem.CameraFarDistance,
+            DirectionalShadowSplit1 = 48f / PoserItem.CameraFarDistance,
+            DirectionalShadowSplit2 = 256f / PoserItem.CameraFarDistance,
+            DirectionalShadowSplit3 = 1_500f / PoserItem.CameraFarDistance,
+            DirectionalShadowBlendSplits = true,
+            DirectionalShadowFadeStart = 0.98f
+        };
 
     private static Node3D LightVisual(PoserItem item)
     {
@@ -301,7 +397,10 @@ public partial class PoserScreen
         {
             PoserLightKind.Directional => CreateDirectionalLight(),
             PoserLightKind.Point => new OmniLight3D(),
-            PoserLightKind.Spot => new SpotLight3D { SpotAngle = item.Fov / 2 },
+            PoserLightKind.Spot => new SpotLight3D
+            {
+                SpotAngle = item.Fov / 2
+            },
             PoserLightKind.Environment => new Node3D(),
             _ => throw new InvalidDataException("Unknown light type.")
         };
@@ -312,7 +411,24 @@ public partial class PoserScreen
             ApplyLight(light, item);
         }
 
-        var marker = new MeshInstance3D { Mesh = item.LightKind is PoserLightKind.Directional or PoserLightKind.Spot ? BeamGuide(item.LightKind, item.Fov) : new SphereMesh { Radius = 0.28f, Height = 0.56f }, Layers = EditorLayer, MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.LightYellow }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var marker = new MeshInstance3D
+        {
+            Mesh = item.LightKind is PoserLightKind.Directional or PoserLightKind.Spot
+                ? BeamGuide(item.LightKind, item.Fov)
+                : new SphereMesh
+                {
+                    Radius = 0.28f,
+                    Height = 0.56f
+                },
+            Layers = EditorLayer,
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = Colors.LightYellow
+            },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+
         visual.AddChild(marker);
 
         return visual;
@@ -402,7 +518,11 @@ public partial class PoserScreen
 
     private void LightInspector(PoserItem item)
     {
-        var kind = new OptionButton { AccessibilityName = "Light type", CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight) };
+        var kind = new OptionButton
+        {
+            AccessibilityName = "Light type",
+            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+        };
 
         foreach (PoserLightKind type in Enum.GetValues<PoserLightKind>())
             kind.AddItem(type.ToString(), (int)type);
@@ -415,7 +535,13 @@ public partial class PoserScreen
 
         if (item.LightKind != PoserLightKind.Environment)
         {
-            var shadows = new CheckButton { Text = "Cast shadows", ButtonPressed = item.CastShadows, TooltipText = "Light shadows also require shadows to be enabled in graphics settings." };
+            var shadows = new CheckButton
+            {
+                Text = "Cast shadows",
+                ButtonPressed = item.CastShadows,
+                TooltipText = "Light shadows also require shadows to be enabled in graphics settings."
+            };
+
             var row = new HBoxContainer();
             _properties.AddChild(row);
             shadows.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -432,33 +558,52 @@ public partial class PoserScreen
 
         void ChangeKind(long index)
         {
-            EditItem(CurrentItem with { LightKind = (PoserLightKind)kind.GetItemId((int)index) });
+            EditItem(CurrentItem with
+            {
+                LightKind = (PoserLightKind)kind.GetItemId((int)index)
+            });
+
             RefreshInspector();
         }
 
         void ChangeCone(double fov)
         {
-            EditItem(CurrentItem with { Fov = (float)fov });
+            EditItem(CurrentItem with
+            {
+                Fov = (float)fov
+            });
         }
 
         void ChangeShadows(bool enabled)
         {
-            EditItem(CurrentItem with { CastShadows = enabled });
+            EditItem(CurrentItem with
+            {
+                CastShadows = enabled
+            });
         }
 
         void ChangeRange(double distance)
         {
-            EditItem(CurrentItem with { LightRange = (float)distance });
+            EditItem(CurrentItem with
+            {
+                LightRange = (float)distance
+            });
         }
 
         void ChangeColor(Color tint)
         {
-            EditItem(CurrentItem with { LightColor = tint });
+            EditItem(CurrentItem with
+            {
+                LightColor = tint
+            });
         }
 
         void ChangeIntensity(double amount)
         {
-            EditItem(CurrentItem with { Intensity = (float)amount });
+            EditItem(CurrentItem with
+            {
+                Intensity = (float)amount
+            });
         }
     }
 }

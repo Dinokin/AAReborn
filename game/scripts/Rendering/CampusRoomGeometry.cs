@@ -60,7 +60,13 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             mesh.SurfaceSetMaterial(surfaceIndex, material);
         }
 
-        Node3D frameNode = mesh is not null && mesh.GetSurfaceCount() > 0 ? new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off } : new Node3D();
+        Node3D frameNode = mesh is not null && mesh.GetSurfaceCount() > 0
+            ? new MeshInstance3D
+            {
+                Mesh = mesh,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            }
+            : new Node3D();
 
         try
         {
@@ -128,7 +134,11 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
 
         if (additive is not null && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
         {
-            var lit = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader") };
+            var lit = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader")
+            };
+
             lit.SetShaderParameter("room_texture", texture);
             lit.SetShaderParameter("light_overlay", additive);
 

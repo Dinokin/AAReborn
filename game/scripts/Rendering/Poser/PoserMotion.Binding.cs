@@ -167,7 +167,15 @@ internal sealed partial class PoserMotion
             {
                 Target target = targets[slot];
 
-                _tracks[slot] = new NativeSequence.Target { Spatial = target.Spatial?.GetInstanceId() ?? 0, Rest = target.Rest, Position = target.Source.Position?.Range ?? default, Rotation = target.Source.Rotation?.Range ?? default, Scale = target.Source.Scale?.Range ?? default, Index = target.Index };
+                _tracks[slot] = new NativeSequence.Target
+                {
+                    Spatial = target.Spatial?.GetInstanceId() ?? 0,
+                    Rest = target.Rest,
+                    Position = target.Source.Position?.Range ?? default,
+                    Rotation = target.Source.Rotation?.Range ?? default,
+                    Scale = target.Source.Scale?.Range ?? default,
+                    Index = target.Index
+                };
 
                 parents.Clear();
 
@@ -177,7 +185,11 @@ internal sealed partial class PoserMotion
 
                 fixed (Transform3D* ancestors = CollectionsMarshal.AsSpan(parents))
                 {
-                    var binding = new NativeSequence.Source(_character?.Handle ?? 0, target.Source.Rest, (nint)ancestors, parents.Count) { Human = target.Source.Human is null ? 0 : 1 };
+                    var binding = new NativeSequence.Source(_character?.Handle ?? 0, target.Source.Rest, (nint)ancestors, parents.Count)
+                    {
+                        Human = target.Source.Human is null ? 0 : 1
+                    };
+
                     NativeSequence.BindResult result = NativeSequence.Runtime->BindTarget(ref _tracks[slot], binding);
 
                     if (result == NativeSequence.BindResult.InvalidHeight)
@@ -215,7 +227,16 @@ internal sealed partial class PoserMotion
                 {
                     fixed (NativeSequence.Target* targets = _tracks)
                     {
-                        NativeSequence.Runtime->Sample(new NativeSequence.Clip { Times = times, Samples = samples, Targets = targets, Rig = _character?.Handle ?? 0, Count = _tracks.Length, Seconds = seconds, Restore = restore ? 1 : 0 });
+                        NativeSequence.Runtime->Sample(new NativeSequence.Clip
+                        {
+                            Times = times,
+                            Samples = samples,
+                            Targets = targets,
+                            Rig = _character?.Handle ?? 0,
+                            Count = _tracks.Length,
+                            Seconds = seconds,
+                            Restore = restore ? 1 : 0
+                        });
                     }
                 }
             }

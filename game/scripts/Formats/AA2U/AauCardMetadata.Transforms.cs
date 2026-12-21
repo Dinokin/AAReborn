@@ -62,7 +62,11 @@ internal sealed partial class AauCardMetadata
             if (block is not null && transformTarget is AauTransformTarget.Frame or AauTransformTarget.Bone)
             {
                 AauModelRuleKind kind = transformTarget == AauTransformTarget.Frame ? AauModelRuleKind.Frame : AauModelRuleKind.Bone;
-                block.Rows.Add(new ModelRuleRow(new AauModelRule(kind, model, name, "") { Transform = adjustment }, new TagRange(start, (int)reader.BaseStream.Position)));
+
+                block.Rows.Add(new ModelRuleRow(new AauModelRule(kind, model, name, "")
+                {
+                    Transform = adjustment
+                }, new TagRange(start, (int)reader.BaseStream.Position)));
             }
 
             if ((target & AauTransformTarget.Frame) != 0)

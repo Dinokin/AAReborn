@@ -173,7 +173,15 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     {
         int currentAction = Incoming || Action != (int)CampusAction.Encourage || _selectedAction != (int)CampusAction.None || Outcome is not null ? Action : (int)CampusAction.None;
 
-        return new AauPlayerTalkContext(_talkState, _talkLine, currentAction) { Conversation = this, Actors = ModuleActors, AnswerAction = _selectedAction, NpcResponse = _encounterContestNpcResponse is { } contestResponse ? (int)contestResponse : (int)NativeAnswer(Incoming ? null : (CampusResponse?)Outcome?.Response), PlayerResponse = (uint)_playerAnswer < 10 ? _playerAnswer : -1, Answering = !Incoming && Outcome is not null };
+        return new AauPlayerTalkContext(_talkState, _talkLine, currentAction)
+        {
+            Conversation = this,
+            Actors = ModuleActors,
+            AnswerAction = _selectedAction,
+            NpcResponse = _encounterContestNpcResponse is { } contestResponse ? (int)contestResponse : (int)NativeAnswer(Incoming ? null : (CampusResponse?)Outcome?.Response),
+            PlayerResponse = (uint)_playerAnswer < 10 ? _playerAnswer : -1,
+            Answering = !Incoming && Outcome is not null
+        };
     }
 
     internal bool CanChoose(int action, int? subject, CampusConversationContext context) => _actions.CanChoose(new CampusConversationRequest((CampusAction)action, details.PlayerSeat, Partner, subject), WithPendingState(context));
@@ -336,7 +344,10 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     {
         int action = encounterInterruption || InterruptedEncounter is not null ? Action : ManualIntervention?.ActionId ?? (publicSlap || Incoming || promisedDate ? Action : Outcome?.Action ?? (int)CampusAction.None);
 
-        return new CampusConversationReservation(Partner, action, InterruptedPartner, AdditionalParticipant()) { Intervention = ManualIntervention };
+        return new CampusConversationReservation(Partner, action, InterruptedPartner, AdditionalParticipant())
+        {
+            Intervention = ManualIntervention
+        };
     }
 
     // 470E10 filters invitation and romance widgets using the period and relationship state.
@@ -385,7 +396,10 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         if (doorEncounter is not null)
         {
             if (ModuleRouteFlags is { } flags)
-                doorEncounter = doorEncounter with { ModuleRoute = social.BindModuleEncounterRoute(doorEncounter.InitiatorSeat, doorEncounter.RecipientSeat, flags) };
+                doorEncounter = doorEncounter with
+                {
+                    ModuleRoute = social.BindModuleEncounterRoute(doorEncounter.InitiatorSeat, doorEncounter.RecipientSeat, flags)
+                };
 
             CampusEncounterRequest destination = social.Modules?.SelectPlayerEncounterTarget(doorEncounter, details.PlayerSeat) ?? doorEncounter;
 
@@ -572,7 +586,11 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         if (Action == (int)CampusAction.ContestEncounter)
             _encounterContestNpcResponse = CampusResponse.Refused;
 
-        int[] classmates = new[] { interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat }.Where(seat => seat != details.PlayerSeat).ToArray();
+        int[] classmates = new[]
+        {
+            interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat
+        }.Where(seat => seat != details.PlayerSeat).ToArray();
+
         Partner = classmates[0];
         InterruptedPartner = classmates[1];
     }
@@ -644,7 +662,11 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return new CampusEncounterInterruptionResult(task, response, (int)decision.Choice, decision.Winner, restart);
     }
 
-    private CampusConversationContext WithPendingState(CampusConversationContext context) => context with { MeetingRoom = MeetingRoom, DisplacedCommand = DisplacedCommand };
+    private CampusConversationContext WithPendingState(CampusConversationContext context) => context with
+    {
+        MeetingRoom = MeetingRoom,
+        DisplacedCommand = DisplacedCommand
+    };
 
     private enum EncounterContestResult
     {

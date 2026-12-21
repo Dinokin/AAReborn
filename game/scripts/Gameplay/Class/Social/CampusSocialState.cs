@@ -685,7 +685,13 @@ internal sealed partial class CampusSocialState
 
             MemberProgress? original = SavedProgress(seat);
             seatsByCharacter ??= classData.Roster.ToDictionary(static entry => entry.Value.CharacterId, static entry => entry.Key);
-            var newActor = new Actor(seat, member, original, seatsByCharacter) { IsPlayer = seat == _playerSeat, ActivityOpinionState = this };
+
+            var newActor = new Actor(seat, member, original, seatsByCharacter)
+            {
+                IsPlayer = seat == _playerSeat,
+                ActivityOpinionState = this
+            };
+
             _actors.Add(seat, newActor);
 
             foreach (Actor observer in _actors.Values)
@@ -935,7 +941,10 @@ internal sealed partial class CampusSocialState
 
             WriteEncounterCardFields(cardFields);
 
-            return member with { NativeCard = updated };
+            return member with
+            {
+                NativeCard = updated
+            };
         }
 
         private static byte AbilityTier(int abilityValue)

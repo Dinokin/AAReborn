@@ -44,7 +44,11 @@ internal sealed partial class CreatorDocument
                 throw new InvalidDataException($"{module.Name} uses an unsupported AA2Unlimited operation. {binding.Detail}");
         }
 
-        _editedPrograms = current with { Modules = [.. current.Modules, module], Globals = globals };
+        _editedPrograms = current with
+        {
+            Modules = [.. current.Modules, module],
+            Globals = globals
+        };
 
         bool AlreadyAttached(AauModule attached) => attached.Name.Equals(module.Name, StringComparison.OrdinalIgnoreCase);
     }
@@ -54,8 +58,12 @@ internal sealed partial class CreatorDocument
         AauModuleCardData current = Programs;
         var modules = current.Modules.ToList();
         modules.RemoveAt(index);
+
         // AA2Unlimited keeps card globals when an attachment is removed.
-        _editedPrograms = current with { Modules = modules };
+        _editedPrograms = current with
+        {
+            Modules = modules
+        };
     }
 
     internal void SetModuleVariable(AauGlobal edit)
@@ -74,12 +82,19 @@ internal sealed partial class CreatorDocument
 
             AauGlobal[] globals = current.Globals.ToArray();
             globals[index] = edit;
-            _editedPrograms = current with { Globals = globals };
+
+            _editedPrograms = current with
+            {
+                Globals = globals
+            };
 
             return;
         }
 
-        _editedPrograms = current with { Globals = [.. current.Globals, edit] };
+        _editedPrograms = current with
+        {
+            Globals = [.. current.Globals, edit]
+        };
     }
 
     internal bool HasSamePrograms(CreatorDocument other)

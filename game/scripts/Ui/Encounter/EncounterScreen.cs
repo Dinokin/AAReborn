@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
@@ -21,7 +21,6 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen : Control
 {
-    private UiLayout.ControlInsets _insets;
     private const float CameraFarDistance = 200;
     private const float BackgroundBarHeightRatio = 96f / 720;
     private const float BackgroundBlueChannel = 25f / 255;
@@ -34,6 +33,7 @@ public partial class EncounterScreen : Control
     private Camera3D _camera = null!;
     private GameCameraPose _cameraPose;
     private Button _endButton = null!;
+    private UiLayout.ControlInsets _insets;
     private EncounterMotion _motion = null!;
     private int _playerSeat;
     private Node3D? _prop;
@@ -68,7 +68,13 @@ public partial class EncounterScreen : Control
 
     private static EncounterScreen PrepareViewport(CampusEncounterSession session)
     {
-        var screen = new EncounterScreen { Name = "EncounterScreen", Size = FrameSize, Session = session };
+        var screen = new EncounterScreen
+        {
+            Name = "EncounterScreen",
+            Size = FrameSize,
+            Session = session
+        };
+
         screen.CreateViewport();
 
         return screen;
@@ -97,8 +103,18 @@ public partial class EncounterScreen : Control
             lightingState = new EncounterLighting(context.Period, initiatorFirst);
             CampusFootwearMode footwear = OriginalCampusAvatarTables.FootwearInRoom(request.EncounterRoom);
 
-            motion = EncounterMotion.Build(new EncounterMotion.ParticipantModel(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding) { InitializeAppearance = initiatorAppearance.Initialize, AppearanceLoaded = initiatorAppearance.Loaded }, new EncounterMotion.ParticipantModel(recipient, appearances.Recipient, footwear, lightingState.RecipientBinding) { InitializeAppearance = recipientAppearance.Initialize, AppearanceLoaded = recipientAppearance.Loaded },
-                new EncounterMotion.IntroSetup(session.PlaybackRoles, request.UsesForcedIntro(actors.PlayerSeat)) { Models = context.PreparedModels });
+            motion = EncounterMotion.Build(new EncounterMotion.ParticipantModel(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding)
+            {
+                InitializeAppearance = initiatorAppearance.Initialize,
+                AppearanceLoaded = initiatorAppearance.Loaded
+            }, new EncounterMotion.ParticipantModel(recipient, appearances.Recipient, footwear, lightingState.RecipientBinding)
+            {
+                InitializeAppearance = recipientAppearance.Initialize,
+                AppearanceLoaded = recipientAppearance.Loaded
+            }, new EncounterMotion.IntroSetup(session.PlaybackRoles, request.UsesForcedIntro(actors.PlayerSeat))
+            {
+                Models = context.PreparedModels
+            });
 
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
@@ -171,9 +187,27 @@ public partial class EncounterScreen : Control
     {
         // 43B5F0 enters view state3 through 4F16D0; 4F1850 draws these
         // background masks and tint before the detailed encounter actors.
-        var top = new ColorRect { Name = "BackgroundTopBar", Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
-        var bottom = new ColorRect { Name = "BackgroundBottomBar", Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore };
-        var dim = new ColorRect { Name = "BackgroundDim", Color = new Color(0, 0, BackgroundBlueChannel, BackgroundDimOpacity), MouseFilter = MouseFilterEnum.Ignore };
+        var top = new ColorRect
+        {
+            Name = "BackgroundTopBar",
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        var bottom = new ColorRect
+        {
+            Name = "BackgroundBottomBar",
+            Color = Colors.Black,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        var dim = new ColorRect
+        {
+            Name = "BackgroundDim",
+            Color = new Color(0, 0, BackgroundBlueChannel, BackgroundDimOpacity),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         background.AddChild(top);
         background.AddChild(bottom);
         background.AddChild(dim);
@@ -210,16 +244,41 @@ public partial class EncounterScreen : Control
 
     private void CreateViewport()
     {
-        var viewport = new SubViewport { Name = "EncounterViewport", Size = FrameSize, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
+        var viewport = new SubViewport
+        {
+            Name = "EncounterViewport",
+            Size = FrameSize,
+            OwnWorld3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible
+        };
+
         AddChild(viewport);
         _lightingPass = CharacterShadows.CreateLight();
-        viewport.AddChild(new CharacterDrawOrder { DirectionalShadowLight = _lightingPass });
+
+        viewport.AddChild(new CharacterDrawOrder
+        {
+            DirectionalShadowLight = _lightingPass
+        });
+
         ViewportResolution.FitWindow(viewport, null, this);
+
         // Native additive meshes blend against the room already in the frame.
         // A transparent intermediate instead turns their alpha into an opaque gray overlay.
-        var backgroundLayer = new CanvasLayer { Name = "EncounterBackgroundLayer", Layer = BackgroundCanvasLayer };
+        var backgroundLayer = new CanvasLayer
+        {
+            Name = "EncounterBackgroundLayer",
+            Layer = BackgroundCanvasLayer
+        };
+
         viewport.AddChild(backgroundLayer);
-        var background = new Control { Name = "EncounterBackground", Size = FrameSize, MouseFilter = MouseFilterEnum.Ignore };
+
+        var background = new Control
+        {
+            Name = "EncounterBackground",
+            Size = FrameSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _background = background;
         backgroundLayer.AddChild(background);
         AddBackgroundPresentation(background);
@@ -229,17 +288,41 @@ public partial class EncounterScreen : Control
         Environment environment = CharacterDrawOrder.CreateDisplayEnvironment();
         environment.BackgroundMode = Environment.BGMode.Canvas;
         environment.BackgroundCanvasMaxLayer = BackgroundCanvasLayer;
-        viewport.AddChild(new WorldEnvironment { Environment = environment });
-        _stage = new Node3D { Name = "Stage" };
+
+        viewport.AddChild(new WorldEnvironment
+        {
+            Environment = environment
+        });
+
+        _stage = new Node3D
+        {
+            Name = "Stage"
+        };
+
         viewport.AddChild(_stage);
-        _camera = new Camera3D { Name = "EncounterCamera", Current = true, KeepAspect = Camera3D.KeepAspectEnum.Height, Far = CameraFarDistance };
+
+        _camera = new Camera3D
+        {
+            Name = "EncounterCamera",
+            Current = true,
+            KeepAspect = Camera3D.KeepAspectEnum.Height,
+            Far = CameraFarDistance
+        };
+
         // Both actors use the same shadow light and caster layer in this viewport.
         _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
         viewport.AddChild(_camera);
         CharacterDrawOrder.EncodeBackdrop(_camera);
         viewport.AddChild(_lightingPass);
 
-        var viewportTexture = new TextureRect { Name = "Models", MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Texture = viewport.GetTexture() };
+        var viewportTexture = new TextureRect
+        {
+            Name = "Models",
+            MouseFilter = MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = viewport.GetTexture()
+        };
+
         AddChild(viewportTexture);
         viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Resized += RefreshCameraMarker;
@@ -445,7 +528,12 @@ public partial class EncounterScreen : Control
         int[] sequence = [];
         EncounterStyle? previousStyle = _style;
         var command = new EncounterPositionCommand(style, previousStyle, swapped, checkAvailability);
-        var playback = new EncounterPositionPlayback(LoadMotion, CancelOutsideFinishEffect, PresentPosition, ReportLoadFailure) { ResolveModulePosition = ResolveModulePosition };
+
+        var playback = new EncounterPositionPlayback(LoadMotion, CancelOutsideFinishEffect, PresentPosition, ReportLoadFailure)
+        {
+            ResolveModulePosition = ResolveModulePosition
+        };
+
         EncounterPositionResult result = Session.ChangeRenderedPosition(command, playback);
 
         if (result == EncounterPositionResult.Refused)
@@ -474,7 +562,11 @@ public partial class EncounterScreen : Control
                 camera = LoadCamera($"cam_{selected.Stem}.icf");
                 sequence = selected.Category >= (int)EncounterStyleCategory.CaressClimax ? OriginalEncounterCatalog.LoadMotionSlots("【絶頂】", Assets.Instance.ReadMember) : [];
                 int? slot = sequence.Length > 0 ? sequence[0] : null;
-                _motion.StartPosition(selected, slot, new EncounterMotion.PositionPlayback(roles, InitiatorExperienced: Session.Initiator.Experienced, RecipientExperienced: Session.Recipient.Experienced) { PlaceActors = PlaceActors });
+
+                _motion.StartPosition(selected, slot, new EncounterMotion.PositionPlayback(roles, InitiatorExperienced: Session.Initiator.Experienced, RecipientExperienced: Session.Recipient.Experienced)
+                {
+                    PlaceActors = PlaceActors
+                });
 
                 return null;
             }

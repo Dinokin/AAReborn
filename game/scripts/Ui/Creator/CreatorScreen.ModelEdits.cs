@@ -71,14 +71,29 @@ public partial class CreatorScreen
         Label caption = Text(heading, count);
         caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         caption.VerticalAlignment = VerticalAlignment.Center;
-        var add = new Button { Text = "Add rule", ToggleMode = true };
+
+        var add = new Button
+        {
+            Text = "Add rule",
+            ToggleMode = true
+        };
+
         heading.AddChild(add);
         add.Pressed += () => OpenModelRuleTarget(-1, null, add);
 
         if (rules.Length == 0)
             return;
 
-        var list = new Tree { Name = "ModelRuleList", AccessibilityName = "Model rules in application order", HideRoot = true, HideFolding = true, ScrollHorizontalEnabled = false, CustomMinimumSize = new Vector2(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, rules.Length) + PanelVerticalMargin * 2) };
+        var list = new Tree
+        {
+            Name = "ModelRuleList",
+            AccessibilityName = "Model rules in application order",
+            HideRoot = true,
+            HideFolding = true,
+            ScrollHorizontalEnabled = false,
+            CustomMinimumSize = new Vector2(0, ModelRuleRowHeight * Math.Min(VisibleModelRuleRows, rules.Length) + PanelVerticalMargin * 2)
+        };
+
         _properties.AddChild(list);
         TreeItem root = list.CreateItem();
         _selectedModelRule = Math.Clamp(_selectedModelRule, 0, rules.Length - 1);
@@ -100,12 +115,29 @@ public partial class CreatorScreen
         _properties.AddChild(new HSeparator());
         var editor = new VBoxContainer();
         _properties.AddChild(editor);
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
+
+        var actions = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.End
+        };
+
         _properties.AddChild(actions);
-        var target = new Button { Text = "Change target", ToggleMode = true };
+
+        var target = new Button
+        {
+            Text = "Change target",
+            ToggleMode = true
+        };
+
         actions.AddChild(target);
         target.Pressed += () => OpenModelRuleTarget(_selectedModelRule, rules[_selectedModelRule], target);
-        var remove = new Button { Text = "Remove", AccessibilityName = "Remove selected rule" };
+
+        var remove = new Button
+        {
+            Text = "Remove",
+            AccessibilityName = "Remove selected rule"
+        };
+
         actions.AddChild(remove);
         remove.Pressed += () => CommitModelRule(_selectedModelRule, null);
         PopulateEditor();
@@ -244,7 +276,15 @@ public partial class CreatorScreen
 
             foreach (ModelRuleTool tool in Enum.GetValues<ModelRuleTool>())
             {
-                var button = new Button { Text = tool.ToString(), ButtonGroup = modes, ToggleMode = true, ButtonPressed = tool == _modelRuleTool, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                var button = new Button
+                {
+                    Text = tool.ToString(),
+                    ButtonGroup = modes,
+                    ToggleMode = true,
+                    ButtonPressed = tool == _modelRuleTool,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill
+                };
+
                 tools.AddChild(button);
                 button.Pressed += SelectTool;
 
@@ -255,7 +295,11 @@ public partial class CreatorScreen
                 }
             }
 
-            var mirror = new CheckBox { Text = "Symmetry" };
+            var mirror = new CheckBox
+            {
+                Text = "Symmetry"
+            };
+
             editor.AddChild(mirror);
             mirror.Toggled += enabled => _mirrorModelRule = enabled;
             var inputs = new LineEdit[3, ModelRuleAxes.Length];
@@ -267,7 +311,12 @@ public partial class CreatorScreen
             _preview.RuleDragged += Drag;
             _preview.RuleDragEnded += EndDrag;
             BindTools();
-            var grid = new GridContainer { Columns = ModelRuleAxes.Length + 1 };
+
+            var grid = new GridContainer
+            {
+                Columns = ModelRuleAxes.Length + 1
+            };
+
             editor.AddChild(grid);
             grid.AddChild(new Control());
 
@@ -313,7 +362,11 @@ public partial class CreatorScreen
             CreatorRuleTarget? RenderMirroredPair()
             {
                 CreatorDocument previewDocument = Document.Clone();
-                AauModelRule updated = current with { Transform = dragPreview };
+
+                AauModelRule updated = current with
+                {
+                    Transform = dragPreview
+                };
 
                 try
                 {
@@ -362,7 +415,10 @@ public partial class CreatorScreen
                     return;
                 }
 
-                if (!Store(current with { Transform = dragPreview }, false))
+                if (!Store(current with
+                {
+                    Transform = dragPreview
+                }, false))
                 {
                     if (_renderedDocument is null)
                         RefreshPreview(false);
@@ -395,7 +451,10 @@ public partial class CreatorScreen
                         Vector3 vector = RuleComponents(current.Transform, channel);
                         vector[component] = stored;
 
-                        return Store(current with { Transform = SetRuleComponents(current.Transform, channel, vector) }, true);
+                        return Store(current with
+                        {
+                            Transform = SetRuleComponents(current.Transform, channel, vector)
+                        }, true);
                     }
                 }
             }
@@ -450,22 +509,42 @@ public partial class CreatorScreen
         {
             Color color = CharacterModel.ReadAppearanceColor(rgb);
             color.A = current.Color.A;
-            Store(current with { Color = color }, false);
+
+            Store(current with
+            {
+                Color = color
+            }, false);
         }
 
-        bool SetThickness(double thickness) => float.IsFinite((float)thickness) && Store(current with { Thickness = (float)thickness }, true);
+        bool SetThickness(double thickness) => float.IsFinite((float)thickness) &&
+            Store(current with
+            {
+                Thickness = (float)thickness
+            }, true);
 
         bool SetAlpha(double alpha)
         {
             Color color = current.Color;
             color.A = (float)alpha;
 
-            return float.IsFinite(color.A) && Store(current with { Color = color }, true);
+            return float.IsFinite(color.A) &&
+                Store(current with
+                {
+                    Color = color
+                }, true);
         }
 
-        bool SetDisplacement(double displacement) => float.IsFinite((float)displacement) && Store(current with { Displacement = (float)displacement }, true);
+        bool SetDisplacement(double displacement) => float.IsFinite((float)displacement) &&
+            Store(current with
+            {
+                Displacement = (float)displacement
+            }, true);
 
-        bool SetBlur(double blur) => float.IsFinite((float)blur) && Store(current with { Blur = (float)blur }, true);
+        bool SetBlur(double blur) => float.IsFinite((float)blur) &&
+            Store(current with
+            {
+                Blur = (float)blur
+            }, true);
 
         void NumberRow(string label, float amount, Func<double, bool> write)
         {
@@ -479,7 +558,14 @@ public partial class CreatorScreen
         {
             var row = new HBoxContainer();
             editor.AddChild(row);
-            var check = new CheckBox { Text = label, AccessibilityName = $"Override {label.ToLowerInvariant()}", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+            var check = new CheckBox
+            {
+                Text = label,
+                AccessibilityName = $"Override {label.ToLowerInvariant()}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             row.AddChild(check);
             LineEdit input = ModelRuleNumber(row, label, amount?.ToString(CultureInfo.CurrentCulture) ?? "", write);
             input.PlaceholderText = "Inherit";
@@ -489,13 +575,22 @@ public partial class CreatorScreen
 
         void ToggleDisplacement(bool enabled)
         {
-            Store(current with { Displacement = enabled ? 0f : null, Blur = enabled ? current.Blur : null }, false);
+            Store(current with
+            {
+                Displacement = enabled ? 0f : null,
+                Blur = enabled ? current.Blur : null
+            }, false);
+
             SyncOptional();
         }
 
         void ToggleBlur(bool enabled)
         {
-            Store(current with { Blur = enabled ? 0f : null }, false);
+            Store(current with
+            {
+                Blur = enabled ? 0f : null
+            }, false);
+
             SyncOptional();
         }
 
@@ -526,16 +621,33 @@ public partial class CreatorScreen
     {
         return channel switch
         {
-            RuleVector.Scale => transform with { Scale = vector },
-            RuleVector.Rotation => transform with { Rotation = vector },
-            RuleVector.Position => transform with { Translation = vector },
+            RuleVector.Scale => transform with
+            {
+                Scale = vector
+            },
+            RuleVector.Rotation => transform with
+            {
+                Rotation = vector
+            },
+            RuleVector.Position => transform with
+            {
+                Translation = vector
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(channel))
         };
     }
 
     private LineEdit ModelRuleNumber(Control parent, string label, string initial, Func<double, bool> store)
     {
-        var number = new LineEdit { AccessibilityName = label, Text = initial, TooltipText = label, Alignment = HorizontalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var number = new LineEdit
+        {
+            AccessibilityName = label,
+            Text = initial,
+            TooltipText = label,
+            Alignment = HorizontalAlignment.Center,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         number.AddThemeConstantOverride("minimum_character_width", RuleNumberMinimumCharacters);
         parent.AddChild(number);
         string accepted = initial;

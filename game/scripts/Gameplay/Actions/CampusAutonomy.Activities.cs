@@ -23,14 +23,22 @@ internal sealed partial class CampusAutonomy
     internal SkipClassContinuation CompleteSkipClass(CampusSocialOutcome outcome, int room, CampusPeriodClock clock)
     {
         if (outcome.Action == (int)CampusAction.SkipClassWithEncounter)
-            return new SkipClassContinuation(new CampusEncounterRequest(outcome.Action, outcome.InitiatorSeat, outcome.RecipientSeat, room, CampusEncounterRoute.SkipClass) { ModuleRoute = outcome.ModuleRoute });
+            return new SkipClassContinuation(new CampusEncounterRequest(outcome.Action, outcome.InitiatorSeat, outcome.RecipientSeat, room, CampusEncounterRoute.SkipClass)
+            {
+                ModuleRoute = outcome.ModuleRoute
+            });
 
         clock.SkipClass();
         int partner = outcome.InitiatorSeat == _class.PlayerSeat ? outcome.RecipientSeat : outcome.InitiatorSeat;
         PreserveSkipClassPose(partner);
         _world.PreservePlayerPositionForPeriod();
 
-        return outcome.Action == (int)CampusAction.SkipClassSurpriseEncounter ? new SkipClassContinuation(DeferredEncounter: new CampusEncounterRequest(outcome.Action, outcome.InitiatorSeat, outcome.RecipientSeat, room, CampusEncounterRoute.SkipClassSurprise) { ModuleRoute = outcome.ModuleRoute }) : new SkipClassContinuation();
+        return outcome.Action == (int)CampusAction.SkipClassSurpriseEncounter
+            ? new SkipClassContinuation(DeferredEncounter: new CampusEncounterRequest(outcome.Action, outcome.InitiatorSeat, outcome.RecipientSeat, room, CampusEncounterRoute.SkipClassSurprise)
+            {
+                ModuleRoute = outcome.ModuleRoute
+            })
+            : new SkipClassContinuation();
     }
 
     internal bool CanChangePlayerClothes(int room) => _world.SchoolDay.IsOwnLockerRoom(_class.PlayerSeat, room) && !IsPlayerSlapRecovering;
@@ -416,11 +424,23 @@ internal sealed partial class CampusAutonomy
             // 59CCE0 assigns the group's action and destination before 575E10
             // selects locomotion. Group travel must use that same gait rule.
             int participantRoom = _world.Location(participantSeat) is { } location ? location.Room : gathering.DestinationRoom;
+
             // With and WithNonChat (5AA6C0, 5ACBF0) assign their traveling invitee to 59D010.
-            NpcPlan participantPlan = gathering.Group is null && UsesPairedFollower(gathering.ActionId) && participantSeat != gathering.Initiator ? plan with { TargetSeat = gathering.Initiator } : plan;
+            NpcPlan participantPlan = gathering.Group is null && UsesPairedFollower(gathering.ActionId) && participantSeat != gathering.Initiator
+                ? plan with
+                {
+                    TargetSeat = gathering.Initiator
+                }
+                : plan;
+
             bool startsAtStationExit = participantRoom == (int)CampusRoom.Station && (UsesNpcPairStationExit(gathering) || CampusGroupRules.IsOuting(gathering.ActionId));
             bool participantRuns = !startsAtStationExit && ShouldRun(participantSeat, participantRoom, participantPlan);
-            var routine = new Routine(participantSeat, participantPlan, participantRuns) { Gathering = gathering };
+
+            var routine = new Routine(participantSeat, participantPlan, participantRuns)
+            {
+                Gathering = gathering
+            };
+
             _routines[participantSeat] = routine;
 
             if (routine.FollowsActivityLeader)
@@ -448,7 +468,11 @@ internal sealed partial class CampusAutonomy
         if (IsNpcGather(gathering) || IsNpcOuting(gathering))
         {
             routine.Stage = RoutineStage.PendingRoute;
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = routine.Plan.Action
+            });
 
             return;
         }
@@ -708,7 +732,12 @@ internal sealed partial class CampusAutonomy
                     continue;
 
                 routine.Points.Clear();
-                routine.Plan = routine.Plan with { TargetSeat = null };
+
+                routine.Plan = routine.Plan with
+                {
+                    TargetSeat = null
+                };
+
                 WaitAtDestination(routine);
             }
 
@@ -735,9 +764,19 @@ internal sealed partial class CampusAutonomy
             else
             {
                 // 59EB90 clears the action even when a participant keeps walking.
-                routine.Plan = routine.Plan with { Action = (int)CampusAction.None, TargetSeat = null, AboutSeat = null };
+                routine.Plan = routine.Plan with
+                {
+                    Action = (int)CampusAction.None,
+                    TargetSeat = null,
+                    AboutSeat = null
+                };
+
                 routine.MotionActionId = (int)CampusAction.None;
-                _world.SetMotion(participantSeat, new CampusActorMotion(routine.Stage != RoutineStage.PendingRoute, routine.Running) { Rate = routine.AnimationRate * MovementScaleFor(participantSeat) });
+
+                _world.SetMotion(participantSeat, new CampusActorMotion(routine.Stage != RoutineStage.PendingRoute, routine.Running)
+                {
+                    Rate = routine.AnimationRate * MovementScaleFor(participantSeat)
+                });
             }
         }
 
@@ -767,7 +806,12 @@ internal sealed partial class CampusAutonomy
             {
                 RegisterManualFollower(gathering);
                 var plan = new NpcPlan(gathering.ActionId, null, gathering.DestinationRoom);
-                _routines[inviteeSeat] = new Routine(inviteeSeat, plan, !leaderReady && ShouldRun(inviteeSeat, location.Room, plan)) { Gathering = gathering, Stage = RoutineStage.Gathering };
+
+                _routines[inviteeSeat] = new Routine(inviteeSeat, plan, !leaderReady && ShouldRun(inviteeSeat, location.Room, plan))
+                {
+                    Gathering = gathering,
+                    Stage = RoutineStage.Gathering
+                };
             }
 
             Routine invitee = _routines[inviteeSeat];
@@ -792,7 +836,11 @@ internal sealed partial class CampusAutonomy
                 continue;
             }
 
-            invitee.Plan = invitee.Plan with { TargetSeat = gathering.Initiator };
+            invitee.Plan = invitee.Plan with
+            {
+                TargetSeat = gathering.Initiator
+            };
+
             invitee.Stage = RoutineStage.Following;
             invitee.Points.Clear();
         }
@@ -891,7 +939,13 @@ internal sealed partial class CampusAutonomy
             gesture = givesMassage ? CampusGesture.MassageGive : CampusGesture.MassageReceive;
         }
 
-        _world.SetMotion(waitingSeat, new CampusActorMotion(false) { Action = waitingAction, Partner = waitingPartnerSeat, Gesture = gesture, EyeExpression = gesture == CampusGesture.MassageReceive ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral });
+        _world.SetMotion(waitingSeat, new CampusActorMotion(false)
+        {
+            Action = waitingAction,
+            Partner = waitingPartnerSeat,
+            Gesture = gesture,
+            EyeExpression = gesture == CampusGesture.MassageReceive ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral
+        });
     }
 
     private sealed record ManualGreetingContact(Routine? Routine, bool RetainDeparture);

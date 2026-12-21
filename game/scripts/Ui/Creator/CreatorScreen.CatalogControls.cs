@@ -38,7 +38,16 @@ public partial class CreatorScreen
         Label caption = Text(row, label);
         caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, 0);
         caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        var edit = new LineEdit { Text = initialName, AccessibilityName = label, MaxLength = RosterCard.MaximumWrittenNameBytes, CustomMinimumSize = new Vector2(0, CatalogInputHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var edit = new LineEdit
+        {
+            Text = initialName,
+            AccessibilityName = label,
+            MaxLength = RosterCard.MaximumWrittenNameBytes,
+            CustomMinimumSize = new Vector2(0, CatalogInputHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         row.AddChild(edit);
 
         edit.TextChanged += text =>
@@ -50,7 +59,13 @@ public partial class CreatorScreen
         if (random is null)
             return;
 
-        var button = new Button { Text = "Random", CustomMinimumSize = new Vector2(CatalogRandomButtonWidth, CatalogInputHeight), AccessibilityName = "Random " + label.ToLowerInvariant() };
+        var button = new Button
+        {
+            Text = "Random",
+            CustomMinimumSize = new Vector2(CatalogRandomButtonWidth, CatalogInputHeight),
+            AccessibilityName = "Random " + label.ToLowerInvariant()
+        };
+
         row.AddChild(button);
 
         button.Pressed += () =>
@@ -161,16 +176,35 @@ public partial class CreatorScreen
         int id = choices.Count == 0 ? 0 : choices[^1].Id + 1;
 
         foreach (string file in files.Where(file => file.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
-            choices.Add(new CreatorCatalog.Choice(id++, file) { FileName = file, EmbeddedTexture = embedded?.GetValueOrDefault(file) });
+        {
+            choices.Add(new CreatorCatalog.Choice(id++, file)
+            {
+                FileName = file,
+                EmbeddedTexture = embedded?.GetValueOrDefault(file)
+            });
+        }
     }
 
     private void CatalogChoices(string label, string catalogField, List<CreatorCatalog.Choice> options, int selected, Action<int> changed, int patternSlot = 0)
     {
         bool searchable = HasNumberSearch(catalogField) || catalogField == CreatorCatalog.HairHighlightField;
         bool largePreview = searchable || catalogField == "eyeHighlight";
-        var trigger = new Button { Name = catalogField + "Selection", SizeFlagsHorizontal = SizeFlags.ExpandFill, ToggleMode = true, MouseDefaultCursorShape = CursorShape.PointingHand };
+
+        var trigger = new Button
+        {
+            Name = catalogField + "Selection",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ToggleMode = true,
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+
         _properties.AddChild(trigger);
-        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+
+        var row = new HBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         trigger.AddChild(row);
         row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         row.OffsetLeft = CatalogSelectionPadding;
@@ -178,14 +212,28 @@ public partial class CreatorScreen
         row.OffsetRight = -CatalogSelectionPadding;
         row.OffsetBottom = -CatalogSelectionPadding;
         row.AddThemeConstantOverride("separation", CatalogGridSeparation);
-        var labels = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+
+        var labels = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         labels.AddThemeConstantOverride("separation", 0);
         row.AddChild(labels);
         Text(labels, label);
         Label selectionLabel = Text(labels, "");
         selectionLabel.Modulate = Muted;
         selectionLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        var miniature = new Button { CustomMinimumSize = new Vector2(largePreview ? LargeMiniatureSize : CatalogMiniatureWidth, 0), ExpandIcon = true, Flat = true, FocusMode = FocusModeEnum.None, MouseFilter = MouseFilterEnum.Ignore };
+
+        var miniature = new Button
+        {
+            CustomMinimumSize = new Vector2(largePreview ? LargeMiniatureSize : CatalogMiniatureWidth, 0),
+            ExpandIcon = true,
+            Flat = true,
+            FocusMode = FocusModeEnum.None,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
 
         if (largePreview)
             miniature.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
@@ -215,7 +263,11 @@ public partial class CreatorScreen
             if (choice.Name is not null && CatalogHasThumbnail(catalogField, choice))
             {
                 miniature.Text = "…";
-                RegisterCatalogThumbnail(new CatalogThumbnail(miniature, catalogField, choice, Document.Gender, _propertyScroll) { PatternSlot = patternSlot });
+
+                RegisterCatalogThumbnail(new CatalogThumbnail(miniature, catalogField, choice, Document.Gender, _propertyScroll)
+                {
+                    PatternSlot = patternSlot
+                });
             }
         }
 
@@ -269,13 +321,35 @@ public partial class CreatorScreen
                 _ => "Search by number"
             };
 
-            search = new LineEdit { PlaceholderText = prompt, Text = query, ClearButtonEnabled = true, CustomMinimumSize = new Vector2(0, CatalogSearchHeight), AccessibilityName = prompt };
+            search = new LineEdit
+            {
+                PlaceholderText = prompt,
+                Text = query,
+                ClearButtonEnabled = true,
+                CustomMinimumSize = new Vector2(0, CatalogSearchHeight),
+                AccessibilityName = prompt
+            };
+
             content.AddChild(search);
         }
 
-        var scroll = new ScrollContainer { Name = "OpenCatalogScroll", SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, VerticalScrollMode = ScrollContainer.ScrollMode.Auto, FollowFocus = true };
+        var scroll = new ScrollContainer
+        {
+            Name = "OpenCatalogScroll",
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+            FollowFocus = true
+        };
+
         content.AddChild(scroll);
-        var grid = new GridContainer { Columns = largePreview ? LargePreviewColumns : CatalogGridColumns, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var grid = new GridContainer
+        {
+            Columns = largePreview ? LargePreviewColumns : CatalogGridColumns,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
         grid.AddThemeConstantOverride("v_separation", CatalogGridSeparation);
         scroll.AddChild(grid);
@@ -325,7 +399,11 @@ public partial class CreatorScreen
                 grid.AddChild(button);
 
                 if (hasThumbnail && choice.Name is not null)
-                    RegisterCatalogThumbnail(new CatalogThumbnail(button, catalogField, choice, Document.Gender, scroll) { PatternSlot = patternSlot, PendingCaption = largePreview ? TileCaption.Large : TileCaption.Small });
+                    RegisterCatalogThumbnail(new CatalogThumbnail(button, catalogField, choice, Document.Gender, scroll)
+                    {
+                        PatternSlot = patternSlot,
+                        PendingCaption = largePreview ? TileCaption.Large : TileCaption.Small
+                    });
 
                 if (choice.Id == selected)
                     selectedButton = button;
@@ -401,7 +479,18 @@ public partial class CreatorScreen
 
     private static Button CreateCatalogTile(CreatorCatalog.Choice choice, int selected, bool hasThumbnail, bool largePreview)
     {
-        var button = new Button { Name = $"CatalogChoice{choice.Id}", ThemeTypeVariation = choice.Id == selected ? SelectedThumbnailTheme : ThumbnailTheme, Text = hasThumbnail ? "…" : choice.Name, ExpandIcon = true, CustomMinimumSize = new Vector2(CatalogTileWidth, largePreview ? LargeTileHeight : CatalogTileHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = choice.Name, TooltipText = choice.Name, MouseDefaultCursorShape = CursorShape.PointingHand };
+        var button = new Button
+        {
+            Name = $"CatalogChoice{choice.Id}",
+            ThemeTypeVariation = choice.Id == selected ? SelectedThumbnailTheme : ThumbnailTheme,
+            Text = hasThumbnail ? "…" : choice.Name,
+            ExpandIcon = true,
+            CustomMinimumSize = new Vector2(CatalogTileWidth, largePreview ? LargeTileHeight : CatalogTileHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            AccessibilityName = choice.Name,
+            TooltipText = choice.Name,
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
 
         if (largePreview)
             button.IconAlignment = HorizontalAlignment.Center;

@@ -31,7 +31,11 @@ internal static partial class CharacterModel
             throw new InvalidDataException($"Missing or invalid card camera '{cameraName}'.");
 
         // Save resets the face (4360D0) and freezes its expression clock. The cover applies its eye selector immediately.
-        var face = new CharacterFaceExpression(portrait ? NeutralExpressionIndex : definition.Face.Eyes, definition.Face.EyeOpenness, NeutralExpressionIndex, 0, false) { Brow = definition.Face.Brow, UseRestoredCardBrow = portrait };
+        var face = new CharacterFaceExpression(portrait ? NeutralExpressionIndex : definition.Face.Eyes, definition.Face.EyeOpenness, NeutralExpressionIndex, 0, false)
+        {
+            Brow = definition.Face.Brow,
+            UseRestoredCardBrow = portrait
+        };
 
         return new CardRenderPose(clip, face, camera);
     }

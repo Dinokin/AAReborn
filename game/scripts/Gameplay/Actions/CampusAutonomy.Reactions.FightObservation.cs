@@ -16,7 +16,12 @@ internal sealed partial class CampusAutonomy
             return false;
 
         var observationPlan = new NpcPlan((int)CampusAction.None, choice.TargetSeat, observerRoom);
-        var routine = new Routine(observer, observationPlan, true) { ObservingFight = true };
+
+        var routine = new Routine(observer, observationPlan, true)
+        {
+            ObservingFight = true
+        };
+
         bool reactsToEncounter = choice.Token == (int)NpcReactionToken.ObserveAlternate;
         _publicFightObservations[routine] = new PublicFightObservation(Clock, reactsToEncounter);
 
@@ -185,7 +190,13 @@ internal sealed partial class CampusAutonomy
 
     private void SetPublicFightObservationMotion(int observerSeat, int targetSeat, bool playsSoloPose, float rate = 1f)
     {
-        _world.SetMotion(observerSeat, new CampusActorMotion(false) { Partner = targetSeat, Gesture = playsSoloPose ? CampusGesture.SoloEncounter : null, Rate = rate, EyeExpression = playsSoloPose ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral });
+        _world.SetMotion(observerSeat, new CampusActorMotion(false)
+        {
+            Partner = targetSeat,
+            Gesture = playsSoloPose ? CampusGesture.SoloEncounter : null,
+            Rate = rate,
+            EyeExpression = playsSoloPose ? CampusEyeExpression.Closed : CampusEyeExpression.Neutral
+        });
     }
 
     internal sealed record PublicFightObservation

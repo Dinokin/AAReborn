@@ -35,7 +35,18 @@ public static partial class RosterCard
         WritePreviewArtwork(writer, card.AsSpan(0, previewLength));
         writer.Write(card.AsSpan(previewLength - PngChunkOverheadBytes, PngChunkOverheadBytes));
 
-        return new CreatorCardSnapshot { Member = member with { Wardrobe = WardrobeFile.Decode(payload.Slice(WardrobeFile.Offset, WardrobeFile.Size)) }, Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)), Cover = cover.ToArray(), Portrait = member.Portrait.Length == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(), Values = values, NativeEyes = ReadEyeTexturePaths(payload) };
+        return new CreatorCardSnapshot
+        {
+            Member = member with
+            {
+                Wardrobe = WardrobeFile.Decode(payload.Slice(WardrobeFile.Offset, WardrobeFile.Size))
+            },
+            Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
+            Cover = cover.ToArray(),
+            Portrait = member.Portrait.Length == 0 ? [] : payload[V103HeaderSize..^NativeLengthBytes].ToArray(),
+            Values = values,
+            NativeEyes = ReadEyeTexturePaths(payload)
+        };
     }
 
     internal static RosterMember WriteCreator(CreatorCardSnapshot snapshot, IReadOnlyList<CreatorCardField> fields, byte[] importedCard)
@@ -80,7 +91,13 @@ public static partial class RosterCard
         WriteEyeTexturePaths(payload, snapshot.EyeEdits);
         WardrobeFile.Encode(member.Wardrobe, payload.AsSpan(WardrobeFile.Offset, WardrobeFile.Size));
 
-        return member with { Club = payload[NativeClubOffset], Portrait = Convert.ToBase64String(snapshot.Portrait), NativeCard = WriteCreatorCardBytes(snapshot.Cover, payload, snapshot.Portrait), ImportedCardData = sourceGender == member.Gender ? importedCard : null };
+        return member with
+        {
+            Club = payload[NativeClubOffset],
+            Portrait = Convert.ToBase64String(snapshot.Portrait),
+            NativeCard = WriteCreatorCardBytes(snapshot.Cover, payload, snapshot.Portrait),
+            ImportedCardData = sourceGender == member.Gender ? importedCard : null
+        };
     }
 
     internal static byte[] CreateStyleProjectionBase(byte[] nativeCard, byte[] preview) => WriteCreatorCardBytes(preview, NativeFields(nativeCard)[..NativePortraitLengthOffset], []);

@@ -25,7 +25,11 @@ internal sealed partial class CampusSocialState
             return weights;
 
         Actor actor = _actors[observer];
-        var rows = new List<int> { 0 };
+
+        var rows = new List<int>
+        {
+            0
+        };
 
         for (var trait = 0; trait < 39; trait++)
         {

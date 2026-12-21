@@ -9,12 +9,35 @@ internal sealed class CreatorCoverOverlay
 {
     private const int RenderScale = 4;
     internal static readonly Vector2I RenderSize = new(800, 1200);
-    private readonly TextureRect _badge = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    private readonly TextureRect _badge = new()
+    {
+        MouseFilter = Control.MouseFilterEnum.Ignore
+    };
+
     private readonly Vector2 _badgeInset;
-    private readonly Control _canvas = new() { Size = RenderSize, ClipContents = true, MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    private readonly Control _canvas = new()
+    {
+        Size = RenderSize,
+        ClipContents = true,
+        MouseFilter = Control.MouseFilterEnum.Ignore
+    };
+
     private readonly Label _family;
-    private readonly SystemFont _font = new() { MultichannelSignedDistanceField = true };
-    private readonly TextureRect _frame = new() { Size = RenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    private readonly SystemFont _font = new()
+    {
+        MultichannelSignedDistanceField = true
+    };
+
+    private readonly TextureRect _frame = new()
+    {
+        Size = RenderSize,
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        MouseFilter = Control.MouseFilterEnum.Ignore
+    };
+
     private readonly Label _given;
     private string? _fontFamily;
 
@@ -31,7 +54,12 @@ internal sealed class CreatorCoverOverlay
 
             if (region.HasArea())
             {
-                _badge.Texture = new AtlasTexture { Atlas = texture, Region = region };
+                _badge.Texture = new AtlasTexture
+                {
+                    Atlas = texture,
+                    Region = region
+                };
+
                 _badge.Size = region.Size;
                 _badgeInset = region.Position;
             }
@@ -104,7 +132,12 @@ internal sealed class CreatorCoverOverlay
 
     private Label AddName(string text)
     {
-        var label = new Label { Text = text, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var label = new Label
+        {
+            Text = text,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+
         label.AddThemeFontOverride("font", _font);
         label.AddThemeColorOverride("font_outline_color", Colors.Black);
         label.AddThemeConstantOverride("outline_size", 8);

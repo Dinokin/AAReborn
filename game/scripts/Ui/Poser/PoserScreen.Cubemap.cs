@@ -20,18 +20,42 @@ public partial class PoserScreen
         PoserCubeSources draft = _environment.CubeSources ?? new PoserCubeSources();
         var candidates = new List<string>();
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        var grid = new GridContainer { Columns = 3 };
+
+        var grid = new GridContainer
+        {
+            Columns = 3
+        };
+
         sheet.Content.AddChild(grid);
         var slots = new (TextureRect Preview, MenuButton Choose)[PoserCubeSources.Faces.Length];
 
         foreach (PoserCubeFace face in PoserCubeSources.Faces)
         {
-            var cell = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var cell = new VBoxContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             grid.AddChild(cell);
-            var preview = new TextureRect { CustomMinimumSize = new Vector2(FaceThumbnailSize, FaceThumbnailSize), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+
+            var preview = new TextureRect
+            {
+                CustomMinimumSize = new Vector2(FaceThumbnailSize, FaceThumbnailSize),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+            };
+
             cell.AddChild(preview);
             string axis = PoserCubeSources.Label(face);
-            var choose = new MenuButton { Text = $"{axis}   Choose…", ClipText = true, Flat = false, AccessibilityName = $"Choose skybox face {axis}" };
+
+            var choose = new MenuButton
+            {
+                Text = $"{axis}   Choose…",
+                ClipText = true,
+                Flat = false,
+                AccessibilityName = $"Choose skybox face {axis}"
+            };
+
             cell.AddChild(choose);
             slots[(int)face] = (preview, choose);
             choose.AboutToPopup += OpenFaceMenu;
@@ -147,7 +171,13 @@ public partial class PoserScreen
         {
             try
             {
-                PoserEnvironment settings = _environment with { Sky = PoserSkyKind.Cubemap, PanoramaSource = "", CubeSources = draft };
+                PoserEnvironment settings = _environment with
+                {
+                    Sky = PoserSkyKind.Cubemap,
+                    PanoramaSource = "",
+                    CubeSources = draft
+                };
+
                 Sky? sky = PoserSky.Create(settings);
 
                 foreach (PoserCubeFace face in PoserCubeSources.Faces)

@@ -215,7 +215,13 @@ internal sealed partial class CampusAutonomy
         bool running = moving && routine.Running;
         int partner = routine.Gathering?.Partner(routine.Seat) ?? NoActivitySeat;
         float animationRate = routine.AnimationRate * MovementScaleFor(routine.Seat);
-        _world.SetMotion(routine.Seat, new CampusActorMotion(moving, running) { Action = routine.MotionActionId, Partner = partner, Rate = animationRate });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(moving, running)
+        {
+            Action = routine.MotionActionId,
+            Partner = partner,
+            Rate = animationRate
+        });
     }
 
     private void StopRouteMotion(Routine routine)
@@ -224,7 +230,11 @@ internal sealed partial class CampusAutonomy
         CampusActorMotion motion = _world.Motion(routine.Seat);
 
         if (motion.Walking || motion.Running)
-            _world.SetMotion(routine.Seat, motion with { Walking = false, Running = false });
+            _world.SetMotion(routine.Seat, motion with
+            {
+                Walking = false,
+                Running = false
+            });
     }
 
     private void UpdateActionMotion(double delta)

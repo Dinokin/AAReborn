@@ -41,8 +41,21 @@ public partial class NewGameScreen : ClassSetupScreen
     {
         // DEVIATION: original required two empty numeric fields. Start both at 1 so each stepper has a valid initial state.
         Caption(form, caption, new Rect2(left, 148, 238, 30));
-        var decrease = new Button { Name = name + "Decrease", Text = "−", AccessibilityName = caption + " −" };
-        var increase = new Button { Name = name + "Increase", Text = "+", AccessibilityName = caption + " +" };
+
+        var decrease = new Button
+        {
+            Name = name + "Decrease",
+            Text = "−",
+            AccessibilityName = caption + " −"
+        };
+
+        var increase = new Button
+        {
+            Name = name + "Increase",
+            Text = "+",
+            AccessibilityName = caption + " +"
+        };
+
         Place(form, decrease, new Rect2(left, 181, 46, 48));
         LineEdit field = Field(form, caption, new Rect2(left + 49, 181, 140, 48), NumberDigits);
         field.Name = name;

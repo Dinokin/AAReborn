@@ -27,9 +27,23 @@ internal sealed partial class ModelRuleGizmo : Node3D
     internal static readonly Color HoverColor = new("ffe282");
     internal static readonly Color ActiveColor = new("ffad36");
     private static readonly Vector3[] RingPoints = CreateRingPoints();
-    private readonly CylinderMesh _arrow = new() { TopRadius = 0, BottomRadius = 0.085f, Height = 1 - ShaftLength, RadialSegments = 16, Rings = 0 };
+
+    private readonly CylinderMesh _arrow = new()
+    {
+        TopRadius = 0,
+        BottomRadius = 0.085f,
+        Height = 1 - ShaftLength,
+        RadialSegments = 16,
+        Rings = 0
+    };
+
     private readonly AxisHandles[] _axes = new AxisHandles[Directions.Length];
-    private readonly BoxMesh _box = new() { Size = Vector3.One * (1 - ShaftLength) };
+
+    private readonly BoxMesh _box = new()
+    {
+        Size = Vector3.One * (1 - ShaftLength)
+    };
+
     private float _amount;
     private Projection _clipToCamera;
     private Vector3 _dragOrigin;
@@ -54,13 +68,40 @@ internal sealed partial class ModelRuleGizmo : Node3D
     public ModelRuleGizmo()
     {
         Visible = false;
-        var shaft = new CylinderMesh { TopRadius = ShaftRadius, BottomRadius = ShaftRadius, Height = ShaftLength, RadialSegments = 12, Rings = 0 };
-        var ring = new TorusMesh { InnerRadius = RingRadius - ShaftRadius, OuterRadius = RingRadius + ShaftRadius, Rings = RingSegments, RingSegments = 8 };
+
+        var shaft = new CylinderMesh
+        {
+            TopRadius = ShaftRadius,
+            BottomRadius = ShaftRadius,
+            Height = ShaftLength,
+            RadialSegments = 12,
+            Rings = 0
+        };
+
+        var ring = new TorusMesh
+        {
+            InnerRadius = RingRadius - ShaftRadius,
+            OuterRadius = RingRadius + ShaftRadius,
+            Rings = RingSegments,
+            RingSegments = 8
+        };
 
         for (var index = 0; index < Directions.Length; index++)
         {
-            var material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, NoDepthTest = true, RenderPriority = (int)Material.RenderPriorityMax, AlbedoColor = AxisColors[index] };
-            var root = new Node3D { Visible = false };
+            var material = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                NoDepthTest = true,
+                RenderPriority = (int)Material.RenderPriorityMax,
+                AlbedoColor = AxisColors[index]
+            };
+
+            var root = new Node3D
+            {
+                Visible = false
+            };
+
             AddChild(root);
             MeshInstance3D stem = AddHandle(root, shaft, material, Vector3.Up * (ShaftLength / 2));
             MeshInstance3D head = AddHandle(root, _arrow, material, Vector3.Up * ((1 + ShaftLength) / 2));
@@ -89,7 +130,15 @@ internal sealed partial class ModelRuleGizmo : Node3D
 
     private static MeshInstance3D AddHandle(Node3D group, Mesh mesh, Material material, Vector3 position)
     {
-        var handle = new MeshInstance3D { Mesh = mesh, MaterialOverride = material, Position = position, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, SortingOffset = OverlaySortOffset };
+        var handle = new MeshInstance3D
+        {
+            Mesh = mesh,
+            MaterialOverride = material,
+            Position = position,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            SortingOffset = OverlaySortOffset
+        };
+
         group.AddChild(handle);
 
         return handle;

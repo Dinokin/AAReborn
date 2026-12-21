@@ -25,7 +25,12 @@ public partial class WardrobeScreen
             _content.QueueFree();
         }
 
-        _content = new Control { Name = "Content", MouseFilter = MouseFilterEnum.Pass };
+        _content = new Control
+        {
+            Name = "Content",
+            MouseFilter = MouseFilterEnum.Pass
+        };
+
         _scroll.AddChild(_content);
 
         if (_page != Page.Outfits)
@@ -107,10 +112,22 @@ public partial class WardrobeScreen
 
         CurrentOutfit = piece switch
         {
-            Piece.Socks => CurrentOutfit with { Socks = id },
-            Piece.IndoorShoes => CurrentOutfit with { IndoorShoes = id },
-            Piece.OutdoorShoes => CurrentOutfit with { OutdoorShoes = id },
-            Piece.Length => CurrentOutfit with { SkirtLength = id },
+            Piece.Socks => CurrentOutfit with
+            {
+                Socks = id
+            },
+            Piece.IndoorShoes => CurrentOutfit with
+            {
+                IndoorShoes = id
+            },
+            Piece.OutdoorShoes => CurrentOutfit with
+            {
+                OutdoorShoes = id
+            },
+            Piece.Length => CurrentOutfit with
+            {
+                SkirtLength = id
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(piece))
         };
 
@@ -160,7 +177,12 @@ public partial class WardrobeScreen
             Caption(color, title, new Rect2(12, 0, color.Size.X - 102, 52), 16);
             StyleBoxFlat swatch = Box(PartColor(part), 6, Edge);
             color.MouseFilter = MouseFilterEnum.Pass;
-            var sample = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+
+            var sample = new Panel
+            {
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             sample.AddThemeStyleboxOverride("panel", swatch);
             Place(color, sample, new Rect2(color.Size.X - 82, 8, 72, 36));
             color.Pressed += () => EditColor(part, title, swatch);
@@ -231,7 +253,13 @@ public partial class WardrobeScreen
             WardrobePattern pattern = CurrentOutfit.Pattern(skirt);
             string selected = pattern.Id == 0 ? W("plain", "Plain") : $"{pattern.Id:D3}";
             string name = skirt ? "Skirt" : "Lining";
-            var frame = new Panel { Name = name + "Card", MouseFilter = MouseFilterEnum.Pass };
+
+            var frame = new Panel
+            {
+                Name = name + "Card",
+                MouseFilter = MouseFilterEnum.Pass
+            };
+
             frame.AddThemeStyleboxOverride("panel", Box(Colors.White, 10, Edge));
             Place(_content, frame, new Rect2(4, top, ColumnWidth - 8, 184));
             Button button = Command(frame, name, "", new Rect2(12, 12, 160, 160));
@@ -278,9 +306,21 @@ public partial class WardrobeScreen
             {
                 ClearThumbnails();
                 Panel panel = Dialog(title, 582);
-                var scroll = new ScrollContainer { Name = "PatternGrid", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+
+                var scroll = new ScrollContainer
+                {
+                    Name = "PatternGrid",
+                    HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                    FollowFocus = true
+                };
+
                 Place(panel, scroll, new Rect2(24, 68, 452, PatternRows * PatternHeight));
-                var grid = new Control { Name = "Content" };
+
+                var grid = new Control
+                {
+                    Name = "Content"
+                };
+
                 scroll.AddChild(grid);
                 BuildTiles(scroll, grid, options, skirt);
             }
@@ -296,10 +336,22 @@ public partial class WardrobeScreen
 
                     Update(adjustment switch
                     {
-                        Adjustment.Hue => current with { Hue = position },
-                        Adjustment.Lightness => current with { Lightness = position },
-                        Adjustment.ShadowHue => current with { ShadowHue = position },
-                        Adjustment.ShadowLightness => current with { ShadowLightness = position },
+                        Adjustment.Hue => current with
+                        {
+                            Hue = position
+                        },
+                        Adjustment.Lightness => current with
+                        {
+                            Lightness = position
+                        },
+                        Adjustment.ShadowHue => current with
+                        {
+                            ShadowHue = position
+                        },
+                        Adjustment.ShadowLightness => current with
+                        {
+                            ShadowLightness = position
+                        },
                         _ => throw new ArgumentOutOfRangeException(nameof(adjustment))
                     });
                 }
@@ -316,7 +368,17 @@ public partial class WardrobeScreen
     private void SliderRow(Control parent, SliderLabel label, Vector3I limits, Action<int> change)
     {
         Caption(parent, label.Title, new Rect2(16, label.Top, 176, 46));
-        var slider = new HSlider { AccessibilityName = label.Title, MinValue = limits.X, MaxValue = limits.Y, Step = 1, Value = limits.Z, Scrollable = false };
+
+        var slider = new HSlider
+        {
+            AccessibilityName = label.Title,
+            MinValue = limits.X,
+            MaxValue = limits.Y,
+            Step = 1,
+            Value = limits.Z,
+            Scrollable = false
+        };
+
         Place(parent, slider, new Rect2(194, label.Top, ColumnWidth - 270, 46));
         string format = limits.X == 0 ? "0'%'" : "0";
         Label amount = Caption(parent, limits.Z.ToString(format), new Rect2(ColumnWidth - 72, label.Top, 62, 46));

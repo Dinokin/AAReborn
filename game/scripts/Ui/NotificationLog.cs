@@ -17,7 +17,25 @@ internal sealed partial class NotificationLog : VBoxContainer
     private static readonly Color Regular = new("ffcf80");
     private static readonly Color Important = new("ff967e");
 
-    private readonly StyleBoxTexture _background = new() { ContentMarginLeft = 14, ContentMarginRight = FadeWidth, TextureMarginRight = FadeWidth, ContentMarginTop = 5, ContentMarginBottom = 5, Texture = new GradientTexture2D { Width = GradientWidth, Height = 1, FillTo = Vector2.Right, Gradient = new Gradient { Offsets = [0, 1f - (float)FadeWidth / GradientWidth, 1], Colors = [new Color("071d48ed"), new Color("0b2653c9"), new Color("0b265300")] } } };
+    private readonly StyleBoxTexture _background = new()
+    {
+        ContentMarginLeft = 14,
+        ContentMarginRight = FadeWidth,
+        TextureMarginRight = FadeWidth,
+        ContentMarginTop = 5,
+        ContentMarginBottom = 5,
+        Texture = new GradientTexture2D
+        {
+            Width = GradientWidth,
+            Height = 1,
+            FillTo = Vector2.Right,
+            Gradient = new Gradient
+            {
+                Offsets = [0, 1f - (float)FadeWidth / GradientWidth, 1],
+                Colors = [new Color("071d48ed"), new Color("0b2653c9"), new Color("0b265300")]
+            }
+        }
+    };
 
     private ulong _oldestNoticeStartedAt;
 
@@ -71,13 +89,26 @@ internal sealed partial class NotificationLog : VBoxContainer
             RemoveNotice(GetChild(0));
 
         Color accent = important ? Important : Regular;
-        var notice = new Label { Text = message, MouseFilter = MouseFilterEnum.Ignore, AccessibilityLive = important ? AccessibilityServer.AccessibilityLiveMode.Assertive : AccessibilityServer.AccessibilityLiveMode.Polite };
+
+        var notice = new Label
+        {
+            Text = message,
+            MouseFilter = MouseFilterEnum.Ignore,
+            AccessibilityLive = important ? AccessibilityServer.AccessibilityLiveMode.Assertive : AccessibilityServer.AccessibilityLiveMode.Polite
+        };
+
         notice.AddThemeStyleboxOverride("normal", _background);
         notice.AddThemeFontSizeOverride("font_size", FontSize);
         notice.AddThemeColorOverride("font_color", accent);
         notice.AddThemeColorOverride("font_shadow_color", new Color("04112f"));
         notice.AddThemeConstantOverride("shadow_offset_y", 1);
-        var stripe = new ColorRect { Color = accent, MouseFilter = MouseFilterEnum.Ignore };
+
+        var stripe = new ColorRect
+        {
+            Color = accent,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         notice.AddChild(stripe);
         stripe.SetAnchorsAndOffsetsPreset(LayoutPreset.LeftWide);
         stripe.OffsetRight = AccentWidth;

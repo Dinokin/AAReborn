@@ -73,7 +73,12 @@ internal sealed class CreatorThumbnailWorker
     private readonly object _sync = new();
     private readonly Thread _thread;
     private readonly Task _writer;
-    private readonly Channel<CacheWrite> _writes = Channel.CreateBounded<CacheWrite>(new BoundedChannelOptions(PendingWriteLimit) { SingleReader = true });
+
+    private readonly Channel<CacheWrite> _writes = Channel.CreateBounded<CacheWrite>(new BoundedChannelOptions(PendingWriteLimit)
+    {
+        SingleReader = true
+    });
+
     private QueuedRequest? _activeRenderRequest;
     private int _assetRevision;
     private int _catalogGeneration = NoCatalogGeneration;
@@ -86,8 +91,21 @@ internal sealed class CreatorThumbnailWorker
         _source = source;
         _msaa = msaa;
         _writer = Task.Run(WriteCache);
-        _thread = new Thread(Run) { Name = "Creator thumbnails", IsBackground = true, Priority = ThreadPriority.BelowNormal };
-        _cacheThread = new Thread(ReadCache) { Name = "Creator thumbnail cache", IsBackground = true, Priority = ThreadPriority.BelowNormal };
+
+        _thread = new Thread(Run)
+        {
+            Name = "Creator thumbnails",
+            IsBackground = true,
+            Priority = ThreadPriority.BelowNormal
+        };
+
+        _cacheThread = new Thread(ReadCache)
+        {
+            Name = "Creator thumbnail cache",
+            IsBackground = true,
+            Priority = ThreadPriority.BelowNormal
+        };
+
         RenderingServer.FramePostDraw += FrameDrawn;
         _cacheThread.Start();
         _thread.Start();

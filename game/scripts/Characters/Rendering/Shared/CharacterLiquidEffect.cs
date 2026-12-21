@@ -40,7 +40,14 @@ internal partial class CharacterLiquidEffect : Node3D
 
     internal static CharacterLiquidEffect Restore(State savedState, Node3D targetModel)
     {
-        var effect = new CharacterLiquidEffect { Name = "LiquidEffect", _state = savedState, _target = targetModel, ProcessPhysicsPriority = 1 };
+        var effect = new CharacterLiquidEffect
+        {
+            Name = "LiquidEffect",
+            _state = savedState,
+            _target = targetModel,
+            ProcessPhysicsPriority = 1
+        };
+
         effect._rig = CharacterModel.BuildLiquid(effect, savedState.Mesh, CharacterLighting.ForModel(targetModel)?.Binding);
 
         return effect;
@@ -57,7 +64,26 @@ internal partial class CharacterLiquidEffect : Node3D
         var bodies = new LiquidBody[model.Bodies.Length];
         _particles = new Particle[bodies.Length];
         _bindings = new Binding[bodies.Length];
-        Emitter emitter = _state.Initialized ? new Emitter { World = _target.GlobalTransform, Restore = 1 } : new Emitter { World = GlobalTransform, Velocity = _velocity, Minimum = _parameters.MinimumSpeed, Maximum = _parameters.MaximumSpeed, Gravity = _parameters.Gravity, Yaw = _parameters.YawSpread, Pitch = _parameters.PitchSpread, Tail = _parameters.Tail, Attract = _parameters.AttractStart ? 1 : 0, Count = bodies.Length };
+
+        Emitter emitter = _state.Initialized
+            ? new Emitter
+            {
+                World = _target.GlobalTransform,
+                Restore = 1
+            }
+            : new Emitter
+            {
+                World = GlobalTransform,
+                Velocity = _velocity,
+                Minimum = _parameters.MinimumSpeed,
+                Maximum = _parameters.MaximumSpeed,
+                Gravity = _parameters.Gravity,
+                Yaw = _parameters.YawSpread,
+                Pitch = _parameters.PitchSpread,
+                Tail = _parameters.Tail,
+                Attract = _parameters.AttractStart ? 1 : 0,
+                Count = bodies.Length
+            };
 
         for (var i = 0; i < bodies.Length; i++)
         {
@@ -69,7 +95,14 @@ internal partial class CharacterLiquidEffect : Node3D
 
             Transform3D rest = _rig.Skeleton.GetBoneGlobalRest(bone);
             ref readonly BodyState saved = ref _state.Bodies[i];
-            var binding = new Binding { Bone = definition.Writeback ? bone : -1, CopyTranslation = definition.CopyTranslation ? 1 : 0, Attachment = saved.Attachment };
+
+            var binding = new Binding
+            {
+                Bone = definition.Writeback ? bone : -1,
+                CopyTranslation = definition.CopyTranslation ? 1 : 0,
+                Attachment = saved.Attachment
+            };
+
             bodies[i] = LiquidBody.Create(definition, rest, &binding);
             _bindings[i] = binding;
             _particles[i] = new Particle(default, saved.Velocity, saved.Gravity, saved.AttachedBone is null ? 0 : 1, -1, default);

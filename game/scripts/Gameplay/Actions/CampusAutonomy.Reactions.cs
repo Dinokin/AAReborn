@@ -273,7 +273,11 @@ internal sealed partial class CampusAutonomy
                 return true; // Recipient or original conflict coefficients unavailable.
 
             var plan = new NpcPlan(reactionAction, selected.TargetSeat, location.Room);
-            var routine = new Routine(observerSeat, plan, true) { RoomReaction = roomReaction };
+
+            var routine = new Routine(observerSeat, plan, true)
+            {
+                RoomReaction = roomReaction
+            };
 
             if (!PrepareLeg(routine))
                 return true; // Recipient approach route unavailable.
@@ -317,7 +321,12 @@ internal sealed partial class CampusAutonomy
     private void QueueEscapeTravel(int escapingSeat, int destination)
     {
         var escapePlan = new NpcPlan((int)CampusAction.None, null, destination);
-        var routine = new Routine(escapingSeat, escapePlan, true) { PublicReactionEscape = true };
+
+        var routine = new Routine(escapingSeat, escapePlan, true)
+        {
+            PublicReactionEscape = true
+        };
+
         var entering = false;
 
         if (_routines.TryGetValue(escapingSeat, out Routine? previousRoutine) && previousRoutine.Stage == RoutineStage.RoomEntry)
@@ -439,7 +448,12 @@ internal sealed partial class CampusAutonomy
                 return false;
 
             routine.Stage = RoutineStage.PlayerPrompt;
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat
+            });
 
             return true;
         }
@@ -473,8 +487,19 @@ internal sealed partial class CampusAutonomy
         int recipientRoom = partner.Room;
         Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
         _world.Move(targetSeat, recipientRoom, recipientFacingPose);
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
-        _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+
+        _world.SetMotion(targetSeat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
+
         PlayNextLine(routine);
 
         return true;

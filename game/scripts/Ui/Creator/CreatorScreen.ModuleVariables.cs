@@ -20,7 +20,12 @@ public partial class CreatorScreen
         if (globals.Length == 0)
             return;
 
-        var panel = new PanelContainer { Name = "ModuleVariablesFlyout", MouseFilter = MouseFilterEnum.Stop };
+        var panel = new PanelContainer
+        {
+            Name = "ModuleVariablesFlyout",
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         StyleBoxFlat style = Chrome();
         style.ContentMarginBottom = InspectorPadding;
         panel.AddThemeStyleboxOverride("panel", style);
@@ -28,21 +33,43 @@ public partial class CreatorScreen
         var content = new VBoxContainer();
         content.AddThemeConstantOverride("separation", PropertiesSeparation);
         panel.AddChild(content);
-        var title = new Label { Text = module.Name, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, TooltipText = module.Name, MouseFilter = MouseFilterEnum.Pass };
+
+        var title = new Label
+        {
+            Text = module.Name,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            TooltipText = module.Name,
+            MouseFilter = MouseFilterEnum.Pass
+        };
+
         title.AddThemeFontSizeOverride("font_size", TitleFontSize);
         content.AddChild(title);
         var divider = new HSeparator();
         divider.AddThemeConstantOverride("separation", PanelBorderWidth);
         content.AddChild(divider);
 
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true
+        };
+
         content.AddChild(scroll);
-        var fields = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var fields = new GridContainer
+        {
+            Columns = 2,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         fields.AddThemeConstantOverride("h_separation", PropertiesSeparation);
         fields.AddThemeConstantOverride("v_separation", PropertiesSeparation);
         scroll.AddChild(fields);
 
-        _moduleVariables = new ModuleVariablesEditor(panel, scroll, fields, attached) { Index = index };
+        _moduleVariables = new ModuleVariablesEditor(panel, scroll, fields, attached)
+        {
+            Index = index
+        };
 
         foreach (AauGlobal global in globals)
             AddModuleVariableField(fields, global);
@@ -66,12 +93,29 @@ public partial class CreatorScreen
 
     private void AddModuleVariableField(GridContainer fields, AauGlobal global)
     {
-        var label = new Label { Text = $"{global.Name}:", AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin, VerticalAlignment = VerticalAlignment.Center };
+        var label = new Label
+        {
+            Text = $"{global.Name}:",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkBegin,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
         fields.AddChild(label);
 
         if (global.Type == AauValueKind.Boolean)
         {
-            var checkbox = new CheckBox { AccessibilityName = global.Name, ButtonPressed = global.Current.Type == AauValueKind.Boolean && global.Current.Boolean, CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+            var checkbox = new CheckBox
+            {
+                AccessibilityName = global.Name,
+                ButtonPressed = global.Current.Type == AauValueKind.Boolean && global.Current.Boolean,
+                CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ShrinkBegin
+            };
+
             checkbox.Toggled += selected => StoreValue(new AauValue(selected));
             fields.AddChild(checkbox);
 
@@ -90,7 +134,17 @@ public partial class CreatorScreen
 
         if (global.Type == AauValueKind.String)
         {
-            var text = new TextEdit { Text = original, AccessibilityName = global.Name, CustomMinimumSize = new Vector2(0, ModuleStringHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin, WrapMode = TextEdit.LineWrappingMode.Boundary, TabInputMode = false };
+            var text = new TextEdit
+            {
+                Text = original,
+                AccessibilityName = global.Name,
+                CustomMinimumSize = new Vector2(0, ModuleStringHeight),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ShrinkBegin,
+                WrapMode = TextEdit.LineWrappingMode.Boundary,
+                TabInputMode = false
+            };
+
             fields.AddChild(text);
             string displayed = text.Text;
             text.TextChanged += OnTextChanged;
@@ -105,11 +159,29 @@ public partial class CreatorScreen
             }
         }
 
-        var numericField = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+        var numericField = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkBegin
+        };
+
         fields.AddChild(numericField);
-        var input = new LineEdit { Text = original, AccessibilityName = global.Name, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var input = new LineEdit
+        {
+            Text = original,
+            AccessibilityName = global.Name,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         numericField.AddChild(input);
-        var error = new Label { Text = global.Type == AauValueKind.Integer ? "Enter a whole number in the 32-bit range." : "Enter a finite number.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+
+        var error = new Label
+        {
+            Text = global.Type == AauValueKind.Integer ? "Enter a whole number in the 32-bit range." : "Enter a finite number.",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+
         error.AddThemeColorOverride("font_color", ModuleVariableError);
         numericField.AddChild(error);
         error.Hide();
@@ -124,7 +196,12 @@ public partial class CreatorScreen
             if (global.Type != AauValueKind.Boolean)
                 _history.BeginGesture();
 
-            global = global with { Default = parsed, Current = parsed };
+            global = global with
+            {
+                Default = parsed,
+                Current = parsed
+            };
+
             _history.Change(document => document.SetModuleVariable(global));
             RefreshHistory();
         }

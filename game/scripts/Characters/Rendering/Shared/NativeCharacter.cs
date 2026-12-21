@@ -132,7 +132,10 @@ internal sealed unsafe class NativeCharacter
 
     internal void Simulate(CharacterSkeleton rig, double seconds, JoltGarment? garment)
     {
-        var input = new SimulationFrame(_actor, rig.Handle, Body.GetInstanceId(), seconds) { Stage = garment?.StageBinding ?? default };
+        var input = new SimulationFrame(_actor, rig.Handle, Body.GetInstanceId(), seconds)
+        {
+            Stage = garment?.StageBinding ?? default
+        };
 
         if (Runtime->Run(input) < 0)
             throw new InvalidOperationException("Character simulation failed.");

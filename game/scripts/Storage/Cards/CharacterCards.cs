@@ -61,7 +61,10 @@ internal static class CharacterCards
     {
         var cards = new List<CharacterCard>();
 
-        foreach (string directory in new[] { "Male", "Female" })
+        foreach (string directory in new[]
+        {
+            "Male", "Female"
+        })
         {
             string path = Path.Combine(SaveDirectory, directory);
 

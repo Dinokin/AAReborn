@@ -27,7 +27,11 @@ public partial class GameSession
         int room = schoolDay.Room(initiator);
 
         if (room >= 0)
-            ModuleEncounterRequested?.Invoke(new CampusEncounterRequest((int)CampusAction.InviteToEncounter, initiator, recipient, room, CampusEncounterRoute.Invitation) { ModuleStarted = true, ModuleRoute = routeFlags is { } flags ? Social.BindModuleEncounterRoute(initiator, recipient, flags) : null });
+            ModuleEncounterRequested?.Invoke(new CampusEncounterRequest((int)CampusAction.InviteToEncounter, initiator, recipient, room, CampusEncounterRoute.Invitation)
+            {
+                ModuleStarted = true,
+                ModuleRoute = routeFlags is { } flags ? Social.BindModuleEncounterRoute(initiator, recipient, flags) : null
+            });
     }
 
     internal CharacterAppearanceState BeginModuleHighDetail(int seat, Guid character, CharacterAppearanceState appearance)
@@ -36,10 +40,20 @@ public partial class GameSession
             return appearance;
 
         modules.BeginHighDetailAppearance(seat);
-        var context = new AauHighDetailContext(seat) { Clothing = (int)appearance.Clothing };
+
+        var context = new AauHighDetailContext(seat)
+        {
+            Clothing = (int)appearance.Clothing
+        };
+
         modules.Dispatch(new AauTriggerEvent(AauEventId.HighDetailInitializing, seat, context));
 
-        return appearance with { Clothing = (ClothingPreviewState)context.Clothing, Style = ModuleMemberAt(seat)?.ActiveAauAppearance, UseStoredStyle = false };
+        return appearance with
+        {
+            Clothing = (ClothingPreviewState)context.Clothing,
+            Style = ModuleMemberAt(seat)?.ActiveAauAppearance,
+            UseStoredStyle = false
+        };
     }
 
     internal void ModuleHighDetailLoaded(int seat, Guid character, AauConversationActors? actors = null)
@@ -167,7 +181,11 @@ public partial class GameSession
         EncounterStyle replacement = (uint)context.Position < styles.Count ? styles[context.Position] : command.Style;
         bool swap = context.SwapRequested && session.CanSwapRenderedRoles(replacement);
 
-        return command with { Style = replacement, SwapRoles = command.SwapRoles ^ swap };
+        return command with
+        {
+            Style = replacement,
+            SwapRoles = command.SwapRoles ^ swap
+        };
     }
 
     internal void CommitRenderedEncounterExit(CampusEncounterSession session, bool deferModuleClose = false)
@@ -205,7 +223,10 @@ public partial class GameSession
         int forcedFlags = originalPair ? previous.ForcedContinuationFlags(request, details.PlayerSeat) : 0;
 
         if (forcedFlags != 0)
-            request = request with { ModuleRoute = Social.BindModuleEncounterRoute(winner, other, forcedFlags) };
+            request = request with
+            {
+                ModuleRoute = Social.BindModuleEncounterRoute(winner, other, forcedFlags)
+            };
 
         return new CampusEncounterContinuation(request, details, new CampusEncounterActors(winnerMember, partner, details.PlayerSeat), result.Restart);
     }

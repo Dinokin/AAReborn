@@ -68,7 +68,12 @@ public partial class EncounterScreen
             return false;
 
         _cameraMarkerActive = false;
-        GameCameraPose pose = _cameraPose with { Target = selected };
+
+        GameCameraPose pose = _cameraPose with
+        {
+            Target = selected
+        };
+
         ApplyCamera(pose);
 
         return true;
@@ -104,7 +109,10 @@ public partial class EncounterScreen
             if (_motion.FocusPoint(point, initiatorFirst) is not { } focusTarget)
                 return false;
 
-            pose = _cameraPose with { Target = focusTarget };
+            pose = _cameraPose with
+            {
+                Target = focusTarget
+            };
         }
         else
         {
@@ -133,7 +141,14 @@ public partial class EncounterScreen
 
         if (_cameraMarker is null)
         {
-            _cameraMarker = new TextureRect { Name = "CameraFocus", Texture = CharacterPreview.LoadCameraCenter(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+            _cameraMarker = new TextureRect
+            {
+                Name = "CameraFocus",
+                Texture = CharacterPreview.LoadCameraCenter(),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             AddChild(_cameraMarker);
         }
 

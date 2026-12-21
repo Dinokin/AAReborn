@@ -78,7 +78,11 @@ public partial class CreatorScreen : Control
     private static readonly Color SectionHeader = new("1a191b");
     private static readonly Color SectionBody = new("212022");
 
-    private readonly ShaderMaterial _bedroomBlur = new() { Shader = GD.Load<Shader>("res://game/shaders/ui/editor_bedroom.gdshader") };
+    private readonly ShaderMaterial _bedroomBlur = new()
+    {
+        Shader = GD.Load<Shader>("res://game/shaders/ui/editor_bedroom.gdshader")
+    };
+
     private readonly Dictionary<CreatorCategory, Button> _categories = [];
     private readonly List<Control> _continuousControls = [];
     private readonly List<BaseButton> _documentButtons = [];
@@ -325,7 +329,11 @@ public partial class CreatorScreen : Control
         if (previous.EditedHairHighlight != Document.EditedHairHighlight)
         {
             _preview.UpdateHairHighlight?.Invoke(Document.EditedHairHighlight);
-            _previewMember = _previewMember with { EditedHairHighlight = Document.EditedHairHighlight };
+
+            _previewMember = _previewMember with
+            {
+                EditedHairHighlight = Document.EditedHairHighlight
+            };
         }
 
         bool campusDetailChanged = changes.Palette && (previous.EditedTan != Document.EditedTan || previous.Get("tanType") != Document.Get("tanType") || previous.Get("tanOpacity") != Document.Get("tanOpacity"));
@@ -336,7 +344,11 @@ public partial class CreatorScreen : Control
             _preview.ApplyCreatorPreviewChanges(update);
 
             if (campusDetailChanged)
-                _previewMember = _previewMember with { NativeCard = update.Member.NativeCard, EditedTan = update.Member.EditedTan };
+                _previewMember = _previewMember with
+                {
+                    NativeCard = update.Member.NativeCard,
+                    EditedTan = update.Member.EditedTan
+                };
         }
 
         if (useCaseChanged)
@@ -434,7 +446,10 @@ public partial class CreatorScreen : Control
 
     internal static Label Text(Node parent, string text, int? fontSize = null)
     {
-        var label = new Label { Text = text };
+        var label = new Label
+        {
+            Text = text
+        };
 
         if (fontSize is { } size)
             label.AddThemeFontSizeOverride("font_size", size);
@@ -446,7 +461,20 @@ public partial class CreatorScreen : Control
 
     internal static StyleBoxFlat Box(Color color, Color? border = null)
     {
-        var style = new StyleBoxFlat { BgColor = color, BorderColor = border ?? ControlBorder, CornerRadiusTopLeft = PanelCornerRadius, CornerRadiusTopRight = PanelCornerRadius, CornerRadiusBottomLeft = PanelCornerRadius, CornerRadiusBottomRight = PanelCornerRadius, ContentMarginLeft = PanelHorizontalMargin, ContentMarginRight = PanelHorizontalMargin, ContentMarginTop = PanelVerticalMargin, ContentMarginBottom = PanelVerticalMargin };
+        var style = new StyleBoxFlat
+        {
+            BgColor = color,
+            BorderColor = border ?? ControlBorder,
+            CornerRadiusTopLeft = PanelCornerRadius,
+            CornerRadiusTopRight = PanelCornerRadius,
+            CornerRadiusBottomLeft = PanelCornerRadius,
+            CornerRadiusBottomRight = PanelCornerRadius,
+            ContentMarginLeft = PanelHorizontalMargin,
+            ContentMarginRight = PanelHorizontalMargin,
+            ContentMarginTop = PanelVerticalMargin,
+            ContentMarginBottom = PanelVerticalMargin
+        };
+
         style.SetBorderWidthAll(PanelBorderWidth);
 
         return style;

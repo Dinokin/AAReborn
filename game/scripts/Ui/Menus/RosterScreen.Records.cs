@@ -133,7 +133,12 @@ public partial class RosterScreen
 
         foreach (RecordMode mode in Enum.GetValues<RecordMode>())
         {
-            var button = new TextureButton { Name = mode.ToString(), IgnoreTextureSize = true };
+            var button = new TextureButton
+            {
+                Name = mode.ToString(),
+                IgnoreTextureSize = true
+            };
+
             AddChild(button);
             _bars.SetupFooter(button, left);
             button.Pressed += () => SetRecordMode(mode);
@@ -372,7 +377,13 @@ public partial class RosterScreen
             {
                 if (seat.Lover is null)
                 {
-                    seat.Lover = new TextureRect { Name = "Lover", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+                    seat.Lover = new TextureRect
+                    {
+                        Name = "Lover",
+                        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+
                     Place(seat.Button, seat.Lover, new Rect2(0, 0, 34, 34));
                 }
 
@@ -445,7 +456,11 @@ public partial class RosterScreen
 
         void Dot(Rect2 bounds)
         {
-            var dot = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+            var dot = new Panel
+            {
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             dot.AddThemeStyleboxOverride("panel", style);
             Place(bubble, dot, bounds);
         }
@@ -520,7 +535,11 @@ public partial class RosterScreen
 
     private void AddDetail(VBoxContainer rows, string caption, string result, DetailColumn column = DetailColumn.Full)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(column == DetailColumn.Full ? rows.CustomMinimumSize.X : (DetailWidth - ColumnGap) / 2, DetailHeight) };
+        var row = new HBoxContainer
+        {
+            CustomMinimumSize = new Vector2(column == DetailColumn.Full ? rows.CustomMinimumSize.X : (DetailWidth - ColumnGap) / 2, DetailHeight)
+        };
+
         row.AddThemeConstantOverride("separation", 12);
         rows.AddChild(row);
         Label field = DetailText(row, caption, HorizontalAlignment.Left);
@@ -534,12 +553,25 @@ public partial class RosterScreen
         }
 
         score.AddThemeColorOverride("font_color", new Color("075394"));
-        rows.AddChild(new ColorRect { Color = new Color("b7cde3"), CustomMinimumSize = new Vector2(0, 1) });
+
+        rows.AddChild(new ColorRect
+        {
+            Color = new Color("b7cde3"),
+            CustomMinimumSize = new Vector2(0, 1)
+        });
     }
 
     private Label DetailText(Control parent, string text, HorizontalAlignment alignment)
     {
-        var label = new Label { Text = text, HorizontalAlignment = alignment, VerticalAlignment = VerticalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        var label = new Label
+        {
+            Text = text,
+            HorizontalAlignment = alignment,
+            VerticalAlignment = VerticalAlignment.Center,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+
         label.AddThemeColorOverride("font_color", RosterLabelColor);
         label.AddThemeFontSizeOverride("font_size", 17);
 
@@ -554,12 +586,24 @@ public partial class RosterScreen
     private VBoxContainer OpenRecordModal(string name, RosterMember owner, RosterMember? target = null)
     {
         _recordFocus = GetViewport().GuiGetFocusOwner();
-        var view = new ColorRect { Name = name, Color = new Color("061736ab") };
+
+        var view = new ColorRect
+        {
+            Name = name,
+            Color = new Color("061736ab")
+        };
+
         AddChild(view);
         view.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _recordModal = view;
         view.GuiInput += DismissOutside;
-        var panel = new Panel { Name = "Record", MouseFilter = MouseFilterEnum.Stop };
+
+        var panel = new Panel
+        {
+            Name = "Record",
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         const int profileWidth = 176;
         int detailWidth = target is null ? DetailWidth : 380;
         int panelWidth = profileWidth + detailWidth + 56;
@@ -572,11 +616,23 @@ public partial class RosterScreen
         Label title = _bars.RoomLabel(header, "Title", new Rect2(24, 0, panelWidth - 100, 56), 21);
         title.HorizontalAlignment = HorizontalAlignment.Left;
         title.Text = "★  " + RecordName(_recordMode);
-        var close = new TextureButton { Name = "Close", IgnoreTextureSize = true, AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close") };
+
+        var close = new TextureButton
+        {
+            Name = "Close",
+            IgnoreTextureSize = true,
+            AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close")
+        };
+
         panel.AddChild(close);
         _bars.SetupClose(close, new Vector2(panelWidth - 62, 6));
         close.Pressed += CloseRecordModal;
-        var profiles = new Panel { Name = "Profiles" };
+
+        var profiles = new Panel
+        {
+            Name = "Profiles"
+        };
+
         profiles.AddThemeStyleboxOverride("panel", Box(new Color("d9eaff"), 10));
         Place(panel, profiles, new Rect2(14, 72, profileWidth, 454));
 
@@ -593,9 +649,21 @@ public partial class RosterScreen
             Profile(target, 247, 160);
         }
 
-        var scroll = new ScrollContainer { Name = "Details", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FocusMode = FocusModeEnum.All };
+        var scroll = new ScrollContainer
+        {
+            Name = "Details",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FocusMode = FocusModeEnum.All
+        };
+
         Place(panel, scroll, new Rect2(profileWidth + 32, 72, detailWidth + 20, 454));
-        var rows = new VBoxContainer { Name = "Rows", CustomMinimumSize = new Vector2(detailWidth, 0) };
+
+        var rows = new VBoxContainer
+        {
+            Name = "Rows",
+            CustomMinimumSize = new Vector2(detailWidth, 0)
+        };
+
         rows.AddThemeConstantOverride("separation", 0);
         scroll.AddChild(rows);
         close.FocusNeighborLeft = close.FocusNeighborRight = new NodePath(".");
@@ -614,7 +682,12 @@ public partial class RosterScreen
 
         void Profile(RosterMember member, int top, int height)
         {
-            var cover = new CardCover { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+            var cover = new CardCover
+            {
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+            };
+
             cover.ShowPng(member.NativeCard);
             Place(profiles, cover, new Rect2(8, top + 8, profileWidth - 16, height));
             Label fullName = _bars.RoomLabel(profiles, "Name", new Rect2(4, top + height + 12, profileWidth - 8, 26), 16);
@@ -639,7 +712,11 @@ public partial class RosterScreen
         if (_rankSlots.Length == 0)
             _rankSlots = _roomSeats.Select(static seat => seat.Home).OrderBy(static home => home.Y).ThenBy(static home => home.X).ToArray();
 
-        var board = new Panel { Name = "RankingBoard" };
+        var board = new Panel
+        {
+            Name = "RankingBoard"
+        };
+
         _rankingBoard = board;
         const int tabWidth = 154;
         const int tabHeight = 42;
@@ -653,7 +730,15 @@ public partial class RosterScreen
 
         foreach (RankingCategory category in categories)
         {
-            var button = new Button { Name = category.ToString(), ButtonGroup = group, ToggleMode = true, ClipText = true, ButtonPressed = category == _rankingCategory };
+            var button = new Button
+            {
+                Name = category.ToString(),
+                ButtonGroup = group,
+                ToggleMode = true,
+                ClipText = true,
+                ButtonPressed = category == _rankingCategory
+            };
+
             Place(board, button, new Rect2(padding + (int)category * tabWidth, padding, tabWidth, tabHeight));
             button.AddThemeFontOverride("font", _bars.Lettering);
             button.AddThemeFontSizeOverride("font_size", 17);
@@ -700,13 +785,30 @@ public partial class RosterScreen
 
     private RankDisplay CreateRankDisplay(RoomSeat seat, StyleBoxFlat trackStyle)
     {
-        var frame = new Panel { Name = "Rank", MouseFilter = MouseFilterEnum.Ignore };
+        var frame = new Panel
+        {
+            Name = "Rank",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(seat.Button, frame, new Rect2(Vector2.Zero, seat.Button.Size));
         Label number = _bars.RoomLabel(frame, "Number", new Rect2(12, 68, 69, 25), 16);
-        var track = new Panel { Name = "Track", MouseFilter = MouseFilterEnum.Ignore };
+
+        var track = new Panel
+        {
+            Name = "Track",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(frame, track, new Rect2(94, 70, 104, 10));
         track.AddThemeStyleboxOverride("panel", trackStyle);
-        var bar = new Panel { Name = "Bar", MouseFilter = MouseFilterEnum.Ignore };
+
+        var bar = new Panel
+        {
+            Name = "Bar",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         track.AddChild(bar);
 
         return new RankDisplay(frame, number, bar);

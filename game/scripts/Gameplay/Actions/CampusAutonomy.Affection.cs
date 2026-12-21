@@ -33,18 +33,37 @@ internal sealed partial class CampusAutonomy
         switch (action)
         {
             case (int)CampusAction.Caress:
-                return new CampusAffectionGestures(CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive) { RecipientEyes = CampusEyeExpression.Closed };
+                return new CampusAffectionGestures(CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive)
+                {
+                    RecipientEyes = CampusEyeExpression.Closed
+                };
             case (int)CampusAction.Hug:
             case (int)CampusAction.RequestHug:
-                return new CampusAffectionGestures(CampusGesture.HugGive, CampusGesture.HugReceive) { InitiatorEyes = CampusEyeExpression.Closed, RecipientEyes = CampusEyeExpression.Closed };
+                return new CampusAffectionGestures(CampusGesture.HugGive, CampusGesture.HugReceive)
+                {
+                    InitiatorEyes = CampusEyeExpression.Closed,
+                    RecipientEyes = CampusEyeExpression.Closed
+                };
             case (int)CampusAction.RequestKiss:
                 // 56CCB0 measures the height difference from the character performing the kiss.
                 CampusAffectionGestures kiss = KissGestures(-heightDifference);
 
-                return new CampusAffectionGestures(kiss.Recipient, kiss.Initiator) { InitiatorEyes = kiss.RecipientEyes, RecipientEyes = kiss.InitiatorEyes };
+                return new CampusAffectionGestures(kiss.Recipient, kiss.Initiator)
+                {
+                    InitiatorEyes = kiss.RecipientEyes,
+                    RecipientEyes = kiss.InitiatorEyes
+                };
             case (int)CampusAction.Touch:
                 // 56D010 mode 15 selects both Touch slots using the recipient's gender.
-                return recipientGender == 0 ? new CampusAffectionGestures(CampusGesture.TouchMaleGive, CampusGesture.TouchMaleReceive) { RecipientEyes = CampusEyeExpression.Closed } : new CampusAffectionGestures(CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive) { RecipientEyes = CampusEyeExpression.Closed };
+                return recipientGender == 0
+                    ? new CampusAffectionGestures(CampusGesture.TouchMaleGive, CampusGesture.TouchMaleReceive)
+                    {
+                        RecipientEyes = CampusEyeExpression.Closed
+                    }
+                    : new CampusAffectionGestures(CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive)
+                    {
+                        RecipientEyes = CampusEyeExpression.Closed
+                    };
             case (int)CampusAction.Kiss:
             default:
                 return KissGestures(heightDifference);
@@ -59,7 +78,11 @@ internal sealed partial class CampusAutonomy
         var initiator = (CampusGesture)((int)CampusGesture.KissGiveEqual + PairedGestureStride * heightPairIndex);
         var recipient = (CampusGesture)((int)CampusGesture.KissReceiveEqual + PairedGestureStride * heightPairIndex);
 
-        return new CampusAffectionGestures(initiator, recipient) { InitiatorEyes = CampusEyeExpression.Closed, RecipientEyes = CampusEyeExpression.Closed };
+        return new CampusAffectionGestures(initiator, recipient)
+        {
+            InitiatorEyes = CampusEyeExpression.Closed,
+            RecipientEyes = CampusEyeExpression.Closed
+        };
     }
 
     private bool BeginPublicAffection(Routine routine)
@@ -105,8 +128,19 @@ internal sealed partial class CampusAutonomy
         int recipientRoom = partner.Room;
         Transform3D recipientFacingPose = Face(partner.Pose, actor.Pose.Origin);
         _world.Move(targetSeat, recipientRoom, recipientFacingPose);
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
-        _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+
+        _world.SetMotion(targetSeat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
+
         _publicAffections[routine] = new PublicAffection(outcome, Clock);
         AdvancePublicAffectionVoice(routine);
 
@@ -230,8 +264,22 @@ internal sealed partial class CampusAutonomy
         var aligned = new Transform3D(alignedFacingBasis, alignmentOrigin);
         _world.Move(routine.Seat, actor.Room, aligned);
         _world.Move(targetSeat, partner.Room, aligned);
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat, Gesture = gestures.Initiator, EyeExpression = gestures.InitiatorEyes });
-        _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat, Gesture = gestures.Recipient, EyeExpression = gestures.RecipientEyes });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat,
+            Gesture = gestures.Initiator,
+            EyeExpression = gestures.InitiatorEyes
+        });
+
+        _world.SetMotion(targetSeat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat,
+            Gesture = gestures.Recipient,
+            EyeExpression = gestures.RecipientEyes
+        });
     }
 
     private void ForgetPublicAffection(Routine routine)

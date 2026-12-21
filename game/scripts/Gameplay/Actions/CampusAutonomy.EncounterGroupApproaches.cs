@@ -27,7 +27,12 @@ internal sealed partial class CampusAutonomy
         if (!IsManualPlayer(request.RecipientSeat))
         {
             var recipientWaitingPlan = new NpcPlan((int)CampusAction.None, null, request.EncounterRoom);
-            recipient = new Routine(request.RecipientSeat, recipientWaitingPlan, false) { Stage = RoutineStage.Gathering };
+
+            recipient = new Routine(request.RecipientSeat, recipientWaitingPlan, false)
+            {
+                Stage = RoutineStage.Gathering
+            };
+
             _routines[request.RecipientSeat] = recipient;
             _world.SetMotion(request.RecipientSeat, new CampusActorMotion(false));
         }
@@ -45,7 +50,12 @@ internal sealed partial class CampusAutonomy
         else if (!PrepareLeg(initiator))
         {
             initiator.Stage = RoutineStage.PendingRoute;
-            _world.SetMotion(initiator.Seat, new CampusActorMotion(false) { Action = request.ActionId, Partner = request.RecipientSeat });
+
+            _world.SetMotion(initiator.Seat, new CampusActorMotion(false)
+            {
+                Action = request.ActionId,
+                Partner = request.RecipientSeat
+            });
         }
     }
 
@@ -112,7 +122,13 @@ internal sealed partial class CampusAutonomy
             routine.Points.Clear();
             routine.MotionPending = false;
             routine.Stage = RoutineStage.ContactWaiting;
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = request.ActionId, Partner = request.RecipientSeat });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = request.ActionId,
+                Partner = request.RecipientSeat
+            });
+
             Transform3D facing = Face(initiatorLocation.Pose, recipientLocation.Pose.Origin);
             _world.Move(routine.Seat, initiatorLocation.Room, facing);
         }

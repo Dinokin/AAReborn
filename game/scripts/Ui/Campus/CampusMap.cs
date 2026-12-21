@@ -208,16 +208,39 @@ public partial class CampusMap : Control
 
     private void Build()
     {
-        var backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/campus_map.gdshader") };
+        var backdrop = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/campus_map.gdshader")
+        };
+
         backdrop.SetShaderParameter("header", Assets.Instance.Appearance.Header);
         backdrop.SetShaderParameter("accent", Assets.Instance.Appearance.Primary);
-        var background = new ColorRect { Name = "Background", Material = backdrop, ShowBehindParent = true, MouseFilter = MouseFilterEnum.Ignore };
+
+        var background = new ColorRect
+        {
+            Name = "Background",
+            Material = backdrop,
+            ShowBehindParent = true,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var frame = new Control { MouseFilter = MouseFilterEnum.Ignore };
+
+        var frame = new Control
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(frame);
         UiLayout.CenterFrame(frame);
-        var back = new TextureButton { Name = "Back", AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close") };
+
+        var back = new TextureButton
+        {
+            Name = "Back",
+            AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close")
+        };
+
         AddChild(back);
         _bars = new RosterBars(this);
         _bars.SetupCornerClose(back);
@@ -231,18 +254,39 @@ public partial class CampusMap : Control
             customMap = art.File.Equals("sp_12_00_00.bmp", StringComparison.OrdinalIgnoreCase) ? Assets.Instance.MapOverride(art.File) : Assets.Instance.Texture(art.File);
 
         Texture2D atlas = customMap ?? GD.Load<Texture2D>("res://game/textures/campus_rooms.png");
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/campus_tile.gdshader") };
+
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/campus_tile.gdshader")
+        };
+
         material.SetShaderParameter("extent", TileSize);
 
         for (var room = 0; room < Centers.Length; room++)
         {
             var name = $"MAP_{room:00}";
-            var button = new TextureButton { Name = name, FocusMode = FocusModeEnum.All, IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.Scale, Material = material };
+
+            var button = new TextureButton
+            {
+                Name = name,
+                FocusMode = FocusModeEnum.All,
+                IgnoreTextureSize = true,
+                StretchMode = TextureButton.StretchModeEnum.Scale,
+                Material = material
+            };
 
             if (customMap is null)
-                button.TextureNormal = new AtlasTexture { Atlas = atlas, Region = new Rect2(new Vector2(room % AtlasColumns, room / AtlasColumns) * AtlasPhotoSize, AtlasPhotoSize) };
+                button.TextureNormal = new AtlasTexture
+                {
+                    Atlas = atlas,
+                    Region = new Rect2(new Vector2(room % AtlasColumns, room / AtlasColumns) * AtlasPhotoSize, AtlasPhotoSize)
+                };
             else if (sprites.TryGetValue(name, out OriginalCampusSprite? sprite))
-                button.TextureNormal = new AtlasTexture { Atlas = atlas, Region = sprite.Bounds.Grow(-4) };
+                button.TextureNormal = new AtlasTexture
+                {
+                    Atlas = atlas,
+                    Region = sprite.Bounds.Grow(-4)
+                };
 
             Place(frame, button, new Rect2(Centers[room] - TileSize / 2, TileSize));
             Label caption = _bars.RoomLabel(button, "Caption", new Rect2(5, 8, TileSize.X - 10, TileSize.Y - 13), 13);
@@ -290,7 +334,15 @@ public partial class CampusMap : Control
 
     private static TextureRect Icon(Control parent, Texture2D texture, Rect2 bounds)
     {
-        var icon = new TextureRect { Texture = texture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = bounds.Size };
+        var icon = new TextureRect
+        {
+            Texture = texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore,
+            CustomMinimumSize = bounds.Size
+        };
+
         Place(parent, icon, bounds);
 
         return icon;

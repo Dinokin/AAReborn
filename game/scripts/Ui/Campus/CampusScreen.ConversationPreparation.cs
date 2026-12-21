@@ -25,9 +25,18 @@ public partial class CampusScreen
         CancelConversationPartner();
         RosterMember member = _details.Roster[seat];
         CharacterAppearanceState appearance = _world.SchoolDay.Appearance(seat);
-        var request = new CharacterModel.EncounterModelRequest(member, member.ActiveAauAppearance, appearance.Outfit, (int)appearance.Clothing) { Conversation = true };
+
+        var request = new CharacterModel.EncounterModelRequest(member, member.ActiveAauAppearance, appearance.Outfit, (int)appearance.Clothing)
+        {
+            Conversation = true
+        };
+
         var stop = new CancellationTokenSource();
-        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, new CharacterModel.PreparingCharacter(assets, request, stop.Token, true)) { Incoming = incoming };
+
+        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, new CharacterModel.PreparingCharacter(assets, request, stop.Token, true))
+        {
+            Incoming = incoming
+        };
     }
 
     private void CancelAbandonedConversationPreparation()

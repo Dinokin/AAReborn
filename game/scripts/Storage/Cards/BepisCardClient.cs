@@ -40,7 +40,19 @@ internal static class BepisCardClient
     private const int MaxThumbnailBytes = 32 * 1024 * 1024;
     private const int MaxCardBytes = 256 * 1024 * 1024;
 
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri("https://db.bepis.moe/"), DefaultRequestHeaders = { { "User-Agent", "AAReborn/1.0" } } };
+    private static readonly HttpClient Client = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    })
+    {
+        BaseAddress = new Uri("https://db.bepis.moe/"),
+        DefaultRequestHeaders =
+        {
+            {
+                "User-Agent", "AAReborn/1.0"
+            }
+        }
+    };
 
     internal static async Task<BepisPage> SearchAsync(BepisSearch filters, int page, CancellationToken cancellation)
     {

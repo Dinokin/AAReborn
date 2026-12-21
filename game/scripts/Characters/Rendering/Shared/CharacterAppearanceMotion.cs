@@ -133,7 +133,10 @@ internal static class CharacterAppearanceMotion
             }
         }
 
-        foreach (string eye in new[] { "A00_J_meL2", "A00_J_meR2" })
+        foreach (string eye in new[]
+        {
+            "A00_J_meL2", "A00_J_meR2"
+        })
         {
             if (!byName.TryGetValue(eye, out XxFrame? frame))
                 continue;
@@ -207,10 +210,18 @@ internal static class CharacterAppearanceMotion
 
     internal static XxVertex[] StaticMouthVertices(byte[] motion, string mesh, XxSurface surface, CharacterFaceExpression expression)
     {
-        XxSurface target = surface with { Vertices = (XxVertex[])surface.Vertices.Clone() };
+        XxSurface target = surface with
+        {
+            Vertices = (XxVertex[])surface.Vertices.Clone()
+        };
+
         var frame = new XxFrame(mesh, Transform3D.Identity, [target], [], []);
         using BinaryReader? reader = Open(motion);
-        ReadMorphs(reader!, new Dictionary<string, XxFrame>(StringComparer.Ordinal) { [mesh] = frame }, 0, expressionState: expression);
+
+        ReadMorphs(reader!, new Dictionary<string, XxFrame>(StringComparer.Ordinal)
+        {
+            [mesh] = frame
+        }, 0, expressionState: expression);
 
         return target.Vertices;
     }
@@ -261,7 +272,20 @@ internal static class CharacterAppearanceMotion
 
         const int inlineKeys = 128;
         Span<NativeFace.AppearanceKey> scratch = stackalloc NativeFace.AppearanceKey[inlineKeys];
-        var appearance = new NativeFace.Appearance { Style = browStyle, Eyes = expressionState?.Eyes ?? 0, Mouth = expressionState?.Mouth ?? 0, Brow = expressionState?.Brow ?? 0, Restore = expressionState?.UseRestoredCardBrow == true ? 1 : 0, EyeOpening = eyeOpenness ?? MaximumOpenness, EyeLimit = expressionState?.EyeOpenness ?? MaximumOpenness, MouthOpening = mouthOpenness ?? 0, MouthLimit = expressionState?.MouthOpenness ?? MaximumOpenness, MouthMinimum = expressionState?.MouthMinimum ?? 0 };
+
+        var appearance = new NativeFace.Appearance
+        {
+            Style = browStyle,
+            Eyes = expressionState?.Eyes ?? 0,
+            Mouth = expressionState?.Mouth ?? 0,
+            Brow = expressionState?.Brow ?? 0,
+            Restore = expressionState?.UseRestoredCardBrow == true ? 1 : 0,
+            EyeOpening = eyeOpenness ?? MaximumOpenness,
+            EyeLimit = expressionState?.EyeOpenness ?? MaximumOpenness,
+            MouthOpening = mouthOpenness ?? 0,
+            MouthLimit = expressionState?.MouthOpenness ?? MaximumOpenness,
+            MouthMinimum = expressionState?.MouthMinimum ?? 0
+        };
 
         foreach (MorphTrack track in selectedTracks ?? ReadMorphTracks(reader))
         {
@@ -290,7 +314,14 @@ internal static class CharacterAppearanceMotion
                     samples[sampleCoordinate] = animationKey;
                 }
 
-                var collectedTrack = new CharacterFaceAnimation.MorphTrack(samples) { Mesh = mesh, MeshIndices = collectedIndices.Mesh, MorphIndices = collectedIndices.Morph, MorphMode = mode };
+                var collectedTrack = new CharacterFaceAnimation.MorphTrack(samples)
+                {
+                    Mesh = mesh,
+                    MeshIndices = collectedIndices.Mesh,
+                    MorphIndices = collectedIndices.Morph,
+                    MorphMode = mode
+                };
+
                 collect.Add(collectedTrack);
             }
 

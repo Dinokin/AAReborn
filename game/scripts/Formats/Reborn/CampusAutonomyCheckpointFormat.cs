@@ -296,7 +296,12 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(outing.Until);
     }
 
-    private static CampusOutingCheckpoint ReadOuting(BinaryReader reader) => new(ReadTime(reader), ReadSeats(reader), ReadEnum<CampusAutonomy.NpcOutingPhase>(reader)) { ReadinessLatched = reader.ReadBoolean(), HomeDeparted = reader.ReadBoolean(), Until = ReadTime(reader) };
+    private static CampusOutingCheckpoint ReadOuting(BinaryReader reader) => new(ReadTime(reader), ReadSeats(reader), ReadEnum<CampusAutonomy.NpcOutingPhase>(reader))
+    {
+        ReadinessLatched = reader.ReadBoolean(),
+        HomeDeparted = reader.ReadBoolean(),
+        Until = ReadTime(reader)
+    };
 
     private static void WriteEncounterGathering(BinaryWriter writer, CampusEncounterGatheringCheckpoint encounter)
     {
@@ -310,7 +315,14 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(encounter.Holding);
     }
 
-    private static CampusEncounterGatheringCheckpoint ReadEncounterGathering(BinaryReader reader) => new(ReadEnum<CampusAutonomy.EncounterGroupRoute>(reader), ReadEnum<CampusAutonomy.EncounterGroupPhase>(reader), ReadList(reader, ReadEncounter, ClassData.SeatCount)) { UpdatedTask = ReadOptional(reader, ReadGroup), ReplySeat = ReadNullable(reader, ReadSeat), LeaderTurn = ReadOptional(reader, ReadTurn), FacingUntil = ReadTime(reader), Holding = reader.ReadBoolean() };
+    private static CampusEncounterGatheringCheckpoint ReadEncounterGathering(BinaryReader reader) => new(ReadEnum<CampusAutonomy.EncounterGroupRoute>(reader), ReadEnum<CampusAutonomy.EncounterGroupPhase>(reader), ReadList(reader, ReadEncounter, ClassData.SeatCount))
+    {
+        UpdatedTask = ReadOptional(reader, ReadGroup),
+        ReplySeat = ReadNullable(reader, ReadSeat),
+        LeaderTurn = ReadOptional(reader, ReadTurn),
+        FacingUntil = ReadTime(reader),
+        Holding = reader.ReadBoolean()
+    };
 
     private static void WritePublicContact(BinaryWriter writer, CampusPublicContactCheckpoint contact)
     {
@@ -327,7 +339,16 @@ internal static class CampusAutonomyCheckpointFormat
         WriteQuaternion(writer, contact.TurnTo);
     }
 
-    private static CampusPublicContactCheckpoint ReadPublicContact(BinaryReader reader) => new(reader.ReadInt32(), ReadSeat(reader), reader.ReadInt32(), reader.ReadInt32()) { PendingMover = ReadNullable(reader, ReadInt), RecipientInitialized = reader.ReadBoolean(), WaitMilliseconds = ReadTime(reader), TurnProgress = ReadFloat(reader), TurnRate = ReadFloat(reader), TurnFrom = ReadQuaternion(reader), TurnTo = ReadQuaternion(reader) };
+    private static CampusPublicContactCheckpoint ReadPublicContact(BinaryReader reader) => new(reader.ReadInt32(), ReadSeat(reader), reader.ReadInt32(), reader.ReadInt32())
+    {
+        PendingMover = ReadNullable(reader, ReadInt),
+        RecipientInitialized = reader.ReadBoolean(),
+        WaitMilliseconds = ReadTime(reader),
+        TurnProgress = ReadFloat(reader),
+        TurnRate = ReadFloat(reader),
+        TurnFrom = ReadQuaternion(reader),
+        TurnTo = ReadQuaternion(reader)
+    };
 
     private static void WriteGroupApproach(BinaryWriter writer, CampusGroupApproachCheckpoint approach)
     {
@@ -354,7 +375,15 @@ internal static class CampusAutonomyCheckpointFormat
 
     private static CampusAutonomy.OrdinaryLinkState ReadOrdinaryLink(BinaryReader reader) => new()
     {
-        Task = (int)ReadEnum<CampusAutonomy.OrdinaryLinkTask>(reader), ActualTask = (int)ReadEnum<CampusAutonomy.OrdinaryLinkTask>(reader), Destination = reader.ReadInt32(), ControllerTarget = ReadNullable(reader, ReadSeat), Initialized = reader.ReadBoolean(), PendingInitialization = reader.ReadBoolean(), FacingMilliseconds = ReadTime(reader), Turn = ReadOptional(reader, ReadTurn), EntryWaypoint = ReadNullable(reader, ReadVector)
+        Task = (int)ReadEnum<CampusAutonomy.OrdinaryLinkTask>(reader),
+        ActualTask = (int)ReadEnum<CampusAutonomy.OrdinaryLinkTask>(reader),
+        Destination = reader.ReadInt32(),
+        ControllerTarget = ReadNullable(reader, ReadSeat),
+        Initialized = reader.ReadBoolean(),
+        PendingInitialization = reader.ReadBoolean(),
+        FacingMilliseconds = ReadTime(reader),
+        Turn = ReadOptional(reader, ReadTurn),
+        EntryWaypoint = ReadNullable(reader, ReadVector)
     };
 
     private static void WriteTurn(BinaryWriter writer, CampusAutonomy.LookOnlyTurn turn)
@@ -365,7 +394,10 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(turn.Progress);
     }
 
-    private static CampusAutonomy.LookOnlyTurn ReadTurn(BinaryReader reader) => new(ReadQuaternion(reader), ReadQuaternion(reader), ReadFloat(reader)) { Progress = ReadFloat(reader) };
+    private static CampusAutonomy.LookOnlyTurn ReadTurn(BinaryReader reader) => new(ReadQuaternion(reader), ReadQuaternion(reader), ReadFloat(reader))
+    {
+        Progress = ReadFloat(reader)
+    };
 
     private static void WriteFightObservation(BinaryWriter writer, CampusAutonomy.PublicFightObservation observation)
     {
@@ -380,7 +412,16 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(observation.PoseActive);
     }
 
-    private static CampusAutonomy.PublicFightObservation ReadFightObservation(BinaryReader reader) => new(ReadTime(reader), reader.ReadBoolean()) { MovementLimitMs = reader.ReadInt32(), MovementElapsedMs = ReadTime(reader), WaitingElapsedMs = ReadTime(reader), Initialized = reader.ReadBoolean(), MovementExpired = reader.ReadBoolean(), ReactInitially = reader.ReadBoolean(), PoseActive = reader.ReadBoolean() };
+    private static CampusAutonomy.PublicFightObservation ReadFightObservation(BinaryReader reader) => new(ReadTime(reader), reader.ReadBoolean())
+    {
+        MovementLimitMs = reader.ReadInt32(),
+        MovementElapsedMs = ReadTime(reader),
+        WaitingElapsedMs = ReadTime(reader),
+        Initialized = reader.ReadBoolean(),
+        MovementExpired = reader.ReadBoolean(),
+        ReactInitially = reader.ReadBoolean(),
+        PoseActive = reader.ReadBoolean()
+    };
 
     private static void WriteIdleGreetingPose(BinaryWriter writer, CampusAutonomy.IdleGreetingPose pose)
     {
@@ -391,7 +432,14 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(pose.ReactionMilliseconds);
     }
 
-    private static CampusAutonomy.IdleGreetingPose ReadIdleGreetingPose(BinaryReader reader) => new() { LastSuccessfulPoseRoom = reader.ReadInt32(), Phase = ReadIdlePosePhase(reader), Started = ReadTime(reader), Until = ReadTime(reader), ReactionMilliseconds = ReadTime(reader) };
+    private static CampusAutonomy.IdleGreetingPose ReadIdleGreetingPose(BinaryReader reader) => new()
+    {
+        LastSuccessfulPoseRoom = reader.ReadInt32(),
+        Phase = ReadIdlePosePhase(reader),
+        Started = ReadTime(reader),
+        Until = ReadTime(reader),
+        ReactionMilliseconds = ReadTime(reader)
+    };
 
     private static void WriteDoorTrip(BinaryWriter writer, SpecialDoorTrip trip)
     {
@@ -409,7 +457,11 @@ internal static class CampusAutonomyCheckpointFormat
         writer.Write(date.Returning);
     }
 
-    private static CampusAutonomy.PromisedDateActivity ReadPromisedDate(BinaryReader reader) => new(ReadSeat(reader)) { ActivityOutcomeTier = reader.ReadInt32(), Returning = reader.ReadBoolean() };
+    private static CampusAutonomy.PromisedDateActivity ReadPromisedDate(BinaryReader reader) => new(ReadSeat(reader))
+    {
+        ActivityOutcomeTier = reader.ReadInt32(),
+        Returning = reader.ReadBoolean()
+    };
 
     private static void WriteEncounterRoles(BinaryWriter writer, CampusAutonomy.EncounterRoleFlags roles)
     {

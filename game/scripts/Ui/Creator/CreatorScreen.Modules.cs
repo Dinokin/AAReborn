@@ -61,7 +61,14 @@ public partial class CreatorScreen
             return;
         }
 
-        var filter = new LineEdit { Name = "ModuleFilter", AccessibilityName = "Filter modules", PlaceholderText = "Filter modules", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var filter = new LineEdit
+        {
+            Name = "ModuleFilter",
+            AccessibilityName = "Filter modules",
+            PlaceholderText = "Filter modules",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         _properties.AddChild(filter);
 
         ItemList available = ModuleList("Available modules", AvailableModuleListHeight);
@@ -194,7 +201,13 @@ public partial class CreatorScreen
 
     private ItemList ModuleList(string name, int height)
     {
-        var list = new ItemList { AccessibilityName = name, CustomMinimumSize = new Vector2(0, height), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var list = new ItemList
+        {
+            AccessibilityName = name,
+            CustomMinimumSize = new Vector2(0, height),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         _properties.AddChild(list);
 
         return list;
@@ -202,7 +215,16 @@ public partial class CreatorScreen
 
     private static RichTextLabel CreateModuleDetails()
     {
-        var details = new RichTextLabel { Name = "ModuleDetails", AccessibilityName = "Module details", CustomMinimumSize = new Vector2(0, ModuleDetailsHeight), AutowrapMode = TextServer.AutowrapMode.WordSmart, SelectionEnabled = true, FocusMode = FocusModeEnum.All };
+        var details = new RichTextLabel
+        {
+            Name = "ModuleDetails",
+            AccessibilityName = "Module details",
+            CustomMinimumSize = new Vector2(0, ModuleDetailsHeight),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SelectionEnabled = true,
+            FocusMode = FocusModeEnum.All
+        };
+
         StyleBoxFlat panel = Box(SectionBody);
         panel.SetContentMarginAll(PanelHorizontalMargin);
         details.AddThemeStyleboxOverride("normal", panel);

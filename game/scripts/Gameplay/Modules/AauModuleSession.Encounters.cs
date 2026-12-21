@@ -69,7 +69,12 @@ internal sealed partial class AauModuleSession
         if (_moduleEncounterView is not null || _renderedEncounter is not null || _skippedEncounter is not null)
             return;
 
-        var view = new ModuleEncounterView(initiator, recipient, _game.ModulePlayerSeat) { Player = CurrentActor(initiator), Target = CurrentActor(recipient) };
+        var view = new ModuleEncounterView(initiator, recipient, _game.ModulePlayerSeat)
+        {
+            Player = CurrentActor(initiator),
+            Target = CurrentActor(recipient)
+        };
+
         // DEVIATION: AA2U changes the global player pointer. Scope the override to the encounter so campus and save ownership follow the selected class member.
         _moduleEncounterView = view;
 
@@ -276,7 +281,12 @@ internal sealed partial class AauModuleSession
 
     private void ResumeScriptedEncounter(AauEncounterResume encounter)
     {
-        var view = new ModuleEncounterView(encounter.InitiatorSeat, encounter.RecipientSeat, _game.ModulePlayerSeat) { Player = CurrentActor(encounter.PlayerSeat), Target = CurrentActor(encounter.TargetSeat) };
+        var view = new ModuleEncounterView(encounter.InitiatorSeat, encounter.RecipientSeat, _game.ModulePlayerSeat)
+        {
+            Player = CurrentActor(encounter.PlayerSeat),
+            Target = CurrentActor(encounter.TargetSeat)
+        };
+
         _moduleEncounterView = view;
         // The class save resumes on campus. Notify the triggers with their saved scene perspective and then release it.
         RequestScriptedEncounterClose(view);

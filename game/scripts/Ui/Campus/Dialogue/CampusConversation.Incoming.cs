@@ -74,7 +74,13 @@ internal sealed partial class CampusConversation
         _session.ResetIncomingTimer();
 
         bool deaf = _session.CanPardon;
-        _incomingChoices = new Control { Name = "IncomingChoices", MouseFilter = MouseFilterEnum.Ignore };
+
+        _incomingChoices = new Control
+        {
+            Name = "IncomingChoices",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_incomingChoices);
         UiLayout.CenterFrame(_incomingChoices);
 

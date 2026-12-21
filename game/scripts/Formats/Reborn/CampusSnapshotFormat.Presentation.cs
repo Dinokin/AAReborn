@@ -44,10 +44,21 @@ internal static partial class CampusSnapshotFormat
 
     internal static CampusPresentationCheckpoint ReadVisibleState(BinaryReader reader)
     {
-        var ambience = new CampusAmbienceCheckpoint(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadInt32()) { Category = ReadCount(reader, MaximumAmbienceCategory), MillisecondFraction = ReadFraction(reader), ResampleAfterOverride = reader.ReadBoolean(), Initialized = reader.ReadBoolean() };
+        var ambience = new CampusAmbienceCheckpoint(reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadUInt32(), reader.ReadInt32())
+        {
+            Category = ReadCount(reader, MaximumAmbienceCategory),
+            MillisecondFraction = ReadFraction(reader),
+            ResampleAfterOverride = reader.ReadBoolean(),
+            Initialized = reader.ReadBoolean()
+        };
+
         var population = new CampusPopulationCheckpoint(ReadFraction(reader), ReadMap(reader, ReadAvatar), ReadMap(reader, ReadNonnegativeSingle), ReadList(reader, ReadSeat, ClassData.SeatCount));
 
-        return new CampusPresentationCheckpoint(ambience, population, ReadOptional(reader, ReadAvatar), ReadSelection(reader)) { Voices = ReadList(reader, ReadVoiceCue, ClassData.SeatCount), Captions = ReadList(reader, ReadCaption, ClassData.SeatCount) };
+        return new CampusPresentationCheckpoint(ambience, population, ReadOptional(reader, ReadAvatar), ReadSelection(reader))
+        {
+            Voices = ReadList(reader, ReadVoiceCue, ClassData.SeatCount),
+            Captions = ReadList(reader, ReadCaption, ClassData.SeatCount)
+        };
     }
 
     private static void WriteStandingPhase(BinaryWriter writer, float phase)
@@ -73,7 +84,11 @@ internal static partial class CampusSnapshotFormat
     {
         var motion = new CampusMotionCheckpoint(ReadPlayback(reader), ReadNullable(reader, ReadPlayback), reader.ReadUInt32(), ReadNonnegativeSingle(reader));
 
-        return new CampusAvatarCheckpoint(motion, ReadEnum<CampusAvatar.Gait>(reader), ReadNullable(reader, ReadEnum<CampusGesture>), ReadNonnegativeSingle(reader)) { Eyes = ReadEnum<CampusEyeExpression>(reader), Hair = ReadList(reader, ReadHair, MaximumHairParts) };
+        return new CampusAvatarCheckpoint(motion, ReadEnum<CampusAvatar.Gait>(reader), ReadNullable(reader, ReadEnum<CampusGesture>), ReadNonnegativeSingle(reader))
+        {
+            Eyes = ReadEnum<CampusEyeExpression>(reader),
+            Hair = ReadList(reader, ReadHair, MaximumHairParts)
+        };
     }
 
     private static void WriteGesture(BinaryWriter writer, CampusGesture gesture)
@@ -133,7 +148,11 @@ internal static partial class CampusSnapshotFormat
             durations[index] = reader.ReadUInt32();
         }
 
-        return new CampusHairBoneCheckpoint(position, previousPosition, displacement, pose) { SamplePositions = positions, SampleDurations = durations };
+        return new CampusHairBoneCheckpoint(position, previousPosition, displacement, pose)
+        {
+            SamplePositions = positions,
+            SampleDurations = durations
+        };
     }
 
     private static void WriteSelection(BinaryWriter writer, CampusSelectionCheckpoint selection)
@@ -163,7 +182,10 @@ internal static partial class CampusSnapshotFormat
         CampusHudFocus focus = ReadEnum<CampusHudFocus>(reader);
         int commandIndex = focus == CampusHudFocus.CommandChoice ? ReadCount(reader, MaximumHudCommands - 1) : -1;
 
-        return new CampusSelectionCheckpoint(seat, index, new CampusHudCheckpoint(targetShown, commandsOpen, focus, commandIndex) { FocusHidden = reader.ReadBoolean() });
+        return new CampusSelectionCheckpoint(seat, index, new CampusHudCheckpoint(targetShown, commandsOpen, focus, commandIndex)
+        {
+            FocusHidden = reader.ReadBoolean()
+        });
     }
 
     private static void WriteVoiceCue(BinaryWriter writer, CampusVoiceCueCheckpoint checkpoint)
@@ -186,7 +208,12 @@ internal static partial class CampusSnapshotFormat
         int speaker = ReadSeat(reader);
         int room = ReadRoom(reader);
         var clip = new CharacterVoiceClip(reader.ReadInt32(), ReadVoiceAddress(reader), ReadNullable(reader, ReadVoiceAddress));
-        var cue = new CampusSpeechCue(speaker, room, clip, ReadNullable(reader, ReadSeat)) { ExchangeItemNames = ReadNullable(reader, ReadExchangeItemNames), MeetingRoom = ReadNullable(reader, ReadEnum<CampusRoom>) };
+
+        var cue = new CampusSpeechCue(speaker, room, clip, ReadNullable(reader, ReadSeat))
+        {
+            ExchangeItemNames = ReadNullable(reader, ReadExchangeItemNames),
+            MeetingRoom = ReadNullable(reader, ReadEnum<CampusRoom>)
+        };
 
         return new CampusVoiceCueCheckpoint(cue, reader.ReadBoolean(), ReadNonnegativeSingle(reader));
     }

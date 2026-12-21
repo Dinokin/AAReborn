@@ -159,32 +159,125 @@ public partial class CardDownloadScreen : Control
     };
 
     private readonly HBoxContainer _browser = new();
-    private readonly HFlowContainer _cards = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = FlowContainer.AlignmentMode.Center, LastWrapAlignment = FlowContainer.LastWrapAlignmentMode.Begin };
-    private readonly ColorRect _confirmation = new() { Visible = false, Color = new Color(0, 0, 0, .52f), FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+
+    private readonly HFlowContainer _cards = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        Alignment = FlowContainer.AlignmentMode.Center,
+        LastWrapAlignment = FlowContainer.LastWrapAlignmentMode.Begin
+    };
+
+    private readonly ColorRect _confirmation = new()
+    {
+        Visible = false,
+        Color = new Color(0, 0, 0, .52f),
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
+    };
+
     private readonly TextureRect _cover = Cover(176);
-    private readonly HFlowContainer _detailTags = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly PanelContainer _details = new() { CustomMinimumSize = new Vector2(DetailsWidth, 0) };
-    private readonly ColorRect _drawer = new() { Color = new Color(0, 0, 0, .52f), Visible = false, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
-    private readonly CheckBox _featured = new() { Text = "Currently featured" };
+
+    private readonly HFlowContainer _detailTags = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
+    private readonly PanelContainer _details = new()
+    {
+        CustomMinimumSize = new Vector2(DetailsWidth, 0)
+    };
+
+    private readonly ColorRect _drawer = new()
+    {
+        Color = new Color(0, 0, 0, .52f),
+        Visible = false,
+        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
+    };
+
+    private readonly CheckBox _featured = new()
+    {
+        Text = "Currently featured"
+    };
+
     private readonly HBoxContainer _footer = new();
     private readonly OptionButton _gender = new();
-    private readonly CheckBox _hidden = new() { Text = "Show hidden cards" };
-    private readonly VBoxContainer _info = new() { Visible = false };
-    private readonly Label _metadata = new() { ClipText = true };
-    private readonly LineEdit _name = new() { PlaceholderText = "Character name", MaxLength = 100 };
-    private readonly Label _notice = new() { HorizontalAlignment = HorizontalAlignment.Center };
+
+    private readonly CheckBox _hidden = new()
+    {
+        Text = "Show hidden cards"
+    };
+
+    private readonly VBoxContainer _info = new()
+    {
+        Visible = false
+    };
+
+    private readonly Label _metadata = new()
+    {
+        ClipText = true
+    };
+
+    private readonly LineEdit _name = new()
+    {
+        PlaceholderText = "Character name",
+        MaxLength = 100
+    };
+
+    private readonly Label _notice = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+
     private readonly OptionButton _order = new();
-    private readonly Label _pageLabel = new() { CustomMinimumSize = new Vector2(100, 0), HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly OptionButton _personality = new() { FitToLongestItem = false };
+
+    private readonly Label _pageLabel = new()
+    {
+        CustomMinimumSize = new Vector2(100, 0),
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+
+    private readonly OptionButton _personality = new()
+    {
+        FitToLongestItem = false
+    };
+
     private readonly ScrollContainer _scroll = Scroller();
-    private readonly Label _status = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MaxLinesVisible = 3 };
+
+    private readonly Label _status = new()
+    {
+        AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        MaxLinesVisible = 3
+    };
+
     private readonly VBoxContainer _suggestions = new();
-    private readonly Label _summary = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-    private readonly LineEdit _tag = new() { PlaceholderText = "Type to find tags…", MaxLength = 80 };
+
+    private readonly Label _summary = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        ClipText = true
+    };
+
+    private readonly LineEdit _tag = new()
+    {
+        PlaceholderText = "Type to find tags…",
+        MaxLength = 80
+    };
+
     private readonly ScrollContainer _tagScroll = Scroller();
     private readonly HFlowContainer _tags = new();
-    private readonly Label _title = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-    private readonly CheckBox _unmodded = new() { Text = "Unmodded only" };
+
+    private readonly Label _title = new()
+    {
+        AutowrapMode = TextServer.AutowrapMode.WordSmart
+    };
+
+    private readonly CheckBox _unmodded = new()
+    {
+        Text = "Unmodded only"
+    };
+
     private ShaderMaterial _accentFill = null!;
     private ShaderMaterial _actionFill = null!;
     private Button _cancel = null!;
@@ -202,7 +295,13 @@ public partial class CardDownloadScreen : Control
     public override void _Ready()
     {
         UiAppearance colors = Assets.Instance.Appearance;
-        Theme = new Theme { DefaultFont = GetThemeDefaultFont(), DefaultFontSize = 16 };
+
+        Theme = new Theme
+        {
+            DefaultFont = GetThemeDefaultFont(),
+            DefaultFontSize = 16
+        };
+
         StyleBoxFlat field = Box(colors.Header);
         StyleBoxFlat hover = Box(colors.Primary);
         StyleBoxFlat active = Box(colors.Primary.Darkened(.44f));
@@ -245,7 +344,13 @@ public partial class CardDownloadScreen : Control
         Theme.SetConstant("item_start_padding", "PopupMenu", 8);
         Theme.SetConstant("item_end_padding", "PopupMenu", 8);
 
-        var track = new StyleBoxFlat { BgColor = new Color("ccdef2"), ContentMarginLeft = ScrollbarRadius, ContentMarginRight = ScrollbarRadius };
+        var track = new StyleBoxFlat
+        {
+            BgColor = new Color("ccdef2"),
+            ContentMarginLeft = ScrollbarRadius,
+            ContentMarginRight = ScrollbarRadius
+        };
+
         track.SetCornerRadiusAll(ScrollbarRadius);
         Theme.SetStylebox("scroll", "VScrollBar", track);
         Theme.SetStylebox("scroll_focus", "VScrollBar", track);
@@ -259,7 +364,12 @@ public partial class CardDownloadScreen : Control
         StyleBoxFlat selected = Box(new Color("fff3bc"), UiAppearance.Highlight);
         Theme.SetStylebox("pressed", "CardTile", selected);
         Theme.SetStylebox("hover_pressed", "CardTile", selected);
-        var tileFocus = new StyleBoxFlat { BgColor = new Color(colors.Primary, .28f) };
+
+        var tileFocus = new StyleBoxFlat
+        {
+            BgColor = new Color(colors.Primary, .28f)
+        };
+
         tileFocus.SetCornerRadiusAll(8);
         Theme.SetStylebox("focus", "CardTile", tileFocus);
         Theme.SetTypeVariation("CardCaption", "Label");
@@ -271,13 +381,25 @@ public partial class CardDownloadScreen : Control
         _accentFill = ClassSetupScreen.Fill(new Color("ffba27"));
         _accentFill.SetShaderParameter("half_span", 90f);
         Theme.SetTypeVariation("MenuAction", "Button");
-        var clear = new StyleBoxEmpty { ContentMarginLeft = 18, ContentMarginRight = 18 };
+
+        var clear = new StyleBoxEmpty
+        {
+            ContentMarginLeft = 18,
+            ContentMarginRight = 18
+        };
+
         Theme.SetStylebox("normal", "MenuAction", clear);
         Theme.SetStylebox("hover", "MenuAction", clear);
         Theme.SetStylebox("pressed", "MenuAction", clear);
         Theme.SetStylebox("focus", "MenuAction", clear);
         Theme.SetStylebox("disabled", "MenuAction", clear);
-        Theme.SetFont("font", "MenuAction", new FontVariation { BaseFont = Theme.DefaultFont, VariationEmbolden = 1.1f });
+
+        Theme.SetFont("font", "MenuAction", new FontVariation
+        {
+            BaseFont = Theme.DefaultFont,
+            VariationEmbolden = 1.1f
+        });
+
         Theme.SetColor("font_color", "MenuAction", Colors.White);
         Theme.SetColor("font_outline_color", "MenuAction", colors.Header);
         Theme.SetConstant("outline_size", "MenuAction", 3);
@@ -296,10 +418,20 @@ public partial class CardDownloadScreen : Control
         Theme.SetColor("font_outline_color", "GoldAction", new Color("ffec9faa"));
         Theme.SetConstant("outline_size", "GoldAction", 2);
 
-        var background = new ColorRect { Color = colors.Board };
+        var background = new ColorRect
+        {
+            Color = colors.Board
+        };
+
         AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var close = new TextureButton { IgnoreTextureSize = true, AccessibilityName = "Back" };
+
+        var close = new TextureButton
+        {
+            IgnoreTextureSize = true,
+            AccessibilityName = "Back"
+        };
+
         AddChild(close);
         close.Pressed += Back;
         new RosterBars(this, close).Refresh("Download");
@@ -329,7 +461,14 @@ public partial class CardDownloadScreen : Control
     private static StyleBoxFlat ScrollThumb(Color color)
     {
         const int minimumHeight = 24;
-        var thumb = new StyleBoxFlat { BgColor = color, ContentMarginTop = minimumHeight / 2, ContentMarginBottom = minimumHeight / 2 };
+
+        var thumb = new StyleBoxFlat
+        {
+            BgColor = color,
+            ContentMarginTop = minimumHeight / 2,
+            ContentMarginBottom = minimumHeight / 2
+        };
+
         thumb.SetCornerRadiusAll(ScrollbarRadius);
 
         return thumb;
@@ -337,24 +476,53 @@ public partial class CardDownloadScreen : Control
 
     private static StyleBoxFlat Box(Color color, Color? border = null)
     {
-        var box = new StyleBoxFlat { BgColor = color, BorderColor = border ?? new Color("659fd4"), ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 5, ContentMarginBottom = 5 };
+        var box = new StyleBoxFlat
+        {
+            BgColor = color,
+            BorderColor = border ?? new Color("659fd4"),
+            ContentMarginLeft = 10,
+            ContentMarginRight = 10,
+            ContentMarginTop = 5,
+            ContentMarginBottom = 5
+        };
+
         box.SetCornerRadiusAll(8);
         box.SetBorderWidthAll(border.HasValue ? 3 : 1);
 
         return box;
     }
 
-    private static ScrollContainer Scroller() => new() { FollowFocus = true, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill };
+    private static ScrollContainer Scroller() => new()
+    {
+        FollowFocus = true,
+        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        SizeFlagsVertical = SizeFlags.ExpandFill
+    };
 
     private static ImageTexture ActionIcon(string path) => FieldIcon($"""<path d="{path}" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>""");
 
     private Button ActionButton(Control parent, string caption, Action pressed, ShaderMaterial? fill = null)
     {
         bool gold = fill == _accentFill;
-        var button = new Button { Text = caption, ThemeTypeVariation = gold ? "GoldAction" : "MenuAction", CustomMinimumSize = new Vector2(100, 46) };
+
+        var button = new Button
+        {
+            Text = caption,
+            ThemeTypeVariation = gold ? "GoldAction" : "MenuAction",
+            CustomMinimumSize = new Vector2(100, 46)
+        };
+
         button.Pressed += pressed;
         parent.AddChild(button);
-        var art = new ColorRect { Material = fill ?? _actionFill, MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true, PivotOffsetRatio = Vector2.One / 2 };
+
+        var art = new ColorRect
+        {
+            Material = fill ?? _actionFill,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ShowBehindParent = true,
+            PivotOffsetRatio = Vector2.One / 2
+        };
+
         button.AddChild(art);
         art.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         button.MouseEntered += Refresh;
@@ -379,21 +547,37 @@ public partial class CardDownloadScreen : Control
 
     private static Button TagButton(Control parent, string caption, Action pressed)
     {
-        var button = new Button { Text = caption, CustomMinimumSize = new Vector2(0, 38) };
+        var button = new Button
+        {
+            Text = caption,
+            CustomMinimumSize = new Vector2(0, 38)
+        };
+
         button.Pressed += pressed;
         parent.AddChild(button);
 
         return button;
     }
 
-    private static CardCover Cover(int width) => new() { CustomMinimumSize = new Vector2(width, width * 1.5f), StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+    private static CardCover Cover(int width) => new()
+    {
+        CustomMinimumSize = new Vector2(width, width * 1.5f),
+        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
     private void BuildFilters(UiAppearance colors)
     {
         AddChild(_drawer);
         _drawer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _drawer.GuiInput += DismissDrawer;
-        var sidebar = new PanelContainer { MouseFilter = MouseFilterEnum.Stop };
+
+        var sidebar = new PanelContainer
+        {
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         _drawer.AddChild(sidebar);
         sidebar.SetAnchorsAndOffsetsPreset(LayoutPreset.LeftWide);
         sidebar.OffsetTop = RosterBars.HeaderHeight;
@@ -404,27 +588,53 @@ public partial class CardDownloadScreen : Control
         sidebar.AddChild(column);
         ScrollContainer scroll = Scroller();
         column.AddChild(scroll);
-        var fields = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var fields = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         fields.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(fields);
         var heading = new HBoxContainer();
         fields.AddChild(heading);
-        heading.AddChild(new Label { Text = "Search filters", SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        heading.AddChild(new Label
+        {
+            Text = "Search filters",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        });
+
         ActionButton(heading, "Close", CloseFilters).Icon = RosterBars.Icon("close", "roster");
         fields.AddChild(_name);
         _name.TextSubmitted += _ => Search();
-        fields.AddChild(new Label { Text = "Tags" });
+
+        fields.AddChild(new Label
+        {
+            Text = "Tags"
+        });
+
         fields.AddChild(_tag);
         fields.AddChild(_suggestions);
         fields.AddChild(_tags);
         _tag.TextChanged += Suggest;
         _tag.TextSubmitted += SubmitTag;
-        fields.AddChild(new Label { Text = "Gender" });
+
+        fields.AddChild(new Label
+        {
+            Text = "Gender"
+        });
+
         fields.AddChild(_gender);
         _gender.AddItem("Any");
         _gender.AddItem("Male");
         _gender.AddItem("Female");
-        fields.AddChild(new Label { Text = "Personality" });
+
+        fields.AddChild(new Label
+        {
+            Text = "Personality"
+        });
+
         fields.AddChild(_personality);
         _personality.AddItem("Any");
 
@@ -447,10 +657,19 @@ public partial class CardDownloadScreen : Control
 
     private void BuildResults()
     {
-        var results = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var results = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         results.AddThemeConstantOverride("separation", 10);
         _browser.AddChild(results);
-        var toolbar = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
+
+        var toolbar = new HBoxContainer
+        {
+            CustomMinimumSize = new Vector2(0, 56)
+        };
+
         results.AddChild(toolbar);
         toolbar.AddThemeConstantOverride("separation", 14);
         _openFilters = ActionButton(toolbar, "Filters", OpenFilters);
@@ -461,7 +680,10 @@ public partial class CardDownloadScreen : Control
         toolbar.AddChild(_order);
         _order.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 
-        foreach (string label in new[] { "Most recent", "Least recent", "Most popular", "Most popular (month)", "Most popular (week)", "Highest voted", "Lowest voted", "Random" })
+        foreach (string label in new[]
+        {
+            "Most recent", "Least recent", "Most popular", "Most popular (month)", "Most popular (week)", "Highest voted", "Lowest voted", "Random"
+        })
             _order.AddItem(label);
 
         _order.ItemSelected += ChangeOrder;
@@ -486,7 +708,12 @@ public partial class CardDownloadScreen : Control
         _next.Icon = ActionIcon("M6 3l6 6-6 6");
         _next.IconAlignment = HorizontalAlignment.Right;
         _footer.AddSpacer(false);
-        _footer.AddChild(new Label { Text = "BepisDB · AA2", CustomMinimumSize = new Vector2(124, 0) });
+
+        _footer.AddChild(new Label
+        {
+            Text = "BepisDB · AA2",
+            CustomMinimumSize = new Vector2(124, 0)
+        });
     }
 
     private void BuildDetails(UiAppearance colors)
@@ -505,7 +732,12 @@ public partial class CardDownloadScreen : Control
         _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _info.AddChild(_title);
         _info.AddChild(_metadata);
-        _info.AddChild(new Label { Text = "Tags" });
+
+        _info.AddChild(new Label
+        {
+            Text = "Tags"
+        });
+
         _info.AddChild(_tagScroll);
         _tagScroll.AddChild(_detailTags);
         _download = ActionButton(_info, "Download", Download, _accentFill);
@@ -518,7 +750,12 @@ public partial class CardDownloadScreen : Control
     {
         AddChild(_confirmation);
         _confirmation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var panel = new ColorRect { Size = new Vector2(580, 252) };
+
+        var panel = new ColorRect
+        {
+            Size = new Vector2(580, 252)
+        };
+
         _confirmation.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
         TitlePrompt.StyleMessage(panel);
@@ -528,7 +765,12 @@ public partial class CardDownloadScreen : Control
         ClassSetupScreen.Place(panel, _notice, new Rect2(56, 28, 468, 42));
         _status.AddThemeFontSizeOverride("font_size", 21);
         ClassSetupScreen.Place(panel, _status, new Rect2(36, 70, 508, 94));
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+
+        var actions = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center
+        };
+
         actions.AddThemeConstantOverride("separation", ActionGap);
         ClassSetupScreen.Place(panel, actions, new Rect2(36, 166, 508, 64));
         _cancel = ActionButton(actions, "Cancel", Back);

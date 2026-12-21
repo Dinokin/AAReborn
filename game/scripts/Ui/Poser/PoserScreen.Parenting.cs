@@ -51,7 +51,11 @@ public partial class PoserScreen
             return default;
 
         _heldFinger = -1;
-        _tree.SetDragPreview(new Label { Text = entry.Item.Name });
+
+        _tree.SetDragPreview(new Label
+        {
+            Text = entry.Item.Name
+        });
 
         return entry.Row;
     }

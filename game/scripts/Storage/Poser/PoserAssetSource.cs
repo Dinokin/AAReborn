@@ -156,7 +156,11 @@ internal sealed class PoserAssetSource : IDisposable
     {
         using GodotObject resolver = ContentResolver();
         using GodotObject uri = ParseDocument(source);
-        using GodotObject? cursor = resolver.Call("query", uri, new[] { "_display_name" }, "", Array.Empty<string>(), "").AsGodotObject();
+
+        using GodotObject? cursor = resolver.Call("query", uri, new[]
+        {
+            "_display_name"
+        }, "", Array.Empty<string>(), "").AsGodotObject();
 
         if (cursor is not null)
             try

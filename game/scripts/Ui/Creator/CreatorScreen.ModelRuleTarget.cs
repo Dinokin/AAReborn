@@ -18,7 +18,12 @@ public partial class CreatorScreen
         IReadOnlyList<CreatorModelTargets> models = _preview.ModelRuleTargets();
         VBoxContainer content = OpenCreatorPopover(trigger, new Vector2(320, 340), InspectorPopoverTop);
         bool existingMaterial = existing?.Kind is AauModelRuleKind.Outline or AauModelRuleKind.Shadow;
-        var kind = new OptionButton { AccessibilityName = "Rule type", Disabled = existingMaterial };
+
+        var kind = new OptionButton
+        {
+            AccessibilityName = "Rule type",
+            Disabled = existingMaterial
+        };
 
         foreach (AauModelRuleKind option in Enum.GetValues<AauModelRuleKind>())
         {
@@ -34,12 +39,26 @@ public partial class CreatorScreen
         LineEdit model = Field("Model", existing?.Model ?? "");
         LineEdit frame = Field("Frame", existing?.Frame ?? "");
         LineEdit material = Field("Material", existing?.Material ?? "");
-        var suggestions = new ItemList { Name = "ModelTargetSuggestions", AccessibilityName = "Matching loaded targets", CustomMinimumSize = new Vector2(0, 110), SizeFlagsVertical = SizeFlags.ExpandFill, AllowReselect = true };
+
+        var suggestions = new ItemList
+        {
+            Name = "ModelTargetSuggestions",
+            AccessibilityName = "Matching loaded targets",
+            CustomMinimumSize = new Vector2(0, 110),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            AllowReselect = true
+        };
+
         content.AddChild(suggestions);
         Label empty = Text(content, "No matching loaded targets. You can enter a name directly.");
         empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         empty.Modulate = Muted;
-        var accept = new Button { Text = existing is null ? "Add rule" : "Set target" };
+
+        var accept = new Button
+        {
+            Text = existing is null ? "Add rule" : "Set target"
+        };
+
         content.AddChild(accept);
         ModelTargetField active = ModelTargetField.Model;
         TargetChoice[] choices = [];
@@ -238,13 +257,25 @@ public partial class CreatorScreen
                 return;
             }
 
-            AauModelRule rule = existing ?? new AauModelRule(Kind(), "", "", "") { Color = Colors.Black };
+            AauModelRule rule = existing ??
+                new AauModelRule(Kind(), "", "", "")
+                {
+                    Color = Colors.Black
+                };
+
             string modelName = model.Text;
 
             if (modelName != existing?.Model && modelName.EndsWith(".xx", StringComparison.OrdinalIgnoreCase))
                 modelName = modelName[..^3];
 
-            AauModelRule updated = rule with { Kind = Kind(), Model = modelName, Frame = frameName, Material = IsMaterial() ? material.Text : "" };
+            AauModelRule updated = rule with
+            {
+                Kind = Kind(),
+                Model = modelName,
+                Frame = frameName,
+                Material = IsMaterial() ? material.Text : ""
+            };
+
             CloseCreatorPopover(false);
             CommitModelRule(index, updated);
         }

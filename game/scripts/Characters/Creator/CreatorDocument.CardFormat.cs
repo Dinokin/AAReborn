@@ -20,7 +20,19 @@ internal sealed partial class CreatorDocument
         IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(imported);
         byte[] projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(native, BlankPreview()) : [];
 
-        return new CreatorDocument { Family = snapshot.Member.Family, Given = snapshot.Member.Given, EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported), Cover = snapshot.Cover, Portrait = snapshot.Portrait, Description = snapshot.Description, _defaultLook = ReadLook(snapshot, imported), _alternateStyles = styles.Skip(1).Select(ImportStyle).ToArray(), _importedAssets = new Lazy<CharacterEmbeddedAsset[]>(ReadEmbeddedAssets), _importedPrograms = new Lazy<AauModuleCardData>(ReadPrograms) };
+        return new CreatorDocument
+        {
+            Family = snapshot.Member.Family,
+            Given = snapshot.Member.Given,
+            EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
+            Cover = snapshot.Cover,
+            Portrait = snapshot.Portrait,
+            Description = snapshot.Description,
+            _defaultLook = ReadLook(snapshot, imported),
+            _alternateStyles = styles.Skip(1).Select(ImportStyle).ToArray(),
+            _importedAssets = new Lazy<CharacterEmbeddedAsset[]>(ReadEmbeddedAssets),
+            _importedPrograms = new Lazy<AauModuleCardData>(ReadPrograms)
+        };
 
         CreatorStyle ImportStyle(AauCardStyle style) => ReadStyle(imported, projectionBase, style);
 
@@ -69,7 +81,18 @@ internal sealed partial class CreatorDocument
         if (look != _defaultLook && _importedAssets?.Value is { Length: > 0 } packed)
             assets = assets.Length == 0 ? packed : [.. packed, .. assets];
 
-        var member = new RosterMember(Family, Given, look.Gender, 0, "", filename) { Wardrobe = look.Wardrobe.ToArray(), EditedAauSliders = look.Sliders?.Updated, Personality = Personality, EditedAauEyes = look.EyeEdits, EditedHairHighlight = look.EditedHairHighlight, EditedExtraHair = look.EditedExtraHair, EditedTan = look.TanEdits, EmbeddedAssets = assets };
+        var member = new RosterMember(Family, Given, look.Gender, 0, "", filename)
+        {
+            Wardrobe = look.Wardrobe.ToArray(),
+            EditedAauSliders = look.Sliders?.Updated,
+            Personality = Personality,
+            EditedAauEyes = look.EyeEdits,
+            EditedHairHighlight = look.EditedHairHighlight,
+            EditedExtraHair = look.EditedExtraHair,
+            EditedTan = look.TanEdits,
+            EmbeddedAssets = assets
+        };
+
         var values = new Dictionary<string, uint>(StringComparer.Ordinal);
 
         foreach (RosterCard.CreatorCardField field in Fields)
@@ -86,7 +109,16 @@ internal sealed partial class CreatorDocument
                 itemEdits[item.Item] = GetItem(item.Item);
         }
 
-        var snapshot = new RosterCard.CreatorCardSnapshot { Member = member, Description = Description, Cover = Cover.Length > 0 ? Cover : BlankPreview(), Portrait = Portrait, Values = values, ItemEdits = itemEdits, EyeEdits = new NativeEyeTexturePaths(look.EyeEdits?.LeftIris, look.EyeEdits?.Highlight) };
+        var snapshot = new RosterCard.CreatorCardSnapshot
+        {
+            Member = member,
+            Description = Description,
+            Cover = Cover.Length > 0 ? Cover : BlankPreview(),
+            Portrait = Portrait,
+            Values = values,
+            ItemEdits = itemEdits,
+            EyeEdits = new NativeEyeTexturePaths(look.EyeEdits?.LeftIris, look.EyeEdits?.Highlight)
+        };
 
         return RosterCard.WriteCreator(snapshot, Fields, look.Card);
     }

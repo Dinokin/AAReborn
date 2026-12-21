@@ -13,7 +13,11 @@ public partial class CampusScreen
 
     private void AddCampusSubtitles()
     {
-        _speechBubbles = new CampusSpeechBubbles { Name = "CampusSpeechBubbles" };
+        _speechBubbles = new CampusSpeechBubbles
+        {
+            Name = "CampusSpeechBubbles"
+        };
+
         _speechBubbles.Configure(ProjectSubtitleSpeaker);
         AddChild(_speechBubbles);
         _speechBubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -68,7 +72,10 @@ public partial class CampusScreen
 
         string? subjectName = aboutSeat is { } subject && _details.Roster.TryGetValue(subject, out RosterMember? member) ? $"{member.Family} {member.Given}".Trim() : null;
 
-        return Assets.Instance.Subtitles.Find(voice.ResourceName, substitutions with { SubjectName = subjectName });
+        return Assets.Instance.Subtitles.Find(voice.ResourceName, substitutions with
+        {
+            SubjectName = subjectName
+        });
     }
 
     private Vector2? ProjectSubtitleSpeaker(int seat)

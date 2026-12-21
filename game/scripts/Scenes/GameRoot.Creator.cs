@@ -12,7 +12,12 @@ public partial class GameRoot
         _music.Stop();
         _menu.Hide();
         Input.SetCustomMouseCursor(null);
-        _creator = new CreatorScreen { Name = "CharacterCreator" };
+
+        _creator = new CreatorScreen
+        {
+            Name = "CharacterCreator"
+        };
+
         _creator.Closed += () => FadeTo(CloseCreator, null);
         AddChild(_creator);
     }

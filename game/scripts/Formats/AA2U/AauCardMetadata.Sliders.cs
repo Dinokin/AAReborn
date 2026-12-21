@@ -50,7 +50,12 @@ internal sealed partial class AauCardMetadata
     internal static byte[] WriteSliders(ReadOnlyMemory<byte> originalChunk, AauSliderValue[] records)
     {
         ReadOnlyMemory<byte> metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes];
-        var parsed = new AauCardMetadata { _sliderBlocks = [] };
+
+        var parsed = new AauCardMetadata
+        {
+            _sliderBlocks = []
+        };
+
         parsed.ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);

@@ -47,16 +47,58 @@ public partial class CreatorScreen
     private void BuildChrome()
     {
         Theme = MakeTheme();
-        var background = new ColorRect { Color = Surface, MouseFilter = MouseFilterEnum.Ignore };
+
+        var background = new ColorRect
+        {
+            Color = Surface,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(background);
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _previewBackdropFallback = new GradientTexture2D { Gradient = new Gradient { Colors = [new Color("b5afb3"), new Color("928f98")] }, Width = StageGradientDimension, Height = StageGradientDimension, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = StageGradientStart, FillTo = new Vector2(1, 1) };
-        _previewBackdrop = new TextureRect { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, Texture = _previewBackdropFallback };
+
+        _previewBackdropFallback = new GradientTexture2D
+        {
+            Gradient = new Gradient
+            {
+                Colors = [new Color("b5afb3"), new Color("928f98")]
+            },
+            Width = StageGradientDimension,
+            Height = StageGradientDimension,
+            Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = StageGradientStart,
+            FillTo = new Vector2(1, 1)
+        };
+
+        _previewBackdrop = new TextureRect
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Texture = _previewBackdropFallback
+        };
+
         AddChild(_previewBackdrop);
-        _preview = new CharacterPreview { Name = "CreatorPreview", LightingProfile = 0, EditorInput = true, MouseFilter = MouseFilterEnum.Ignore, RenderSize = CreatorRenderSize, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
+
+        _preview = new CharacterPreview
+        {
+            Name = "CreatorPreview",
+            LightingProfile = 0,
+            EditorInput = true,
+            MouseFilter = MouseFilterEnum.Ignore,
+            RenderSize = CreatorRenderSize,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale
+        };
+
         AddChild(_preview);
         _previewBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var filePanel = new PanelContainer { Position = new Vector2(FloatingInset, FloatingInset) };
+
+        var filePanel = new PanelContainer
+        {
+            Position = new Vector2(FloatingInset, FloatingInset)
+        };
+
         AddChild(filePanel);
         HBoxContainer files = ToolbarRow(filePanel);
         Button backButton = ToolbarAction(files, "Back to Title", "back", BackToTitle);
@@ -69,7 +111,12 @@ public partial class CreatorScreen
         _undo = ToolbarAction(files, "Undo", "undo", Undo);
         _redo = ToolbarAction(files, "Redo", "redo", Redo);
 
-        _inspectorPanel = new EditorInspector { Name = "CreatorInspector", Visible = false };
+        _inspectorPanel = new EditorInspector
+        {
+            Name = "CreatorInspector",
+            Visible = false
+        };
+
         AddChild(_inspectorPanel);
 
         foreach (CreatorCategory category in Enum.GetValues<CreatorCategory>())
@@ -81,19 +128,34 @@ public partial class CreatorScreen
             _categories.Add(category, button);
         }
 
-        _voicePreview = new AudioStreamPlayer { Name = "CreatorVoicePreview" };
+        _voicePreview = new AudioStreamPlayer
+        {
+            Name = "CreatorVoicePreview"
+        };
+
         AddChild(_voicePreview);
         _sectionTabs.Visible = true;
         _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
         _properties = _inspectorPanel.Properties;
-        var previewTools = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, GrowVertical = GrowDirection.Begin };
+
+        var previewTools = new VBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            GrowVertical = GrowDirection.Begin
+        };
+
         AddChild(previewTools);
         previewTools.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
         previewTools.OffsetLeft = FloatingInset;
         previewTools.OffsetTop = -FloatingInset;
         previewTools.OffsetBottom = -FloatingInset;
         previewTools.AddThemeConstantOverride("separation", PropertiesSeparation);
-        var cameraPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+
+        var cameraPanel = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
+        };
+
         previewTools.AddChild(cameraPanel);
         HBoxContainer camera = ToolbarRow(cameraPanel);
         camera.AddThemeConstantOverride("separation", PropertiesSeparation);
@@ -106,13 +168,26 @@ public partial class CreatorScreen
         _faceCameraButton.ToggleMode = true;
         _faceCameraButton.ButtonGroup = views;
 
-        var previewPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        var previewPanel = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
+        };
+
         previewTools.AddChild(previewPanel);
         HBoxContainer footer = ToolbarRow(previewPanel);
         footer.AddThemeConstantOverride("separation", InspectorPadding);
         footer.Name = "CreatorPreviewToolbar";
         BuildPreviewStylePicker(footer);
-        _clothingStatePicker = new OptionButton { CustomMinimumSize = new Vector2(StylePickerWidth, CreatorControlHeight), SizeFlagsVertical = SizeFlags.ShrinkCenter, FitToLongestItem = false, TooltipText = "Preview clothing state", AccessibilityName = "Preview clothing state" };
+
+        _clothingStatePicker = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(StylePickerWidth, CreatorControlHeight),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            FitToLongestItem = false,
+            TooltipText = "Preview clothing state",
+            AccessibilityName = "Preview clothing state"
+        };
+
         footer.AddChild(_clothingStatePicker);
 
         _clothingStatePicker.ItemSelected += itemIndex =>
@@ -231,7 +306,14 @@ public partial class CreatorScreen
 
         foreach (CreatorSection name in names.Length > 1 ? names : [])
         {
-            var button = new Button { Text = name == CreatorSection.FileOverrides ? "Overrides" : name.ToString(), SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, SectionTabHeight), MouseDefaultCursorShape = CursorShape.PointingHand };
+            var button = new Button
+            {
+                Text = name == CreatorSection.FileOverrides ? "Overrides" : name.ToString(),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, SectionTabHeight),
+                MouseDefaultCursorShape = CursorShape.PointingHand
+            };
+
             StyleTab(button, name == Section);
             _sectionTabs.AddChild(button);
 
@@ -254,7 +336,17 @@ public partial class CreatorScreen
 
     internal static Button ToolbarAction(HBoxContainer row, string label, string icon, Action pressed)
     {
-        var button = new Button { Icon = CreatorIcons.Get(icon), CustomMinimumSize = new Vector2(ToolbarButtonSize, ToolbarButtonSize), AccessibilityName = label, TooltipText = label, Flat = true, IconAlignment = HorizontalAlignment.Center, MouseDefaultCursorShape = CursorShape.PointingHand };
+        var button = new Button
+        {
+            Icon = CreatorIcons.Get(icon),
+            CustomMinimumSize = new Vector2(ToolbarButtonSize, ToolbarButtonSize),
+            AccessibilityName = label,
+            TooltipText = label,
+            Flat = true,
+            IconAlignment = HorizontalAlignment.Center,
+            MouseDefaultCursorShape = CursorShape.PointingHand
+        };
+
         button.AddThemeConstantOverride("icon_max_width", ToolbarIconSize);
         row.AddChild(button);
         button.Pressed += pressed.Invoke;
@@ -298,7 +390,18 @@ public partial class CreatorScreen
 
     internal static Theme MakeTheme()
     {
-        var theme = new Theme { DefaultFont = new SystemFont { FontNames = ["Segoe UI", "Noto Sans"], FontWeight = ThemeFontWeight, MultichannelSignedDistanceField = true, Fallbacks = OS.HasFeature("android") ? [ThemeDB.GetDefaultTheme().DefaultFont] : [] }, DefaultFontSize = DefaultTextFontSize };
+        var theme = new Theme
+        {
+            DefaultFont = new SystemFont
+            {
+                FontNames = ["Segoe UI", "Noto Sans"],
+                FontWeight = ThemeFontWeight,
+                MultichannelSignedDistanceField = true,
+                Fallbacks = OS.HasFeature("android") ? [ThemeDB.GetDefaultTheme().DefaultFont] : []
+            },
+            DefaultFontSize = DefaultTextFontSize
+        };
+
         StringName panelStyleName = "panel";
         StringName panelControlType = "Panel";
         StyleBox panelStyle = Chrome();
@@ -335,7 +438,10 @@ public partial class CreatorScreen
         theme.SetStylebox("hover_pressed", AccentButtonTheme, pressedAccent);
         theme.SetStylebox("focus", AccentButtonTheme, Box(Colors.Transparent, InkOnAccent));
 
-        foreach (string state in new[] { "font_color", "font_focus_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color" })
+        foreach (string state in new[]
+        {
+            "font_color", "font_focus_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"
+        })
             theme.SetColor(state, AccentButtonTheme, InkOnAccent);
 
         theme.SetTypeVariation(InactiveNavigationTheme, "Button");
@@ -354,13 +460,22 @@ public partial class CreatorScreen
         tileFocus.DrawCenter = false;
         theme.SetStylebox("focus", ThumbnailTheme, tileFocus);
 
-        foreach (string state in new[] { "hover", "pressed", "hover_pressed" })
+        foreach (string state in new[]
+        {
+            "hover", "pressed", "hover_pressed"
+        })
             theme.SetStylebox(state, ThumbnailTheme, hoveredTile);
 
-        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
+        foreach (string state in new[]
+        {
+            "normal", "hover", "pressed", "hover_pressed"
+        })
             theme.SetStylebox(state, SelectedThumbnailTheme, selectedTile);
 
-        foreach (string controlType in new[] { "Button", "OptionButton" })
+        foreach (string controlType in new[]
+        {
+            "Button", "OptionButton"
+        })
         {
             theme.SetStylebox("normal", controlType, normalButton);
             theme.SetStylebox("hover", controlType, hoveredButton);
@@ -375,11 +490,17 @@ public partial class CreatorScreen
             theme.SetColor("font_disabled_color", controlType, DisabledInk);
         }
 
-        foreach (string controlType in new[] { "CheckBox", "CheckButton" })
+        foreach (string controlType in new[]
+        {
+            "CheckBox", "CheckButton"
+        })
         {
             var checkboxStyle = new StyleBoxEmpty();
 
-            foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+            foreach (string state in new[]
+            {
+                "normal", "hover", "pressed", "hover_pressed", "disabled"
+            })
                 theme.SetStylebox(state, controlType, checkboxStyle);
 
             StyleBoxFlat focus = Box(Colors.Transparent, Accent);
@@ -399,7 +520,10 @@ public partial class CreatorScreen
         StyleBoxFlat input = Box(InputFill, ControlBorder);
         StyleBoxFlat focusedInput = Box(InputFill, Accent);
 
-        foreach (string controlType in new[] { "LineEdit", "TextEdit" })
+        foreach (string controlType in new[]
+        {
+            "LineEdit", "TextEdit"
+        })
         {
             theme.SetStylebox("normal", controlType, input);
             theme.SetStylebox("focus", controlType, focusedInput);
@@ -447,7 +571,10 @@ public partial class CreatorScreen
 
         Theme defaults = ThemeDB.GetDefaultTheme();
 
-        foreach (string type in new[] { "HSeparator", "VSeparator" })
+        foreach (string type in new[]
+        {
+            "HSeparator", "VSeparator"
+        })
         {
             var separator = (StyleBoxLine)defaults.GetStylebox("separator", type).Duplicate();
             separator.Color = ControlBorder;
@@ -466,7 +593,10 @@ public partial class CreatorScreen
         theme.SetColor("font_color", "FoldableContainer", Ink);
         theme.SetColor("collapsed_font_color", "FoldableContainer", Ink);
 
-        foreach (string type in new[] { "Tree", "ItemList" })
+        foreach (string type in new[]
+        {
+            "Tree", "ItemList"
+        })
         {
             TintPanel(type, "focus", Accent);
             TintPanel(type, "cursor", Accent);

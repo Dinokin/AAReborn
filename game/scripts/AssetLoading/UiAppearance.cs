@@ -197,7 +197,10 @@ internal sealed class UiAppearance
             string hex = Name(colors, key);
 
             if (Color.HtmlIsValid(hex))
-                return Color.FromHtml(hex) with { A = 1 };
+                return Color.FromHtml(hex) with
+                {
+                    A = 1
+                };
 
             InvalidPack = true;
 
@@ -296,7 +299,11 @@ internal sealed class UiAppearance
 
             using (FileStream stream = _files.CreateNewFile(pending))
             {
-                using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+                using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+                {
+                    Indented = true
+                });
+
                 writer.WriteStartObject();
                 writer.WriteString("language", Language);
                 writer.WriteString("icons", Icons);

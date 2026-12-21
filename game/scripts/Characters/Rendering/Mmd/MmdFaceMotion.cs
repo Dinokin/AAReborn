@@ -23,33 +23,75 @@ internal sealed unsafe class MmdFaceMotion
     private static readonly Mapping[] ExpressionMappings =
     [
         new("まばたき", Pose.BlinkLeft, "瞬き", "瞬き両"),
-        new("まばたき左", Pose.BlinkLeft, "左まばたき") { Side = Left },
-        new("まばたき右", Pose.BlinkLeft, "右まばたき") { Side = Right },
+        new("まばたき左", Pose.BlinkLeft, "左まばたき")
+        {
+            Side = Left
+        },
+        new("まばたき右", Pose.BlinkLeft, "右まばたき")
+        {
+            Side = Right
+        },
         new("笑い", Pose.SmileLeft),
         new("なごみ", Pose.SmileLeft),
         new("にっこり", Pose.SmileLeft),
-        new("ウィンク", Pose.SmileLeft, "ウインク", "ウィンク左") { Side = Left },
-        new("ウィンク右", Pose.SmileLeft, "ウインク右") { Side = Right },
-        new("ウィンク2", Pose.WinkLeft, "ウインク2", "ウィンク2左") { Side = Left },
-        new("ウィンク2右", Pose.WinkLeft, "ウィンク右2", "ウインク右2") { Side = Right },
+        new("ウィンク", Pose.SmileLeft, "ウインク", "ウィンク左")
+        {
+            Side = Left
+        },
+        new("ウィンク右", Pose.SmileLeft, "ウインク右")
+        {
+            Side = Right
+        },
+        new("ウィンク2", Pose.WinkLeft, "ウインク2", "ウィンク2左")
+        {
+            Side = Left
+        },
+        new("ウィンク2右", Pose.WinkLeft, "ウィンク右2", "ウインク右2")
+        {
+            Side = Right
+        },
         new("じと目", Pose.HalfClosedLeft, "ジト目"),
         new("半目", Pose.HalfClosedLeft),
-        new("半目左", Pose.HalfClosedLeft, "左半目") { Side = Left },
-        new("半目右", Pose.HalfClosedLeft, "右半目") { Side = Right },
+        new("半目左", Pose.HalfClosedLeft, "左半目")
+        {
+            Side = Left
+        },
+        new("半目右", Pose.HalfClosedLeft, "右半目")
+        {
+            Side = Right
+        },
         new("キリッ", Pose.TenseLeft),
         new("こらっ", Pose.SquintLeft),
         new("はぅ", Pose.SmileLeft),
         new("見開き", Pose.WideLeft, "目見開き"),
         new("驚き", Pose.WideLeft),
         new("びっくり", Pose.Surprise),
-        new("見開き左", Pose.WideLeft, "左目見開き") { Side = Left },
-        new("見開き右", Pose.WideLeft, "右目見開き") { Side = Right },
+        new("見開き左", Pose.WideLeft, "左目見開き")
+        {
+            Side = Left
+        },
+        new("見開き右", Pose.WideLeft, "右目見開き")
+        {
+            Side = Right
+        },
         new("口角上げ", Pose.RaisedLeftCorner),
         new("口角下げ", Pose.LoweredLeftCorner),
-        new("口角上げ左", Pose.RaisedLeftCorner, "左口角上げ") { Side = Left },
-        new("口角上げ右", Pose.RaisedLeftCorner, "右口角上げ") { Side = Right },
-        new("口角下げ左", Pose.LoweredLeftCorner, "左口角下げ") { Side = Left },
-        new("口角下げ右", Pose.LoweredLeftCorner, "右口角下げ") { Side = Right },
+        new("口角上げ左", Pose.RaisedLeftCorner, "左口角上げ")
+        {
+            Side = Left
+        },
+        new("口角上げ右", Pose.RaisedLeftCorner, "右口角上げ")
+        {
+            Side = Right
+        },
+        new("口角下げ左", Pose.LoweredLeftCorner, "左口角下げ")
+        {
+            Side = Left
+        },
+        new("口角下げ右", Pose.LoweredLeftCorner, "右口角下げ")
+        {
+            Side = Right
+        },
         new("ワ", Pose.OpenSmile),
         new("にやり", Pose.Grin),
         new("にやり2", Pose.RaisedLeftCorner),
@@ -62,23 +104,59 @@ internal sealed unsafe class MmdFaceMotion
         new("てへぺろ", Pose.TongueOut),
         new("てへぺろ2", Pose.TongueOut),
         new("真面目", Pose.SeriousLeftBrow),
-        new("真面目左", Pose.SeriousLeftBrow, "左眉真面目") { Side = Left },
-        new("真面目右", Pose.SeriousLeftBrow, "右眉真面目") { Side = Right },
+        new("真面目左", Pose.SeriousLeftBrow, "左眉真面目")
+        {
+            Side = Left
+        },
+        new("真面目右", Pose.SeriousLeftBrow, "右眉真面目")
+        {
+            Side = Right
+        },
         new("困る", Pose.WorriedLeftBrow),
-        new("困る左", Pose.WorriedLeftBrow, "左眉困り") { Side = Left },
-        new("困る右", Pose.WorriedLeftBrow, "右眉困り") { Side = Right },
+        new("困る左", Pose.WorriedLeftBrow, "左眉困り")
+        {
+            Side = Left
+        },
+        new("困る右", Pose.WorriedLeftBrow, "右眉困り")
+        {
+            Side = Right
+        },
         new("にこり", Pose.SmilingLeftBrow),
-        new("にこり左", Pose.SmilingLeftBrow, "左眉にこり") { Side = Left },
-        new("にこり右", Pose.SmilingLeftBrow, "右眉にこり") { Side = Right },
+        new("にこり左", Pose.SmilingLeftBrow, "左眉にこり")
+        {
+            Side = Left
+        },
+        new("にこり右", Pose.SmilingLeftBrow, "右眉にこり")
+        {
+            Side = Right
+        },
         new("怒り", Pose.AngryLeftBrow),
-        new("怒り左", Pose.AngryLeftBrow, "左眉怒り") { Side = Left },
-        new("怒り右", Pose.AngryLeftBrow, "右眉怒り") { Side = Right },
+        new("怒り左", Pose.AngryLeftBrow, "左眉怒り")
+        {
+            Side = Left
+        },
+        new("怒り右", Pose.AngryLeftBrow, "右眉怒り")
+        {
+            Side = Right
+        },
         new("上", Pose.RaisedLeftBrow, "眉上げ"),
-        new("上左", Pose.RaisedLeftBrow, "左眉上げ") { Side = Left },
-        new("上右", Pose.RaisedLeftBrow, "右眉上げ") { Side = Right },
+        new("上左", Pose.RaisedLeftBrow, "左眉上げ")
+        {
+            Side = Left
+        },
+        new("上右", Pose.RaisedLeftBrow, "右眉上げ")
+        {
+            Side = Right
+        },
         new("下", Pose.LoweredLeftBrow, "眉下げ"),
-        new("下左", Pose.LoweredLeftBrow, "左眉下げ") { Side = Left },
-        new("下右", Pose.LoweredLeftBrow, "右眉下げ") { Side = Right },
+        new("下左", Pose.LoweredLeftBrow, "左眉下げ")
+        {
+            Side = Left
+        },
+        new("下右", Pose.LoweredLeftBrow, "右眉下げ")
+        {
+            Side = Right
+        },
         new("瞳小", Pose.SmallPupils),
         new("照れ", Pose.Blush, "赤面", "頬染め"),
         new("照れ2", Pose.BlushLines),
@@ -102,7 +180,12 @@ internal sealed unsafe class MmdFaceMotion
     private bool _hasTongueCue;
     private NativeMorph[] _lipTracks = [], _expressionTracks = [];
     private BoundMorph[] _lips = [], _expressions = [];
-    private FacePlayback _playback = new() { IrisScale = 1 };
+
+    private FacePlayback _playback = new()
+    {
+        IrisScale = 1
+    };
+
     private CharacterFaceEffects.MotionEffects.Weights _sampledEffects;
     private float _translationScale;
 
@@ -126,7 +209,11 @@ internal sealed unsafe class MmdFaceMotion
             bool left = name.EndsWith("_N_kansokuL", StringComparison.Ordinal) || name.EndsWith("_N_sisenL", StringComparison.Ordinal);
 
             if (left || name.EndsWith("_N_kansokuR", StringComparison.Ordinal) || name.EndsWith("_N_sisenR", StringComparison.Ordinal))
-                eyes.Add(new EyeJoint { Bone = bone, Left = left });
+                eyes.Add(new EyeJoint
+                {
+                    Bone = bone,
+                    Left = left
+                });
             else if (name.AsSpan() is [.., '_', 'O', '_', 'm', 'e', 'L' or 'R', >= '0' and <= '3'])
                 irises.Add(new IrisJoint(bone, rig.GetBoneRest(bone)));
         }
@@ -216,8 +303,14 @@ internal sealed unsafe class MmdFaceMotion
             new CharacterFaceAnimation.Shape(eyes, 3, 7, Right),
             new CharacterFaceAnimation.Shape(eyes, 3, 3, Left),
             new CharacterFaceAnimation.Shape(eyes, 3, 3, Right),
-            new CharacterFaceAnimation.Shape(eyes, 0, 0, Left) { Amount = WideEyeExpansion },
-            new CharacterFaceAnimation.Shape(eyes, 0, 0, Right) { Amount = WideEyeExpansion },
+            new CharacterFaceAnimation.Shape(eyes, 0, 0, Left)
+            {
+                Amount = WideEyeExpansion
+            },
+            new CharacterFaceAnimation.Shape(eyes, 0, 0, Right)
+            {
+                Amount = WideEyeExpansion
+            },
             new CharacterFaceAnimation.Shape(brows, 2, 9, Left),
             new CharacterFaceAnimation.Shape(brows, 2, 9, Right),
             new CharacterFaceAnimation.Shape(brows, 1, 9, Left),

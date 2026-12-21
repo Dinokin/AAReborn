@@ -228,18 +228,33 @@ internal static partial class PoserSceneFormat
 
     private static PoserPerformerTracks ReadPerformer(BinaryReader reader, Directories directories, bool hasFocusReferences, bool hasTiming = true)
     {
-        PoserPerformerTracks tracks = new() { Body = ReadSource(reader, directories), Lips = ReadSource(reader, directories), Expression = ReadSource(reader, directories), Gaze = ReadSource(reader, directories) };
+        PoserPerformerTracks tracks = new()
+        {
+            Body = ReadSource(reader, directories),
+            Lips = ReadSource(reader, directories),
+            Expression = ReadSource(reader, directories),
+            Gaze = ReadSource(reader, directories)
+        };
 
         tracks = (FocusPointState)reader.ReadByte() switch
         {
             FocusPointState.Default => tracks,
-            FocusPointState.Offset => tracks with { FocusOffset = ReadVector(reader) },
-            FocusPointState.Excluded => tracks with { ExcludeFromFocus = true },
+            FocusPointState.Offset => tracks with
+            {
+                FocusOffset = ReadVector(reader)
+            },
+            FocusPointState.Excluded => tracks with
+            {
+                ExcludeFromFocus = true
+            },
             _ => throw new InvalidDataException("Invalid MMD focus point state.")
         };
 
         if (hasFocusReferences && reader.ReadBoolean())
-            tracks = tracks with { FocusReferencePosition = ReadVector(reader) };
+            tracks = tracks with
+            {
+                FocusReferencePosition = ReadVector(reader)
+            };
 
         if (hasTiming)
             foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
@@ -325,7 +340,20 @@ internal static partial class PoserSceneFormat
             }
 
             ValidateIdentity(identities, identity, parent);
-            var item = new PoserItem { Id = identity, ParentId = parent, Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden | HasItemSettings)), Hidden = (kind & Hidden) != 0, Shear = (kind & HasShear) != 0 ? ReadVector(reader) : Vector3.Zero, Name = reader.ReadString(), Position = ReadVector(reader), Rotation = ReadVector(reader), Scale = ReadVector(reader) };
+
+            var item = new PoserItem
+            {
+                Id = identity,
+                ParentId = parent,
+                Kind = (PoserItemKind)(kind & ~(HasParent | HasShear | Hidden | HasItemSettings)),
+                Hidden = (kind & Hidden) != 0,
+                Shear = (kind & HasShear) != 0 ? ReadVector(reader) : Vector3.Zero,
+                Name = reader.ReadString(),
+                Position = ReadVector(reader),
+                Rotation = ReadVector(reader),
+                Scale = ReadVector(reader)
+            };
+
             bool hasSettings = (kind & HasItemSettings) != 0;
 
             if (hasSettings && item.Kind is not (PoserItemKind.Object or PoserItemKind.Character or PoserItemKind.Camera or PoserItemKind.Light))
@@ -333,10 +361,21 @@ internal static partial class PoserSceneFormat
 
             items[index] = item.Kind switch
             {
-                PoserItemKind.Object => item with { Source = ReadSource(reader, directories), HostSource = ReadSource(reader, directories), AnimatedCollision = hasSettings },
+                PoserItemKind.Object => item with
+                {
+                    Source = ReadSource(reader, directories),
+                    HostSource = ReadSource(reader, directories),
+                    AnimatedCollision = hasSettings
+                },
                 PoserItemKind.Character => ReadCharacter(item, reader, directories, hasSettings),
                 PoserItemKind.Light => ReadLight(item, reader, hasSettings),
-                PoserItemKind.Camera => item with { Fov = reader.ReadSingle(), Output = new Vector2I(reader.ReadInt32(), reader.ReadInt32()), FocusDistance = hasSettings ? reader.ReadSingle() : PoserItem.DefaultFocusDistance, BlurStrength = hasSettings ? reader.ReadSingle() : 0 },
+                PoserItemKind.Camera => item with
+                {
+                    Fov = reader.ReadSingle(),
+                    Output = new Vector2I(reader.ReadInt32(), reader.ReadInt32()),
+                    FocusDistance = hasSettings ? reader.ReadSingle() : PoserItem.DefaultFocusDistance,
+                    BlurStrength = hasSettings ? reader.ReadSingle() : 0
+                },
                 PoserItemKind.Group => item,
                 _ => throw new InvalidDataException("Unknown Poser item type.")
             };
@@ -371,7 +410,19 @@ internal static partial class PoserSceneFormat
                     throw new InvalidDataException("Duplicate MMD performer.");
             }
 
-            performance = new PoserPerformance { Sequence = flags.HasFlag(PerformanceFlags.Sequence) ? ReadSequence(reader, directories) : PoserSequence.Empty, Performers = performers.ToImmutable(), AvoidObstructions = (flags & PerformanceFlags.AvoidObstructions) != 0, CharacterRelativeCamera = (flags & PerformanceFlags.CharacterRelativeCamera) != 0, CameraScale = scale, CameraMotion = camera, Audio = audio, CameraTiming = cameraTiming, AudioTiming = audioTiming };
+            performance = new PoserPerformance
+            {
+                Sequence = flags.HasFlag(PerformanceFlags.Sequence) ? ReadSequence(reader, directories) : PoserSequence.Empty,
+                Performers = performers.ToImmutable(),
+                AvoidObstructions = (flags & PerformanceFlags.AvoidObstructions) != 0,
+                CharacterRelativeCamera = (flags & PerformanceFlags.CharacterRelativeCamera) != 0,
+                CameraScale = scale,
+                CameraMotion = camera,
+                Audio = audio,
+                CameraTiming = cameraTiming,
+                AudioTiming = audioTiming
+            };
+
             ValidatePerformance(performance, items);
         }
 
@@ -405,10 +456,25 @@ internal static partial class PoserSceneFormat
     private static PoserEnvironment ReadSky(BinaryReader reader, Directories directories, bool controls)
     {
         var sky = (PoserSkyKind)reader.ReadByte();
-        var environment = new PoserEnvironment { Sky = sky, RotationDegrees = reader.ReadSingle(), Brightness = reader.ReadSingle(), PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "", CubeSources = sky == PoserSkyKind.Cubemap ? ReadCubeSources(reader, directories) : null };
+
+        var environment = new PoserEnvironment
+        {
+            Sky = sky,
+            RotationDegrees = reader.ReadSingle(),
+            Brightness = reader.ReadSingle(),
+            PanoramaSource = sky == PoserSkyKind.Panorama ? ReadSource(reader, directories) : "",
+            CubeSources = sky == PoserSkyKind.Cubemap ? ReadCubeSources(reader, directories) : null
+        };
 
         if (controls)
-            environment = environment with { Sun = ReadCelestial(reader), Moon = ReadCelestial(reader), StarTwinkle = reader.ReadSingle(), Bloom = reader.ReadSingle(), LensFlare = reader.ReadSingle() };
+            environment = environment with
+            {
+                Sun = ReadCelestial(reader),
+                Moon = ReadCelestial(reader),
+                StarTwinkle = reader.ReadSingle(),
+                Bloom = reader.ReadSingle(),
+                LensFlare = reader.ReadSingle()
+            };
 
         ValidateEnvironment(environment);
 
@@ -452,9 +518,24 @@ internal static partial class PoserSceneFormat
         writer.Write(body.Strength);
     }
 
-    private static PoserCelestialSettings ReadCelestial(BinaryReader reader) => new() { Azimuth = reader.ReadSingle(), Elevation = reader.ReadSingle(), Diameter = reader.ReadSingle(), Cover = reader.ReadSingle(), Strength = reader.ReadSingle() };
+    private static PoserCelestialSettings ReadCelestial(BinaryReader reader) => new()
+    {
+        Azimuth = reader.ReadSingle(),
+        Elevation = reader.ReadSingle(),
+        Diameter = reader.ReadSingle(),
+        Cover = reader.ReadSingle(),
+        Strength = reader.ReadSingle()
+    };
 
-    private static PoserCubeSources ReadCubeSources(BinaryReader reader, Directories directories) => new() { PositiveX = ReadSource(reader, directories), NegativeX = ReadSource(reader, directories), PositiveY = ReadSource(reader, directories), NegativeY = ReadSource(reader, directories), PositiveZ = ReadSource(reader, directories), NegativeZ = ReadSource(reader, directories) };
+    private static PoserCubeSources ReadCubeSources(BinaryReader reader, Directories directories) => new()
+    {
+        PositiveX = ReadSource(reader, directories),
+        NegativeX = ReadSource(reader, directories),
+        PositiveY = ReadSource(reader, directories),
+        NegativeY = ReadSource(reader, directories),
+        PositiveZ = ReadSource(reader, directories),
+        NegativeZ = ReadSource(reader, directories)
+    };
 
     private static void ValidateIdentity(HashSet<Guid> identities, Guid id, Guid parent)
     {
@@ -494,7 +575,15 @@ internal static partial class PoserSceneFormat
         if (hasRange && kind is not (PoserLightKind.Point or PoserLightKind.Spot))
             throw new InvalidDataException("Unexpected range for this Poser light type.");
 
-        return item with { LightKind = kind, CastShadows = (kindAndFlags & LightShadowsDisabled) == 0, LightColor = new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()), Intensity = reader.ReadSingle(), Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov, LightRange = hasRange ? reader.ReadSingle() : PoserItem.DefaultLightRange };
+        return item with
+        {
+            LightKind = kind,
+            CastShadows = (kindAndFlags & LightShadowsDisabled) == 0,
+            LightColor = new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()),
+            Intensity = reader.ReadSingle(),
+            Fov = kind == PoserLightKind.Spot ? reader.ReadSingle() : item.Fov,
+            LightRange = hasRange ? reader.ReadSingle() : PoserItem.DefaultLightRange
+        };
     }
 
     private static PoserItem ReadCharacter(PoserItem item, BinaryReader reader, Directories directories, bool hasAppearance)
@@ -503,7 +592,14 @@ internal static partial class PoserSceneFormat
         int styleIndex = hasAppearance ? reader.ReadInt32() : 0;
         byte wardrobe = hasAppearance ? reader.ReadByte() : (byte)ClothingPreviewState.Dressed;
 
-        return item with { Source = source, StyleIndex = styleIndex, Outfit = (WardrobeSlot)(wardrobe >> OutfitShift), Clothing = (ClothingPreviewState)(wardrobe & ClothingMask), Pose = ReadPose(reader) };
+        return item with
+        {
+            Source = source,
+            StyleIndex = styleIndex,
+            Outfit = (WardrobeSlot)(wardrobe >> OutfitShift),
+            Clothing = (ClothingPreviewState)(wardrobe & ClothingMask),
+            Pose = ReadPose(reader)
+        };
     }
 
     private static void WritePose(BinaryWriter writer, PoserPose pose)
@@ -546,8 +642,19 @@ internal static partial class PoserSceneFormat
 
     private static PoserPose ReadPose(BinaryReader reader)
     {
-        var pose = new PoserPose { Clip = reader.ReadInt32(), Frame = reader.ReadSingle() };
-        CharacterFaceExpression expression = pose.Face.Expression with { Eyes = reader.ReadInt32(), Brow = reader.ReadInt32(), Mouth = reader.ReadInt32(), PhotoGazeDegrees = new Vector2(reader.ReadSingle(), reader.ReadSingle()) };
+        var pose = new PoserPose
+        {
+            Clip = reader.ReadInt32(),
+            Frame = reader.ReadSingle()
+        };
+
+        CharacterFaceExpression expression = pose.Face.Expression with
+        {
+            Eyes = reader.ReadInt32(),
+            Brow = reader.ReadInt32(),
+            Mouth = reader.ReadInt32(),
+            PhotoGazeDegrees = new Vector2(reader.ReadSingle(), reader.ReadSingle())
+        };
 
         if ((uint)expression.Eyes >= EyeExpressionCount || (uint)expression.Brow >= BrowExpressionCount || (uint)expression.Mouth >= MouthExpressionCount || !expression.PhotoGazeDegrees.IsFinite())
             throw new InvalidDataException("Invalid Poser face expression.");
@@ -557,13 +664,27 @@ internal static partial class PoserSceneFormat
         float right = ReadAmount(reader, PhotoFaceSettings.MaximumEyeOpening);
         float mouth = ReadAmount(reader, 18);
         float tongue = ReadAmount(reader, 9);
-        expression = expression with { Blush = ReadAmount(reader, 1), BlushLines = ReadAmount(reader, 1), TearMode = reader.ReadInt32() };
+
+        expression = expression with
+        {
+            Blush = ReadAmount(reader, 1),
+            BlushLines = ReadAmount(reader, 1),
+            TearMode = reader.ReadInt32()
+        };
+
         float sample = reader.ReadSingle();
 
         if (expression.TearMode is < 0 or > 3 || !(sample == -1 || sample is >= 0 and <= 9))
             throw new InvalidDataException("Invalid Poser face effect.");
 
-        pose = pose with { Face = new PhotoFaceSettings(expression with { PhotoTongueSample = sample < 0 ? null : sample }, left, right, mouth, tongue), PhysicsPaused = reader.ReadBoolean() };
+        pose = pose with
+        {
+            Face = new PhotoFaceSettings(expression with
+            {
+                PhotoTongueSample = sample < 0 ? null : sample
+            }, left, right, mouth, tongue),
+            PhysicsPaused = reader.ReadBoolean()
+        };
 
         if (jointCount == 0)
             return pose;
@@ -579,7 +700,10 @@ internal static partial class PoserSceneFormat
                 throw new InvalidDataException("Invalid or duplicate Poser joint transform.");
         }
 
-        return pose with { Joints = joints };
+        return pose with
+        {
+            Joints = joints
+        };
     }
 
     private static float ReadAmount(BinaryReader reader, float maximum)

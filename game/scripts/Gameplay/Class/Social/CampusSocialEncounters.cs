@@ -253,7 +253,10 @@ internal sealed partial class CampusSocialState
         initiator.SetCompatibility(recipient.Seat, compatibility);
         recipient.SetCompatibility(initiator.Seat, compatibility);
 
-        foreach ((Actor owner, Actor partner) in new[] { (initiator, recipient), (recipient, initiator) })
+        foreach ((Actor owner, Actor partner) in new[]
+        {
+            (initiator, recipient), (recipient, initiator)
+        })
         {
             // 0x4793E0 changes compatibility symmetrically, preserving nonzero values at a minimum of 1.
             foreach (Actor outsideActor in _actors.Values.Where(actor => actor != owner && actor != partner))

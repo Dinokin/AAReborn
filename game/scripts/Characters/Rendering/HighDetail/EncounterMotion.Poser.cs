@@ -138,7 +138,15 @@ internal sealed partial class EncounterMotion
                 {
                     fixed (TransformKeyframe* keys = _keys)
                     {
-                        var request = new PoseRequest { Rig = _handle, Timing = timing, Main = new Layer((nint)tracks, (nint)keys, _tracks.Length), Neck = _neck, NeckInverse = Transform3D.Identity, Anatomy = -1 };
+                        var request = new PoseRequest
+                        {
+                            Rig = _handle,
+                            Timing = timing,
+                            Main = new Layer((nint)tracks, (nint)keys, _tracks.Length),
+                            Neck = _neck,
+                            NeckInverse = Transform3D.Identity,
+                            Anatomy = -1
+                        };
 
                         if (Runtime->Apply(&request) == 0)
                             throw new InvalidOperationException("Encounter animation rig is unavailable.");

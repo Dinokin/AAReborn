@@ -60,9 +60,18 @@ public partial class GameSession
             if (ReferenceEquals(_active, source) && MatchesRoster(source, originalRoster))
             {
                 foreach ((int seat, RosterMember member) in classToSave.Roster)
-                    state.Members[seat] = state.Members[seat] with { CharacterId = member.CharacterId };
+                {
+                    state.Members[seat] = state.Members[seat] with
+                    {
+                        CharacterId = member.CharacterId
+                    };
+                }
 
-                _active = classToSave with { NativeState = state };
+                _active = classToSave with
+                {
+                    NativeState = state
+                };
+
                 Social.RebindSavedCards(_active);
             }
 
@@ -102,7 +111,10 @@ public partial class GameSession
         {
             ClassPhase.Night => new ClassSaveResume(CampusPeriod.Home),
             ClassPhase.Morning => _loadedCampusResume ?? new ClassSaveResume(null),
-            ClassPhase.Campus => new ClassSaveResume(_campusClock!.Period) { Snapshot = _captureCampusSnapshot!() },
+            ClassPhase.Campus => new ClassSaveResume(_campusClock!.Period)
+            {
+                Snapshot = _captureCampusSnapshot!()
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(_phase))
         };
     }
@@ -126,6 +138,11 @@ public partial class GameSession
         foreach ((int seat, RosterMember member) in classToSave.Roster)
             members.Add(seat, Social.WithUpdatedCard(seat, member));
 
-        return classToSave with { Progress = Social.CaptureProgress(classToSave), Roster = members, SelectedPlayer = selected is null ? null : new SelectedPlayerIdentity(classToSave.PlayerSeat, selected.CharacterId) };
+        return classToSave with
+        {
+            Progress = Social.CaptureProgress(classToSave),
+            Roster = members,
+            SelectedPlayer = selected is null ? null : new SelectedPlayerIdentity(classToSave.PlayerSeat, selected.CharacterId)
+        };
     }
 }

@@ -136,7 +136,19 @@ internal sealed unsafe partial class MmdBodyMotion
             Joint? indexFinger = OptionalBone($"Hito{side.Native}_01");
             Joint? middleFinger = OptionalBone($"Naka{side.Native}_01");
             Joint? littleFinger = OptionalBone($"Ko{side.Native}_01");
-            var fit = new VmdMotion.ArmFit { Arm = arm.Origin, Elbow = forearm.Origin, Wrist = hand.Origin, Side = side.LateralSign, Index = indexFinger?.Origin ?? default, Middle = middleFinger?.Origin ?? default, Little = littleFinger?.Origin ?? default, HasPalm = indexFinger.HasValue && middleFinger.HasValue && littleFinger.HasValue ? 1 : 0 };
+
+            var fit = new VmdMotion.ArmFit
+            {
+                Arm = arm.Origin,
+                Elbow = forearm.Origin,
+                Wrist = hand.Origin,
+                Side = side.LateralSign,
+                Index = indexFinger?.Origin ?? default,
+                Middle = middleFinger?.Origin ?? default,
+                Little = littleFinger?.Origin ?? default,
+                HasPalm = indexFinger.HasValue && middleFinger.HasValue && littleFinger.HasValue ? 1 : 0
+            };
+
             VmdMotion.Native->Arm(ref fit);
 
             Joint collar = Bone($"Arm{side.Native}_00");
@@ -174,7 +186,12 @@ internal sealed unsafe partial class MmdBodyMotion
                 if (enabled is not null)
                     _switches.Add(enabled);
 
-                chain = chain with { TargetOrigin = fit.Target, Target = target.Index, Switches = enabled?.Switches ?? default };
+                chain = chain with
+                {
+                    TargetOrigin = fit.Target,
+                    Target = target.Index,
+                    Switches = enabled?.Switches ?? default
+                };
             }
 
             BindFinger("親指", "Oya", 0);
@@ -239,7 +256,19 @@ internal sealed unsafe partial class MmdBodyMotion
                 {
                     fixed (int* byBone = _bindingByBone)
                     {
-                        var playback = new Playback { Rig = _rig.Handle, Support = stageSupport?.GetInstanceId() ?? 0, Skeleton = stageSupport is null ? 0 : _rig.GetInstanceId(), Body = body, Channels = samples, Bindings = bindings, ByBone = byBone, ChannelCount = _samples.Length, BindingCount = _bindings.Count };
+                        var playback = new Playback
+                        {
+                            Rig = _rig.Handle,
+                            Support = stageSupport?.GetInstanceId() ?? 0,
+                            Skeleton = stageSupport is null ? 0 : _rig.GetInstanceId(),
+                            Body = body,
+                            Channels = samples,
+                            Bindings = bindings,
+                            ByBone = byBone,
+                            ChannelCount = _samples.Length,
+                            BindingCount = _bindings.Count
+                        };
+
                         VmdMotion.Native->Body(&playback, frame);
                         GC.KeepAlive(this);
                     }

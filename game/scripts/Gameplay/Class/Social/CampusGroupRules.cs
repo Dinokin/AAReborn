@@ -89,7 +89,10 @@ internal static class CampusGroupRules
 
         double deadline = context.Clock + GroupTravelTimeoutSeconds;
 
-        return new CampusGroupTask(action, initiator.Seat, destinationRoom, participants, deadline) { SubjectSeat = subjectSeat };
+        return new CampusGroupTask(action, initiator.Seat, destinationRoom, participants, deadline)
+        {
+            SubjectSeat = subjectSeat
+        };
 
         bool IsEligible(NpcCandidate candidate) => candidate.Seat != subjectSeat && CanInvite(action, initiator.Seat, initiator.Room, candidate, context.Class, context.Reachable, includeManualPlayer) && !context.Social.AiActivity(candidate.Seat).IsLunchWithdrawn;
 

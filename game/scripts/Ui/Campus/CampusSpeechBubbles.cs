@@ -47,10 +47,19 @@ internal partial class CampusSpeechBubbles : Control
         if (text is null)
             return;
 
-        var plate = new SubtitlePlate { Visible = false };
+        var plate = new SubtitlePlate
+        {
+            Visible = false
+        };
+
         AddChild(plate);
         plate.SetCaption(text, BubbleWidth());
-        _bubbles.Add(speakerSeat, new Bubble(player, text, plate) { Remaining = remaining });
+
+        _bubbles.Add(speakerSeat, new Bubble(player, text, plate)
+        {
+            Remaining = remaining
+        });
+
         SetProcess(true);
     }
 

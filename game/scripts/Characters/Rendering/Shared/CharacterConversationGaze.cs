@@ -56,7 +56,10 @@ internal sealed unsafe class CharacterConversationGaze
         OriginalGazeRouting.Row route = table.At(selection, true);
 
         if (route.OverrideWhenClosed && eyeOpenness < ClosedEyeThreshold)
-            route = route with { Slot = ClosedEyeSlot };
+            route = route with
+            {
+                Slot = ClosedEyeSlot
+            };
 
         SelectSlot(route.Slot);
 
@@ -109,12 +112,20 @@ internal sealed unsafe class CharacterConversationGaze
         _slot = CardEyeTrackingSlot;
         _eyeLimits = ParametersAt(_eyes, _slot);
         _neckLimits = ParametersAt(_neck, _slot);
-        _cardEyeParameters = _eyeLimits with { Gain = CardEyeTrackingGain };
+
+        _cardEyeParameters = _eyeLimits with
+        {
+            Gain = CardEyeTrackingGain
+        };
     }
 
     internal Transform3D UpdateNeck(Transform3D global, Transform3D parent, Vector3 target, double delta)
     {
-        Transform3D* poses = stackalloc Transform3D[] { global, parent };
+        Transform3D* poses = stackalloc Transform3D[]
+        {
+            global, parent
+        };
+
         var input = new NativeFace.GazeInput(delta, _neckLimits, _previousNeck, target, 0, 0, _neckChanged);
 
         fixed (NativeFace.Controller* state = &_neckState)
@@ -129,7 +140,11 @@ internal sealed unsafe class CharacterConversationGaze
 
     internal EyePoses UpdateEyes(in EyeFrames frames, Vector3 target, double delta, float openness)
     {
-        Transform3D* poses = stackalloc Transform3D[] { frames.Right, frames.Left, frames.RightParent, frames.LeftParent };
+        Transform3D* poses = stackalloc Transform3D[]
+        {
+            frames.Right, frames.Left, frames.RightParent, frames.LeftParent
+        };
+
         var input = new NativeFace.GazeInput(delta, _cardEyeParameters ?? _eyeLimits, _previousEyes, target, _eyes.Convergence, openness, _eyesChanged);
 
         fixed (NativeFace.Controller* state = _eyeState)
@@ -168,7 +183,11 @@ internal sealed unsafe class CharacterConversationGaze
 internal sealed unsafe class EyeHighlightShimmer
 {
     private const uint InitialClock = 25;
-    private NativeFace.Shimmer _state = new() { Clock = InitialClock };
+
+    private NativeFace.Shimmer _state = new()
+    {
+        Clock = InitialClock
+    };
 
     internal void Restart()
     {

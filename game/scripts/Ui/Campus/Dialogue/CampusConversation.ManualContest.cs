@@ -192,7 +192,12 @@ internal sealed partial class CampusConversation
     private void StartObserverChallenge(PreparedDialogueVoice voice)
     {
         RosterMember member = _details.Roster[_session.ManualIntervention!.Observer];
-        _manualContestChallengeVoice = new AudioStreamPlayer { Name = "ContestChallengeVoice" };
+
+        _manualContestChallengeVoice = new AudioStreamPlayer
+        {
+            Name = "ContestChallengeVoice"
+        };
+
         AddChild(_manualContestChallengeVoice);
         PlayConversationVoice(voice.Stream, member, _manualContestChallengeVoice);
         _observerChallengeMouth = voice.Mouth;

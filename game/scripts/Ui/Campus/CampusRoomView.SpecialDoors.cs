@@ -31,7 +31,12 @@ public partial class CampusRoomView
 
     private bool ShowHomeBackdrop(int destination, bool evening)
     {
-        var layers = new Control { Name = "HomeBackdrop", MouseFilter = MouseFilterEnum.Ignore };
+        var layers = new Control
+        {
+            Name = "HomeBackdrop",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddPrivateBackdrop(layers, destination, evening);
 
         if (layers.GetChildCount() == 0)
@@ -41,7 +46,12 @@ public partial class CampusRoomView
             return false;
         }
 
-        var actorRoot = new Node3D { Name = "Actors", Visible = false };
+        var actorRoot = new Node3D
+        {
+            Name = "Actors",
+            Visible = false
+        };
+
         layers.AddChild(actorRoot);
         _layers?.Hide();
         _layers?.QueueFree();

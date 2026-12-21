@@ -60,7 +60,12 @@ public partial class Assets
 
         internal BackgroundReadScope(Assets source, bool suppressMissingAssetLog = false)
         {
-            _assets = new Assets { _installation = source.CopyInstallation(), _suppressMissingAssetLog = suppressMissingAssetLog };
+            _assets = new Assets
+            {
+                _installation = source.CopyInstallation(),
+                _suppressMissingAssetLog = suppressMissingAssetLog
+            };
+
             _backgroundAssets = _assets;
         }
 

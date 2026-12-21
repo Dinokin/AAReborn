@@ -11,7 +11,14 @@ public partial class CreatorScreen
 
     private void BuildPreviewStylePicker(HBoxContainer footer)
     {
-        _stylePicker = new OptionButton { CustomMinimumSize = new Vector2(StylePickerWidth, CreatorControlHeight), SizeFlagsVertical = SizeFlags.ShrinkCenter, AccessibilityName = "Card style", FitToLongestItem = false };
+        _stylePicker = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(StylePickerWidth, CreatorControlHeight),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            AccessibilityName = "Card style",
+            FitToLongestItem = false
+        };
+
         footer.AddChild(_stylePicker);
         _stylePicker.ItemSelected += SelectCardStyle;
     }
@@ -41,7 +48,13 @@ public partial class CreatorScreen
         for (var index = 0; index < Document.StyleCount; index++)
             BuildStyleRow(index, Document.StyleName(index));
 
-        var add = new Button { Text = "Add style", CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        var add = new Button
+        {
+            Text = "Add style",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin
+        };
+
         _properties.AddChild(add);
         add.Pressed += OpenAddStyle;
     }
@@ -58,7 +71,15 @@ public partial class CreatorScreen
         entry.TooltipText = name;
         row.AddChild(entry);
 
-        var remove = new Button { Text = "Remove", AccessibilityName = $"Remove {name}", Disabled = index == 0, TooltipText = index == 0 ? "The default style is required." : $"Remove {name}", CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var remove = new Button
+        {
+            Text = "Remove",
+            AccessibilityName = $"Remove {name}",
+            Disabled = index == 0,
+            TooltipText = index == 0 ? "The default style is required." : $"Remove {name}",
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         row.AddChild(remove);
         remove.Pressed += Remove;
 
@@ -71,7 +92,15 @@ public partial class CreatorScreen
     private void OpenAddStyle()
     {
         CardSheet sheet = OpenCardSheet("Add style", AddStyleDialogSize);
-        var name = new LineEdit { PlaceholderText = "New style name", AccessibilityName = "New style name", MaxLength = AauCardMetadata.MaximumStyleNameLength, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+
+        var name = new LineEdit
+        {
+            PlaceholderText = "New style name",
+            AccessibilityName = "New style name",
+            MaxLength = AauCardMetadata.MaximumStyleNameLength,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         sheet.Content.AddChild(name);
         Button add = DialogAction(sheet, "Add style");
         add.Disabled = true;

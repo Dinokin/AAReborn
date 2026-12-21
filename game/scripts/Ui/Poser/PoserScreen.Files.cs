@@ -26,7 +26,14 @@ public partial class PoserScreen
     private void ImportObject(string source, Guid parent)
     {
         Node3D visual = LoadPickedObject(source, "", source);
-        AddItem(new PoserItem { ParentId = parent, Kind = PoserItemKind.Object, Name = Path.GetFileNameWithoutExtension(PoserObjectLoader.DisplayFileName(visual, source)), Source = source }, visual);
+
+        AddItem(new PoserItem
+        {
+            ParentId = parent,
+            Kind = PoserItemKind.Object,
+            Name = Path.GetFileNameWithoutExtension(PoserObjectLoader.DisplayFileName(visual, source)),
+            Source = source
+        }, visual);
     }
 
     private static bool IsFileError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException;
@@ -37,7 +44,10 @@ public partial class PoserScreen
 
         void ApplyHost(string path)
         {
-            ReplaceAsset(CurrentItem with { HostSource = path }, path);
+            ReplaceAsset(CurrentItem with
+            {
+                HostSource = path
+            }, path);
         }
     }
 
@@ -65,7 +75,10 @@ public partial class PoserScreen
         Node3D replacement = LoadPickedObject(item.Source, item.HostSource, picked);
 
         if (item.HostSource.Length != 0 && !PoserObjectLoader.IsReplacement(replacement, item.Source))
-            item = item with { HostSource = "" };
+            item = item with
+            {
+                HostSource = ""
+            };
 
         if (entry.Item != item)
             Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
@@ -88,7 +101,12 @@ public partial class PoserScreen
         EndInteraction();
         CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Unsaved scene", new Vector2I(300, 90), "Keep editing"), () => _discardSheet = null);
         _discardSheet = sheet;
-        sheet.Content.AddChild(new Label { Text = "Discard your unsaved changes?" });
+
+        sheet.Content.AddChild(new Label
+        {
+            Text = "Discard your unsaved changes?"
+        });
+
         CreatorScreen.DialogAction(sheet, "Discard changes").Pressed += Discard;
 
         void Discard()
@@ -198,12 +216,31 @@ public partial class PoserScreen
         EndInteraction();
         string extension = sequence ? SequenceExtension : PoserSceneStore.Extension;
         bool saving = mode == FileDialog.FileModeEnum.SaveFile;
-        var dialog = new ConfirmationDialog { Title = $"{(saving ? "Save to" : "Load from")} {AndroidPoserSceneFile.Directory}", OkButtonText = saving ? "Save" : "Load", Exclusive = true };
+
+        var dialog = new ConfirmationDialog
+        {
+            Title = $"{(saving ? "Save to" : "Load from")} {AndroidPoserSceneFile.Directory}",
+            OkButtonText = saving ? "Save" : "Load",
+            Exclusive = true
+        };
+
         var content = new VBoxContainer();
         dialog.AddChild(content);
-        var listed = new ItemList { CustomMinimumSize = new Vector2(300, 120), SizeFlagsVertical = SizeFlags.ExpandFill };
+
+        var listed = new ItemList
+        {
+            CustomMinimumSize = new Vector2(300, 120),
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+
         content.AddChild(listed);
-        var filename = new LineEdit { PlaceholderText = sequence ? "Sequence filename" : "Scene filename", Visible = saving };
+
+        var filename = new LineEdit
+        {
+            PlaceholderText = sequence ? "Sequence filename" : "Scene filename",
+            Visible = saving
+        };
+
         content.AddChild(filename);
 
         try
@@ -301,7 +338,14 @@ public partial class PoserScreen
             }
             else
             {
-                var replace = new ConfirmationDialog { Title = sequence ? "Replace sequence?" : "Replace scene?", DialogText = $"Replace {path}?", OkButtonText = "Replace", Exclusive = true };
+                var replace = new ConfirmationDialog
+                {
+                    Title = sequence ? "Replace sequence?" : "Replace scene?",
+                    DialogText = $"Replace {path}?",
+                    OkButtonText = "Replace",
+                    Exclusive = true
+                };
+
                 replace.Confirmed += Overwrite;
                 replace.Canceled += replace.QueueFree;
                 AddChild(replace);
@@ -336,7 +380,17 @@ public partial class PoserScreen
     private FileDialog CreateFileDialog(string caption, string[] filters, FileDialog.FileModeEnum mode)
     {
         EndInteraction();
-        var dialog = new FileDialog { Title = caption, Access = FileDialog.AccessEnum.Filesystem, FileMode = mode, Filters = filters, UseNativeDialog = true, Exclusive = true };
+
+        var dialog = new FileDialog
+        {
+            Title = caption,
+            Access = FileDialog.AccessEnum.Filesystem,
+            FileMode = mode,
+            Filters = filters,
+            UseNativeDialog = true,
+            Exclusive = true
+        };
+
         AddChild(dialog);
         dialog.Canceled += dialog.QueueFree;
 

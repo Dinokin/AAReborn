@@ -22,7 +22,14 @@ public partial class CreatorScreen
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _popoverTrigger = trigger;
         trigger.SetPressedNoSignal(true);
-        var overlay = new Control { Name = "CreatorPopoverOverlay", MouseFilter = MouseFilterEnum.Stop, FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled };
+
+        var overlay = new Control
+        {
+            Name = "CreatorPopoverOverlay",
+            MouseFilter = MouseFilterEnum.Stop,
+            FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
+        };
+
         _creatorPopover = overlay;
         AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -41,7 +48,13 @@ public partial class CreatorScreen
 
     internal static VBoxContainer PopulateEditorPopover(Control overlay, Control inspector, Vector2 popoverSize, float top)
     {
-        var panel = new PanelContainer { Name = "CreatorPopover", Size = popoverSize, MouseFilter = MouseFilterEnum.Stop };
+        var panel = new PanelContainer
+        {
+            Name = "CreatorPopover",
+            Size = popoverSize,
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         StyleBoxFlat style = Box(Surface, ControlBorder);
         panel.AddThemeStyleboxOverride("panel", style);
         overlay.AddChild(panel);

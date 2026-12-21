@@ -47,8 +47,18 @@ internal sealed partial class CampusAutonomy
 
         routine.Stage = RoutineStage.Acting;
         routine.Accepted = true;
-        _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat });
-        _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat });
+
+        _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = targetSeat
+        });
+
+        _world.SetMotion(targetSeat, new CampusActorMotion(false)
+        {
+            Action = routine.Plan.Action,
+            Partner = routine.Seat
+        });
 
         CampusSocialOutcome? resolvedOutcome = isConcernReport ? _social.ResolveConcernReport(routine.Plan.Action, routine.Seat, targetSeat, routine.Plan.AboutSeat!.Value, StartController) : _social.ResolveAutomaticAlias(routine.Plan.Action, routine.Seat, targetSeat, _draw, StartController);
 
@@ -59,7 +69,11 @@ internal sealed partial class CampusAutonomy
             foreach (CampusSpeechLine line in _lowTalk.Select(outcome, _class, _social))
                 routine.Speech.Enqueue(line);
 
-            _publicAffections[routine] = new PublicAffection(outcome, Clock) { GestureProcessed = true };
+            _publicAffections[routine] = new PublicAffection(outcome, Clock)
+            {
+                GestureProcessed = true
+            };
+
             AdvancePublicAffectionVoice(routine);
 
             if (routine.Plan.Action == (int)CampusAction.PromisedDate || (CampusSocialState.IsForcedConversation(routine.Plan.Action) && routine.Plan.Action is not (GoodMorningKissAction or GoodbyeKissAction or UnpromptedKissAction or StopFollowingAction)))
@@ -92,8 +106,22 @@ internal sealed partial class CampusAutonomy
             var pose = new Transform3D(facing, midpoint);
             _world.Move(routine.Seat, actor.Room, pose);
             _world.Move(targetSeat, partner.Room, pose);
-            _world.SetMotion(routine.Seat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = targetSeat, Gesture = gestures.Initiator, EyeExpression = gestures.InitiatorEyes });
-            _world.SetMotion(targetSeat, new CampusActorMotion(false) { Action = routine.Plan.Action, Partner = routine.Seat, Gesture = gestures.Recipient, EyeExpression = gestures.RecipientEyes });
+
+            _world.SetMotion(routine.Seat, new CampusActorMotion(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = targetSeat,
+                Gesture = gestures.Initiator,
+                EyeExpression = gestures.InitiatorEyes
+            });
+
+            _world.SetMotion(targetSeat, new CampusActorMotion(false)
+            {
+                Action = routine.Plan.Action,
+                Partner = routine.Seat,
+                Gesture = gestures.Recipient,
+                EyeExpression = gestures.RecipientEyes
+            });
         }
     }
 
@@ -120,7 +148,12 @@ internal sealed partial class CampusAutonomy
 
         int destination = AutomaticMaleHomeRoom + _class.Roster[routine.Seat].Gender;
         var departurePlan = new NpcPlan((int)CampusAction.None, null, destination);
-        var departure = new Routine(routine.Seat, departurePlan, false) { AutomaticPartingDeparture = true };
+
+        var departure = new Routine(routine.Seat, departurePlan, false)
+        {
+            AutomaticPartingDeparture = true
+        };
+
         _routines[routine.Seat] = departure;
 
         if (!IsManualPlayer(recipient))

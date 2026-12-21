@@ -310,12 +310,27 @@ internal static unsafe class NativeSequence
         {
             CharacterFaceExpression expression = face.Expression;
 
-            return new FaceValue(Features.From(face), expression.Eyes, expression.Mouth, expression.Brow) { TearMode = expression.TearMode, TongueSample = expression.PhotoTongueSample.GetValueOrDefault(), HasTongueSample = expression.PhotoTongueSample.HasValue ? 1 : 0 };
+            return new FaceValue(Features.From(face), expression.Eyes, expression.Mouth, expression.Brow)
+            {
+                TearMode = expression.TearMode,
+                TongueSample = expression.PhotoTongueSample.GetValueOrDefault(),
+                HasTongueSample = expression.PhotoTongueSample.HasValue ? 1 : 0
+            };
         }
 
         internal PhotoFaceSettings Apply(in CharacterFaceExpression baseline)
         {
-            CharacterFaceExpression expression = baseline with { Eyes = Eyes, Mouth = Mouth, Brow = Brow, TearMode = TearMode, PhotoTongueSample = HasTongueSample != 0 ? TongueSample : null, Blush = Continuous.Blush, BlushLines = Continuous.Lines, PhotoGazeDegrees = Continuous.Gaze };
+            CharacterFaceExpression expression = baseline with
+            {
+                Eyes = Eyes,
+                Mouth = Mouth,
+                Brow = Brow,
+                TearMode = TearMode,
+                PhotoTongueSample = HasTongueSample != 0 ? TongueSample : null,
+                Blush = Continuous.Blush,
+                BlushLines = Continuous.Lines,
+                PhotoGazeDegrees = Continuous.Gaze
+            };
 
             return new PhotoFaceSettings(expression, Continuous.LeftEye, Continuous.RightEye, Continuous.Mouth, Continuous.Tongue);
         }

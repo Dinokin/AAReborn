@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
@@ -18,30 +18,32 @@ public partial class EncounterScreen
     private const int PositionGap = CampusHud.CommandGap;
     private const int ClimaxTripletSize = 3;
     private const double PositionChoicesRevealSeconds = 0.2;
+    private const int MaxVisibleRows = 10;
+
+    private const int MaxColumns = 2;
+
+    // Preserve the original desktop grouping threshold independently of the visible row count.
+    private const int BaseClimaxRowLimit = 16;
     private static readonly int PositionWidth = (int)CampusHud.CommandSize.X;
     private static readonly int PositionHeight = (int)CampusHud.CommandSize.Y;
     private static readonly int PositionRowStep = PositionHeight + PositionGap;
-    private const int MaxVisibleRows = 10;
-    private const int MaxColumns = 2;
-    // Preserve the original desktop grouping threshold independently of the visible row count.
-    private const int BaseClimaxRowLimit = 16;
     private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
     private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
 
     private static readonly string[] PositionCategories = ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
 
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
-
-    private float CategoryLeft => Size.X - _insets.Right - IconSize;
-    private ColorRect? _speedHint;
-    private int _litChevrons;
-    private bool _speedHighlighted;
     private bool _controlsLooping;
-    private ScrollContainer? _positionScroll;
+    private int _litChevrons;
     private Control _positionChoices = null!;
     private double _positionChoicesRevealRemaining;
+    private ScrollContainer? _positionScroll;
     private Action? _refreshEncounterControls;
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
+    private bool _speedHighlighted;
+    private ColorRect? _speedHint;
+
+    private float CategoryLeft => Size.X - _insets.Right - IconSize;
 
     private void AddEncounterControls(IReadOnlyList<EncounterStyle> styles)
     {
@@ -100,7 +102,17 @@ public partial class EncounterScreen
             {
                 icon.Theme = specialTheme;
                 AddGradient(icon, specialFill);
-                var shine = new TextureRect { Texture = RosterBars.Icon("sparkles", "encounter"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Size = icon.Size, MouseFilter = MouseFilterEnum.Ignore, FlipH = categoryIndex is (int)EncounterStyleCategory.OralClimax or (int)EncounterStyleCategory.AnalClimax, FlipV = categoryIndex is (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax };
+
+                var shine = new TextureRect
+                {
+                    Texture = RosterBars.Icon("sparkles", "encounter"),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    Size = icon.Size,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    FlipH = categoryIndex is (int)EncounterStyleCategory.OralClimax or (int)EncounterStyleCategory.AnalClimax,
+                    FlipV = categoryIndex is (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax
+                };
+
                 icon.AddChild(shine);
             }
 
@@ -330,7 +342,14 @@ public partial class EncounterScreen
 
         void AddPositionChoice(EncounterStyle style, Vector2 position, string text, PositionTarget color)
         {
-            var button = new Button { Name = $"Position{style.NativeOrder}", AccessibilityName = text, Text = text, ClipText = true, Position = position };
+            var button = new Button
+            {
+                Name = $"Position{style.NativeOrder}",
+                AccessibilityName = text,
+                Text = text,
+                ClipText = true,
+                Position = position
+            };
 
             if (_positionScroll is not null)
                 button.MouseFilter = MouseFilterEnum.Pass;
@@ -448,18 +467,32 @@ public partial class EncounterScreen
         const int fadeHeight = 32;
         const int dragThreshold = 8;
         float fade = fadeHeight / bounds.Size.Y;
-        var gradient = new Gradient { Offsets = [0, fade, 1 - fade, 1], Colors = [Colors.White, Colors.White, Colors.White, Colors.White] };
+
+        var gradient = new Gradient
+        {
+            Offsets = [0, fade, 1 - fade, 1],
+            Colors = [Colors.White, Colors.White, Colors.White, Colors.White]
+        };
+
         var mask = new TextureRect
         {
             Name = "PositionMask",
             Position = bounds.Position,
             Size = bounds.Size,
-            Texture = new GradientTexture2D { Gradient = gradient, Width = 1, Height = (int)bounds.Size.Y, FillTo = Vector2.Down },
+            Texture = new GradientTexture2D
+            {
+                Gradient = gradient,
+                Width = 1,
+                Height = (int)bounds.Size.Y,
+                FillTo = Vector2.Down
+            },
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             MouseFilter = MouseFilterEnum.Ignore,
             ClipChildren = ClipChildrenMode.Only
         };
+
         _positionChoices.AddChild(mask);
+
         _positionScroll = new ScrollContainer
         {
             Name = "PositionScroll",
@@ -471,16 +504,24 @@ public partial class EncounterScreen
             ScrollDeadzone = dragThreshold,
             FollowFocus = true
         };
+
         mask.AddChild(_positionScroll);
-        var rows = new Control { Name = "Rows", CustomMinimumSize = new Vector2(bounds.Size.X, contentHeight), MouseFilter = MouseFilterEnum.Ignore };
+
+        var rows = new Control
+        {
+            Name = "Rows",
+            CustomMinimumSize = new Vector2(bounds.Size.X, contentHeight),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _positionScroll.AddChild(rows);
         VScrollBar bar = _positionScroll.GetVScrollBar();
         bar.MaxValue = contentHeight;
         bar.Page = bounds.Size.Y;
         bar.Value = offsets[category];
         double maxOffset = contentHeight - bounds.Size.Y;
-        bool atTop = true;
-        bool atBottom = true;
+        var atTop = true;
+        var atBottom = true;
         UpdateFade(bar.Value);
         bar.ValueChanged += UpdateFade;
 
@@ -531,7 +572,12 @@ public partial class EncounterScreen
     private static ShaderMaterial GradientFill(Vector2 size, int radius, bool vertical)
     {
         UiAppearance appearance = Assets.Instance.Appearance;
-        var fill = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_gradient.gdshader") };
+
+        var fill = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_gradient.gdshader")
+        };
+
         fill.SetShaderParameter("extent", size);
         fill.SetShaderParameter("radius", radius);
         fill.SetShaderParameter("vertical", vertical);
@@ -543,7 +589,14 @@ public partial class EncounterScreen
 
     private static void AddGradient(Button button, ShaderMaterial fill)
     {
-        var background = new ColorRect { Size = button.Size, Material = fill, ShowBehindParent = true, MouseFilter = MouseFilterEnum.Ignore };
+        var background = new ColorRect
+        {
+            Size = button.Size,
+            Material = fill,
+            ShowBehindParent = true,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         button.AddChild(background);
     }
 
@@ -570,15 +623,20 @@ public partial class EncounterScreen
     {
         const int width = 64;
         const int height = 224;
+
         _speedHint = new ColorRect
         {
             Name = "SpeedHint",
             MouseFilter = MouseFilterEnum.Ignore,
-            Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_speed.gdshader") },
+            Material = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_speed.gdshader")
+            },
             Size = new Vector2(width, height),
             Position = new Vector2(_insets.Left + (IconSize - width) / 2, (FrameSize.Y - height) / 2),
             Visible = false
         };
+
         layer.AddChild(_speedHint);
         UiLayout.Anchor(_speedHint, LayoutPreset.CenterLeft);
     }
@@ -654,7 +712,12 @@ public partial class EncounterScreen
 
     private static Control AddControlLayer(Control parentControl, string name)
     {
-        var layer = new Control { Name = name, MouseFilter = MouseFilterEnum.Ignore };
+        var layer = new Control
+        {
+            Name = name,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         parentControl.AddChild(layer);
         layer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
@@ -663,7 +726,15 @@ public partial class EncounterScreen
 
     private static Button AddIcon(Control parent, string name, string label, string icon)
     {
-        var button = new Button { Name = name, AccessibilityName = label, ExpandIcon = true, IconAlignment = HorizontalAlignment.Center, Icon = RosterBars.Icon(icon, "encounter") };
+        var button = new Button
+        {
+            Name = name,
+            AccessibilityName = label,
+            ExpandIcon = true,
+            IconAlignment = HorizontalAlignment.Center,
+            Icon = RosterBars.Icon(icon, "encounter")
+        };
+
         parent.AddChild(button);
         button.AddThemeConstantOverride("icon_max_width", IconSize - 8);
         var size = new Vector2(IconSize, IconSize);

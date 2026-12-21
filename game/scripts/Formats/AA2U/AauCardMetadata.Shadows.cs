@@ -60,7 +60,13 @@ internal sealed partial class AauCardMetadata
                     var color = new Color(red, green, blue, alphaOrThickness);
                     var rule = new SubmeshShadowRule(selector, color, facing, blur);
                     _submeshShadows.Add(rule);
-                    block?.AddSubmesh(new AauModelRule(AauModelRuleKind.Shadow, model, frame, material) { Color = color, Displacement = facing, Blur = blur }, start, reader, words - usedWords);
+
+                    block?.AddSubmesh(new AauModelRule(AauModelRuleKind.Shadow, model, frame, material)
+                    {
+                        Color = color,
+                        Displacement = facing,
+                        Blur = blur
+                    }, start, reader, words - usedWords);
                 }
             }
             else if (float.IsFinite(alphaOrThickness))
@@ -69,7 +75,12 @@ internal sealed partial class AauCardMetadata
                 float rate = alphaOrThickness * OutlineRateScale;
                 var rule = new SubmeshOutlineRule(selector, color, rate);
                 _submeshOutlines.Add(rule);
-                block?.AddSubmesh(new AauModelRule(AauModelRuleKind.Outline, model, frame, material) { Color = color, Thickness = alphaOrThickness }, start, reader, words - usedWords);
+
+                block?.AddSubmesh(new AauModelRule(AauModelRuleKind.Outline, model, frame, material)
+                {
+                    Color = color,
+                    Thickness = alphaOrThickness
+                }, start, reader, words - usedWords);
             }
 
             int remainingBytes = (words - usedWords) * sizeof(uint);

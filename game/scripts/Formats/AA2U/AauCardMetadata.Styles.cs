@@ -15,7 +15,11 @@ internal sealed partial class AauCardMetadata
 
     internal static RosterMember ApplyWardrobes(RosterMember member, IReadOnlyList<WardrobeStyle> looks)
     {
-        RosterMember edited = member with { Wardrobe = looks[0].Outfits };
+        RosterMember edited = member with
+        {
+            Wardrobe = looks[0].Outfits
+        };
+
         byte[] source = member.ImportedCardData ?? member.NativeCard!;
         int preview = RosterCard.PreviewLength(source);
         ReadOnlyMemory<byte> chunk = RosterCard.AauChunkMemory(source, preview);
@@ -39,7 +43,11 @@ internal sealed partial class AauCardMetadata
             for (var index = 0; index < looks.Count; index++)
                 AauCardStyle.CaptureOutfits(looks[index].Outfits, metadata.AsSpan(styles[index].PackedStart + TagBytes, AauCardStyle.PackedBytes));
 
-            return edited with { NativeCard = ReplaceMetadata(native, nativePreview, metadata), ImportedCardData = null };
+            return edited with
+            {
+                NativeCard = ReplaceMetadata(native, nativePreview, metadata),
+                ImportedCardData = null
+            };
         }
 
         int wardrobeStart = nativePreview + WardrobeFile.Offset;
@@ -60,7 +68,11 @@ internal sealed partial class AauCardMetadata
         byte[] rewritten = WriteStyles(chunk, projection, alternates);
         byte[] updated = ReplaceMetadata(native, nativePreview, rewritten.AsSpan(TagPrefixBytes, rewritten.Length - PngChunkOverheadBytes));
 
-        return edited with { NativeCard = updated, ImportedCardData = null };
+        return edited with
+        {
+            NativeCard = updated,
+            ImportedCardData = null
+        };
     }
 
     internal static byte[] ProjectStyleCard(byte[] original, byte[] projectionBase, AauCardStyle style)
@@ -173,7 +185,11 @@ internal sealed partial class AauCardMetadata
 
         using var reader = new BinaryReader(BinaryFormat.Open(chunk[TagPrefixBytes..^TagBytes]));
         var walk = new StyleWalk(EnumerateStyles);
-        var parsed = new AauCardMetadata { _styleWalk = walk };
+
+        var parsed = new AauCardMetadata
+        {
+            _styleWalk = walk
+        };
 
         try
         {
@@ -200,7 +216,10 @@ internal sealed partial class AauCardMetadata
             if (name == DefaultStyleName)
             {
                 if (RequestedIndex == EnumerateStyles && Index == 0)
-                    Records[0] = Records[0] with { Start = start };
+                    Records[0] = Records[0] with
+                    {
+                        Start = start
+                    };
 
                 return;
             }
@@ -208,7 +227,11 @@ internal sealed partial class AauCardMetadata
             if (RequestedIndex == EnumerateStyles)
             {
                 Finish(start);
-                Records.Add(new AauCardStyle(name) { Start = start });
+
+                Records.Add(new AauCardStyle(name)
+                {
+                    Start = start
+                });
             }
 
             Index++;
@@ -216,12 +239,19 @@ internal sealed partial class AauCardMetadata
 
         internal void ReadNativeData(byte[] nativeData, int start)
         {
-            Records[Index] = Records[Index] with { NativeData = nativeData, PackedStart = start };
+            Records[Index] = Records[Index] with
+            {
+                NativeData = nativeData,
+                PackedStart = start
+            };
         }
 
         internal void Finish(int end)
         {
-            Records[Index] = Records[Index] with { End = end };
+            Records[Index] = Records[Index] with
+            {
+                End = end
+            };
         }
     }
 }

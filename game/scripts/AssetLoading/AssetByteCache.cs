@@ -119,7 +119,11 @@ internal sealed class AssetByteCache
             if (_resizeTask is not null || bytes.IsEmpty || bytes.Length > _capacity - _retainedBytes || _entries.ContainsKey(key))
                 return;
 
-            var entry = new Entry(key, bytes.Length, 0) { LastRead = ++_sequence };
+            var entry = new Entry(key, bytes.Length, 0)
+            {
+                LastRead = ++_sequence
+            };
+
             _entries.Add(key, entry);
             Admit(entry, bytes.ToArray());
         }
@@ -149,7 +153,12 @@ internal sealed class AssetByteCache
             if (entry is null)
             {
                 _recentReads.Remove(key, out long previousReads);
-                entry = new Entry(key, length, version) { Reads = previousReads };
+
+                entry = new Entry(key, length, version)
+                {
+                    Reads = previousReads
+                };
+
                 _entries.Add(key, entry);
             }
 

@@ -10,10 +10,26 @@ internal sealed partial class AauModuleSession
     {
         Register(new AttributeModifier(CampusCardAttribute.Virtue, "virtue", 0, 4), AauActionOpcode.AddVirtueMod, AauIntegerOpcode.GetCardVirtueMod, AauIntegerOpcode.GetCardEffectiveVirtue);
         Register(new AttributeModifier(CampusCardAttribute.Sociability, "sociability", 0, 4), AauActionOpcode.AddSociabilityMod, AauIntegerOpcode.GetCardSociabilityMod, AauIntegerOpcode.GetCardEffectiveSociability);
+
         // The native effective-score getters omit "Value" from the keys used by their setters.
-        Register(new AttributeModifier(CampusCardAttribute.IntelligenceScore, "intelligenceValue", 100, 999) { Grade = CampusCardAttribute.IntelligenceGrade, ReadName = "intelligence" }, AauActionOpcode.AddIntelligenceMod, AauIntegerOpcode.GetCardIntelligenceMod, AauIntegerOpcode.GetCardEffectiveIntelligenceValue);
-        Register(new AttributeModifier(CampusCardAttribute.StrengthScore, "strengthValue", 100, 999) { Grade = CampusCardAttribute.StrengthGrade, ReadName = "strength" }, AauActionOpcode.AddStrengthMod, AauIntegerOpcode.GetCardStrengthMod, AauIntegerOpcode.GetCardEffectiveStrengthValue);
-        Register(new AttributeModifier(CampusCardAttribute.ClubScore, "clubValue", 100, 999) { Grade = CampusCardAttribute.ClubGrade, ReadName = "club" }, AauActionOpcode.AddClubMod, AauIntegerOpcode.GetCardClubMod, AauIntegerOpcode.GetCardEffectiveClubValue);
+        Register(new AttributeModifier(CampusCardAttribute.IntelligenceScore, "intelligenceValue", 100, 999)
+        {
+            Grade = CampusCardAttribute.IntelligenceGrade,
+            ReadName = "intelligence"
+        }, AauActionOpcode.AddIntelligenceMod, AauIntegerOpcode.GetCardIntelligenceMod, AauIntegerOpcode.GetCardEffectiveIntelligenceValue);
+
+        Register(new AttributeModifier(CampusCardAttribute.StrengthScore, "strengthValue", 100, 999)
+        {
+            Grade = CampusCardAttribute.StrengthGrade,
+            ReadName = "strength"
+        }, AauActionOpcode.AddStrengthMod, AauIntegerOpcode.GetCardStrengthMod, AauIntegerOpcode.GetCardEffectiveStrengthValue);
+
+        Register(new AttributeModifier(CampusCardAttribute.ClubScore, "clubValue", 100, 999)
+        {
+            Grade = CampusCardAttribute.ClubGrade,
+            ReadName = "club"
+        }, AauActionOpcode.AddClubMod, AauIntegerOpcode.GetCardClubMod, AauIntegerOpcode.GetCardEffectiveClubValue);
+
         operations.Action(AauActionOpcode.AddTraitMod, ChangeTraitModifier);
         operations.Expression(AauIntegerOpcode.GetCardTraitMod, TraitModifier);
         operations.Expression(AauIntegerOpcode.GetCardUnboundTrait, UnboundTrait);

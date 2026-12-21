@@ -108,7 +108,11 @@ internal sealed class CharacterLiquidState
 
     internal void Attach(Node3D model)
     {
-        var effects = new Node3D { Name = EffectsName };
+        var effects = new Node3D
+        {
+            Name = EffectsName
+        };
+
         model.AddChild(effects);
 
         foreach (CharacterLiquidEffect.State mark in _marks)

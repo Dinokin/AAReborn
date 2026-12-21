@@ -128,7 +128,15 @@ public partial class GameRoot
     private void SendShortcutWheel(Key key)
     {
         Vector2 position = GetViewport().GetMousePosition();
-        var wheel = new InputEventMouseButton { ButtonIndex = key == Key.A ? MouseButton.WheelDown : MouseButton.WheelUp, Position = position, GlobalPosition = position, Pressed = true };
+
+        var wheel = new InputEventMouseButton
+        {
+            ButtonIndex = key == Key.A ? MouseButton.WheelDown : MouseButton.WheelUp,
+            Position = position,
+            GlobalPosition = position,
+            Pressed = true
+        };
+
         GetViewport().PushInput(wheel);
         _mouseNavigation = false;
     }

@@ -17,21 +17,52 @@ public partial class CreatorScreen
         chooseFrame.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _removeFrame = PhotoAction(frameRow, "Remove", RemoveCoverFrame);
         _removeFrame.AccessibilityName = "Remove cover frame";
-        var corner = new OptionButton { AccessibilityName = "Personality icon", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var corner = new OptionButton
+        {
+            AccessibilityName = "Personality icon",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         PhotoRow(section, "Personality icon").AddChild(corner);
 
-        foreach (string label in new[] { "None", "Top left", "Top right", "Bottom left", "Bottom right" })
+        foreach (string label in new[]
+        {
+            "None", "Top left", "Top right", "Bottom left", "Bottom right"
+        })
             corner.AddItem(label);
 
         corner.Select((int)style.Badge);
-        corner.ItemSelected += index => StyleCover(Document.CoverStyle with { Badge = (CoverBadgeCorner)index });
 
-        var showName = new CheckBox { Text = "Character name", ButtonPressed = style.CharacterName };
+        corner.ItemSelected += index => StyleCover(Document.CoverStyle with
+        {
+            Badge = (CoverBadgeCorner)index
+        });
+
+        var showName = new CheckBox
+        {
+            Text = "Character name",
+            ButtonPressed = style.CharacterName
+        };
+
         section.AddChild(showName);
-        var fields = new VBoxContainer { Visible = style.CharacterName };
+
+        var fields = new VBoxContainer
+        {
+            Visible = style.CharacterName
+        };
+
         section.AddChild(fields);
         showName.Toggled += ToggleName;
-        var fonts = new OptionButton { AccessibilityName = "Name font", FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var fonts = new OptionButton
+        {
+            AccessibilityName = "Name font",
+            FitToLongestItem = false,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         PhotoRow(fields, "Font").AddChild(fonts);
         fonts.AddItem("Default");
 
@@ -45,7 +76,12 @@ public partial class CreatorScreen
         fonts.ItemSelected += SelectFont;
         SpinBox size = Number("Name size", style.NameSize, 1, 100);
         PhotoRow(fields, "Size").AddChild(size);
-        size.ValueChanged += pixels => StyleCover(Document.CoverStyle with { NameSize = (int)pixels });
+
+        size.ValueChanged += pixels => StyleCover(Document.CoverStyle with
+        {
+            NameSize = (int)pixels
+        });
+
         ColorControl("Name color", style.NameColor, ChangeColor, fields);
         HBoxContainer axes = PhotoRow(fields, "Position");
         SpinBox x = Number("Name position X", style.Position.X, 0, CreatorCardRenderer.CoverOutputSize.X);
@@ -59,24 +95,46 @@ public partial class CreatorScreen
         SpinBox rotation = Number("Name rotation", style.Rotation, -180, 180);
         rotation.Format = "%s °";
         PhotoRow(fields, "Rotation").AddChild(rotation);
-        rotation.ValueChanged += degrees => StyleCover(Document.CoverStyle with { Rotation = (int)degrees });
 
-        static SpinBox Number(string label, int initial, int minimum, int maximum) => new() { AccessibilityName = label, MinValue = minimum, MaxValue = maximum, Value = initial, Step = 1, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        rotation.ValueChanged += degrees => StyleCover(Document.CoverStyle with
+        {
+            Rotation = (int)degrees
+        });
+
+        static SpinBox Number(string label, int initial, int minimum, int maximum) => new()
+        {
+            AccessibilityName = label,
+            MinValue = minimum,
+            MaxValue = maximum,
+            Value = initial,
+            Step = 1,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
 
         void ToggleName(bool visible)
         {
             fields.Visible = visible;
-            StyleCover(Document.CoverStyle with { CharacterName = visible });
+
+            StyleCover(Document.CoverStyle with
+            {
+                CharacterName = visible
+            });
         }
 
         void ChangeColor(uint color)
         {
-            StyleCover(Document.CoverStyle with { NameColor = color });
+            StyleCover(Document.CoverStyle with
+            {
+                NameColor = color
+            });
         }
 
         void PositionChanged(double coordinate)
         {
-            StyleCover(Document.CoverStyle with { Position = new Vector2I((int)x.Value, (int)y.Value) });
+            StyleCover(Document.CoverStyle with
+            {
+                Position = new Vector2I((int)x.Value, (int)y.Value)
+            });
         }
 
         void PopulateFonts()
@@ -104,7 +162,10 @@ public partial class CreatorScreen
 
         void SelectFont(long index)
         {
-            StyleCover(Document.CoverStyle with { Font = index == 0 ? "" : fonts.GetItemText((int)index) });
+            StyleCover(Document.CoverStyle with
+            {
+                Font = index == 0 ? "" : fonts.GetItemText((int)index)
+            });
         }
     }
 
@@ -116,12 +177,19 @@ public partial class CreatorScreen
     private void ImportCoverFrame(string path)
     {
         using Image image = ReadPhotoImage(path);
-        StyleCover(Document.CoverStyle with { Frame = CoverFrame.Import(image) });
+
+        StyleCover(Document.CoverStyle with
+        {
+            Frame = CoverFrame.Import(image)
+        });
     }
 
     private void RemoveCoverFrame()
     {
-        StyleCover(Document.CoverStyle with { Frame = null });
+        StyleCover(Document.CoverStyle with
+        {
+            Frame = null
+        });
     }
 
     private void StyleCover(CoverStyle style)

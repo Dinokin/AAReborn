@@ -8,7 +8,12 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Label _inspectorTitle = new() { VerticalAlignment = VerticalAlignment.Center, Visible = false };
+    private readonly Label _inspectorTitle = new()
+    {
+        VerticalAlignment = VerticalAlignment.Center,
+        Visible = false
+    };
+
     private CharacterTab _characterTab;
     private InspectorPanel _inspectorPanel;
     private ModelRuleTool _tool;
@@ -23,7 +28,14 @@ public partial class PoserScreen
 
         void AddTool(HBoxContainer row, ModelRuleTool tool)
         {
-            var button = new Button { Text = tool.ToString(), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseDefaultCursorShape = CursorShape.PointingHand };
+            var button = new Button
+            {
+                Text = tool.ToString(),
+                ToggleMode = true,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MouseDefaultCursorShape = CursorShape.PointingHand
+            };
+
             row.AddChild(button);
             button.Pressed += ChooseTool;
 
@@ -169,7 +181,13 @@ public partial class PoserScreen
             return;
         }
 
-        var name = new LineEdit { Text = item.Name, AccessibilityName = "Item name", CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight) };
+        var name = new LineEdit
+        {
+            Text = item.Name,
+            AccessibilityName = "Item name",
+            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+        };
+
         _properties.AddChild(name);
         name.TextSubmitted += SubmitName;
         name.FocusExited += SaveName;
@@ -188,13 +206,22 @@ public partial class PoserScreen
 
         void SetAnimatedCollision(bool enabled)
         {
-            EditItem(entry.Item with { AnimatedCollision = enabled });
+            EditItem(entry.Item with
+            {
+                AnimatedCollision = enabled
+            });
         }
 
         switch (item.Kind)
         {
             case PoserItemKind.Object:
-                var collision = new CheckButton { Text = "Animated collision", ButtonPressed = item.AnimatedCollision, TooltipText = "Follow moving meshes and bones during playback. Detailed meshes can slow down physics." };
+                var collision = new CheckButton
+                {
+                    Text = "Animated collision",
+                    ButtonPressed = item.AnimatedCollision,
+                    TooltipText = "Follow moving meshes and bones during playback. Detailed meshes can slow down physics."
+                };
+
                 collision.Toggled += SetAnimatedCollision;
                 _properties.AddChild(collision);
 
@@ -244,7 +271,10 @@ public partial class PoserScreen
             if (proposed.Length == 0)
                 name.Text = entry.Item.Name;
             else
-                EditItem(entry.Item with { Name = proposed });
+                EditItem(entry.Item with
+                {
+                    Name = proposed
+                });
         }
     }
 
@@ -252,7 +282,12 @@ public partial class PoserScreen
     {
         var title = new HBoxContainer();
         fields.AddChild(title);
-        title.AddChild(new Label { Text = field.ToString(), SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        title.AddChild(new Label
+        {
+            Text = field.ToString(),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        });
 
         PropertyKey(title, field switch
         {
@@ -310,9 +345,18 @@ public partial class PoserScreen
 
                 EditItem(field switch
                 {
-                    TransformField.Position => current with { Position = vector },
-                    TransformField.Rotation => current with { Rotation = vector },
-                    TransformField.Scale => current with { Scale = vector },
+                    TransformField.Position => current with
+                    {
+                        Position = vector
+                    },
+                    TransformField.Rotation => current with
+                    {
+                        Rotation = vector
+                    },
+                    TransformField.Scale => current with
+                    {
+                        Scale = vector
+                    },
                     _ => throw new ArgumentOutOfRangeException(nameof(field))
                 });
             }
@@ -321,15 +365,34 @@ public partial class PoserScreen
 
     private void Wrapped(string caption)
     {
-        _properties.AddChild(new Label { Text = caption, AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        _properties.AddChild(new Label
+        {
+            Text = caption,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        });
     }
 
     private SpinBox Number(string caption, double current, NumberRange range, Action<double> change)
     {
         var row = new HBoxContainer();
         _properties.AddChild(row);
-        row.AddChild(new Label { Text = caption, SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        var spin = new SpinBox { AccessibilityName = caption, MinValue = range.Minimum, MaxValue = range.Maximum, Step = range.Step, Value = current, CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight) };
+
+        row.AddChild(new Label
+        {
+            Text = caption,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        });
+
+        var spin = new SpinBox
+        {
+            AccessibilityName = caption,
+            MinValue = range.Minimum,
+            MaxValue = range.Maximum,
+            Step = range.Step,
+            Value = current,
+            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+        };
+
         row.AddChild(spin);
         spin.ValueChanged += amount => change(amount);
 
@@ -338,18 +401,48 @@ public partial class PoserScreen
 
     private void ActionButton(string caption, Action action)
     {
-        var button = new Button { Text = caption, CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight) };
+        var button = new Button
+        {
+            Text = caption,
+            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+        };
+
         _properties.AddChild(button);
         button.Pressed += action.Invoke;
     }
 
     private HBoxContainer SliderField(string caption, double current, NumberRange range, Action<double> change)
     {
-        _properties.AddChild(new Label { Text = caption });
+        _properties.AddChild(new Label
+        {
+            Text = caption
+        });
+
         var row = new HBoxContainer();
         _properties.AddChild(row);
-        var slider = new HSlider { AccessibilityName = caption, MinValue = range.Minimum, MaxValue = range.Maximum, Step = range.Step, Value = current, SizeFlagsHorizontal = SizeFlags.ExpandFill, Scrollable = false };
-        var field = new SpinBox { AccessibilityName = caption + " value", MinValue = range.Minimum, MaxValue = range.Maximum, AllowGreater = range.UnboundedEntry, AllowLesser = range.UnboundedEntry, Step = range.Step, Value = current };
+
+        var slider = new HSlider
+        {
+            AccessibilityName = caption,
+            MinValue = range.Minimum,
+            MaxValue = range.Maximum,
+            Step = range.Step,
+            Value = current,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Scrollable = false
+        };
+
+        var field = new SpinBox
+        {
+            AccessibilityName = caption + " value",
+            MinValue = range.Minimum,
+            MaxValue = range.Maximum,
+            AllowGreater = range.UnboundedEntry,
+            AllowLesser = range.UnboundedEntry,
+            Step = range.Step,
+            Value = current
+        };
+
         row.AddChild(slider);
         row.AddChild(field);
         slider.ValueChanged += FromSlider;

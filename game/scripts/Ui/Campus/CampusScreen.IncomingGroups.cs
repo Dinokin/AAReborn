@@ -75,7 +75,11 @@ public partial class CampusScreen
 
         void CallGroup()
         {
-            _world.SetMotion(initiatorSeat, new CampusActorMotion(false) { Action = group.ActionId, Gesture = CampusGesture.CallGroup });
+            _world.SetMotion(initiatorSeat, new CampusActorMotion(false)
+            {
+                Action = group.ActionId,
+                Gesture = CampusGesture.CallGroup
+            });
         }
     }
 
@@ -160,7 +164,13 @@ public partial class CampusScreen
     private void ShowIncomingGroupChoices(CampusGroupInvitation invitation)
     {
         invitation.BeginReply();
-        var prompt = new ColorRect { Name = "IncomingGroupChoices", Color = new Color(0, 0, 0, IncomingGroupPromptOpacity) };
+
+        var prompt = new ColorRect
+        {
+            Name = "IncomingGroupChoices",
+            Color = new Color(0, 0, 0, IncomingGroupPromptOpacity)
+        };
+
         _incomingGroupChoices = prompt;
         AddChild(prompt);
         prompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

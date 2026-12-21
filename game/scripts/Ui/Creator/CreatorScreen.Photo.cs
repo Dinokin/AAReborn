@@ -91,7 +91,13 @@ public partial class CreatorScreen
 
         ApplyShotFace();
         ApplyPreviewBackdrop(true);
-        _photoFrame = new Control { Name = "PhotoFrame", MouseFilter = MouseFilterEnum.Ignore };
+
+        _photoFrame = new Control
+        {
+            Name = "PhotoFrame",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_photoFrame);
         _photoFrame.Draw += DrawPhotoFrame;
         BuildPhotoPanel();
@@ -197,7 +203,18 @@ public partial class CreatorScreen
             _loadingAutomaticPreviews = false;
         }
 
-        _photoPanel = new PanelContainer { Name = "PhotoInspector", AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -FloatingInset - InspectorWidth, OffsetRight = -FloatingInset, OffsetTop = FloatingInset, OffsetBottom = FloatingInset, GrowHorizontal = GrowDirection.Begin };
+        _photoPanel = new PanelContainer
+        {
+            Name = "PhotoInspector",
+            AnchorLeft = 1,
+            AnchorRight = 1,
+            OffsetLeft = -FloatingInset - InspectorWidth,
+            OffsetRight = -FloatingInset,
+            OffsetTop = FloatingInset,
+            OffsetBottom = FloatingInset,
+            GrowHorizontal = GrowDirection.Begin
+        };
+
         StyleBoxFlat chrome = Chrome();
         chrome.SetContentMarginAll(InspectorPadding);
         _photoPanel.AddThemeStyleboxOverride("panel", chrome);
@@ -207,7 +224,13 @@ public partial class CreatorScreen
         _photoPanel.AddChild(stack);
         HBoxContainer navigation = ToolbarRow(stack);
         AddPropertyDivider(stack);
-        var tabs = new TabContainer { TabsVisible = false, UseHiddenTabsForMinSize = false };
+
+        var tabs = new TabContainer
+        {
+            TabsVisible = false,
+            UseHiddenTabsForMinSize = false
+        };
+
         tabs.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
         stack.AddChild(tabs);
         VBoxContainer shot = PhotoPage(tabs, "Shot");
@@ -218,10 +241,22 @@ public partial class CreatorScreen
         var targetGroup = new ButtonGroup();
         AddTarget("Cover", false);
         AddTarget("Portrait", true);
-        _shotThumbnail = new CardCover { SizeFlagsHorizontal = SizeFlags.ShrinkCenter, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+
+        _shotThumbnail = new CardCover
+        {
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+        };
+
         shot.AddChild(_shotThumbnail);
         _thumbnailCover = new CreatorCoverOverlay(_shotThumbnail, Document);
-        var imageActions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+
+        var imageActions = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center
+        };
+
         shot.AddChild(imageActions);
         _automaticPhoto = PhotoAction(imageActions, "Use automatic", RestoreAutomatic);
         PhotoAction(imageActions, "Choose image…", ChooseCardImage);
@@ -230,7 +265,15 @@ public partial class CreatorScreen
         BuildCoverSettings(_coverSettings);
         RefreshShotThumbnail();
         AddPropertyDivider(shot);
-        var background = new OptionButton { AccessibilityName = "Photo background", FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var background = new OptionButton
+        {
+            AccessibilityName = "Photo background",
+            FitToLongestItem = false,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         PhotoRow(shot, "Background").AddChild(background);
         background.AddItem("Editor");
 
@@ -286,7 +329,20 @@ public partial class CreatorScreen
         {
             bool zoom = minimum > 0;
             HBoxContainer row = PhotoRow(shot, label);
-            var slider = new HSlider { AccessibilityName = label, MinValue = minimum, MaxValue = zoom ? 1600 : 100, ExpEdit = zoom, Step = zoom ? 1 : .1, Value = initial, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(50, CreatorControlHeight), Scrollable = false };
+
+            var slider = new HSlider
+            {
+                AccessibilityName = label,
+                MinValue = minimum,
+                MaxValue = zoom ? 1600 : 100,
+                ExpEdit = zoom,
+                Step = zoom ? 1 : .1,
+                Value = initial,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(50, CreatorControlHeight),
+                Scrollable = false
+            };
+
             row.AddChild(slider);
             BindPhotoGesture(slider);
             Label display = Text(row, $"{initial:0}%");
@@ -317,7 +373,15 @@ public partial class CreatorScreen
 
         void AddTarget(string label, bool portrait)
         {
-            var button = new Button { Text = label, ToggleMode = true, ButtonGroup = targetGroup, ButtonPressed = _photoPortrait == portrait, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var button = new Button
+            {
+                Text = label,
+                ToggleMode = true,
+                ButtonGroup = targetGroup,
+                ButtonPressed = _photoPortrait == portrait,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             targets.AddChild(button);
 
             button.Pressed += () =>
@@ -361,9 +425,19 @@ public partial class CreatorScreen
 
     private static VBoxContainer PhotoPage(TabContainer tabs, string title)
     {
-        var scroll = new ScrollContainer { Name = title, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        var scroll = new ScrollContainer
+        {
+            Name = title,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+
         tabs.AddChild(scroll);
-        var content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var content = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         content.AddThemeConstantOverride("separation", PropertiesSeparation);
         scroll.AddChild(content);
         content.MinimumSizeChanged += FitPage;
@@ -392,7 +466,12 @@ public partial class CreatorScreen
 
     internal static Button PhotoAction(Container parent, string label, Action action)
     {
-        var button = new Button { Text = label, CustomMinimumSize = new Vector2(0, CreatorControlHeight) };
+        var button = new Button
+        {
+            Text = label,
+            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+        };
+
         parent.AddChild(button);
         button.Pressed += action;
 
@@ -676,7 +755,16 @@ public partial class CreatorScreen
 
     private void PhotoFileDialog(string title, FileDialog.FileModeEnum mode, string[] filters, Action<string> select)
     {
-        var dialog = new FileDialog { Title = title, Access = FileDialog.AccessEnum.Filesystem, FileMode = mode, Filters = filters, UseNativeDialog = true, Exclusive = true };
+        var dialog = new FileDialog
+        {
+            Title = title,
+            Access = FileDialog.AccessEnum.Filesystem,
+            FileMode = mode,
+            Filters = filters,
+            UseNativeDialog = true,
+            Exclusive = true
+        };
+
         AddChild(dialog);
         dialog.Canceled += dialog.QueueFree;
         dialog.FileSelected += Selected;

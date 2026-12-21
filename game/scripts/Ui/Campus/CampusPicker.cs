@@ -17,21 +17,41 @@ internal abstract partial class CampusPicker : ClassSetupScreen
     {
         ApplyControlTheme();
 
-        foreach (string state in new[] { "normal", "hover", "pressed" })
+        foreach (string state in new[]
+        {
+            "normal", "hover", "pressed"
+        })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button");
             style.ContentMarginLeft = style.ContentMarginRight = 12;
         }
 
         _columnPitch = columnPitch;
-        var shade = new ColorRect { Color = Assets.Instance.Appearance.Header with { A = .48f } };
+
+        var shade = new ColorRect
+        {
+            Color = Assets.Instance.Appearance.Header with
+            {
+                A = .48f
+            }
+        };
+
         AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         int width = Columns * columnPitch + 24;
         int height = Top + (count + Columns - 1) / Columns * RowPitch + bottom;
         _panel = Card(this, title, new Rect2((1280 - width) / 2, (720 - height) / 2, width, height));
         UiLayout.Anchor(_panel, LayoutPreset.Center);
-        var close = new Button { Name = "Close", AccessibilityName = TextFor("common.close", "Close"), Icon = RosterBars.Icon("close", "roster"), IconAlignment = HorizontalAlignment.Center, ExpandIcon = true };
+
+        var close = new Button
+        {
+            Name = "Close",
+            AccessibilityName = TextFor("common.close", "Close"),
+            Icon = RosterBars.Icon("close", "roster"),
+            IconAlignment = HorizontalAlignment.Center,
+            ExpandIcon = true
+        };
+
         close.AddThemeConstantOverride("icon_max_width", 22);
         Place(_panel, close, new Rect2(width - 50, 7, 40, 40));
         CampusHud.Style(close, CampusHud.ButtonTheme(Primary, 20), CampusHud.Gloss(close.Size, 20));
@@ -42,7 +62,20 @@ internal abstract partial class CampusPicker : ClassSetupScreen
 
     protected Button AddOption(int index, string name, string caption, Texture2D icon)
     {
-        var button = new Button { Name = name, Text = caption, AccessibilityName = caption, Icon = icon, ExpandIcon = true, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, ToggleMode = true, ButtonGroup = _group, Alignment = HorizontalAlignment.Left };
+        var button = new Button
+        {
+            Name = name,
+            Text = caption,
+            AccessibilityName = caption,
+            Icon = icon,
+            ExpandIcon = true,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            ToggleMode = true,
+            ButtonGroup = _group,
+            Alignment = HorizontalAlignment.Left
+        };
+
         button.AddThemeConstantOverride("icon_max_width", 40);
         button.AddThemeConstantOverride("h_separation", 10);
         Place(_panel, button, new Rect2(16 + index % Columns * _columnPitch, Top + index / Columns * RowPitch, _columnPitch - 8, RowPitch - 8));

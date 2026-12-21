@@ -12,9 +12,24 @@ public partial class PoserScreen
     private const int MarkerWidth = 2;
     private const int VisibleLanes = 4;
     private readonly List<AssignmentRow> _assignments = [];
-    private readonly Control _lanes = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
-    private readonly ColorRect _marker = new() { Color = new Color("ffcf78"), MouseFilter = MouseFilterEnum.Ignore };
-    private readonly ScrollContainer _overview = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+
+    private readonly Control _lanes = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        MouseFilter = MouseFilterEnum.Pass
+    };
+
+    private readonly ColorRect _marker = new()
+    {
+        Color = new Color("ffcf78"),
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
+    private readonly ScrollContainer _overview = new()
+    {
+        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+    };
+
     private readonly Dictionary<Guid, int> _rows = [];
     private SpinBox? _timeInput;
 
@@ -24,13 +39,53 @@ public partial class PoserScreen
         {
             TrackSlot slot = row.Slot;
             AssignmentTiming timing = row.Timing;
-            parent.AddChild(new Label { Text = $"{row.Name} · {row.File}", TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis });
-            Number("Start (s)", timing.Start, SecondsRange, start => Replace(timing with { Start = start }));
-            Number("Length (s)", timing.Length, SecondsRange with { Minimum = SecondsRange.Step }, length => Replace(timing with { Length = length }));
-            Number("Source in (s)", timing.In, SecondsRange with { Maximum = timing.Out - SecondsRange.Step }, start => Retime(timing with { In = start }));
-            Number("Source out (s)", timing.Out, SecondsRange with { Minimum = timing.In + SecondsRange.Step, Maximum = row.Limit }, end => Retime(timing with { Out = end }));
-            Number("Speed", timing.Speed, SpeedRange, speed => Retime(timing with { Speed = speed }));
-            ToggleField("Repeat clip", timing.Repeat, repeat => Replace(timing with { Repeat = repeat }));
+
+            parent.AddChild(new Label
+            {
+                Text = $"{row.Name} · {row.File}",
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            });
+
+            Number("Start (s)", timing.Start, SecondsRange, start => Replace(timing with
+            {
+                Start = start
+            }));
+
+            Number("Length (s)", timing.Length, SecondsRange with
+            {
+                Minimum = SecondsRange.Step
+            }, length => Replace(timing with
+            {
+                Length = length
+            }));
+
+            Number("Source in (s)", timing.In, SecondsRange with
+            {
+                Maximum = timing.Out - SecondsRange.Step
+            }, start => Retime(timing with
+            {
+                In = start
+            }));
+
+            Number("Source out (s)", timing.Out, SecondsRange with
+            {
+                Minimum = timing.In + SecondsRange.Step,
+                Maximum = row.Limit
+            }, end => Retime(timing with
+            {
+                Out = end
+            }));
+
+            Number("Speed", timing.Speed, SpeedRange, speed => Retime(timing with
+            {
+                Speed = speed
+            }));
+
+            ToggleField("Repeat clip", timing.Repeat, repeat => Replace(timing with
+            {
+                Repeat = repeat
+            }));
+
             ActionButton("Remove clip", () => ClearTrack(slot.Actor, slot.Kind));
 
             void Retime(AssignmentTiming edited)
@@ -39,7 +94,10 @@ public partial class PoserScreen
                     return;
 
                 if (!timing.Repeat && Math.Abs(timing.Length - (timing.Out - timing.In) / timing.Speed) < SecondsRange.Step)
-                    edited = edited with { Length = Math.Max(SecondsRange.Step, (edited.Out - edited.In) / edited.Speed) };
+                    edited = edited with
+                    {
+                        Length = Math.Max(SecondsRange.Step, (edited.Out - edited.In) / edited.Speed)
+                    };
 
                 Replace(edited);
             }
@@ -50,9 +108,18 @@ public partial class PoserScreen
 
                 PoserPerformance next = slot.Kind switch
                 {
-                    PerformanceTrack.Camera => current with { CameraTiming = edited },
-                    PerformanceTrack.Audio => current with { AudioTiming = edited },
-                    PerformanceTrack.Body or PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => current with { Performers = current.Performers.SetItem(slot.Actor, current.Performers[slot.Actor].WithTiming(slot.Kind, edited)) },
+                    PerformanceTrack.Camera => current with
+                    {
+                        CameraTiming = edited
+                    },
+                    PerformanceTrack.Audio => current with
+                    {
+                        AudioTiming = edited
+                    },
+                    PerformanceTrack.Body or PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => current with
+                    {
+                        Performers = current.Performers.SetItem(slot.Actor, current.Performers[slot.Actor].WithTiming(slot.Kind, edited))
+                    },
                     _ => throw new ArgumentOutOfRangeException()
                 };
 
@@ -89,7 +156,11 @@ public partial class PoserScreen
             duration = Math.Max(SecondsRange.Step, duration);
             timing ??= new AssignmentTiming(0, duration, 0, duration, 1, false);
             string name = slot.Actor == Guid.Empty ? slot.Kind.ToString() : $"{slot.Kind} · {_byId[slot.Actor].Item.Name}";
-            _assignments.Add(new AssignmentRow(slot, name, Path.GetFileName(asset.Source), timing) { Limit = Math.Max(duration, timing.Out) });
+
+            _assignments.Add(new AssignmentRow(slot, name, Path.GetFileName(asset.Source), timing)
+            {
+                Limit = Math.Max(duration, timing.Out)
+            });
         }
     }
 

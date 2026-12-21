@@ -137,7 +137,10 @@ internal sealed partial class CampusAutonomy
     internal Func<int, NpcPlan, bool>? PlayerPrompt { get; set; }
     internal Action<int>? PlayerConversationApproaching { get; set; }
 
-    private CampusGroupContext GroupContext => new(_class, _social, _draw, Clock) { Reachable = _world.Routes.HasExit };
+    private CampusGroupContext GroupContext => new(_class, _social, _draw, Clock)
+    {
+        Reachable = _world.Routes.HasExit
+    };
 
     internal event Action<int>? SpeechStopped;
     internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
@@ -185,7 +188,12 @@ internal sealed partial class CampusAutonomy
         int partner = outcome.InitiatorSeat == player ? outcome.RecipientSeat : outcome.InitiatorSeat;
         InterruptForPlayer(partner);
         int[] invitees = [outcome.RecipientSeat];
-        var gathering = new Gathering(outcome.Action, outcome.InitiatorSeat, destination, invitees, null) { ManualSpecialDoorTrip = outcome.Action == (int)CampusAction.SpecialDoorEncounter, DeferredFollowCommand = deferredFollowCommand };
+
+        var gathering = new Gathering(outcome.Action, outcome.InitiatorSeat, destination, invitees, null)
+        {
+            ManualSpecialDoorTrip = outcome.Action == (int)CampusAction.SpecialDoorEncounter,
+            DeferredFollowCommand = deferredFollowCommand
+        };
 
         if (ManualPlayerFollowsInvitation(outcome))
             RegisterManualFollower(gathering);
@@ -442,7 +450,11 @@ internal sealed partial class CampusAutonomy
             // 573E20 leaves the pending transition intact when its route is unavailable.
             // Retry that transition on the next update rather than drawing another action.
             routine.Stage = RoutineStage.PendingRoute;
-            _world.SetMotion(actorSeat, new CampusActorMotion(false) { Action = plan.Action });
+
+            _world.SetMotion(actorSeat, new CampusActorMotion(false)
+            {
+                Action = plan.Action
+            });
         }
 
         _routines[actorSeat] = routine;
@@ -684,7 +696,12 @@ internal sealed partial class CampusAutonomy
                 {
                     // 5A8670 releases GetOut on room entry, while 574B80 queues independent local movement.
                     routine.TravelOnly = false;
-                    routine.Plan = routine.Plan with { Action = (int)CampusAction.None };
+
+                    routine.Plan = routine.Plan with
+                    {
+                        Action = (int)CampusAction.None
+                    };
+
                     routine.MotionActionId = (int)CampusAction.None;
                 }
             }
@@ -732,7 +749,11 @@ internal sealed partial class CampusAutonomy
             routine.Points.Clear();
             int observerSeat = routine.Seat;
             int observedPartnerSeat = routine.Plan.TargetSeat ?? NoActivitySeat;
-            _world.SetMotion(observerSeat, new CampusActorMotion(false) { Partner = observedPartnerSeat });
+
+            _world.SetMotion(observerSeat, new CampusActorMotion(false)
+            {
+                Partner = observedPartnerSeat
+            });
 
             return true;
         }
@@ -971,7 +992,12 @@ internal sealed partial class CampusAutonomy
         {
             routine.PendingVoice = null;
             int room = _world.Location(line.SpeakerSeat)?.Room ?? NoRoutineRoom;
-            var cue = new CampusSpeechCue(line.SpeakerSeat, room, line.Voice(routine.VoiceVariant), line.AboutSeat) { ExchangeItemNames = line.ExchangeItemNames, MeetingRoom = routine.Plan.Action == (int)CampusAction.MeetLater ? (CampusRoom?)routine.Plan.OrderRoom : null };
+
+            var cue = new CampusSpeechCue(line.SpeakerSeat, room, line.Voice(routine.VoiceVariant), line.AboutSeat)
+            {
+                ExchangeItemNames = line.ExchangeItemNames,
+                MeetingRoom = routine.Plan.Action == (int)CampusAction.MeetLater ? (CampusRoom?)routine.Plan.OrderRoom : null
+            };
 
             if (_callbacks.PrepareSpeech?.Invoke(cue) is { } playback)
             {

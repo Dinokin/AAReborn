@@ -19,14 +19,21 @@ internal static class PoserSky
                 return null;
             case PoserSkyKind.Daylight:
             case PoserSkyKind.Night:
-                var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/poser_sky.gdshader") };
+                var material = new ShaderMaterial
+                {
+                    Shader = GD.Load<Shader>("res://game/shaders/poser_sky.gdshader")
+                };
+
                 material.SetShaderParameter("night", settings.Sky == PoserSkyKind.Night);
                 material.SetShaderParameter("cloud_density", GD.Load<Texture2D>(CloudTexturePath));
 
                 if (settings.Sky == PoserSkyKind.Night)
                     material.SetShaderParameter("moon_surface", GD.Load<Texture2D>("res://game/textures/poser/sky/moon.jpg"));
 
-                return new Sky { SkyMaterial = material };
+                return new Sky
+                {
+                    SkyMaterial = material
+                };
             case PoserSkyKind.Panorama:
                 using (var source = new PoserAssetSource(settings.PanoramaSource))
                 {
@@ -37,7 +44,13 @@ internal static class PoserSky
                         if (result != Error.Ok)
                             throw new InvalidDataException($"Could not load panorama '{source.Name}' ({result}).");
 
-                        return new Sky { SkyMaterial = new PanoramaSkyMaterial { Panorama = ImageTexture.CreateFromImage(image) } };
+                        return new Sky
+                        {
+                            SkyMaterial = new PanoramaSkyMaterial
+                            {
+                                Panorama = ImageTexture.CreateFromImage(image)
+                            }
+                        };
                     }
                 }
             case PoserSkyKind.Cubemap:
@@ -93,10 +106,17 @@ internal static class PoserSky
             if (result != Error.Ok)
                 throw new InvalidDataException($"Could not upload {faceSize} × {faceSize} skybox faces ({result}).");
 
-            var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/poser_cubemap.gdshader") };
+            var material = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://game/shaders/poser_cubemap.gdshader")
+            };
+
             material.SetShaderParameter("skybox", texture);
 
-            return new Sky { SkyMaterial = material };
+            return new Sky
+            {
+                SkyMaterial = material
+            };
         }
         finally
         {

@@ -178,7 +178,11 @@ internal sealed unsafe class CampusHairPhysics
                 sampleDurations[index] = _durations[source];
             }
 
-            return new CampusHairBoneCheckpoint(Position, PreviousPosition, Displacement, storesLocalPose ? FrameNode.Transform : null) { SamplePositions = samplePositions, SampleDurations = sampleDurations };
+            return new CampusHairBoneCheckpoint(Position, PreviousPosition, Displacement, storesLocalPose ? FrameNode.Transform : null)
+            {
+                SamplePositions = samplePositions,
+                SampleDurations = sampleDurations
+            };
         }
 
         internal void RestoreCheckpoint(CampusHairBoneCheckpoint checkpoint)

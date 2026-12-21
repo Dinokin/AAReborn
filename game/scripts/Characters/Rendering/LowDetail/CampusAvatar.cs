@@ -260,12 +260,22 @@ public partial class CampusAvatar : Node3D
 
         try
         {
-            avatar = new CampusAvatar { Name = "CampusAvatar", _gender = prepared.Gender, Appearance = prepared.Appearance };
+            avatar = new CampusAvatar
+            {
+                Name = "CampusAvatar",
+                _gender = prepared.Gender,
+                Appearance = prepared.Appearance
+            };
+
             avatar.SetMeta("body_asset", prepared.Body.Source.Model.Name);
             avatar.SetMeta("outfit_index", (int)prepared.Appearance.Outfit);
             avatar.SetMeta("clothing_state", (int)prepared.Appearance.Clothing);
 
-            var rig = new CharacterSkeleton { Name = "Rig" };
+            var rig = new CharacterSkeleton
+            {
+                Name = "Rig"
+            };
+
             avatar.AddChild(rig);
             avatar.AddBody(rig, prepared);
             avatar.ApplyFootwear(outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor);
@@ -273,7 +283,12 @@ public partial class CampusAvatar : Node3D
             avatar._motion.Bind(rig, prepared.RigPrefix);
             avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
 
-            var head = new CharacterMount { Name = "Head", BoneName = prepared.RigPrefix + "_N_kao" };
+            var head = new CharacterMount
+            {
+                Name = "Head",
+                BoneName = prepared.RigPrefix + "_N_kao"
+            };
+
             rig.AddChild(head);
             avatar._head = head;
             Node3D faceNode = StaticBranch(prepared.Face, prepared.Palette, frame => avatar.BuildFaceMesh(prepared, frame));
@@ -398,7 +413,11 @@ public partial class CampusAvatar : Node3D
 
     internal CampusAvatarCheckpoint CaptureCheckpoint()
     {
-        return new CampusAvatarCheckpoint(_motion.CaptureCheckpoint(), _gait, _gesture, _animationRate) { Eyes = _eyeExpression, Hair = _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray() };
+        return new CampusAvatarCheckpoint(_motion.CaptureCheckpoint(), _gait, _gesture, _animationRate)
+        {
+            Eyes = _eyeExpression,
+            Hair = _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray()
+        };
     }
 
     internal void RestoreCheckpoint(CampusAvatarCheckpoint checkpoint)
@@ -638,7 +657,10 @@ public partial class CampusAvatar : Node3D
 
     private static MeshInstance3D Mesh(XxModel model, XxFrame frame, CampusAvatarMaterials palette, MeshBones bones = default)
     {
-        var instance = new CharacterSurface { Name = frame.Name };
+        var instance = new CharacterSurface
+        {
+            Name = frame.Name
+        };
 
         if (bones.Slots is null && frame.Surfaces is [{ MaterialIndex: >= 0, Vertices.Length: > 0, Indices.Length: > 0 } surface])
         {

@@ -35,19 +35,34 @@ public partial class CreatorScreen
 
     private void BuildAssetOverrides()
     {
-        var embed = new CheckBox { Name = "EmbedCharacterAssets", Text = "Embed character assets", ButtonPressed = Document.EmbedCharacterAssets };
+        var embed = new CheckBox
+        {
+            Name = "EmbedCharacterAssets",
+            Text = "Embed character assets",
+            ButtonPressed = Document.EmbedCharacterAssets
+        };
+
         _properties.AddChild(embed);
         embed.Toggled += enabled => Change(document => document.EmbedCharacterAssets = enabled);
 
         if (Document.StyleCount > 1)
             Hint($"Rules for {Document.StyleName(Document.StyleIndex)}");
 
-        var pages = new GridContainer { Columns = 2 };
+        var pages = new GridContainer
+        {
+            Columns = 2
+        };
+
         _properties.AddChild(pages);
 
         foreach (AauFileOverrideKind page in OverridePages)
         {
-            var tab = new Button { Text = OverridePageName(page), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var tab = new Button
+            {
+                Text = OverridePageName(page),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             pages.AddChild(tab);
             StyleTab(tab, page == _overridePage);
             tab.Pressed += SelectPage;
@@ -93,7 +108,13 @@ public partial class CreatorScreen
 
         if (kind == AauFileOverrideKind.TextureReplacement)
         {
-            var names = new MenuButton { Icon = CreatorIcons.Get("dropdown"), IconAlignment = HorizontalAlignment.Center, AccessibilityName = "Loaded textures" };
+            var names = new MenuButton
+            {
+                Icon = CreatorIcons.Get("dropdown"),
+                IconAlignment = HorizontalAlignment.Center,
+                AccessibilityName = "Loaded textures"
+            };
+
             source.GetParent().AddChild(names);
             PopupMenu menu = names.GetPopup();
             menu.AboutToPopup += LoadNames;
@@ -113,18 +134,40 @@ public partial class CreatorScreen
 
         if (!redirect)
         {
-            var browse = new Button { Text = "Browse…", AccessibilityName = "Browse override files" };
+            var browse = new Button
+            {
+                Text = "Browse…",
+                AccessibilityName = "Browse override files"
+            };
+
             target.GetParent().AddChild(browse);
             browse.Pressed += () => BrowseOverrides(browse, target);
         }
 
         var buttons = new HBoxContainer();
         _properties.AddChild(buttons);
-        var apply = new Button { Text = "Apply", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        var remove = new Button { Text = "Remove", Disabled = true };
+
+        var apply = new Button
+        {
+            Text = "Apply",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
+        var remove = new Button
+        {
+            Text = "Remove",
+            Disabled = true
+        };
+
         buttons.AddChild(apply);
         buttons.AddChild(remove);
-        var list = new ItemList { AccessibilityName = OverridePageName(kind), CustomMinimumSize = new Vector2(0, CreatorRowHeight * 5) };
+
+        var list = new ItemList
+        {
+            AccessibilityName = OverridePageName(kind),
+            CustomMinimumSize = new Vector2(0, CreatorRowHeight * 5)
+        };
+
         _properties.AddChild(list);
         var rules = Document.AauFileRules().Where(rule => rule.Kind == kind).ToList();
         FillList();
@@ -246,7 +289,13 @@ public partial class CreatorScreen
         string root = Path.Combine(files.DataDirectory, "override");
         VBoxContainer content = OpenCreatorPopover(trigger, new Vector2(300, 300), InspectorPopoverTop);
         Label directory = Text(content, "override");
-        var list = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, AccessibilityName = "Override files" };
+
+        var list = new ItemList
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            AccessibilityName = "Override files"
+        };
+
         content.AddChild(list);
         string folder = root;
 
@@ -328,5 +377,12 @@ public partial class CreatorScreen
         }
     }
 
-    private static LineEdit OverridePathEdit(string name, string pathText, string placeholder) => new() { Name = name, Text = pathText, PlaceholderText = placeholder, CustomMinimumSize = new Vector2(0, CreatorControlHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private static LineEdit OverridePathEdit(string name, string pathText, string placeholder) => new()
+    {
+        Name = name,
+        Text = pathText,
+        PlaceholderText = placeholder,
+        CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
 }

@@ -94,7 +94,12 @@ internal sealed partial class CampusAutonomy
             InterruptForPlayer(request.InitiatorSeat);
             InterruptForPlayer(request.RecipientSeat);
             var plan = new NpcPlan(request.ActionId, request.RecipientSeat, initiatorLocation.Room);
-            routine = new Routine(request.InitiatorSeat, plan, false) { Stage = RoutineStage.Acting };
+
+            routine = new Routine(request.InitiatorSeat, plan, false)
+            {
+                Stage = RoutineStage.Acting
+            };
+
             _routines[request.InitiatorSeat] = routine;
         }
 
@@ -161,7 +166,10 @@ internal sealed partial class CampusAutonomy
         if (changed)
             encounter.PendingVoices.Clear();
 
-        foreach (int speakerSeat in new[] { originalFirstSeat, originalSecondSeat })
+        foreach (int speakerSeat in new[]
+        {
+            originalFirstSeat, originalSecondSeat
+        })
         {
             RosterMember member = _class.Roster[speakerSeat];
 
@@ -362,7 +370,14 @@ internal sealed partial class CampusAutonomy
         int selector = encounter.Style!.MotionVoiceSelector;
         int secondGender = _class.Roster[originalSecondSeat].Gender;
         CampusGesture? gesture = EncounterGesture(selector, isOriginalFirstParticipant, secondGender);
-        _world.SetMotion(participantSeat, new CampusActorMotion(false) { Action = request.ActionId, Partner = partner, Gesture = gesture, EyeExpression = EncounterEyes(selector, isOriginalFirstParticipant) });
+
+        _world.SetMotion(participantSeat, new CampusActorMotion(false)
+        {
+            Action = request.ActionId,
+            Partner = partner,
+            Gesture = gesture,
+            EyeExpression = EncounterEyes(selector, isOriginalFirstParticipant)
+        });
     }
 
     private void CancelNpcEncounter(Routine routine)
@@ -443,8 +458,22 @@ internal sealed partial class CampusAutonomy
         var aligned = new Transform3D(touchAlignmentBasis, touchAlignmentOrigin);
         _world.Move(outcome.InitiatorSeat, initiator.Room, aligned);
         _world.Move(outcome.RecipientSeat, recipient.Room, aligned);
-        _world.SetMotion(outcome.InitiatorSeat, new CampusActorMotion(false) { Action = (int)CampusAction.Touch, Partner = outcome.RecipientSeat, Gesture = give });
-        _world.SetMotion(outcome.RecipientSeat, new CampusActorMotion(false) { Action = (int)CampusAction.Touch, Partner = outcome.InitiatorSeat, Gesture = receive, EyeExpression = CampusEyeExpression.Closed });
+
+        _world.SetMotion(outcome.InitiatorSeat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.Touch,
+            Partner = outcome.RecipientSeat,
+            Gesture = give
+        });
+
+        _world.SetMotion(outcome.RecipientSeat, new CampusActorMotion(false)
+        {
+            Action = (int)CampusAction.Touch,
+            Partner = outcome.InitiatorSeat,
+            Gesture = receive,
+            EyeExpression = CampusEyeExpression.Closed
+        });
+
         routine.Until = Clock + duration;
 
         return true;

@@ -31,7 +31,12 @@ internal static class XaAppearance
                 morph[j] = reader.ReadUInt16();
 
             string declaredIndexSetName = ReadName(reader);
-            var indices = new MorphIndices(mesh, morph) { Surface = surface };
+
+            var indices = new MorphIndices(mesh, morph)
+            {
+                Surface = surface
+            };
+
             sets.TryAdd(declaredIndexSetName, indices);
         }
 
@@ -63,7 +68,11 @@ internal static class XaAppearance
             int mode = reader.ReadInt32();
             long cursor = reader.BaseStream.Position;
 
-            yield return new MorphTrack(mesh, indexSetName, references, mode) { Sets = sets, Keys = keys };
+            yield return new MorphTrack(mesh, indexSetName, references, mode)
+            {
+                Sets = sets,
+                Keys = keys
+            };
 
             reader.BaseStream.Position = cursor;
         }

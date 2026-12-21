@@ -208,7 +208,10 @@ internal sealed partial class AauModuleSession
         {
             AauBindingResult binding = AauTriggerInterpreter.Bind(module, state.Globals, SupportsOperation);
 
-            return new Attachment(module, binding.Triggers, index) { Failure = binding.Failure };
+            return new Attachment(module, binding.Triggers, index)
+            {
+                Failure = binding.Failure
+            };
         }
     }
 
@@ -411,10 +414,17 @@ internal sealed partial class AauModuleSession
         if (members.Count == 0 && _classStorage.Count == 0 && encounter is null && world is null)
             return null;
 
-        return new AauModuleSave(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members) { Encounter = encounter, World = world };
+        return new AauModuleSave(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members)
+        {
+            Encounter = encounter,
+            World = world
+        };
     }
 
-    private static AauModuleMemberSave CaptureMemberState(ModuleMember member) => new(new Dictionary<string, AauStoredValue>(member.Storage, StringComparer.Ordinal), new Dictionary<string, AauValue>(member.Globals, StringComparer.Ordinal), member.Style) { Modifiers = new Dictionary<string, AauValue>(member.Modifiers, StringComparer.Ordinal) };
+    private static AauModuleMemberSave CaptureMemberState(ModuleMember member) => new(new Dictionary<string, AauStoredValue>(member.Storage, StringComparer.Ordinal), new Dictionary<string, AauValue>(member.Globals, StringComparer.Ordinal), member.Style)
+    {
+        Modifiers = new Dictionary<string, AauValue>(member.Modifiers, StringComparer.Ordinal)
+    };
 
     internal void Close()
     {

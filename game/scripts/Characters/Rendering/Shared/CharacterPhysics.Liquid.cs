@@ -184,7 +184,10 @@ internal partial class CharacterPhysics
 
         internal static unsafe Link Hair(BpsJoint joint, ReadOnlySpan<Transform3D> anchors, int first, int second)
         {
-            Transform3D* pair = stackalloc Transform3D[2] { anchors[joint.BodyAIndex], anchors[joint.BodyBIndex] };
+            Transform3D* pair = stackalloc Transform3D[2]
+            {
+                anchors[joint.BodyAIndex], anchors[joint.BodyBIndex]
+            };
 
             return Build(joint, new Endpoints(first, second), null, pair);
         }

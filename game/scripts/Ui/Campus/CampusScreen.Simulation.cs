@@ -31,7 +31,18 @@ public partial class CampusScreen
         if (_autonomy is not { } autonomy)
             return;
 
-        var reservations = new CampusManualReservations { Conversation = _conversation?.Reservation, IncomingGroup = _activities.IncomingGroup?.Task, Fight = _manualFight, GesturePartner = _world.PairedGesturePartner, Outing = _activities.Outing, ShowFightFall = _fightStep >= (int)ManualFightPhase.FadeIn, PlayerBusy = _playerActivity, Dismissing = Travel.DismissalDestination is not null };
+        var reservations = new CampusManualReservations
+        {
+            Conversation = _conversation?.Reservation,
+            IncomingGroup = _activities.IncomingGroup?.Task,
+            Fight = _manualFight,
+            GesturePartner = _world.PairedGesturePartner,
+            Outing = _activities.Outing,
+            ShowFightFall = _fightStep >= (int)ManualFightPhase.FadeIn,
+            PlayerBusy = _playerActivity,
+            Dismissing = Travel.DismissalDestination is not null
+        };
+
         HashSet<int> seats = autonomy.UpdateManualReservations(reservations);
 
         // The native free-time update continues55BA10 with an ADV controller

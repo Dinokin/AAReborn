@@ -83,7 +83,10 @@ internal static class OriginalDialogueLines
         if (campusCaptions && IsEmptyCampusCaption(caption))
             caption = null;
 
-        return new OriginalDialogueLine(columns[lineStart + (int)Column.Voice], caption, ReadInteger(Column.Clip, NoClip), ReadInteger(Column.Camera)) { Face = face };
+        return new OriginalDialogueLine(columns[lineStart + (int)Column.Voice], caption, ReadInteger(Column.Clip, NoClip), ReadInteger(Column.Camera))
+        {
+            Face = face
+        };
 
         int ReadInteger(Column column, int fallback = 0)
         {

@@ -188,14 +188,22 @@ internal sealed partial class CreatorDocument
         _faceParts.Slots.TryGetValue(field, out SortedSet<int>? ids);
 
         if (field is "eyelid" or "upperLash" or "lowerLash" && ids?.Contains(0) != true)
-            choices.Add(new CreatorCatalog.Choice(0, "None") { IsEmpty = true });
+            choices.Add(new CreatorCatalog.Choice(0, "None")
+            {
+                IsEmpty = true
+            });
 
         if (ids is not null)
         {
             string label = FieldsByKey[field].Label;
 
             foreach (int id in ids)
-                choices.Add(new CreatorCatalog.Choice(id, $"{label} {id:00}") { FaceSlot = face });
+            {
+                choices.Add(new CreatorCatalog.Choice(id, $"{label} {id:00}")
+                {
+                    FaceSlot = face
+                });
+            }
         }
 
         return choices;
@@ -322,7 +330,10 @@ internal sealed partial class CreatorDocument
             Portrait = Portrait
         };
 
-        static CreatorStyle CloneStyle(CreatorStyle style) => style with { Look = style.Look.Clone() };
+        static CreatorStyle CloneStyle(CreatorStyle style) => style with
+        {
+            Look = style.Look.Clone()
+        };
     }
 
     internal static CreatorDocument New(int gender)
@@ -352,7 +363,16 @@ internal sealed partial class CreatorDocument
         {
             var slot = (WardrobeSlot)index;
             WardrobeOutfit outfit = document.Wardrobe[index];
-            document.Wardrobe[index] = outfit with { SkirtPattern = default, UnderwearPattern = default, OnePieceFlag = gender == 1 && slot == WardrobeSlot.Swimsuit ? (byte)1 : (byte)0, UnderwearFlag = gender == 1 && slot != WardrobeSlot.Swimsuit ? (byte)1 : (byte)0, SkirtFlag = gender == 1 && slot == WardrobeSlot.Uniform ? (byte)1 : (byte)0, IndoorShoes = gender == 0 && slot == WardrobeSlot.Swimsuit ? MaleSwimsuitIndoorShoes : outfit.IndoorShoes };
+
+            document.Wardrobe[index] = outfit with
+            {
+                SkirtPattern = default,
+                UnderwearPattern = default,
+                OnePieceFlag = gender == 1 && slot == WardrobeSlot.Swimsuit ? (byte)1 : (byte)0,
+                UnderwearFlag = gender == 1 && slot != WardrobeSlot.Swimsuit ? (byte)1 : (byte)0,
+                SkirtFlag = gender == 1 && slot == WardrobeSlot.Uniform ? (byte)1 : (byte)0,
+                IndoorShoes = gender == 0 && slot == WardrobeSlot.Swimsuit ? MaleSwimsuitIndoorShoes : outfit.IndoorShoes
+            };
         }
 
         return document;

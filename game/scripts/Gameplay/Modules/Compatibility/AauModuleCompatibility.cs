@@ -10,26 +10,68 @@ internal sealed partial class AauModuleCompatibility(GameSession game, IReadOnly
 {
     private static readonly Dictionary<string, Action<AauModuleCompatibility, Invocation, string[]>> Procedures = new(StringComparer.Ordinal)
     {
-        { "storeRelationshipPoints", static (compatibility, _, arguments) => compatibility.StoreRelationshipSnapshot(arguments, RelationshipSnapshotScope.Target) },
-        { "loadRelationshipPoints", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Target) },
-        { "storeOutgoingRelationshipPoints", static (compatibility, _, arguments) => compatibility.StoreRelationshipSnapshot(arguments, RelationshipSnapshotScope.Outgoing) },
-        { "loadOutgoingRelationshipPoints", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Outgoing) },
-        { "loadOutgoingRelationshipPointsIndividual", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.OutgoingTarget) },
-        { "flushOutgoingIndividualDump", static (compatibility, _, arguments) => compatibility.FlushOutgoingRelationshipSnapshot(arguments) },
-        { "storeAllRelationshipPoints", static (compatibility, _, arguments) => compatibility.StoreRelationshipSnapshot(arguments, RelationshipSnapshotScope.BothDirections) },
-        { "loadAllRelationshipPoints", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.BothDirections) },
-        { "storeAllHStats", static (compatibility, _, arguments) => compatibility.StoreEncounterSnapshot(arguments) },
-        { "loadAllHStats", static (compatibility, _, arguments) => compatibility.LoadEncounterSnapshot(arguments) },
-        { "gatherAlibiReport", static (compatibility, invocation, arguments) => compatibility.GatherInvestigationReport(invocation, arguments, InvestigationReportKind.Alibi) },
-        { "gatherIntrigueReport", static (compatibility, invocation, arguments) => compatibility.GatherInvestigationReport(invocation, arguments, InvestigationReportKind.Intrigue) },
-        { "gatherTriviaReport", static (compatibility, invocation, arguments) => compatibility.GatherInvestigationReport(invocation, arguments, InvestigationReportKind.Trivia) },
-        { "printAlibiReport", static (compatibility, _, arguments) => compatibility.PrintInvestigationReport(arguments, InvestigationReportKind.Alibi) },
-        { "printIntrigueReport", static (compatibility, _, arguments) => compatibility.PrintInvestigationReport(arguments, InvestigationReportKind.Intrigue) },
-        { "printTriviaReport", static (compatibility, _, arguments) => compatibility.PrintInvestigationReport(arguments, InvestigationReportKind.Trivia) },
-        { "closeCase", static (compatibility, invocation, arguments) => compatibility.CloseInvestigationFromCall(invocation, arguments) }
+        {
+            "storeRelationshipPoints", static (compatibility, _, arguments) => compatibility.StoreRelationshipSnapshot(arguments, RelationshipSnapshotScope.Target)
+        },
+        {
+            "loadRelationshipPoints", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Target)
+        },
+        {
+            "storeOutgoingRelationshipPoints", static (compatibility, _, arguments) => compatibility.StoreRelationshipSnapshot(arguments, RelationshipSnapshotScope.Outgoing)
+        },
+        {
+            "loadOutgoingRelationshipPoints", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.Outgoing)
+        },
+        {
+            "loadOutgoingRelationshipPointsIndividual", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.OutgoingTarget)
+        },
+        {
+            "flushOutgoingIndividualDump", static (compatibility, _, arguments) => compatibility.FlushOutgoingRelationshipSnapshot(arguments)
+        },
+        {
+            "storeAllRelationshipPoints", static (compatibility, _, arguments) => compatibility.StoreRelationshipSnapshot(arguments, RelationshipSnapshotScope.BothDirections)
+        },
+        {
+            "loadAllRelationshipPoints", static (compatibility, invocation, arguments) => compatibility.LoadRelationshipSnapshot(invocation, arguments, RelationshipSnapshotScope.BothDirections)
+        },
+        {
+            "storeAllHStats", static (compatibility, _, arguments) => compatibility.StoreEncounterSnapshot(arguments)
+        },
+        {
+            "loadAllHStats", static (compatibility, _, arguments) => compatibility.LoadEncounterSnapshot(arguments)
+        },
+        {
+            "gatherAlibiReport", static (compatibility, invocation, arguments) => compatibility.GatherInvestigationReport(invocation, arguments, InvestigationReportKind.Alibi)
+        },
+        {
+            "gatherIntrigueReport", static (compatibility, invocation, arguments) => compatibility.GatherInvestigationReport(invocation, arguments, InvestigationReportKind.Intrigue)
+        },
+        {
+            "gatherTriviaReport", static (compatibility, invocation, arguments) => compatibility.GatherInvestigationReport(invocation, arguments, InvestigationReportKind.Trivia)
+        },
+        {
+            "printAlibiReport", static (compatibility, _, arguments) => compatibility.PrintInvestigationReport(arguments, InvestigationReportKind.Alibi)
+        },
+        {
+            "printIntrigueReport", static (compatibility, _, arguments) => compatibility.PrintInvestigationReport(arguments, InvestigationReportKind.Intrigue)
+        },
+        {
+            "printTriviaReport", static (compatibility, _, arguments) => compatibility.PrintInvestigationReport(arguments, InvestigationReportKind.Trivia)
+        },
+        {
+            "closeCase", static (compatibility, invocation, arguments) => compatibility.CloseInvestigationFromCall(invocation, arguments)
+        }
     };
 
-    private static readonly Dictionary<string, Func<AauModuleCompatibility, string[], int>> IntegerFunctions = new(StringComparer.Ordinal) { { "countStudentsInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments) }, { "skinwalkerCountSkinwalkersInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments, "Skinwalker") } };
+    private static readonly Dictionary<string, Func<AauModuleCompatibility, string[], int>> IntegerFunctions = new(StringComparer.Ordinal)
+    {
+        {
+            "countStudentsInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments)
+        },
+        {
+            "skinwalkerCountSkinwalkersInRoom", static (compatibility, arguments) => compatibility.CountRoomStudents(arguments, "Skinwalker")
+        }
+    };
 
     private readonly Dictionary<string, AauStoredValue> _classStorage = classStorage;
     private readonly Func<int, int> _currentRoom = currentRoom;

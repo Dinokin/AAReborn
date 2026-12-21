@@ -84,7 +84,14 @@ public partial class CampusMap
 
         if (badge is null)
         {
-            badge = new TextureButton { Name = "Meeting", FocusMode = FocusModeEnum.All, IgnoreTextureSize = true, AccessibilityName = tile.Caption.Text };
+            badge = new TextureButton
+            {
+                Name = "Meeting",
+                FocusMode = FocusModeEnum.All,
+                IgnoreTextureSize = true,
+                AccessibilityName = tile.Caption.Text
+            };
+
             tile.Button.AddChild(badge);
             tile.Badge = badge;
 
@@ -145,8 +152,18 @@ public partial class CampusMap
 
     private TextureRect AddFace(Control parent, Rect2 bounds)
     {
-        _portraitMask ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/meeting_portrait.gdshader") };
-        var face = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore, Material = _portraitMask };
+        _portraitMask ??= new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/meeting_portrait.gdshader")
+        };
+
+        var face = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Material = _portraitMask
+        };
+
         Place(parent, face, bounds);
 
         return face;
@@ -188,21 +205,48 @@ public partial class CampusMap
             return;
 
         _activeBadge = tile.Badge;
-        _meetingOverlay = new Control { Name = "MeetingOverlay" };
+
+        _meetingOverlay = new Control
+        {
+            Name = "MeetingOverlay"
+        };
+
         AddChild(_meetingOverlay);
         _meetingOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var outside = new TextureButton { Name = "Dismiss", FocusMode = FocusModeEnum.None, SelfModulate = Colors.Transparent };
+
+        var outside = new TextureButton
+        {
+            Name = "Dismiss",
+            FocusMode = FocusModeEnum.None,
+            SelfModulate = Colors.Transparent
+        };
+
         _meetingOverlay.AddChild(outside);
         outside.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         outside.Pressed += DismissMeetings;
-        var shade = new ColorRect { Color = new Color("03122c38"), MouseFilter = MouseFilterEnum.Ignore };
+
+        var shade = new ColorRect
+        {
+            Color = new Color("03122c38"),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         outside.AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var frame = new Control { MouseFilter = MouseFilterEnum.Ignore };
+
+        var frame = new Control
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _meetingOverlay.AddChild(frame);
         UiLayout.CenterFrame(frame);
 
-        _selection = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+        _selection = new Panel
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _selection.AddThemeStyleboxOverride("panel", Box(Colors.Transparent, 10, Colors.White));
         Place(tile.Button, _selection, new Rect2(Vector2.Zero, TileSize).Grow(3));
         tile.Button.MoveChild(_selection, 0);
@@ -215,16 +259,35 @@ public partial class CampusMap
         title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         title.MaxLinesVisible = 2;
         title.Text = tile.Caption.Text;
-        var close = new TextureButton { Name = "Close", AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close"), FocusMode = FocusModeEnum.All };
+
+        var close = new TextureButton
+        {
+            Name = "Close",
+            AccessibilityName = Assets.Instance.Strings.Get("common.close", "Close"),
+            FocusMode = FocusModeEnum.All
+        };
+
         panel.AddChild(close);
         _bars.SetupClose(close, new Vector2(PopupWidth - 51, 1));
         close.Pressed += DismissMeetings;
         close.FocusNext = close.FocusPrevious = close.FocusNeighborTop = close.FocusNeighborBottom = close.FocusNeighborLeft = close.FocusNeighborRight = new NodePath(".");
         close.GrabFocus(!_activeBadge!.HasFocus(true));
 
-        _meetingScroll = new ScrollContainer { Name = "People", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        _meetingScroll = new ScrollContainer
+        {
+            Name = "People",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+
         Place(panel, _meetingScroll, new Rect2(4, TitleHeight + PopupMargin / 2, PopupWidth - 8, height - TitleHeight - PopupMargin));
-        var list = new Control { CustomMinimumSize = new Vector2(0, rows * RowHeight), SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+
+        var list = new Control
+        {
+            CustomMinimumSize = new Vector2(0, rows * RowHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         _meetingScroll.AddChild(list);
         var top = 0;
         uint remaining = tile.Seats;
@@ -236,7 +299,11 @@ public partial class CampusMap
             RosterMember member = _class.Roster[seat];
 
             if (top > 0)
-                Place(list, new ColorRect { Color = new Color("ffffff26"), MouseFilter = MouseFilterEnum.Ignore }, new Rect2(12, top, PopupWidth - 40, 1));
+                Place(list, new ColorRect
+                {
+                    Color = new Color("ffffff26"),
+                    MouseFilter = MouseFilterEnum.Ignore
+                }, new Rect2(12, top, PopupWidth - 40, 1));
 
             TextureRect face = AddFace(list, new Rect2(12, top + (RowHeight - PortraitSize) / 2, PortraitSize, PortraitSize));
             SetFace(face, seat, tile.Scheduled);
@@ -254,7 +321,12 @@ public partial class CampusMap
         bool onRight = room.GetCenter().X < UiLayout.Frame.X / 2;
         float left = onRight ? room.End.X + PopupMargin : room.Position.X - PopupMargin - PopupWidth;
         float top = Mathf.Clamp(room.GetCenter().Y - height / 2, PopupMargin, UiLayout.Frame.Y - height - PopupMargin);
-        var panel = new Panel { Name = "MeetingList" };
+
+        var panel = new Panel
+        {
+            Name = "MeetingList"
+        };
+
         Place(frame, panel, new Rect2(left, top, PopupWidth, height));
         Color header = Assets.Instance.Appearance.Header;
         Color edge = Assets.Instance.Appearance.Primary.Lightened(.65f);
@@ -263,16 +335,35 @@ public partial class CampusMap
         box.ShadowSize = 10;
         box.ShadowColor = new Color("0010358c");
         panel.AddThemeStyleboxOverride("panel", box);
-        var strip = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+
+        var strip = new Panel
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(panel, strip, new Rect2(2, 2, PopupWidth - 4, TitleHeight - 2));
         StyleBoxFlat fill = Box(header, 10);
         fill.CornerRadiusBottomLeft = fill.CornerRadiusBottomRight = 0;
         strip.AddThemeStyleboxOverride("panel", fill);
 
         float pointerY = room.GetCenter().Y - top;
-        var pointer = new Polygon2D { Position = new Vector2(onRight ? 0 : PopupWidth, pointerY), Scale = new Vector2(onRight ? -1 : 1, 1), Color = edge, Polygon = [new Vector2(0, -PointerSize), new Vector2(PointerSize, 0), new Vector2(0, PointerSize)] };
+
+        var pointer = new Polygon2D
+        {
+            Position = new Vector2(onRight ? 0 : PopupWidth, pointerY),
+            Scale = new Vector2(onRight ? -1 : 1, 1),
+            Color = edge,
+            Polygon = [new Vector2(0, -PointerSize), new Vector2(PointerSize, 0), new Vector2(0, PointerSize)]
+        };
+
         panel.AddChild(pointer);
-        pointer.AddChild(new Polygon2D { Color = pointerY < TitleHeight ? header : body, Position = new Vector2(-2, 0), Polygon = [new Vector2(0, -11), new Vector2(11, 0), new Vector2(0, 11)] });
+
+        pointer.AddChild(new Polygon2D
+        {
+            Color = pointerY < TitleHeight ? header : body,
+            Position = new Vector2(-2, 0),
+            Polygon = [new Vector2(0, -11), new Vector2(11, 0), new Vector2(0, 11)]
+        });
 
         return panel;
     }

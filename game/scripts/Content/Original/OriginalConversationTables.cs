@@ -31,7 +31,11 @@ internal static class OriginalConversationTables
             if (responseField != "-" && !int.TryParse(responseField, out response))
                 continue;
 
-            yield return new OriginalLowTalkRow(columns[(int)LowTalkColumn.Role], columns[(int)LowTalkColumn.Conditions].Split(','), columns[(int)LowTalkColumn.Female], columns[(int)LowTalkColumn.Male]) { Action = action, Response = response };
+            yield return new OriginalLowTalkRow(columns[(int)LowTalkColumn.Role], columns[(int)LowTalkColumn.Conditions].Split(','), columns[(int)LowTalkColumn.Female], columns[(int)LowTalkColumn.Male])
+            {
+                Action = action,
+                Response = response
+            };
         }
     }
 

@@ -62,7 +62,10 @@ internal static class CharacterGazeFormat
         if (!float.IsFinite(convergence) || reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Invalid gaze descriptor trailer.");
 
-        return new Descriptor(names, slots) { Convergence = convergence };
+        return new Descriptor(names, slots)
+        {
+            Convergence = convergence
+        };
     }
 
     private static string ReadName(BinaryReader reader)

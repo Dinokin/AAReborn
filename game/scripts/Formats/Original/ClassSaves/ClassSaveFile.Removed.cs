@@ -48,7 +48,13 @@ internal static partial class ClassSaveFile
         foreach ((int seat, Range range) in records)
         {
             Span<byte> record = section.AsSpan(range);
-            var identity = new RemovedMemberIdentity(Guid.NewGuid(), ReadText(record.Slice(RemovedFamilyOffset, RemovedNameBytes)), ReadText(record.Slice(RemovedGivenOffset, RemovedNameBytes))) { Personality = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(RemovedPersonalityOffset)), VoiceCode = BinaryFormat.ReadUnicodeName(record.Slice(RemovedVoiceCodeOffset, RemovedVoiceCodeBytes)) };
+
+            var identity = new RemovedMemberIdentity(Guid.NewGuid(), ReadText(record.Slice(RemovedFamilyOffset, RemovedNameBytes)), ReadText(record.Slice(RemovedGivenOffset, RemovedNameBytes)))
+            {
+                Personality = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(RemovedPersonalityOffset)),
+                VoiceCode = BinaryFormat.ReadUnicodeName(record.Slice(RemovedVoiceCodeOffset, RemovedVoiceCodeBytes))
+            };
+
             int reason = BinaryPrimitives.ReadInt32LittleEndian(record);
             int club = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(RemovedClubOffset));
             string portrait = Convert.ToBase64String(record.Slice(RemovedFixedBytes + sizeof(int)));

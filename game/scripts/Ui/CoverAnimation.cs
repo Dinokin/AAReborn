@@ -20,8 +20,8 @@ internal sealed class CoverAnimation : IDisposable
     private readonly int _first;
     private readonly uint _plays;
     private readonly int _prefix;
-    private readonly byte[] _source;
     private readonly CanvasSize _size;
+    private readonly byte[] _source;
     private int _cursor;
     private Frame _last;
     private uint _play = 1;
@@ -204,7 +204,11 @@ internal sealed class CoverAnimation : IDisposable
             Vector2I end = _size.Map(frame.Bounds.End);
             Vector2I target = (end - start).Max(Vector2I.One);
             ResizePreview(_decoded, frame.Bounds.Size, target, Image.Interpolation.Bilinear);
-            frame = frame with { Bounds = new Rect2I(start, target) };
+
+            frame = frame with
+            {
+                Bounds = new Rect2I(start, target)
+            };
         }
 
         if (restart)
@@ -380,10 +384,7 @@ internal sealed class CoverAnimation : IDisposable
 
     private readonly record struct CanvasSize(Vector2I Source, Vector2I Display)
     {
-        internal Vector2I Map(Vector2I point)
-        {
-            return new Vector2I((int)(((long)point.X * Display.X + Source.X / 2) / Source.X), (int)(((long)point.Y * Display.Y + Source.Y / 2) / Source.Y));
-        }
+        internal Vector2I Map(Vector2I point) => new((int)(((long)point.X * Display.X + Source.X / 2) / Source.X), (int)(((long)point.Y * Display.Y + Source.Y / 2) / Source.Y));
     }
 
     private readonly record struct Frame(Rect2I Bounds, double Seconds, Disposal Disposal, bool Blend);

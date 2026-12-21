@@ -152,7 +152,11 @@ internal sealed partial class JoltHair
                 var link = Link.Hair(joint, anchors, first, second);
 
                 // AA2Edit 0x64fa70 extracts the opposite signed angles from the relative joint basis.
-                links.Add(link with { AngularLower = -joint.AngularUpper, AngularUpper = -joint.AngularLower });
+                links.Add(link with
+                {
+                    AngularLower = -joint.AngularUpper,
+                    AngularUpper = -joint.AngularLower
+                });
             }
         }
 
@@ -170,7 +174,11 @@ internal sealed partial class JoltHair
                 if (bone < 0 || !SupportedShape(definition.Shape))
                     continue;
 
-                bodies.Add(LiquidBody.Create(definition, body.GetBoneGlobalRest(bone)) with { Mass = 0 });
+                bodies.Add(LiquidBody.Create(definition, body.GetBoneGlobalRest(bone)) with
+                {
+                    Mass = 0
+                });
+
                 Motion collider = definition.Name == "a01_J_Kosi_010" && definition.Shape == BpsShape.Capsule ? Motion.Hip : Motion.None;
                 bones.Add(new BoneBinding(body.Handle, bone, collider, definition.Local, 0, default, default, default, default));
             }

@@ -74,15 +74,31 @@ internal sealed partial class CampusConversation : Control
         ["Follow me", "Go away", "Come here later"]
     ];
 
-    private readonly Control _actions = new() { Name = "Actions", MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Control _actions = new()
+    {
+        Name = "Actions",
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
-    private readonly Control _categories = new() { Name = "Categories", MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Control _categories = new()
+    {
+        Name = "Categories",
+        MouseFilter = MouseFilterEnum.Ignore
+    };
 
     private readonly Dictionary<CharacterPreview, LoadedConversationModel> _modulePreviews = [];
 
-    private readonly CharacterPreview _preview = new() { Name = "Closeup", Size = new Vector2(ConversationWidth, ConversationHeight), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+    private readonly CharacterPreview _preview = new()
+    {
+        Name = "Closeup",
+        Size = new Vector2(ConversationWidth, ConversationHeight),
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
+    };
 
-    private readonly AudioStreamPlayer _voice = new() { Name = "ConversationVoice" };
+    private readonly AudioStreamPlayer _voice = new()
+    {
+        Name = "ConversationVoice"
+    };
 
     private double _actionChoiceElapsed;
     private bool _awaitingOpeningFrame;
@@ -190,10 +206,21 @@ internal sealed partial class CampusConversation : Control
             EntryBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
 
-        var backdrop = new ColorRect { Color = new Color(0.02f, 0.03f, 0.11f, 0.61f), MouseFilter = MouseFilterEnum.Ignore };
+        var backdrop = new ColorRect
+        {
+            Color = new Color(0.02f, 0.03f, 0.11f, 0.61f),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var header = new ColorRect { Color = Assets.Instance.Appearance.Header.Darkened(.76f), MouseFilter = MouseFilterEnum.Ignore };
+
+        var header = new ColorRect
+        {
+            Color = Assets.Instance.Appearance.Header.Darkened(.76f),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(header);
         header.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
         header.AnchorBottom = .5f;
@@ -225,7 +252,14 @@ internal sealed partial class CampusConversation : Control
 
         CampusHud.AddWeekday(this, _details.Weekday, GetThemeDefaultFont()).Texture = CampusHud.TimeIcon(Period);
         _speaker.Hide();
-        _chance = new Control { Name = "SuccessChance", Position = new Vector2(0, HeaderHeight), MouseFilter = MouseFilterEnum.Ignore };
+
+        _chance = new Control
+        {
+            Name = "SuccessChance",
+            Position = new Vector2(0, HeaderHeight),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_chance);
         UiLayout.Anchor(_chance, LayoutPreset.CenterLeft);
         AddChild(_voice);
@@ -398,7 +432,10 @@ internal sealed partial class CampusConversation : Control
         if (_modulePreviews.Remove(preview, out LoadedConversationModel? prior))
             game?.EndModuleHighDetail(prior.Seat, prior.Character);
 
-        appearance = appearance with { Clothing = previous?.Clothing ?? appearance.Clothing };
+        appearance = appearance with
+        {
+            Clothing = previous?.Clothing ?? appearance.Clothing
+        };
 
         if (game?.Modules is not null)
         {
@@ -706,7 +743,11 @@ internal sealed partial class CampusConversation : Control
 
         if (actionId == (int)CampusAction.MeetLater && MeetingWorld != null)
         {
-            var meetingMap = new CampusMap { Name = "MeetingRoom" };
+            var meetingMap = new CampusMap
+            {
+                Name = "MeetingRoom"
+            };
+
             _meetingMap = meetingMap;
             AddChild(meetingMap);
             meetingMap.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -1105,7 +1146,15 @@ internal sealed partial class CampusConversation : Control
 
     private static Label AddLabel(Control parent, string name, Rect2 bounds, int fontSize)
     {
-        var label = new Label { Name = name, Position = bounds.Position, Size = bounds.Size, MouseFilter = MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center };
+        var label = new Label
+        {
+            Name = name,
+            Position = bounds.Position,
+            Size = bounds.Size,
+            MouseFilter = MouseFilterEnum.Ignore,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
         label.AddThemeFontSizeOverride("font_size", fontSize);
         label.AddThemeConstantOverride("outline_size", ConversationLabelOutlineSize);
         parent.AddChild(label);

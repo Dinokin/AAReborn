@@ -52,7 +52,12 @@ internal static partial class CharacterModel
         byte[]? motion = ReadModelBytes(Maker, motionName, "jg2e01_", overrides);
         IEnumerable<XxFrame> animationFrames = Frames(root);
         var animation = new CharacterAppearanceMotion.BoneAnimation(animationFrames, motion);
-        var tongue = new CharacterTongue { Name = "TongueAttachment" };
+
+        var tongue = new CharacterTongue
+        {
+            Name = "TongueAttachment"
+        };
+
         model.AddChild(tongue);
         var rig = new CharacterRig(tongue, "TongueRig");
         colors.RuleTargets?.Add(CreatorModelTargets.Defer(tongueModel, rig, root));
@@ -85,7 +90,12 @@ internal sealed partial class CharacterTongue : Node3D
     private Transform3D _head;
     private NativeFace.TongueJoint[] _joints = [];
     private CharacterSkeleton _rig = null!;
-    private NativeFace.Tongue _tongue = new() { Width = 1 };
+
+    private NativeFace.Tongue _tongue = new()
+    {
+        Width = 1
+    };
+
     private int _widthBone;
 
     internal bool SupportsMotion => _widthBone >= 0;
@@ -113,7 +123,10 @@ internal sealed partial class CharacterTongue : Node3D
             Transform3D parent = _rig.GetBoneGlobalRest(_rig.GetBoneParent(_widthBone));
             int tip = _rig.FindBone(_rig.GetBoneName(_widthBone).Replace("sita00", "sita06", StringComparison.Ordinal));
 
-            Vector3* ends = stackalloc Vector3[] { default, default };
+            Vector3* ends = stackalloc Vector3[]
+            {
+                default, default
+            };
 
             if (tip >= 0)
             {

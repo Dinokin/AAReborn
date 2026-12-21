@@ -13,7 +13,12 @@ internal unsafe struct CharacterExpressionTransition
     {
         NativeFace.Runtime->Select(ref this, expression.Eyes, expression.Mouth, expression.Brow);
 
-        return expression with { PreviousEyes = _eyes.Previous, PreviousMouth = _mouth.Previous, PreviousBrow = _brow.Previous };
+        return expression with
+        {
+            PreviousEyes = _eyes.Previous,
+            PreviousMouth = _mouth.Previous,
+            PreviousBrow = _brow.Previous
+        };
     }
 
     internal void Advance(double delta, in NativeFace.MouthTiming timing)

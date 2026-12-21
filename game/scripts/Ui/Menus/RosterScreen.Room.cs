@@ -52,8 +52,13 @@ public partial class RosterScreen
         }
 
         _selectPlayer = !_campusRoster && GameSession.Instance.IsMorning;
+
         // Fit the classroom strip between the bars without scaling the seat text or controls.
-        var backdrop = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/shaders/ui/roster_backdrop.gdshader") };
+        var backdrop = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/roster_backdrop.gdshader")
+        };
+
         Vector2 boardSize = new(UiLayout.Frame.X, UiLayout.Frame.Y * BoardScale);
         float center = (HeaderHeight + FooterTop) / 2f;
         backdrop.SetShaderParameter("board_size", boardSize);
@@ -81,8 +86,18 @@ public partial class RosterScreen
 
         if (!_campusRoster && !_selectPlayer)
         {
-            _clothes = new TextureButton { Name = "Clothes", IgnoreTextureSize = true };
-            _random = new TextureButton { Name = "Random", IgnoreTextureSize = true };
+            _clothes = new TextureButton
+            {
+                Name = "Clothes",
+                IgnoreTextureSize = true
+            };
+
+            _random = new TextureButton
+            {
+                Name = "Random",
+                IgnoreTextureSize = true
+            };
+
             AddChild(_clothes);
             AddChild(_random);
             _bars.SetupFooter(_random, SideInset, LayoutPreset.BottomLeft);
@@ -136,18 +151,34 @@ public partial class RosterScreen
 
     private void BuildCommands()
     {
-        _menuButton = new Button { Name = "Menu", ClipText = true };
+        _menuButton = new Button
+        {
+            Name = "Menu",
+            ClipText = true
+        };
+
         Place(this, _menuButton, new Rect2(RightColumn, (HeaderHeight - 40) / 2, MenuWidth, 40));
         UiLayout.Anchor(_menuButton, LayoutPreset.TopRight);
         _menuButton.AddThemeFontOverride("font", _bars.Lettering);
         _menuButton.AddThemeFontSizeOverride("font_size", 17);
         _menuButton.Pressed += ToggleCommands;
         WhiteText(_menuButton);
-        _commands = new Control { Name = "Commands", Visible = false };
+
+        _commands = new Control
+        {
+            Name = "Commands",
+            Visible = false
+        };
+
         Place(this, _commands, new Rect2(0, HeaderHeight, 1280, 720 - HeaderHeight));
         UiLayout.Anchor(_commands, LayoutPreset.FullRect);
         _commands.GuiInput += DismissOutside;
-        var panel = new Panel { Name = "Panel" };
+
+        var panel = new Panel
+        {
+            Name = "Panel"
+        };
+
         Place(_commands, panel, new Rect2(RightColumn + MenuWidth - 184, 0, 184, 194));
         UiLayout.Anchor(panel, LayoutPreset.TopRight);
         AddCommand(MenuAction.Load, 7);
@@ -159,7 +190,14 @@ public partial class RosterScreen
 
         void AddCommand(MenuAction action, int top)
         {
-            var button = new Button { Name = action.ToString(), Alignment = HorizontalAlignment.Left, ClipText = true, ExpandIcon = true };
+            var button = new Button
+            {
+                Name = action.ToString(),
+                Alignment = HorizontalAlignment.Left,
+                ClipText = true,
+                ExpandIcon = true
+            };
+
             Place(panel, button, new Rect2(7, top, 170, 44));
             button.AddThemeFontOverride("font", _bars.Lettering);
             button.AddThemeFontSizeOverride("font_size", 16);
@@ -297,7 +335,11 @@ public partial class RosterScreen
 
     private void AddRoomSeat(Control board, int index, StyleBoxFlat selection, Vector2 seatSize)
     {
-        var button = new Button { Name = $"Seat{index}" };
+        var button = new Button
+        {
+            Name = $"Seat{index}"
+        };
+
         Place(board, button, new Rect2(new Vector2(SeatPositions[index].X, Mathf.Round(SeatPositions[index].Y * BoardScale)), seatSize));
         button.AddThemeStyleboxOverride("focus", _seatFocus);
         button.MouseEntered += Highlight;
@@ -309,7 +351,15 @@ public partial class RosterScreen
         }
 
         button.Pressed += () => ActivateSeat(index);
-        var portrait = new TextureRect { Name = "Portrait", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore };
+
+        var portrait = new TextureRect
+        {
+            Name = "Portrait",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(button, portrait, new Rect2(6, 6, 81, seatSize.Y - 12));
         Label badge = _bars.RoomLabel(button, "Badge", new Rect2(3, seatSize.Y - BadgeHeight - 3, BadgeWidth, BadgeHeight), BadgeFontSize);
         badge.MaxLinesVisible = 1;
@@ -317,12 +367,25 @@ public partial class RosterScreen
         Label family = Detail("Family", 8, 17);
         Label given = Detail("Given", 31, 17);
         Label club = Detail("Club", 62, 14);
-        var rule = new ColorRect { Color = new Color("14316055"), MouseFilter = MouseFilterEnum.Ignore };
+
+        var rule = new ColorRect
+        {
+            Color = new Color("14316055"),
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         Place(button, rule, new Rect2(94, 58, 108, 1));
         Label vacancy = _bars.RoomLabel(button, "Vacancy", new Rect2(Vector2.Zero, seatSize), 22);
         vacancy.AddThemeColorOverride("font_color", new Color("795536"));
         vacancy.Text = "+";
-        var outline = new Panel { Name = "Selection", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+
+        var outline = new Panel
+        {
+            Name = "Selection",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false
+        };
+
         outline.AddThemeStyleboxOverride("panel", selection);
         Place(button, outline, new Rect2(Vector2.Zero, seatSize).Grow(2));
         _roomSeats.Add(new RoomSeat(button, outline, portrait, badge, family, given, club, rule, vacancy));
@@ -360,7 +423,14 @@ public partial class RosterScreen
 
             if (status is { AtHome: true })
             {
-                var home = new TextureRect { Name = "Home", Texture = Icon("home", "bedroom"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = MouseFilterEnum.Ignore };
+                var home = new TextureRect
+                {
+                    Name = "Home",
+                    Texture = Icon("home", "bedroom"),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+
                 Place(button, home, new Rect2(4, 3, 30, 30));
             }
         }
@@ -430,7 +500,16 @@ public partial class RosterScreen
         {
             const int markerSize = 64;
             var size = new Vector2(markerSize, markerSize);
-            seat.RemovalMarker = new TextureRect { Name = "Removal", TextureFilter = TextureFilterEnum.LinearWithMipmaps, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore };
+
+            seat.RemovalMarker = new TextureRect
+            {
+                Name = "Removal",
+                TextureFilter = TextureFilterEnum.LinearWithMipmaps,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             Place(seat.Button, seat.RemovalMarker, new Rect2(((seat.Button.Size - size) / 2).Round(), size));
         }
 

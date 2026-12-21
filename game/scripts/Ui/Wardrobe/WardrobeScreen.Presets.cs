@@ -32,7 +32,12 @@ public partial class WardrobeScreen
                 node.ProcessMode = ProcessModeEnum.Disabled;
         }
 
-        _modal = new ColorRect { Name = "Modal", Color = shade };
+        _modal = new ColorRect
+        {
+            Name = "Modal",
+            Color = shade
+        };
+
         _modal.GuiInput += CloseOutside;
         AddChild(_modal);
         _modal.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -120,9 +125,19 @@ public partial class WardrobeScreen
 
     private static VBoxContainer AddList(Panel panel, Rect2 bounds)
     {
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true
+        };
+
         Place(panel, scroll, bounds);
-        var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var list = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         list.AddThemeConstantOverride("separation", RowGap);
         scroll.AddChild(list);
 
@@ -131,7 +146,17 @@ public partial class WardrobeScreen
 
     private static Button ListButton(VBoxContainer list, string title, bool selected)
     {
-        var button = new Button { MouseFilter = MouseFilterEnum.Pass, Text = title, ToggleMode = true, ButtonPressed = selected, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, ChoiceHeight) };
+        var button = new Button
+        {
+            MouseFilter = MouseFilterEnum.Pass,
+            Text = title,
+            ToggleMode = true,
+            ButtonPressed = selected,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            CustomMinimumSize = new Vector2(0, ChoiceHeight)
+        };
+
         list.AddChild(button);
 
         if (selected)
@@ -143,7 +168,13 @@ public partial class WardrobeScreen
     private void ChooseStyle()
     {
         BeginModal(false, Colors.Transparent);
-        var panel = new Panel { Name = "Styles", MouseFilter = MouseFilterEnum.Stop };
+
+        var panel = new Panel
+        {
+            Name = "Styles",
+            MouseFilter = MouseFilterEnum.Stop
+        };
+
         StyleBoxFlat paper = Box(new Color("f4f9ff"), 11, Edge);
         paper.ShadowColor = new Color("081f48aa");
         paper.ShadowSize = 10;

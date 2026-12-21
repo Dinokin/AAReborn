@@ -482,7 +482,12 @@ public partial class PoserScreen
 
             if (outfit != previous.Outfit || state != previous.Clothing)
             {
-                PoserItem costume = item with { Outfit = outfit, Clothing = state };
+                PoserItem costume = item with
+                {
+                    Outfit = outfit,
+                    Clothing = state
+                };
+
                 InstallVisual(entry, BuildCharacter(costume, character.Document, _performers.ContainsKey(item.Id)));
                 entry.Item = item;
                 entry.PreviewSettings = costume;
@@ -544,7 +549,12 @@ public partial class PoserScreen
         }
 
         PoserMotion? expressionMotion = expression is null ? null : _motions[expression];
-        var input = new NativeSequence.FaceInput(manual, lips is not null, expressionMotion?.Blinks == true, expressionMotion?.Brows == true) { Gaze = gaze is not null };
+
+        var input = new NativeSequence.FaceInput(manual, lips is not null, expressionMotion?.Blinks == true, expressionMotion?.Brows == true)
+        {
+            Gaze = gaze is not null
+        };
+
         Span<NativeSequence.FaceOverride> overrides = stackalloc NativeSequence.FaceOverride[player.FaceCurves.Count];
         var count = 0;
 
@@ -612,25 +622,52 @@ public partial class PoserScreen
             for (var i = 0; i < count; i++)
                 poses[actor.Rig.GetBoneName(first + i)] = captured[i];
 
-            item = item! with { Pose = item.Pose with { Joints = poses } };
+            item = item! with
+            {
+                Pose = item.Pose with
+                {
+                    Joints = poses
+                }
+            };
         }
         else if (item is { Kind: PoserItemKind.Character })
         {
-            item = item with { Pose = new PoserPose { Face = item.Pose.Face } };
+            item = item with
+            {
+                Pose = new PoserPose
+                {
+                    Face = item.Pose.Face
+                }
+            };
         }
 
         PoserEnvironment? sky = channel switch
         {
             SequenceChannel.Backdrop or SequenceChannel.Sky => _environment,
-            _ when channel.IsSky() => _environment with { Sky = PoserSkyKind.Solid, PanoramaSource = "", CubeSources = null },
+            _ when channel.IsSky() => _environment with
+            {
+                Sky = PoserSkyKind.Solid,
+                PanoramaSource = "",
+                CubeSources = null
+            },
             _ => null
         };
 
-        var key = new SequenceKey(new SequenceTrack(role, channel, joint), Seconds) { Item = item, Amount = influence, Blend = blend, Sky = sky };
+        var key = new SequenceKey(new SequenceTrack(role, channel, joint), Seconds)
+        {
+            Item = item,
+            Amount = influence,
+            Blend = blend,
+            Sky = sky
+        };
+
         PoserSequence sequence = item is null ? Sequence : WithTarget(Sequence, role, item);
 
         if (_performance is null)
-            sequence = sequence with { Duration = DefaultDuration };
+            sequence = sequence with
+            {
+                Duration = DefaultDuration
+            };
 
         _jointDraft = null;
         EditSequence(sequence.Put(key));
@@ -735,8 +772,27 @@ public partial class PoserScreen
                 {
                     fixed (CharacterSkeleton.JointPose* output = player.Poses)
                     {
-                        var target = new NativeSequence.LayerTarget { Rig = rig.Handle, FullPose = full, Count = player.Underlying.Length, IsPose = Channel == SequenceChannel.Pose ? 1 : 0, FullPoseActive = player.FullPoseActive };
-                        var layer = new NativeSequence.Layer { Ranges = ranges, Basis = basis, Output = output, Count = _count, Weight = span.Weight, Influence = span.Amount, AddFrom = span.First.Blend == JointBlend.Additive ? 1 : 0, AddTo = span.Last.Blend == JointBlend.Additive ? 1 : 0 };
+                        var target = new NativeSequence.LayerTarget
+                        {
+                            Rig = rig.Handle,
+                            FullPose = full,
+                            Count = player.Underlying.Length,
+                            IsPose = Channel == SequenceChannel.Pose ? 1 : 0,
+                            FullPoseActive = player.FullPoseActive
+                        };
+
+                        var layer = new NativeSequence.Layer
+                        {
+                            Ranges = ranges,
+                            Basis = basis,
+                            Output = output,
+                            Count = _count,
+                            Weight = span.Weight,
+                            Influence = span.Amount,
+                            AddFrom = span.First.Blend == JointBlend.Additive ? 1 : 0,
+                            AddTo = span.Last.Blend == JointBlend.Additive ? 1 : 0
+                        };
+
                         player.FullPoseActive = NativeSequence.Runtime->ApplyLayer(target, ref layer);
 
                         if (player.FullPoseActive < 0)

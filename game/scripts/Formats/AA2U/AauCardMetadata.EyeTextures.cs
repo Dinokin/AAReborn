@@ -47,7 +47,12 @@ internal sealed partial class AauCardMetadata
     internal static byte[] WriteNamedTextures(ReadOnlyMemory<byte> originalChunk, AauEyeEdits? eyes, string? hairHighlight)
     {
         ReadOnlyMemory<byte> metadata = originalChunk.IsEmpty ? NewMetadata() : originalChunk[TagPrefixBytes..^TagBytes];
-        var parsed = new AauCardMetadata { _namedTextureBlocks = [] };
+
+        var parsed = new AauCardMetadata
+        {
+            _namedTextureBlocks = []
+        };
+
         parsed.ReadMetadata(metadata);
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -90,7 +95,11 @@ internal sealed partial class AauCardMetadata
             return null;
         }
 
-        var parsed = new AauCardMetadata { _optionalTanComponents = references.TanComponents };
+        var parsed = new AauCardMetadata
+        {
+            _optionalTanComponents = references.TanComponents
+        };
+
         using var reader = new BinaryReader(BinaryFormat.Open(chunk[TagPrefixBytes..^TagBytes]));
 
         try

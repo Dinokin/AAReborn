@@ -20,7 +20,10 @@ internal sealed partial class AauCardMetadata
 
     internal static IReadOnlyList<AauModelRule> ReadModelRules(byte[] card)
     {
-        var parsed = new AauCardMetadata { _modelRuleBlocks = [] };
+        var parsed = new AauCardMetadata
+        {
+            _modelRuleBlocks = []
+        };
 
         if (card.Length == 0 || ReadCard(card, RosterCard.PreviewLength(card), AssetLoadingMode.Skip, parsed) is null)
             return [];
@@ -42,7 +45,12 @@ internal sealed partial class AauCardMetadata
         int preview = RosterCard.PreviewLength(card);
         ReadOnlyMemory<byte> chunk = RosterCard.AauChunkMemory(card, preview);
         ReadOnlyMemory<byte> metadata = chunk.IsEmpty ? NewMetadata() : chunk[TagPrefixBytes..^TagBytes];
-        var parsed = new AauCardMetadata { _modelRuleBlocks = [] };
+
+        var parsed = new AauCardMetadata
+        {
+            _modelRuleBlocks = []
+        };
+
         parsed.ReadMetadata(metadata);
         MetadataTag ruleTag = rule is null ? default : ModelRuleTag(rule.Kind);
         var total = 0;
@@ -124,7 +132,12 @@ internal sealed partial class AauCardMetadata
     {
         int preview = RosterCard.PreviewLength(card);
         ReadOnlyMemory<byte> metadata = RosterCard.AauChunkMemory(card, preview)[TagPrefixBytes..^TagBytes];
-        var parsed = new AauCardMetadata { _modelRuleBlocks = [] };
+
+        var parsed = new AauCardMetadata
+        {
+            _modelRuleBlocks = []
+        };
+
         parsed.ReadMetadata(metadata);
         ModelRuleBlock block = parsed._modelRuleBlocks[MetadataTag.BnT2];
         ModelRuleRow source = block.Rows[index];
@@ -160,7 +173,11 @@ internal sealed partial class AauCardMetadata
         writer.Write(metadata.Span[..block.End]);
 
         if (opposite is null)
-            WriteModelRule(writer, source.Rule with { Frame = counterpart, Transform = mirrored }, null, default);
+            WriteModelRule(writer, source.Rule with
+            {
+                Frame = counterpart,
+                Transform = mirrored
+            }, null, default);
 
         writer.Write(metadata.Span[block.End..]);
 

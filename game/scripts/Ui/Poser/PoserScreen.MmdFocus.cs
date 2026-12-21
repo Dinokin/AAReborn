@@ -9,7 +9,12 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Node3D _focusMarkers = new() { Name = "MmdFocusPoints", Visible = false };
+    private readonly Node3D _focusMarkers = new()
+    {
+        Name = "MmdFocusPoints",
+        Visible = false
+    };
+
     private readonly Dictionary<Guid, MeshInstance3D> _focusMarkersByActor = [];
     private readonly SpinBox?[] _focusOffsetFields = new SpinBox?[3];
     private FocusDrag? _focusDrag;
@@ -53,7 +58,11 @@ public partial class PoserScreen
         var request = new FocusRequest(rig.GlobalTransform, local == Vector3.Zero ? Basis.Identity : offsetBasis ?? performer.Entry.Pivot.GlobalBasis, local, accumulated.GetValueOrDefault());
 
         if (accumulated.HasValue && performer.FocusReferencePosition is { } reference)
-            request = request with { Reference = reference, Pivot = performer.Entry.Pivot.GlobalPosition };
+            request = request with
+            {
+                Reference = reference,
+                Pivot = performer.Entry.Pivot.GlobalPosition
+            };
 
         rig.Send(CharacterSkeleton.Command.CameraFocus, neck, &request, spine);
 
@@ -70,10 +79,18 @@ public partial class PoserScreen
         foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
         {
             if (tracks.FocusReferencePosition is null)
-                performers = performers.SetItem(actor, tracks with { FocusReferencePosition = _byId[actor].Pivot.GlobalTransform.Origin });
+                performers = performers.SetItem(actor, tracks with
+                {
+                    FocusReferencePosition = _byId[actor].Pivot.GlobalTransform.Origin
+                });
         }
 
-        return performers == performance.Performers ? performance : performance with { Performers = performers };
+        return performers == performance.Performers
+            ? performance
+            : performance with
+            {
+                Performers = performers
+            };
     }
 
     private void ResolveGroupFocus(ref VmdMotion.CameraPlacement shot, bool automatic)
@@ -96,8 +113,17 @@ public partial class PoserScreen
         if (performance.Performers.Count == 0)
             return;
 
-        _properties.AddChild(new Label { Text = "Focus points" });
-        var add = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = "Add focus point" };
+        _properties.AddChild(new Label
+        {
+            Text = "Focus points"
+        });
+
+        var add = new OptionButton
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            AccessibilityName = "Add focus point"
+        };
+
         var candidates = new List<Guid>();
         add.AddItem("Add focus point…");
         _properties.AddChild(add);
@@ -116,8 +142,21 @@ public partial class PoserScreen
             }
 
             var row = new HBoxContainer();
-            var choose = new Button { Text = entry.Item.Name, ToggleMode = true, ButtonPressed = entry.Item.Id == _focusSelection, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            var remove = new Button { Text = "×", TooltipText = $"Remove focus point for {entry.Item.Name}" };
+
+            var choose = new Button
+            {
+                Text = entry.Item.Name,
+                ToggleMode = true,
+                ButtonPressed = entry.Item.Id == _focusSelection,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
+            var remove = new Button
+            {
+                Text = "×",
+                TooltipText = $"Remove focus point for {entry.Item.Name}"
+            };
+
             row.AddChild(choose);
             row.AddChild(remove);
             _properties.AddChild(row);
@@ -168,7 +207,18 @@ public partial class PoserScreen
         {
             int component = axis;
             var label = "XYZ"[axis].ToString();
-            var spin = new SpinBox { Format = $"{label} %s", AccessibilityName = $"Focus offset {label}", SizeFlagsHorizontal = SizeFlags.ExpandFill, MinValue = -100000, MaxValue = 100000, Step = 0.01, Value = offset[axis] };
+
+            var spin = new SpinBox
+            {
+                Format = $"{label} %s",
+                AccessibilityName = $"Focus offset {label}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MinValue = -100000,
+                MaxValue = 100000,
+                Step = 0.01,
+                Value = offset[axis]
+            };
+
             _focusOffsetFields[axis] = spin;
             row.AddChild(spin);
             spin.ValueChanged += ChangeOffset;
@@ -191,8 +241,17 @@ public partial class PoserScreen
         if (previousOffset == offset)
             return;
 
-        PoserPerformerTracks tracks = previous.Performers[actor] with { FocusOffset = offset, ExcludeFromFocus = offset is null };
-        _performance = previous with { Performers = previous.Performers.SetItem(actor, tracks) };
+        PoserPerformerTracks tracks = previous.Performers[actor] with
+        {
+            FocusOffset = offset,
+            ExcludeFromFocus = offset is null
+        };
+
+        _performance = previous with
+        {
+            Performers = previous.Performers.SetItem(actor, tracks)
+        };
+
         performer.FocusOffset = offset;
 
         if (record)
@@ -226,8 +285,28 @@ public partial class PoserScreen
                 continue;
 
             const float markerRadius = 0.18f;
-            _focusMarkerMesh ??= new SphereMesh { Radius = markerRadius, Height = markerRadius * 2, RadialSegments = 8, Rings = 4, Material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color("efb54f") } };
-            var marker = new MeshInstance3D { Name = "FocusPoint", Mesh = _focusMarkerMesh, Layers = EditorLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+
+            _focusMarkerMesh ??= new SphereMesh
+            {
+                Radius = markerRadius,
+                Height = markerRadius * 2,
+                RadialSegments = 8,
+                Rings = 4,
+                Material = new StandardMaterial3D
+                {
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                    AlbedoColor = new Color("efb54f")
+                }
+            };
+
+            var marker = new MeshInstance3D
+            {
+                Name = "FocusPoint",
+                Mesh = _focusMarkerMesh,
+                Layers = EditorLayer,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+
             _focusMarkers.AddChild(marker);
             _focusMarkersByActor.Add(actor, marker);
         }

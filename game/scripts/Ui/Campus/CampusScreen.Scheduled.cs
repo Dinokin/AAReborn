@@ -46,7 +46,13 @@ public partial class CampusScreen
         // 447E50 -> 448A50 plays slot4 once, excluding morning0/night9.
         if ((int)Period != BellExcludedMorningPeriod && Period != CampusPeriod.Home && Assets.Instance.Sound("dse_00_04.wav") is { } bell)
         {
-            _periodBell = new AudioStreamPlayer { Name = "PeriodBell", Stream = bell, VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects") };
+            _periodBell = new AudioStreamPlayer
+            {
+                Name = "PeriodBell",
+                Stream = bell,
+                VolumeDb = GameSettings.Instance.ChannelVolumeDb("effects")
+            };
+
             AddChild(_periodBell);
             _periodBellRemaining = bell.GetLength();
             _periodBellDuration = _periodBellRemaining;
@@ -64,7 +70,11 @@ public partial class CampusScreen
 
     private ColorRect ShowPeriodTransition()
     {
-        _periodTransition ??= new ColorRect { Name = "PeriodTransition", Color = Colors.Transparent };
+        _periodTransition ??= new ColorRect
+        {
+            Name = "PeriodTransition",
+            Color = Colors.Transparent
+        };
 
         if (_periodTransition.GetParent() is null)
         {
@@ -223,7 +233,15 @@ public partial class CampusScreen
             // 45FE90 uses the selected seat even when an exam took the main announcement.
             ClearScheduledControls();
             _scheduledPresentation!.Hide();
-            _introduction = new CampusConversation { Name = "Newcomer", RoomId = _currentRoom, Period = Period, IsIntroduction = true };
+
+            _introduction = new CampusConversation
+            {
+                Name = "Newcomer",
+                RoomId = _currentRoom,
+                Period = Period,
+                IsIntroduction = true
+            };
+
             _introduction.Configure(_details, GameSession.Instance.Social, _periodNewcomerSeat);
             _introduction.Closed += AdvanceScheduledResult;
             AddChild(_introduction);
@@ -236,7 +254,12 @@ public partial class CampusScreen
 
     private void ShowScheduledEffort()
     {
-        _scheduledEffort = new Control { Name = "ScheduledEffort", MouseFilter = MouseFilterEnum.Ignore };
+        _scheduledEffort = new Control
+        {
+            Name = "ScheduledEffort",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_scheduledEffort);
         UiLayout.CenterFrame(_scheduledEffort);
         AddEffortChoices(_scheduledEffort, ChooseScheduledEffort);
@@ -290,7 +313,12 @@ public partial class CampusScreen
 
     private void ShowScheduledMessage(string[] lines)
     {
-        _scheduledMessage = new Control { Name = "ScheduledMessage", MouseFilter = MouseFilterEnum.Ignore };
+        _scheduledMessage = new Control
+        {
+            Name = "ScheduledMessage",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
         AddChild(_scheduledMessage);
 
         if (_encounterTerminalText && lines.Length > 0)
@@ -389,7 +417,12 @@ public partial class CampusScreen
         if (_skipClassEncounter is { } encounter)
         {
             _skipClassEncounter = null;
-            CampusEncounterRequest request = encounter with { EncounterRoom = _currentRoom };
+
+            CampusEncounterRequest request = encounter with
+            {
+                EncounterRoom = _currentRoom
+            };
+
             CampusEncounterRequest[] requests = [request];
             RequestEncounters(requests);
         }

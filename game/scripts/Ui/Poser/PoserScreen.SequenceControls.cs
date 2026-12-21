@@ -14,9 +14,26 @@ public partial class PoserScreen
     private const double DefaultDuration = 10;
     private static readonly NumberRange SecondsRange = new(0, 86400, .001);
     private static readonly NumberRange SpeedRange = new(.1, 4, .05);
-    private readonly HSlider _rangeIn = new() { Step = 0, AccessibilityName = "Loop start", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly HSlider _rangeOut = new() { Step = 0, AccessibilityName = "Loop end", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly CheckBox _rangeToggle = new() { Text = "Range" };
+
+    private readonly HSlider _rangeIn = new()
+    {
+        Step = 0,
+        AccessibilityName = "Loop start",
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
+    private readonly HSlider _rangeOut = new()
+    {
+        Step = 0,
+        AccessibilityName = "Loop end",
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
+    private readonly CheckBox _rangeToggle = new()
+    {
+        Text = "Range"
+    };
+
     private bool _additiveKeys;
     private SequenceChannel _itemChannel;
     private JointDraft? _jointDraft;
@@ -53,12 +70,20 @@ public partial class PoserScreen
 
     private void EditSequence(PoserSequence sequence)
     {
-        ChangePerformance((_performance ?? new PoserPerformance()) with { Sequence = sequence });
+        ChangePerformance((_performance ?? new PoserPerformance()) with
+        {
+            Sequence = sequence
+        });
     }
 
     private void ToggleField(string title, bool enabled, Action<bool> changed)
     {
-        var toggle = new CheckBox { Text = title, ButtonPressed = enabled };
+        var toggle = new CheckBox
+        {
+            Text = title,
+            ButtonPressed = enabled
+        };
+
         _properties.AddChild(toggle);
         toggle.Toggled += changed.Invoke;
     }
@@ -70,7 +95,14 @@ public partial class PoserScreen
 
         foreach (SequencePage page in Enum.GetValues<SequencePage>())
         {
-            var tab = new Button { Text = page.ToString(), ToggleMode = true, ButtonPressed = page == _sequencePage, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var tab = new Button
+            {
+                Text = page.ToString(),
+                ToggleMode = true,
+                ButtonPressed = page == _sequencePage,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             tabs.AddChild(tab);
             tab.Pressed += ShowPage;
 
@@ -86,9 +118,21 @@ public partial class PoserScreen
         switch (_sequencePage)
         {
             case SequencePage.Scene:
-                Number("Minimum length (s)", Sequence.Duration, SecondsRange, duration => EditSequence(Sequence with { Duration = duration }));
-                Number("Playback speed", Sequence.Speed, SpeedRange, speed => EditSequence(Sequence with { Speed = speed }));
-                ToggleField("Loop timeline", Sequence.Loop, loop => EditSequence(Sequence with { Loop = loop }));
+                Number("Minimum length (s)", Sequence.Duration, SecondsRange, duration => EditSequence(Sequence with
+                {
+                    Duration = duration
+                }));
+
+                Number("Playback speed", Sequence.Speed, SpeedRange, speed => EditSequence(Sequence with
+                {
+                    Speed = speed
+                }));
+
+                ToggleField("Loop timeline", Sequence.Loop, loop => EditSequence(Sequence with
+                {
+                    Loop = loop
+                }));
+
                 SequenceFiles();
                 EncounterClips();
                 AddKeyControls(null);
@@ -127,7 +171,12 @@ public partial class PoserScreen
 
     private void ItemSequenceControls(SceneEntry entry)
     {
-        var show = new CheckButton { Text = "Animation tracks", ButtonPressed = _trackEditor };
+        var show = new CheckButton
+        {
+            Text = "Animation tracks",
+            ButtonPressed = _trackEditor
+        };
+
         _properties.AddChild(show);
         show.Toggled += ToggleEditor;
 
@@ -168,7 +217,14 @@ public partial class PoserScreen
             return;
 
         var label = $"Key {channel} at the playhead";
-        var key = new Button { Text = "Key", TooltipText = label, AccessibilityName = label };
+
+        var key = new Button
+        {
+            Text = "Key",
+            TooltipText = label,
+            AccessibilityName = label
+        };
+
         row.AddChild(key);
         key.Pressed += RecordProperty;
 
@@ -189,7 +245,14 @@ public partial class PoserScreen
         foreach (SequenceChannel channel in channels)
         {
             string label = channel == SequenceChannel.Cut ? "Cut here" : $"Key {channel.ToString().ToLowerInvariant()}";
-            var key = new Button { Text = label, TooltipText = $"Record {channel} at the playhead", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+            var key = new Button
+            {
+                Text = label,
+                TooltipText = $"Record {channel} at the playhead",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             row.AddChild(key);
             key.Pressed += RecordProperty;
 
@@ -211,7 +274,10 @@ public partial class PoserScreen
         return Guid.NewGuid();
     }
 
-    private static PoserSequence WithTarget(PoserSequence sequence, Guid id, PoserItem item) => sequence with { Roles = sequence.Roles.SetItem(id, new SequenceRole(item.Id, item.Kind, item.Name)) };
+    private static PoserSequence WithTarget(PoserSequence sequence, Guid id, PoserItem item) => sequence with
+    {
+        Roles = sequence.Roles.SetItem(id, new SequenceRole(item.Id, item.Kind, item.Name))
+    };
 
     private void AddMotionClip(SceneEntry entry, string source)
     {
@@ -229,7 +295,13 @@ public partial class PoserScreen
             var vmd = VmdMotion.Read(stream);
             MmdBodyMotion body = BindBody(character.SequenceRig, new MmdTrackLookup(vmd));
             length = Math.Max(.001, (double)body.LastFrame / VmdMotion.FramesPerSecond);
-            clip = clip with { Kind = SequenceSource.Vmd, Channels = MotionChannels.Body };
+
+            clip = clip with
+            {
+                Kind = SequenceSource.Vmd,
+                Channels = MotionChannels.Body
+            };
+
             _bodySources[source] = vmd;
         }
         else
@@ -241,10 +313,21 @@ public partial class PoserScreen
         }
 
         PoserAssetSource.RememberPick(source);
-        clip = clip with { Length = length, Out = length };
+
+        clip = clip with
+        {
+            Length = length,
+            Out = length
+        };
+
         PoserSequence sequence = WithTarget(Sequence, role, entry.Item);
         _sequencePage = SequencePage.Clips;
-        EditSequence(sequence with { Clips = sequence.Clips.Add(clip) });
+
+        EditSequence(sequence with
+        {
+            Clips = sequence.Clips.Add(clip)
+        });
+
         OpenPlayerInspector();
     }
 
@@ -262,7 +345,11 @@ public partial class PoserScreen
 
                 if (motion.Takes.Length > 1)
                 {
-                    var takes = new OptionButton { FitToLongestItem = false };
+                    var takes = new OptionButton
+                    {
+                        FitToLongestItem = false
+                    };
+
                     _properties.AddChild(takes);
 
                     foreach (string take in motion.Takes)
@@ -288,18 +375,56 @@ public partial class PoserScreen
                 }
             }
 
-            Number("Start (s)", clip.Start, SecondsRange, start => Replace(clip with { Start = start }));
-            Number("Length (s)", clip.Length, SecondsRange with { Minimum = .001 }, length => Replace(clip with { Length = length }));
+            Number("Start (s)", clip.Start, SecondsRange, start => Replace(clip with
+            {
+                Start = start
+            }));
+
+            Number("Length (s)", clip.Length, SecondsRange with
+            {
+                Minimum = .001
+            }, length => Replace(clip with
+            {
+                Length = length
+            }));
+
             double limit = motion == null ? SecondsRange.Maximum : Math.Max(.001, motion.Duration);
-            Number("Source in (s)", clip.In, SecondsRange with { Maximum = clip.Out - .001 }, start => Retime(clip with { In = start }));
-            Number("Source out (s)", clip.Out, SecondsRange with { Minimum = clip.In + .001, Maximum = limit }, end => Retime(clip with { Out = end }));
-            Number("Speed", clip.Speed, SpeedRange, speed => Retime(clip with { Speed = speed }));
-            ToggleField("Repeat clip", clip.Repeat, repeat => Replace(clip with { Repeat = repeat }));
+
+            Number("Source in (s)", clip.In, SecondsRange with
+            {
+                Maximum = clip.Out - .001
+            }, start => Retime(clip with
+            {
+                In = start
+            }));
+
+            Number("Source out (s)", clip.Out, SecondsRange with
+            {
+                Minimum = clip.In + .001,
+                Maximum = limit
+            }, end => Retime(clip with
+            {
+                Out = end
+            }));
+
+            Number("Speed", clip.Speed, SpeedRange, speed => Retime(clip with
+            {
+                Speed = speed
+            }));
+
+            ToggleField("Repeat clip", clip.Repeat, repeat => Replace(clip with
+            {
+                Repeat = repeat
+            }));
+
             ActionButton("Remove clip", RemoveClip);
 
             void Channel(string title, MotionChannels channel)
             {
-                ToggleField(title, (clip.Channels & channel) != 0, enabled => Replace(clip with { Channels = enabled ? clip.Channels | channel : clip.Channels & ~channel }));
+                ToggleField(title, (clip.Channels & channel) != 0, enabled => Replace(clip with
+                {
+                    Channels = enabled ? clip.Channels | channel : clip.Channels & ~channel
+                }));
             }
 
             void SelectTake(long index)
@@ -319,33 +444,53 @@ public partial class PoserScreen
                         selected.Bind(visual);
 
                     double duration = Math.Max(.001, selected.Duration);
-                    Retime(clip with { Take = (int)index, In = 0, Out = duration });
+
+                    Retime(clip with
+                    {
+                        Take = (int)index,
+                        In = 0,
+                        Out = duration
+                    });
                 }
             }
 
             void Retime(SequenceClip edited)
             {
                 if (!clip.Repeat && Math.Abs(clip.Length - (clip.Out - clip.In) / clip.Speed) < SecondsRange.Step)
-                    edited = edited with { Length = Math.Max(SecondsRange.Step, (edited.Out - edited.In) / edited.Speed) };
+                    edited = edited with
+                    {
+                        Length = Math.Max(SecondsRange.Step, (edited.Out - edited.In) / edited.Speed)
+                    };
 
                 Replace(edited);
             }
 
             void Replace(SequenceClip edited)
             {
-                EditSequence(Sequence with { Clips = Sequence.Clips.Replace(clip, edited) });
+                EditSequence(Sequence with
+                {
+                    Clips = Sequence.Clips.Replace(clip, edited)
+                });
             }
 
             void RemoveClip()
             {
-                EditSequence(Sequence with { Clips = Sequence.Clips.Remove(clip) });
+                EditSequence(Sequence with
+                {
+                    Clips = Sequence.Clips.Remove(clip)
+                });
             }
         }
     }
 
     private void AddKeyControls(SceneEntry? entry)
     {
-        var channel = new OptionButton { AccessibilityName = "Keyframe property", FitToLongestItem = false };
+        var channel = new OptionButton
+        {
+            AccessibilityName = "Keyframe property",
+            FitToLongestItem = false
+        };
+
         _properties.AddChild(channel);
 
         if (entry is null)
@@ -397,12 +542,31 @@ public partial class PoserScreen
             }
         }
 
-        var state = new CheckBox { Text = "On", ButtonPressed = true };
+        var state = new CheckBox
+        {
+            Text = "On",
+            ButtonPressed = true
+        };
+
         _properties.AddChild(state);
-        var additive = new CheckBox { Text = "Additive", ButtonPressed = _additiveKeys };
+
+        var additive = new CheckBox
+        {
+            Text = "Additive",
+            ButtonPressed = _additiveKeys
+        };
+
         additive.Toggled += enabled => _additiveKeys = enabled;
         _properties.AddChild(additive);
-        var amount = new SpinBox { MinValue = 0, MaxValue = 100, Value = 100, AccessibilityName = "Influence or volume" };
+
+        var amount = new SpinBox
+        {
+            MinValue = 0,
+            MaxValue = 100,
+            Value = 100,
+            AccessibilityName = "Influence or volume"
+        };
+
         _properties.AddChild(amount);
         var jointPanel = new VBoxContainer();
         _properties.AddChild(jointPanel);
@@ -445,7 +609,12 @@ public partial class PoserScreen
 
     private void BuildKeyJoint(VBoxContainer panel, PoserCharacter actor)
     {
-        var picker = new OptionButton { FitToLongestItem = false, AccessibilityName = "Joint to key" };
+        var picker = new OptionButton
+        {
+            FitToLongestItem = false,
+            AccessibilityName = "Joint to key"
+        };
+
         panel.AddChild(picker);
 
         for (var i = 0; i < actor.Rig.GetBoneCount(); i++)
@@ -464,7 +633,16 @@ public partial class PoserScreen
 
         SpinBox Axis(string axis)
         {
-            var input = new SpinBox { MinValue = -180, MaxValue = 180, Step = .1, Format = $"{axis} %s°", SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = $"Rotation offset {axis}" };
+            var input = new SpinBox
+            {
+                MinValue = -180,
+                MaxValue = 180,
+                Step = .1,
+                Format = $"{axis} %s°",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                AccessibilityName = $"Rotation offset {axis}"
+            };
+
             row.AddChild(input);
 
             return input;
@@ -515,7 +693,14 @@ public partial class PoserScreen
 
         const int listHeight = 180;
         ImmutableArray<SequenceKey> keys = Sequence.Keys;
-        var list = new ItemList { AccessibilityName = "Sequence keys", CustomMinimumSize = new Vector2(0, listHeight), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+
+        var list = new ItemList
+        {
+            AccessibilityName = "Sequence keys",
+            CustomMinimumSize = new Vector2(0, listHeight),
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
         _properties.AddChild(list);
         var nearest = 0;
         int selected = -1;
@@ -536,7 +721,12 @@ public partial class PoserScreen
         int initial = selected < 0 ? nearest : selected;
         list.Select(initial);
         list.EnsureCurrentIsVisible();
-        var nearestButton = new Button { Text = "Select nearest key" };
+
+        var nearestButton = new Button
+        {
+            Text = "Select nearest key"
+        };
+
         _properties.AddChild(nearestButton);
         int detailStart = _properties.GetChildCount();
         list.ItemSelected += Choose;
@@ -601,7 +791,10 @@ public partial class PoserScreen
         ActionButton("Go to key", () => SeekPerformance(key.Time * VmdMotion.FramesPerSecond));
         ActionButton("Delete key", () => EditSequence(WithoutKey()));
 
-        PoserSequence WithoutKey() => Sequence with { Keys = Sequence.Keys.Remove(key) };
+        PoserSequence WithoutKey() => Sequence with
+        {
+            Keys = Sequence.Keys.Remove(key)
+        };
 
         void ChangeBlend(bool additive)
         {
@@ -642,8 +835,19 @@ public partial class PoserScreen
             foreach (string name in key.Item.Pose.Joints.Keys)
                 poses.Add(name, joints[count++].Local);
 
-            PoserItem item = key.Item with { Pose = key.Item.Pose with { Joints = poses } };
-            EditSequence(Sequence.Put(key with { Item = item, Blend = additive ? JointBlend.Additive : JointBlend.Override }));
+            PoserItem item = key.Item with
+            {
+                Pose = key.Item.Pose with
+                {
+                    Joints = poses
+                }
+            };
+
+            EditSequence(Sequence.Put(key with
+            {
+                Item = item,
+                Blend = additive ? JointBlend.Additive : JointBlend.Override
+            }));
         }
 
         void ChangeState(bool enabled)
@@ -653,12 +857,18 @@ public partial class PoserScreen
 
         void ChangeAmount(double amount)
         {
-            EditSequence(Sequence.Put(key with { Amount = (float)amount / 100 }));
+            EditSequence(Sequence.Put(key with
+            {
+                Amount = (float)amount / 100
+            }));
         }
 
         void MoveKey(double time)
         {
-            PoserSequence moved = WithoutKey().Put(key with { Time = time });
+            PoserSequence moved = WithoutKey().Put(key with
+            {
+                Time = time
+            });
 
             if (moved.Keys.Length != Sequence.Keys.Length)
             {

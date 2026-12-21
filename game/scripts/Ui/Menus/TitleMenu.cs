@@ -67,7 +67,13 @@ public partial class TitleMenu : Control
         // DEVIATION: original used a fixed bitmap row; now stack text buttons in submenus. Reason: independent translation and scaling without changing the artwork.
         _unavailable.Shader = _normal.Shader = _highlight.Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader");
         ClassSetupScreen.ApplyFillColors(_unavailable, Colors.Gray);
-        _font = new FontVariation { BaseFont = GetThemeDefaultFont(), VariationEmbolden = 1.2f };
+
+        _font = new FontVariation
+        {
+            BaseFont = GetThemeDefaultFont(),
+            VariationEmbolden = 1.2f
+        };
+
         var empty = new StyleBoxEmpty();
         float stackTop = StackCenter - (RowHeightFraction + (_buttons.Length - 1) * RowPitch) / 2;
 
@@ -75,19 +81,53 @@ public partial class TitleMenu : Control
         {
             int slot = index;
             float top = stackTop + slot * RowPitch;
-            var button = new Button { Name = $"Row{slot}", AnchorLeft = RowLeft, AnchorRight = RowLeft + RowWidthFraction, AnchorTop = top, AnchorBottom = top + RowHeightFraction };
+
+            var button = new Button
+            {
+                Name = $"Row{slot}",
+                AnchorLeft = RowLeft,
+                AnchorRight = RowLeft + RowWidthFraction,
+                AnchorTop = top,
+                AnchorBottom = top + RowHeightFraction
+            };
+
             button.AddThemeStyleboxOverride("normal", empty);
             button.AddThemeStyleboxOverride("hover", empty);
             button.AddThemeStyleboxOverride("pressed", empty);
             button.AddThemeStyleboxOverride("disabled", empty);
             button.AddThemeStyleboxOverride("focus", empty);
-            var fill = new ColorRect { Name = "Fill", MouseFilter = MouseFilterEnum.Ignore };
-            var label = new Label { Name = "Caption", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Uppercase = true, ClipText = true, AutowrapMode = TextServer.AutowrapMode.WordSmart, MaxLinesVisible = 2, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore };
+
+            var fill = new ColorRect
+            {
+                Name = "Fill",
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
+            var label = new Label
+            {
+                Name = "Caption",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Uppercase = true,
+                ClipText = true,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                MaxLinesVisible = 2,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
             label.AddThemeFontOverride("font", _font);
             label.AddThemeConstantOverride("outline_size", 4);
             label.AddThemeConstantOverride("shadow_offset_y", 2);
+
             // Animate only the artwork so a stationary pointer cannot cross a moving hit boundary.
-            var visual = new Control { Name = "Visual", MouseFilter = MouseFilterEnum.Ignore, PivotOffsetRatio = Vector2.One / 2 };
+            var visual = new Control
+            {
+                Name = "Visual",
+                MouseFilter = MouseFilterEnum.Ignore,
+                PivotOffsetRatio = Vector2.One / 2
+            };
+
             _visuals[slot] = visual;
             button.AddChild(visual);
             visual.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

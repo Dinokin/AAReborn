@@ -222,7 +222,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             else
                 caption = subjectName is null ? authoredCaption : authoredCaption.Replace("@", subjectName, StringComparison.Ordinal);
 
-            lines[index] = new CampusConversationLine(caption, line.File, ResolveClip(line.Clip), line.Face) { CameraMode = line.CameraMode, SharedCaption = sharedCaption };
+            lines[index] = new CampusConversationLine(caption, line.File, ResolveClip(line.Clip), line.Face)
+            {
+                CameraMode = line.CameraMode,
+                SharedCaption = sharedCaption
+            };
         }
 
         return lines;
@@ -275,7 +279,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         for (var index = 0; index < lines.Length; index++)
         {
             OriginalDialogueLine line = script.Lines[index];
-            lines[index] = new CampusConversationLine(line.Caption ?? "", line.File, ResolveHeightClip(line.Clip, ReadPlayerCard), line.Face) { CameraMode = line.CameraMode };
+
+            lines[index] = new CampusConversationLine(line.Caption ?? "", line.File, ResolveHeightClip(line.Clip, ReadPlayerCard), line.Face)
+            {
+                CameraMode = line.CameraMode
+            };
         }
 
         return new EncounterPhaseScript(lines, script.Captions);

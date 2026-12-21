@@ -257,7 +257,11 @@ internal sealed class AndroidDocuments
                 bool directory = cursor.Call("getString", 2).AsString() == DirectoryMimeType;
                 long modified = cursor.Call("getLong", 3).AsInt64();
                 int flags = cursor.Call("getInt", 4).AsInt32();
-                documents.Add(new AndroidDocument(id, name, directory, DateTimeOffset.FromUnixTimeMilliseconds(modified).UtcDateTime) { CanCreateChildren = directory && (flags & DirectorySupportsCreate) != 0 });
+
+                documents.Add(new AndroidDocument(id, name, directory, DateTimeOffset.FromUnixTimeMilliseconds(modified).UtcDateTime)
+                {
+                    CanCreateChildren = directory && (flags & DirectorySupportsCreate) != 0
+                });
             }
 
             return documents;

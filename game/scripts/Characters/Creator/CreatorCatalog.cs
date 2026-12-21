@@ -67,13 +67,22 @@ internal static class CreatorCatalog
                         texture = colors.Values[0];
                     }
 
-                    choices.Add(new Choice(type, $"{definition.Label} {type:00}") { FileName = texture, NippleColor = color });
+                    choices.Add(new Choice(type, $"{definition.Label} {type:00}")
+                    {
+                        FileName = texture,
+                        NippleColor = color
+                    });
                 }
             }
             else if (types.TryGetValue(male ? (byte)0 : (byte)document.Get("nippleType"), out SortedList<byte, string>? colors))
             {
                 foreach ((byte color, string texture) in colors)
-                    choices.Add(new Choice(color, $"{definition.Label} {color:00}") { FileName = texture });
+                {
+                    choices.Add(new Choice(color, $"{definition.Label} {color:00}")
+                    {
+                        FileName = texture
+                    });
+                }
             }
 
             return choices;
@@ -106,12 +115,18 @@ internal static class CreatorCatalog
             }
             else if (name is not null)
             {
-                choices.Add(new Choice(slot, $"{definition.Label} {slot:00}") { FileName = name });
+                choices.Add(new Choice(slot, $"{definition.Label} {slot:00}")
+                {
+                    FileName = name
+                });
             }
         }
 
         if (noPatternSlot is { } emptySlot)
-            choices.Add(new Choice(emptySlot, "No pattern") { IsEmpty = true });
+            choices.Add(new Choice(emptySlot, "No pattern")
+            {
+                IsEmpty = true
+            });
 
         return choices;
     }
@@ -210,7 +225,11 @@ internal static class CreatorCatalog
         if (ClothingStatesCache.TryGetValue(outfitKey, out List<Choice>? cached))
             return cached;
 
-        var clothingStates = new List<Choice>(4) { new((int)ClothingPreviewState.Dressed, "Dressed") };
+        var clothingStates = new List<Choice>(4)
+        {
+            new((int)ClothingPreviewState.Dressed, "Dressed")
+        };
+
         string prefix = document.Gender == 0 ? "S00" : "A00";
 
         AddAvailable(ClothingPreviewState.PartlyUndressed, "Partly undressed");
@@ -287,7 +306,10 @@ internal static class CreatorCatalog
         {
             if (field == "glasses" && slot == 0)
             {
-                choices.Add(new Choice(0, "None") { IsEmpty = true });
+                choices.Add(new Choice(0, "None")
+                {
+                    IsEmpty = true
+                });
 
                 continue;
             }

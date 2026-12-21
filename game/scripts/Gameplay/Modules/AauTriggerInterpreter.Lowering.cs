@@ -114,7 +114,10 @@ internal static partial class AauTriggerInterpreter
 
         void Redirect(int branch, int destination)
         {
-            instructions[branch] = instructions[branch] with { Parameters = [Literal(destination - branch - 1), instructions[branch].Parameters[1]] };
+            instructions[branch] = instructions[branch] with
+            {
+                Parameters = [Literal(destination - branch - 1), instructions[branch].Parameters[1]]
+            };
         }
 
         void RedirectAll(List<int> branches, int destination)
@@ -124,11 +127,20 @@ internal static partial class AauTriggerInterpreter
         }
     }
 
-    private static AauExpression Function(AauValueKind type, int id, IReadOnlyList<AauExpression> parameters) => new(type, id) { Parameters = parameters };
+    private static AauExpression Function(AauValueKind type, int id, IReadOnlyList<AauExpression> parameters) => new(type, id)
+    {
+        Parameters = parameters
+    };
 
-    private static AauExpression Literal(int integer) => new(AauValueKind.Integer, (int)AauStructuralExpression.Constant) { Constant = new AauValue(integer) };
+    private static AauExpression Literal(int integer) => new(AauValueKind.Integer, (int)AauStructuralExpression.Constant)
+    {
+        Constant = new AauValue(integer)
+    };
 
-    private static AauExpression Literal(bool boolean) => new(AauValueKind.Boolean, (int)AauStructuralExpression.Constant) { Constant = new AauValue(boolean) };
+    private static AauExpression Literal(bool boolean) => new(AauValueKind.Boolean, (int)AauStructuralExpression.Constant)
+    {
+        Constant = new AauValue(boolean)
+    };
 
     private sealed class LoopBranches
     {

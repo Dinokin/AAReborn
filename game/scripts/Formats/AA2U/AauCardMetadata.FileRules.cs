@@ -20,7 +20,12 @@ internal sealed partial class AauCardMetadata
     {
         int preview = RosterCard.PreviewLength(card);
         ReadOnlyMemory<byte> original = RosterCard.AauChunkMemory(card, preview);
-        var edit = new AauCardMetadata { _editedFileKind = kind };
+
+        var edit = new AauCardMetadata
+        {
+            _editedFileKind = kind
+        };
+
         AauCardMetadata? parsed = original.IsEmpty ? edit : ReadCard(card, preview, AssetLoadingMode.Skip, edit);
 
         if (parsed is null || (!original.IsEmpty && parsed._assetVersion is not (LegacyModuleVersion or SupportedVersion)))
@@ -113,7 +118,11 @@ internal sealed partial class AauCardMetadata
             return 0;
 
         using var reader = new BinaryReader(BinaryFormat.Open(metadata));
-        var parsed = new AauCardMetadata { _moduleReader = new AauModuleReader(reader, true) };
+
+        var parsed = new AauCardMetadata
+        {
+            _moduleReader = new AauModuleReader(reader, true)
+        };
 
         try
         {

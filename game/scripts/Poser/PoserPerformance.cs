@@ -17,7 +17,12 @@ internal enum PerformanceTrack : byte
 internal sealed record AssignmentTiming(double Start, double Length, double In, double Out, double Speed, bool Repeat)
 {
     internal double End => Start + Length;
-    internal NativeSequence.Timing Timing => new(Start, Length, In, Out) { Speed = Speed, Repeat = Repeat ? 1 : 0 };
+
+    internal NativeSequence.Timing Timing => new(Start, Length, In, Out)
+    {
+        Speed = Speed,
+        Repeat = Repeat ? 1 : 0
+    };
 }
 
 internal sealed record PoserPerformerTracks
@@ -65,10 +70,22 @@ internal sealed record PoserPerformerTracks
     {
         return track switch
         {
-            PerformanceTrack.Body => this with { BodyTiming = timing },
-            PerformanceTrack.Lips => this with { LipsTiming = timing },
-            PerformanceTrack.Expression => this with { ExpressionTiming = timing },
-            PerformanceTrack.Gaze => this with { GazeTiming = timing },
+            PerformanceTrack.Body => this with
+            {
+                BodyTiming = timing
+            },
+            PerformanceTrack.Lips => this with
+            {
+                LipsTiming = timing
+            },
+            PerformanceTrack.Expression => this with
+            {
+                ExpressionTiming = timing
+            },
+            PerformanceTrack.Gaze => this with
+            {
+                GazeTiming = timing
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(track))
         };
     }
@@ -77,10 +94,26 @@ internal sealed record PoserPerformerTracks
     {
         return track switch
         {
-            PerformanceTrack.Body => this with { Body = path, BodyTiming = null },
-            PerformanceTrack.Lips => this with { Lips = path, LipsTiming = null },
-            PerformanceTrack.Expression => this with { Expression = path, ExpressionTiming = null },
-            PerformanceTrack.Gaze => this with { Gaze = path, GazeTiming = null },
+            PerformanceTrack.Body => this with
+            {
+                Body = path,
+                BodyTiming = null
+            },
+            PerformanceTrack.Lips => this with
+            {
+                Lips = path,
+                LipsTiming = null
+            },
+            PerformanceTrack.Expression => this with
+            {
+                Expression = path,
+                ExpressionTiming = null
+            },
+            PerformanceTrack.Gaze => this with
+            {
+                Gaze = path,
+                GazeTiming = null
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(track))
         };
     }
@@ -125,9 +158,17 @@ internal sealed record PoserPerformance
         switch (track)
         {
             case PerformanceTrack.Camera:
-                return this with { CameraMotion = path, CameraTiming = null };
+                return this with
+                {
+                    CameraMotion = path,
+                    CameraTiming = null
+                };
             case PerformanceTrack.Audio:
-                return this with { Audio = path, AudioTiming = null };
+                return this with
+                {
+                    Audio = path,
+                    AudioTiming = null
+                };
             case PerformanceTrack.Body:
             case PerformanceTrack.Lips:
             case PerformanceTrack.Expression:
@@ -139,6 +180,9 @@ internal sealed record PoserPerformance
 
         PoserPerformerTracks layers = (Performers.GetValueOrDefault(actor) ?? new PoserPerformerTracks()).WithSource(track, path);
 
-        return this with { Performers = layers.HasTracks ? Performers.SetItem(actor, layers) : Performers.Remove(actor) };
+        return this with
+        {
+            Performers = layers.HasTracks ? Performers.SetItem(actor, layers) : Performers.Remove(actor)
+        };
     }
 }

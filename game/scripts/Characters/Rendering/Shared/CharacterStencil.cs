@@ -47,7 +47,11 @@ internal static class CharacterStencil
         {
             Shader source = custom.Shader;
             bool cullFront = UseHardwareToonCulling && CharacterLighting.IsToonShader(source.ResourcePath) && !custom.GetShaderParameter(TwoSided).AsBool();
-            custom.Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass) { CullFront = cullFront });
+
+            custom.Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass)
+            {
+                CullFront = cullFront
+            });
         }
         else if (material is BaseMaterial3D standard)
         {
@@ -92,7 +96,10 @@ internal static class CharacterStencil
         lock (Shaders)
         {
             if (VariantKeys.TryGetValue(material.Shader, out StencilShaderKey key))
-                material.Shader = ShaderVariant(key with { StageLighting = true });
+                material.Shader = ShaderVariant(key with
+                {
+                    StageLighting = true
+                });
         }
     }
 
@@ -107,7 +114,11 @@ internal static class CharacterStencil
             return;
 
         // An in-place change also keeps any other draws sharing this material safe.
-        custom.Shader = ShaderVariant(key with { CullFront = false });
+        custom.Shader = ShaderVariant(key with
+        {
+            CullFront = false
+        });
+
         SetDirectToonLighting(custom, direct);
     }
 
@@ -143,7 +154,11 @@ internal static class CharacterStencil
 
             if (!DirectToonShaders.TryGetValue(source, out Shader? variant))
             {
-                variant = new Shader { Code = source.Code.Replace(SpatialDeclaration, SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING", StringComparison.Ordinal) };
+                variant = new Shader
+                {
+                    Code = source.Code.Replace(SpatialDeclaration, SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING", StringComparison.Ordinal)
+                };
+
                 variant.SetMeta(SourcePathMetadata, SourceShaderPath(source));
                 variant.SetMeta(DirectToonSource, source);
                 DirectToonShaders.Add(source, variant);
@@ -167,7 +182,12 @@ internal static class CharacterStencil
             string cull = key.CullFront ? "\n#define CHARACTER_CULL_FRONT" : "";
             string lighting = key.StageLighting ? "\n#define CHARACTER_STAGE_LIGHTING" : "";
             string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}{lighting}");
-            var variant = new Shader { Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal) };
+
+            var variant = new Shader
+            {
+                Code = key.Shader.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal)
+            };
+
             variant.SetMeta(SourcePathMetadata, key.Shader.ResourcePath);
             Shaders.Add(key, variant);
             VariantKeys.Add(variant, key);

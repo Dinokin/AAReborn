@@ -103,7 +103,17 @@ internal sealed partial class CharacterShadows : Node
         _jitter = null;
     }
 
-    internal static DirectionalLight3D CreateLight() => new() { Name = "CharacterKeyLight", ShadowEnabled = GameSettings.ShadowsEnabled, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = MaximumShadowDistance, ShadowBias = ShadowDepthBias, ShadowNormalBias = ShadowNormalDepthBias, Position = LightDirection * LightDistance, RotationDegrees = new Vector3(LightPitchDegrees, 0, 0) };
+    internal static DirectionalLight3D CreateLight() => new()
+    {
+        Name = "CharacterKeyLight",
+        ShadowEnabled = GameSettings.ShadowsEnabled,
+        DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
+        DirectionalShadowMaxDistance = MaximumShadowDistance,
+        ShadowBias = ShadowDepthBias,
+        ShadowNormalBias = ShadowNormalDepthBias,
+        Position = LightDirection * LightDistance,
+        RotationDegrees = new Vector3(LightPitchDegrees, 0, 0)
+    };
 
     internal static Transform3D DefaultDirectionalTransform()
     {
@@ -321,8 +331,27 @@ internal sealed partial class CharacterShadows : Node
 
     private static SubViewport CreateShadowMap(Node owner)
     {
-        var viewport = new SubViewport { Name = ShadowMapName, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-        viewport.AddChild(new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = ProjectionWidth, Near = ShadowNearPlane, Far = ProjectionWidth + ShadowNearPlane, Current = true, CullMask = CasterLayer, Environment = new Environment { BackgroundMode = Environment.BGMode.Color, BackgroundColor = new Color(1, 0, 0) } });
+        var viewport = new SubViewport
+        {
+            Name = ShadowMapName,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+
+        viewport.AddChild(new Camera3D
+        {
+            Projection = Camera3D.ProjectionType.Orthogonal,
+            Size = ProjectionWidth,
+            Near = ShadowNearPlane,
+            Far = ProjectionWidth + ShadowNearPlane,
+            Current = true,
+            CullMask = CasterLayer,
+            Environment = new Environment
+            {
+                BackgroundMode = Environment.BGMode.Color,
+                BackgroundColor = new Color(1, 0, 0)
+            }
+        });
+
         owner.AddChild(viewport);
 
         return viewport;
@@ -367,7 +396,12 @@ internal sealed partial class CharacterShadows : Node
         }
 
         Shader depthShader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader");
-        var skipSurface = new ShaderMaterial { Shader = depthShader };
+
+        var skipSurface = new ShaderMaterial
+        {
+            Shader = depthShader
+        };
+
         skipSurface.SetShaderParameter("skip_surface", true);
 
         foreach (MeshInstance3D sourceMesh in meshes)
@@ -377,7 +411,13 @@ internal sealed partial class CharacterShadows : Node
 
             if (!_casters.TryGetValue(sourceMesh, out MeshInstance3D? caster))
             {
-                caster = new CharacterSurface { Mesh = sourceMesh.Mesh, Skin = sourceMesh.Skin, Layers = CasterLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                caster = new CharacterSurface
+                {
+                    Mesh = sourceMesh.Mesh,
+                    Skin = sourceMesh.Skin,
+                    Layers = CasterLayer,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                };
 
                 if (sourceMesh.Skin is not null)
                     caster.Skeleton = new NodePath($"../{sourceMesh.Skeleton}");
@@ -409,7 +449,11 @@ internal sealed partial class CharacterShadows : Node
 
                 if (!_depthMaterials.TryGetValue(depthMaterialKey, out ShaderMaterial? depth))
                 {
-                    depth = new ShaderMaterial { Shader = depthShader };
+                    depth = new ShaderMaterial
+                    {
+                        Shader = depthShader
+                    };
+
                     ShaderMaterial twoSidedDepthMaterial = depth;
                     StringName twoSidedUniformName = "two_sided";
                     Variant twoSidedUniformValue = material.GetShaderParameter("two_sided");

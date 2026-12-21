@@ -127,7 +127,12 @@ internal sealed partial class CampusSocialState
     {
         internal CampusSocialActorCheckpoint CaptureCheckpoint(bool includeBaseline, CampusSocialStatus? initialStatus)
         {
-            return new CampusSocialActorCheckpoint(Stamina, NpcStatusOverride, NpcInteractionLock, RequestedIdlePose) { MoodSources = _moodSources.Select(source => new CampusMoodSourceCheckpoint(source.MoodAxis, source.SourceSeat)).ToArray(), HistoryRuntime = (initialStatus ?? Status).CaptureHistoryRuntime(), Baseline = includeBaseline ? CapturePlanningBaseline() : null };
+            return new CampusSocialActorCheckpoint(Stamina, NpcStatusOverride, NpcInteractionLock, RequestedIdlePose)
+            {
+                MoodSources = _moodSources.Select(source => new CampusMoodSourceCheckpoint(source.MoodAxis, source.SourceSeat)).ToArray(),
+                HistoryRuntime = (initialStatus ?? Status).CaptureHistoryRuntime(),
+                Baseline = includeBaseline ? CapturePlanningBaseline() : null
+            };
         }
 
         internal void RestoreCheckpoint(CampusSocialActorCheckpoint checkpoint)
@@ -204,7 +209,10 @@ internal sealed partial class CampusSocialStatus
             if (!_events.TryGetValue(history.Kind, out List<CampusSocialEvent>? entries) || (uint)history.Index >= entries.Count)
                 throw new InvalidDataException("A campus history value references a missing event.");
 
-            entries[history.Index] = entries[history.Index] with { RuntimeValue = history.RuntimeValue };
+            entries[history.Index] = entries[history.Index] with
+            {
+                RuntimeValue = history.RuntimeValue
+            };
         }
 
         _planningCopy = null;

@@ -98,7 +98,10 @@ internal sealed partial class CampusAutonomy
 
             interrupted = encounter.Session.Request;
 
-            foreach (int participant in new[] { routine.Seat, selectedSeat, otherParticipantSeat })
+            foreach (int participant in new[]
+            {
+                routine.Seat, selectedSeat, otherParticipantSeat
+            })
             {
                 CampusAiActivity activity = ReadAiActivity(participant);
                 _encounterRoleFlags[participant] = new EncounterRoleFlags(activity.ForcedEncounterAggressor, activity.ForcedEncounterRecipient);
@@ -139,12 +142,20 @@ internal sealed partial class CampusAutonomy
         _publicConversationReactions[routine] = new PublicConversationReaction(outcome);
         routine.Stage = RoutineStage.Acting;
 
-        foreach (int participant in new[] { routine.Seat, selectedSeat, otherParticipantSeat })
+        foreach (int participant in new[]
+        {
+            routine.Seat, selectedSeat, otherParticipantSeat
+        })
         {
             _encounterReactionActors.Remove(participant);
             int interventionAction = routine.Plan.Action;
             int participantPartnerSeat = participant == selectedSeat ? routine.Seat : selectedSeat;
-            _world.SetMotion(participant, new CampusActorMotion(false) { Action = interventionAction, Partner = participantPartnerSeat });
+
+            _world.SetMotion(participant, new CampusActorMotion(false)
+            {
+                Action = interventionAction,
+                Partner = participantPartnerSeat
+            });
         }
 
         QueuePhase(PublicConversationRole.Opening, PublicConversationOpeningResponse, routine.Seat, selectedSeat, otherParticipantSeat);
@@ -281,7 +292,10 @@ internal sealed partial class CampusAutonomy
         CampusConversationInterruptionOutcome outcome = conversationController.Outcome;
         routine.Speech.Clear();
 
-        foreach (int participantSeat in new[] { outcome.Observer, outcome.Selected, outcome.OtherSeat })
+        foreach (int participantSeat in new[]
+        {
+            outcome.Observer, outcome.Selected, outcome.OtherSeat
+        })
         {
             if (outcome.ActionId != (int)CampusAction.ContestEncounter)
                 _encounterRoleFlags.Remove(participantSeat);
