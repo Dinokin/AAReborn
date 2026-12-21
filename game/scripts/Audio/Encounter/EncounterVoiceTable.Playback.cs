@@ -97,7 +97,13 @@ internal sealed partial class EncounterVoiceTable
         int speedClass = SpeedClass(playback.Speed);
         bool allowsKiss = playback.Style?.AllowsKiss == true;
 
-        return new Context(speakerPartMask, speedClass, allowsKiss, false, preference, self.ExpressionActive, unwilling, voiceConditions, playback.EventFlags);
+        // DEVIATION: original setup clears both voice flags. Use the public room and live witnesses to enable the authored lines.
+        bool publicSpace = session.Request.EncounterRoom is >= 0 and < CampusRoomId.PublicRoomCount;
+
+        if (publicSpace && playback.BeingWatched)
+            voiceConditions |= EncounterVoiceCondition.BeingWatched;
+
+        return new Context(speakerPartMask, speedClass, allowsKiss, publicSpace, preference, self.ExpressionActive, unwilling, voiceConditions, playback.EventFlags);
     }
 
     internal static int InitialContact(EncounterStyle? style, int speakerPartMask, CampusEncounterSession.Participant self)
@@ -131,5 +137,6 @@ internal sealed partial class EncounterVoiceTable
     {
         internal EncounterVoiceCondition EventFlags { get; init; }
         internal bool OutsideFinishEffectActive { get; init; }
+        internal bool BeingWatched { get; init; }
     }
 }

@@ -198,6 +198,7 @@ public partial class GameRoot
             screen.IntroRolesSwapped += PresentCampusIntro;
             screen.PositionChanged += PresentCampusPosition;
             screen.ThreeCharacterEncounterStarted += campus.BeginThreeCharacterEncounter;
+            screen.IsEncounterWatched = campus.Autonomy!.IsEncounterWatched;
             screen.PublicReactionStopsEncounter = delta => !_fade.Visible && campus.PublicReactionStopsEncounter(session, delta);
             var closing = false;
             campus.EncounterInterruptionRequested += PresentInterruption;

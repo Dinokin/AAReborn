@@ -27,6 +27,8 @@ public partial class EncounterScreen
     private EncounterPreferenceVoices? _preferenceVoices;
     private EncounterSubtitles _subtitles = null!;
 
+    internal Func<bool>? IsEncounterWatched { get; set; }
+
     private void AddEncounterSubtitles()
     {
         _subtitles = new EncounterSubtitles
@@ -340,7 +342,7 @@ public partial class EncounterScreen
         if (_encounterVoices is null)
             return null;
 
-        EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, eventFlags);
+        EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, voiceKind, eventFlags);
 
         return _encounterVoices.Select(voiceKind, context, speaker.Played, speaker.Current, () => Random.Shared.Next());
     }
@@ -416,7 +418,7 @@ public partial class EncounterScreen
             return;
 
         // Prepare alternatives during playback. Selection and its random draw still happen at dispatch.
-        EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, EncounterVoiceCondition.None);
+        EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, (int)EncounterVoiceKind.Action, EncounterVoiceCondition.None);
 
         List<EncounterVoiceTable.Entry> candidates = _encounterVoices.Candidates((int)EncounterVoiceKind.Action, context, speaker.Played);
 
@@ -495,7 +497,7 @@ public partial class EncounterScreen
             return false;
 
         PlayDirectEncounterVoice(speaker, pair.First.Voice);
-        EncounterVoiceTable.Entry? interlude = _encounterVoices.Select((int)EncounterVoiceKind.Interlude, EncounterVoiceContext(speaker, EncounterVoiceCondition.None), speaker.Played, speaker.Current, () => Random.Shared.Next());
+        EncounterVoiceTable.Entry? interlude = SelectEncounterVoice(speaker, (int)EncounterVoiceKind.Interlude, EncounterVoiceCondition.None);
 
         if (interlude is not null)
             QueueEncounterVoice(speaker, interlude);
@@ -512,11 +514,12 @@ public partial class EncounterScreen
         speaker.Queued.Enqueue(new QueuedEncounterVoice(entry, preparation));
     }
 
-    private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, EncounterVoiceCondition eventFlags)
+    private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, int voiceKind, EncounterVoiceCondition eventFlags)
     {
         var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat)
         {
             EventFlags = eventFlags,
+            BeingWatched = _encounterVoices!.UsesWatchedCondition(voiceKind) && IsEncounterWatched?.Invoke() == true,
             OutsideFinishEffectActive = OutsideFinishEffectActive
         };
 

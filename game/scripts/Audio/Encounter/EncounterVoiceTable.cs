@@ -65,10 +65,21 @@ internal sealed partial class EncounterVoiceTable
     private const EncounterVoiceCondition NamedConditions = (EncounterVoiceCondition)(((int)EncounterVoiceCondition.FemalePair << 1) - 1);
 
     private readonly ILookup<int, Entry> _entriesByKind;
+    private readonly int _watchedVoiceKinds;
 
     internal EncounterVoiceTable(byte[] voiceTableBytes)
     {
-        _entriesByKind = OriginalEncounterVoiceCatalog.Read(voiceTableBytes).ToLookup(static entry => entry.Kind);
+        IReadOnlyList<Entry> entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
+        _entriesByKind = entries.ToLookup(static entry => entry.Kind);
+
+        foreach (Entry entry in entries)
+            if (((entry.NativeConditions ?? EncounterVoiceCondition.None) & EncounterVoiceCondition.BeingWatched) != 0)
+                _watchedVoiceKinds |= 1 << entry.Kind;
+    }
+
+    internal bool UsesWatchedCondition(int voiceKind)
+    {
+        return (_watchedVoiceKinds & (1 << voiceKind)) != 0;
     }
 
     internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)

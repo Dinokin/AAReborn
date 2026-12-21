@@ -100,6 +100,20 @@ internal sealed partial class CampusAutonomy
         _observedEncounter = request;
     }
 
+    internal bool IsEncounterWatched()
+    {
+        if (_observedEncounter is not { EncounterRoom: >= 0 and < PublicActivityRoomLimit } request)
+            return false;
+
+        foreach (int seat in _class.Roster.Keys)
+        {
+            if (TryTargetLocation(seat, out CampusActorLocation observer) && observer.Room == request.EncounterRoom && !IsEncounterParticipant(seat) && CanObserveEncounterRequest(observer, request))
+                return true;
+        }
+
+        return false;
+    }
+
     internal void UpdateEncounterStyle(CampusEncounterRequest request, EncounterStyle style, bool initiatorPlaysFirstClip)
     {
         SetEncounterPairMotion(request, style.MotionVoiceSelector, initiatorPlaysFirstClip);
