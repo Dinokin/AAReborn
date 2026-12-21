@@ -56,6 +56,10 @@ public partial class RosterTransfer : ClassSetupScreen
     private LineEdit _search = null!;
     private Entry? _selected;
     private SortColumn _sortColumn;
+    private int? _touchIndex;
+    private float _touchY;
+    private float _scrollPosition;
+    private bool _swiping;
     private Label _trait = null!;
     private int ColumnCount => _stage.Visible ? 1 : Columns;
 
@@ -688,6 +692,13 @@ public partial class RosterTransfer : ClassSetupScreen
 
     public override void _Input(InputEvent input)
     {
+        if (input is InputEventScreenTouch { Pressed: false } release)
+        {
+            if (release.Index == _touchIndex)
+                _touchIndex = null;
+
+            return;
+        }
         if (_sortOverlay.Visible)
         {
             if (input.IsActionPressed("ui_cancel"))
@@ -699,7 +710,17 @@ public partial class RosterTransfer : ClassSetupScreen
             return;
         }
 
-        if (!_browser.Visible || input is not InputEventMouseButton { Pressed: true } mouse || mouse.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))
+        if (!_browser.Visible)
+            return;
+
+        if (input is InputEventScreenTouch or InputEventScreenDrag)
+        {
+            HandleGridTouch(input);
+
+            return;
+        }
+
+        if (input is not InputEventMouseButton { Pressed: true } mouse || mouse.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))
             return;
 
         if (MakeInputLocal(mouse) is InputEventMouseButton local && _browser.GetRect().HasPoint(local.Position))
@@ -707,6 +728,50 @@ public partial class RosterTransfer : ClassSetupScreen
             _scroll.Value += mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    private void HandleGridTouch(InputEvent input)
+    {
+        const int swipeDeadzone = 12;
+
+        if (input is InputEventScreenTouch touch)
+        {
+            if (touch.LongPress || _touchIndex.HasValue || !_scroll.Visible)
+                return;
+
+            Vector2 position = _browser.GetGlobalTransformWithCanvas().AffineInverse() * touch.Position;
+            Rect2 grid = _scroll.GetRect();
+
+            if (position.X >= 0 && position.X < grid.Position.X && position.Y >= grid.Position.Y && position.Y < grid.End.Y)
+            {
+                _touchIndex = touch.Index;
+                _touchY = position.Y;
+                _swiping = false;
+            }
+
+            return;
+        }
+
+        if (input is not InputEventScreenDrag drag || drag.Index != _touchIndex)
+            return;
+
+        float y = (_browser.GetGlobalTransformWithCanvas().AffineInverse() * drag.Position).Y;
+        float distance = _touchY - y;
+
+        if (!_swiping)
+        {
+            if (Mathf.Abs(distance) <= swipeDeadzone)
+                return;
+
+            _browser.PropagateNotification((int)NotificationScrollBegin);
+            _swiping = true;
+            _scrollPosition = (float)_scroll.Value;
+        }
+
+        _touchY = y;
+        _scrollPosition = Mathf.Clamp(_scrollPosition + distance / RowPitch, 0, (float)(_scroll.MaxValue - Rows));
+        _scroll.Value = Mathf.RoundToInt(_scrollPosition);
+        GetViewport().SetInputAsHandled();
     }
 
     private enum SortColumn
