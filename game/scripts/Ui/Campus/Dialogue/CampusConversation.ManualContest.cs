@@ -17,10 +17,6 @@ internal sealed partial class CampusConversation
     private const int ManualContestChosenRow = 343;
     private const int ManualContestNeitherRow = 344;
     private const int ManualContestUnresolvedRow = 345;
-    private const int ManualContestApproachedWonRow = 346;
-    private const int ManualContestObserverWonRow = 347;
-    private const int ManualContestNeitherResultRow = 348;
-    private const int ManualContestUnresolvedResultRow = 349;
     private AudioStreamPlayer? _manualContestChallengeVoice;
     private double _manualContestDecisionDelay;
     private VoiceMouth? _observerChallengeMouth;
@@ -158,15 +154,7 @@ internal sealed partial class CampusConversation
                     _interruptionPreview!.TurnConversationModel(task.OtherSeat == _details.PlayerSeat ? InterruptionModelYawDegrees : -InterruptionModelYawDegrees);
             }
 
-            int reactionRow = _session.ManualContestResult switch
-            {
-                CampusConversationContestResult.ApproachedParticipant => ManualContestApproachedWonRow,
-                CampusConversationContestResult.Observer => ManualContestObserverWonRow,
-                CampusConversationContestResult.Neither => ManualContestNeitherResultRow,
-                CampusConversationContestResult.Pardon => EncounterContestPardonResultRow,
-                CampusConversationContestResult.Unresolved => ManualContestUnresolvedResultRow,
-                _ => throw new InvalidOperationException()
-            };
+            int reactionRow = CampusInterruptionReply.ContestReactionRow(_session.ManualContestResult, speaker, _encounterInterruptionWinner);
 
             SayEncounterInterruptionPhase(speaker, reactionRow);
         }

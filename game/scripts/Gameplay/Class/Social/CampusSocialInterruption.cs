@@ -8,7 +8,27 @@ using Godot;
 namespace AAReborn.Gameplay.Class.Social;
 
 internal readonly record struct CampusInterruptionResponses(int Selected, int Partner);
-internal readonly record struct CampusInterruptionReply(int SpeakerSeat, int DialogueRow, int? WinnerSeat = null);
+
+internal readonly record struct CampusInterruptionReply(int SpeakerSeat, int DialogueRow, int? WinnerSeat = null)
+{
+    private const int ContestLossRow = 346;
+    private const int ContestWinRow = 347;
+    private const int ContestNeitherRow = 348;
+    private const int ContestUnresolvedRow = 349;
+    private const int ContestPardonRow = 529;
+
+    internal static int ContestReactionRow(CampusConversationContestResult result, int speaker, int? winner)
+    {
+        return result switch
+        {
+            CampusConversationContestResult.ApproachedParticipant or CampusConversationContestResult.Observer => speaker == winner ? ContestWinRow : ContestLossRow,
+            CampusConversationContestResult.Neither => ContestNeitherRow,
+            CampusConversationContestResult.Pardon => ContestPardonRow,
+            CampusConversationContestResult.Unresolved => ContestUnresolvedRow,
+            _ => throw new ArgumentOutOfRangeException(nameof(result))
+        };
+    }
+}
 
 internal sealed partial class CampusSocialState
 {
@@ -103,14 +123,7 @@ internal sealed partial class CampusSocialState
 
         yield return new CampusInterruptionReply(partner, resultRow, winner);
 
-        int selectedReactionDialogueRow = contestResultCode switch
-        {
-            0 => 347,
-            1 => 346,
-            2 => 348,
-            3 => 529,
-            _ => 349
-        };
+        int selectedReactionDialogueRow = CampusInterruptionReply.ContestReactionRow((CampusConversationContestResult)contestResultCode, selected, winner);
 
         yield return new CampusInterruptionReply(selected, selectedReactionDialogueRow);
     }

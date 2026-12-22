@@ -18,10 +18,10 @@ internal sealed partial class CampusConversation
     private const int EncounterContestChallengeRow = 359;
     private const int EncounterContestChosenRow = 360;
     private const int EncounterContestNeitherRow = 361;
-    private const int EncounterContestTargetResultRow = 362;
-    private const int EncounterContestReluctantTargetResultRow = 363;
-    private const int EncounterContestObserverResultRow = 364;
-    private const int EncounterContestReluctantObserverResultRow = 365;
+    private const int EncounterContestLossRow = 362;
+    private const int EncounterContestReluctantLossRow = 363;
+    private const int EncounterContestWinRow = 364;
+    private const int EncounterContestReluctantWinRow = 365;
     private const int EncounterContestNeitherResultRow = 366;
     private const int EncounterContestPardonRow = 443;
     private const int EncounterContestPardonResultRow = 529;
@@ -268,8 +268,8 @@ internal sealed partial class CampusConversation
         {
             return _encounterInterruptionChoice switch
             {
-                EncounterPartnerSelection.ApproachedParticipant => ReluctantWithoutLove(speakerSeat) ? EncounterContestReluctantTargetResultRow : EncounterContestTargetResultRow,
-                EncounterPartnerSelection.Observer => ReluctantWithoutLove(speakerSeat) ? EncounterContestReluctantObserverResultRow : EncounterContestObserverResultRow,
+                EncounterPartnerSelection.ApproachedParticipant or EncounterPartnerSelection.Observer when speakerSeat == _encounterInterruptionWinner => ReluctantWithoutLove(speakerSeat) ? EncounterContestReluctantWinRow : EncounterContestWinRow,
+                EncounterPartnerSelection.ApproachedParticipant or EncounterPartnerSelection.Observer => ReluctantWithoutLove(speakerSeat) ? EncounterContestReluctantLossRow : EncounterContestLossRow,
                 EncounterPartnerSelection.Neither => EncounterContestNeitherResultRow,
                 EncounterPartnerSelection.Unmade or EncounterPartnerSelection.Pardon => EncounterContestPardonResultRow,
                 _ => EncounterContestPardonResultRow
