@@ -158,7 +158,7 @@ internal partial class HardlinkerScreen : ColorRect
         _disabled.SetShaderParameter("half_span", halfSpan);
         _backArt = StyleButton(_back, _blue, Colors.White, colors.Header);
         _actionArt = StyleButton(_action, _gold, new Color("402608"), new Color("ffec9faa"));
-        _back.Icon = RosterBars.Icon("return", "roster");
+        _back.Icon = GD.Load<Texture2D>("res://game/textures/svgs/return.svg");
         _back.Pressed += BackOrCancel;
         _action.Pressed += Activate;
 
@@ -361,7 +361,7 @@ internal partial class HardlinkerScreen : ColorRect
 
         if (_state.Active != next.Active)
         {
-            _back.Icon = RosterBars.Icon(next.Active ? "close" : "return", "roster");
+            _back.Icon = GD.Load<Texture2D>(next.Active ? "res://game/textures/svgs/close_2.svg" : "res://game/textures/svgs/return.svg");
             _actionArt.Material = next.Active ? _disabled : _gold;
             _action.AddThemeConstantOverride("outline_size", next.Active ? 0 : 2);
         }
@@ -397,7 +397,7 @@ internal partial class HardlinkerScreen : ColorRect
 
         if (!next.Active)
         {
-            _action.Icon = RosterBars.Icon(next.Phase == TransferPhase.Available ? "download" : "refresh", "downloader");
+            _action.Icon = GD.Load<Texture2D>(next.Phase == TransferPhase.Available ? "res://game/textures/svgs/download.svg" : "res://game/textures/svgs/refresh.svg");
             _action.Text = next.Phase == TransferPhase.Available ? "Download Updates" : "Check for Updates";
             _action.GrabFocus();
         }

@@ -24,7 +24,7 @@ internal sealed partial class CampusClothesSelector : CampusPicker
         foreach (WardrobeSlot slot in slots)
         {
             string id = slot.ToString().ToLowerInvariant();
-            Button button = AddOption((int)slot, $"Outfit{(int)slot}", TextFor("wardrobe." + id, slot.ToString()), RosterBars.Icon(id, "campus"));
+            Button button = AddOption((int)slot, $"Outfit{(int)slot}", TextFor("wardrobe." + id, slot.ToString()), GD.Load<Texture2D>($"res://game/textures/svgs/{id}.svg"));
             button.Pressed += () => SelectOutfit((int)slot);
 
             if ((int)slot == _currentOutfit)

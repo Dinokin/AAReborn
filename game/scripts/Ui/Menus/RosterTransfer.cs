@@ -203,8 +203,8 @@ public partial class RosterTransfer : ClassSetupScreen
         bars.SetupFooter(_advance, RosterBars.RightColumn, LayoutPreset.BottomRight);
         _previous.GetNode<ColorRect>("Fill").Material = RosterBars.FooterFill(Primary.Darkened(.52f));
         _advance.GetNode<ColorRect>("Fill").Material = RosterBars.FooterFill(Primary);
-        _previous.GetNode<TextureRect>("Icon").Texture = RosterBars.Icon("return", "roster");
-        _advance.GetNode<TextureRect>("Icon").Texture = RosterBars.Icon("in", "roster");
+        _previous.GetNode<TextureRect>("Icon").Texture = GD.Load<Texture2D>("res://game/textures/svgs/return.svg");
+        _advance.GetNode<TextureRect>("Icon").Texture = GD.Load<Texture2D>("res://game/textures/svgs/in.svg");
         _previous.Pressed += Back;
         _advance.Pressed += Advance;
         BuildSummary();

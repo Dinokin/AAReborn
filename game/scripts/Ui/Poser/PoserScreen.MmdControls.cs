@@ -64,7 +64,7 @@ public partial class PoserScreen
         stack.AddChild(header);
         header.AddChild(_performerName);
         header.AddChild(_timecode);
-        _music = CreatorScreen.ToolbarAction(header, "Music", "music", ApplySequenceVolume);
+        _music = CreatorScreen.ToolbarAction(header, "Music", "music_2", ApplySequenceVolume);
         _music.ToggleMode = true;
         _music.Flat = false;
         _music.SetPressedNoSignal(true);

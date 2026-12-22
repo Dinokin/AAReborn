@@ -63,7 +63,7 @@ public partial class SettingsScreen
         _bars.Refresh(TextFor("heading", "Settings"));
 
         Button reset = ActionButton("Reset", TextFor("reset", "Reset all settings"));
-        reset.Icon = RosterBars.Icon("reset", "settings");
+        reset.Icon = GD.Load<Texture2D>("res://game/textures/svgs/reset.svg");
         reset.ExpandIcon = true;
         reset.AddThemeConstantOverride("icon_max_width", 21);
         reset.AddThemeConstantOverride("h_separation", 10);
@@ -138,7 +138,7 @@ public partial class SettingsScreen
             Text = TextFor(id, name),
             ToggleMode = true,
             Alignment = HorizontalAlignment.Left,
-            Icon = RosterBars.Icon(id, "settings"),
+            Icon = GD.Load<Texture2D>($"res://game/textures/svgs/{id}.svg"),
             ExpandIcon = true,
             ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
@@ -287,8 +287,8 @@ public partial class SettingsScreen
         theme.SetStylebox("slider", "HSlider", track);
         theme.SetStylebox("grabber_area", "HSlider", Box(new Color("27baff"), 4));
         theme.SetStylebox("grabber_area_highlight", "HSlider", Box(new Color("a4efff"), 4));
-        theme.SetIcon("checked", "CheckButton", RosterBars.Icon("switch-on", "settings"));
-        theme.SetIcon("unchecked", "CheckButton", RosterBars.Icon("switch-off", "settings"));
+        theme.SetIcon("checked", "CheckButton", GD.Load<Texture2D>("res://game/textures/svgs/switch-on.svg"));
+        theme.SetIcon("unchecked", "CheckButton", GD.Load<Texture2D>("res://game/textures/svgs/switch-off.svg"));
 
         return theme;
     }

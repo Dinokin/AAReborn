@@ -123,7 +123,7 @@ public partial class CreatorScreen
         Button newButton = ToolbarAction(files, "New", "new", NewCard);
         Button loadButton = ToolbarAction(files, "Load Card", "load", LoadCard);
         _saveButton = ToolbarAction(files, "Save", "save", () => Save(false));
-        ToolbarAction(files, "Save as New", "copy", () => Save(true));
+        ToolbarAction(files, "Save as New", "copy_1", () => Save(true));
         _photoButton = ToolbarAction(files, "Photo mode", "photo", TogglePhotoMode);
         _photoButton.ToggleMode = true;
         _undo = ToolbarAction(files, "Undo", "undo", Undo);
@@ -500,9 +500,9 @@ public partial class CreatorScreen
         theme.SetConstant("item_start_padding", "PopupMenu", PanelVerticalMargin);
         theme.SetConstant("item_end_padding", "PopupMenu", PanelHorizontalMargin);
         theme.SetIcon("radio_checked", "PopupMenu", CreatorIcons.Get("selected"));
-        theme.SetIcon("radio_unchecked", "PopupMenu", CreatorIcons.Get("empty"));
-        theme.SetIcon("radio_unchecked_disabled", "PopupMenu", CreatorIcons.Get("empty"));
-        theme.SetIcon("arrow", "OptionButton", CreatorIcons.Get("dropdown"));
+        theme.SetIcon("radio_unchecked", "PopupMenu", CreatorIcons.Get("empty_1"));
+        theme.SetIcon("radio_unchecked_disabled", "PopupMenu", CreatorIcons.Get("empty_1"));
+        theme.SetIcon("arrow", "OptionButton", CreatorIcons.Get("dropdown_1"));
         theme.SetConstant("arrow_margin", "OptionButton", PanelHorizontalMargin);
         StyleBoxFlat normalButton = Box(ControlFill, SubtleBorder);
         StyleBoxFlat hoveredButton = Box(ControlFill, ControlBorder);

@@ -131,8 +131,6 @@ public partial class BedroomScreen : Control
         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
     };
 
-    private static Texture2D Icon(string id) => Assets.Instance.Appearance.Icon(id, "bedroom") ?? GD.Load<Texture2D>($"res://game/textures/bedroom/{id}.svg");
-
     private Label Caption(Control parent, Rect2 bounds, int size)
     {
         var label = new Label
@@ -214,7 +212,7 @@ public partial class BedroomScreen : Control
     private static void SetAction(Button button, string text, string icon, ShaderMaterial material)
     {
         button.GetNode<ColorRect>("Fill").Material = material;
-        button.GetNode<TextureRect>("Icon").Texture = Icon(icon);
+        button.GetNode<TextureRect>("Icon").Texture = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
         button.GetNode<Label>("Caption").Text = text;
         button.AccessibilityName = text;
     }
@@ -273,7 +271,7 @@ public partial class BedroomScreen : Control
         var day = saves.Weekday.ToString();
         _weekday.Text = TextFor(day.ToLowerInvariant(), day).ToUpperInvariant();
         _time.Text = morning ? TextFor("morning", "Morning") : TextFor("night", "Night");
-        _period.Texture = Icon(morning ? "sun" : "moon");
+        _period.Texture = GD.Load<Texture2D>(morning ? "res://game/textures/svgs/sun.svg" : "res://game/textures/svgs/moon.svg");
         _save.Visible = _load.Visible = _sleep.Visible = !morning;
         _depart.Visible = morning;
         _quit.Visible = OS.HasFeature("pc");
@@ -285,7 +283,7 @@ public partial class BedroomScreen : Control
         if (morning)
         {
             string text = sunday ? TextFor("out", "Go out") : TextFor("campus", "Go to school");
-            SetAction(_depart, text.ToUpperInvariant(), sunday ? "out" : "campus", _primaryFill);
+            SetAction(_depart, text.ToUpperInvariant(), sunday ? "out_1" : "campus", _primaryFill);
         }
     }
 

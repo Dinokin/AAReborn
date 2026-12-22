@@ -127,7 +127,7 @@ public partial class CampusHud : Control
         var skip = new TextureRect
         {
             Name = "Skip",
-            Texture = RosterBars.Icon("skip", "campus"),
+            Texture = GD.Load<Texture2D>("res://game/textures/svgs/skip.svg"),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             MouseFilter = MouseFilterEnum.Ignore
@@ -219,10 +219,10 @@ public partial class CampusHud : Control
     {
         return period switch
         {
-            CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam => RosterBars.Icon("sunrise", "campus"),
-            CampusPeriod.Lunch or CampusPeriod.AfternoonLessons => RosterBars.Icon("sun", "bedroom"),
-            CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity => RosterBars.Icon("sunset", "campus"),
-            CampusPeriod.Evening or CampusPeriod.Home => RosterBars.Icon("moon", "bedroom"),
+            CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam => GD.Load<Texture2D>("res://game/textures/svgs/sunrise.svg"),
+            CampusPeriod.Lunch or CampusPeriod.AfternoonLessons => GD.Load<Texture2D>("res://game/textures/svgs/sun.svg"),
+            CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity => GD.Load<Texture2D>("res://game/textures/svgs/sunset.svg"),
+            CampusPeriod.Evening or CampusPeriod.Home => GD.Load<Texture2D>("res://game/textures/svgs/moon.svg"),
             _ => throw new ArgumentOutOfRangeException(nameof(period))
         };
     }
@@ -416,7 +416,7 @@ public partial class CampusHud : Control
         var icon = new TextureRect
         {
             Name = "Icon",
-            Texture = RosterBars.Icon(id, "campus"),
+            Texture = GD.Load<Texture2D>(id == "commands" ? "res://game/textures/svgs/commands_1.svg" : $"res://game/textures/svgs/{id}.svg"),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             MouseFilter = MouseFilterEnum.Ignore

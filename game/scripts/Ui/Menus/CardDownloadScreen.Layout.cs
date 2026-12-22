@@ -320,9 +320,9 @@ public partial class CardDownloadScreen : Control
         Theme.SetStylebox("panel", "TooltipPanel", field);
         Theme.SetStylebox("focus", "ScrollContainer", new StyleBoxEmpty());
 
-        Texture2D check = RosterBars.Icon("checked", "downloader");
+        Texture2D check = GD.Load<Texture2D>("res://game/textures/svgs/checked.svg");
         Theme.SetIcon("checked", "CheckBox", check);
-        Theme.SetIcon("unchecked", "CheckBox", RosterBars.Icon("unchecked", "downloader"));
+        Theme.SetIcon("unchecked", "CheckBox", GD.Load<Texture2D>("res://game/textures/svgs/unchecked.svg"));
         Theme.SetConstant("h_separation", "CheckBox", 8);
         Theme.SetStylebox("focus", "CheckBox", focus);
         Theme.SetStylebox("hover_pressed", "CheckBox", hover);
@@ -331,7 +331,7 @@ public partial class CardDownloadScreen : Control
         Theme.SetColor("caret_color", "LineEdit", UiAppearance.Highlight);
         Theme.SetColor("selection_color", "LineEdit", colors.Primary);
         Theme.SetColor("font_placeholder_color", "LineEdit", new Color("bad0ed"));
-        Theme.SetIcon("arrow", "OptionButton", RosterBars.Icon("dropdown", "downloader"));
+        Theme.SetIcon("arrow", "OptionButton", GD.Load<Texture2D>("res://game/textures/svgs/dropdown_2.svg"));
         Theme.SetStylebox("normal", "OptionButton", field);
         Theme.SetStylebox("hover", "OptionButton", hover);
         Theme.SetStylebox("pressed", "OptionButton", active);
@@ -339,7 +339,7 @@ public partial class CardDownloadScreen : Control
         Theme.SetStylebox("focus", "OptionButton", focus);
         Theme.SetConstant("arrow_margin", "OptionButton", 10);
         Theme.SetIcon("radio_checked", "PopupMenu", check);
-        Theme.SetIcon("radio_unchecked", "PopupMenu", GD.Load<Texture2D>("res://game/textures/downloader/empty.svg"));
+        Theme.SetIcon("radio_unchecked", "PopupMenu", GD.Load<Texture2D>("res://game/textures/svgs/empty_2.svg"));
         Theme.SetStylebox("panel", "PopupMenu", Box(colors.Sidebar));
         Theme.SetStylebox("hover", "PopupMenu", hover);
         Theme.SetColor("font_color", "PopupMenu", Colors.White);
@@ -572,7 +572,7 @@ public partial class CardDownloadScreen : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         });
 
-        ActionButton(heading, "Close", CloseFilters).Icon = RosterBars.Icon("close", "roster");
+        ActionButton(heading, "Close", CloseFilters).Icon = GD.Load<Texture2D>("res://game/textures/svgs/close_2.svg");
         fields.AddChild(_name);
         _name.TextSubmitted += _ => Search();
 
@@ -620,10 +620,10 @@ public partial class CardDownloadScreen : Control
         actions.AddThemeConstantOverride("separation", ActionGap);
         column.AddChild(actions);
         _search = ActionButton(actions, "Search", Search, _accentFill);
-        _search.Icon = RosterBars.Icon("search", "downloader");
+        _search.Icon = GD.Load<Texture2D>("res://game/textures/svgs/search.svg");
         _search.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         Button reset = ActionButton(actions, "Reset", () => Reset(null));
-        reset.Icon = RosterBars.Icon("refresh", "downloader");
+        reset.Icon = GD.Load<Texture2D>("res://game/textures/svgs/refresh.svg");
         reset.AddThemeConstantOverride("icon_max_width", ActionIconSize);
         reset.SizeFlagsHorizontal = SizeFlags.ExpandFill;
     }
@@ -651,7 +651,7 @@ public partial class CardDownloadScreen : Control
         results.AddChild(toolbar);
         toolbar.AddThemeConstantOverride("separation", 14);
         _openFilters = ActionButton(toolbar, "Filters", OpenFilters);
-        _openFilters.Icon = RosterBars.Icon("filter", "downloader");
+        _openFilters.Icon = GD.Load<Texture2D>("res://game/textures/svgs/filter.svg");
         _openFilters.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         toolbar.AddChild(_summary);
         _retry = ActionButton(toolbar, "Retry", Retry);
@@ -677,13 +677,13 @@ public partial class CardDownloadScreen : Control
         _footer.OffsetBottom = -20;
         _footer.OffsetLeft = 32;
         _footer.OffsetRight = -32;
-        ActionButton(_footer, "Back", Back).Icon = RosterBars.Icon("return", "roster");
+        ActionButton(_footer, "Back", Back).Icon = GD.Load<Texture2D>("res://game/textures/svgs/return.svg");
         _footer.AddSpacer(false);
         _previous = ActionButton(_footer, "Previous", () => LoadPage(_page - 1));
-        _previous.Icon = RosterBars.Icon("previous", "downloader");
+        _previous.Icon = GD.Load<Texture2D>("res://game/textures/svgs/previous.svg");
         _footer.AddChild(_pageLabel);
         _next = ActionButton(_footer, "Next", () => LoadPage(_page + 1));
-        _next.Icon = RosterBars.Icon("next", "downloader");
+        _next.Icon = GD.Load<Texture2D>("res://game/textures/svgs/next.svg");
         _next.IconAlignment = HorizontalAlignment.Right;
         _footer.AddSpacer(false);
 
@@ -720,7 +720,7 @@ public partial class CardDownloadScreen : Control
         _info.AddChild(_tagScroll);
         _tagScroll.AddChild(_detailTags);
         _download = ActionButton(_info, "Download", Download, _accentFill);
-        _download.Icon = RosterBars.Icon("download", "downloader");
+        _download.Icon = GD.Load<Texture2D>("res://game/textures/svgs/download.svg");
         _download.AddThemeConstantOverride("icon_max_width", ActionIconSize);
         _cancelTransfer = ActionButton(_info, "Cancel", Back);
         _cancelTransfer.MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Enabled;

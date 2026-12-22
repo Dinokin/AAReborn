@@ -137,7 +137,7 @@ public partial class WardrobeScreen : ClassSetupScreen
             string id = name.ToLowerInvariant();
             Button button = Command(this, name, W(id, name), new Rect2(left, 12, SlotWidth, 44));
             button.Theme = slotTheme;
-            button.Icon = RosterBars.Icon(id, "campus");
+            button.Icon = GD.Load<Texture2D>($"res://game/textures/svgs/{id}.svg");
             button.ExpandIcon = true;
             button.AddThemeConstantOverride("icon_max_width", 32);
             button.AddThemeConstantOverride("h_separation", 6);
@@ -215,7 +215,7 @@ public partial class WardrobeScreen : ClassSetupScreen
         Place(_editor, _scroll, new Rect2(14, 68, PanelWidth - 24, OutfitRows * OutfitHeight));
         Footer(FooterAction.SaveOutfit, W("save", "Save preset"), "disk", OpenPresetSave);
         Footer(FooterAction.LoadOutfit, W("load", "Load preset"), "folder", OpenPresetLoad);
-        Footer(FooterAction.Copy, W("copyTo", "Copy outfit to") + "…", "copy", CopyOutfit);
+        Footer(FooterAction.Copy, W("copyTo", "Copy outfit to") + "…", "copy_2", CopyOutfit);
         _all = Footer(FooterAction.All, W("all", "Apply to all"), "people", ConfirmAll);
         Footer(FooterAction.Single, W("apply", "Apply"), "shirt", ApplySingle);
         SelectLook(0);
@@ -243,7 +243,7 @@ public partial class WardrobeScreen : ClassSetupScreen
             bars.SetupFooter(button, left, command is FooterAction.All or FooterAction.Single ? LayoutPreset.BottomRight : LayoutPreset.BottomLeft);
             button.GetNode<ColorRect>("Fill").Material = RosterBars.FooterFill(command == FooterAction.Single ? Primary : Primary.Darkened(.47f));
             RosterBars.SetFooterCaption(button, text);
-            button.GetNode<TextureRect>("Icon").Texture = RosterBars.Icon(icon, command is FooterAction.Single or FooterAction.Copy ? "roster" : "bedroom");
+            button.GetNode<TextureRect>("Icon").Texture = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
             button.Pressed += action;
 
             return button;

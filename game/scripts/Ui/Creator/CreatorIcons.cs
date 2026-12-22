@@ -24,6 +24,6 @@ internal static class CreatorIcons
         if (Cache.TryGetValue(name, out Texture2D? texture))
             return texture;
 
-        return Cache[name] = GD.Load<Texture2D>($"res://game/textures/creator/{name}.svg");
+        return Cache[name] = GD.Load<Texture2D>($"res://game/textures/svgs/{name}.svg");
     }
 }

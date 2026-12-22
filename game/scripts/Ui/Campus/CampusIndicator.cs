@@ -121,7 +121,7 @@ internal partial class CampusIndicator : Panel
 
         var arrow = new TextureRect
         {
-            Texture = RosterBars.Icon("direction", "campus"),
+            Texture = GD.Load<Texture2D>("res://game/textures/svgs/direction.svg"),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             MouseFilter = MouseFilterEnum.Ignore
         };

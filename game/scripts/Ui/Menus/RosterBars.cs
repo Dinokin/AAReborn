@@ -111,7 +111,7 @@ internal sealed class RosterBars
         {
             Name = "Close",
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = Icon("close", "roster"),
+            Texture = GD.Load<Texture2D>("res://game/textures/svgs/close_2.svg"),
             Size = new Vector2(22, 22),
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             MouseFilter = Control.MouseFilterEnum.Ignore
@@ -162,8 +162,6 @@ internal sealed class RosterBars
             command.FocusNeighborLeft = command.FocusNeighborRight = new NodePath(".");
         }
     }
-
-    internal static Texture2D Icon(string icon, string folder) => Assets.Instance.Appearance.Icon(icon, folder) ?? GD.Load<Texture2D>($"res://game/textures/{folder}/{icon}.svg");
 
     internal Label RoomLabel(Control parent, string name, Rect2 bounds, int size)
     {

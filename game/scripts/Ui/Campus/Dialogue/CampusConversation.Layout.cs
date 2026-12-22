@@ -40,7 +40,7 @@ internal sealed partial class CampusConversation
                 Position = new Vector2(_categoryLeft, CategoryTop + index * CategoryStride),
                 Size = size,
                 ToggleMode = true,
-                Icon = RosterBars.Icon(icon, "conversation"),
+                Icon = GD.Load<Texture2D>(category == ConversationCategory.Commands ? "res://game/textures/svgs/commands_2.svg" : $"res://game/textures/svgs/{icon}.svg"),
                 ExpandIcon = true,
                 IconAlignment = HorizontalAlignment.Center
             };

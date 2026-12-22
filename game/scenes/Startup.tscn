@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://game/scripts/Ui/Menus/Startup.cs" id="1"]
-[ext_resource type="Texture2D" path="res://game/textures/logo.svg" id="2"]
+[ext_resource type="Texture2D" path="res://game/textures/svgs/logo.svg" id="2"]
 
 [node name="Startup" type="ColorRect"]
 anchors_preset = 15

@@ -47,7 +47,7 @@ internal abstract partial class CampusPicker : ClassSetupScreen
         {
             Name = "Close",
             AccessibilityName = TextFor("common.close", "Close"),
-            Icon = RosterBars.Icon("close", "roster"),
+            Icon = GD.Load<Texture2D>("res://game/textures/svgs/close_2.svg"),
             IconAlignment = HorizontalAlignment.Center,
             ExpandIcon = true
         };

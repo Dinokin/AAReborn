@@ -1,4 +1,3 @@
-using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using Godot;
@@ -89,7 +88,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
     {
         string id = IconNames[index];
 
-        return Assets.Instance.Appearance.Icon(id, "clubs") ?? GD.Load<Texture2D>($"res://game/textures/clubs/{id}.svg");
+        return GD.Load<Texture2D>(id == "music" ? "res://game/textures/svgs/music_1.svg" : $"res://game/textures/svgs/{id}.svg");
     }
 
     private void BuildActivity(Control form, ButtonGroup group, int index)

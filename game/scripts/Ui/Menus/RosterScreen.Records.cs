@@ -161,7 +161,7 @@ public partial class RosterScreen
             TextureButton button = _recordButtons[index];
             button.AccessibilityName = RecordName((RecordMode)index);
             button.GetNode<Label>("Caption").Text = button.AccessibilityName;
-            button.GetNode<TextureRect>("Icon").Texture = Icon(RecordIcons[index], "roster");
+            button.GetNode<TextureRect>("Icon").Texture = GD.Load<Texture2D>($"res://game/textures/svgs/{RecordIcons[index]}.svg");
             button.GetNode<ColorRect>("Fill").Material = index == (int)_recordMode ? _recordActive : _recordNormal;
         }
 
@@ -361,7 +361,7 @@ public partial class RosterScreen
             Place(seat.Button, seat.Lover, new Rect2(seat.PortraitRight - size, seat.Portrait.Position.Y, size, size));
         }
 
-        seat.Lover.Texture = Icon("lover", "roster");
+        seat.Lover.Texture = GD.Load<Texture2D>("res://game/textures/svgs/lover.svg");
         seat.Lover.Show();
     }
 

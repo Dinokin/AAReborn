@@ -301,7 +301,7 @@ public partial class CampusMap : Control
             BindRoom(button, room);
         }
 
-        _marker = Icon(frame, RosterBars.Icon("current", "campus"), new Rect2(0, 0, StarSize, StarSize));
+        _marker = Icon(frame, GD.Load<Texture2D>("res://game/textures/svgs/current.svg"), new Rect2(0, 0, StarSize, StarSize));
         _marker.Name = "CurrentRoom";
         _marker.PivotOffset = _marker.Size / 2;
     }

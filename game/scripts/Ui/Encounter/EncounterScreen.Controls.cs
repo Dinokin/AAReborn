@@ -112,7 +112,7 @@ public partial class EncounterScreen
 
                 var shine = new TextureRect
                 {
-                    Texture = RosterBars.Icon("sparkles", "encounter"),
+                    Texture = GD.Load<Texture2D>("res://game/textures/svgs/sparkles.svg"),
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                     Size = icon.Size,
                     MouseFilter = MouseFilterEnum.Ignore,
@@ -158,7 +158,7 @@ public partial class EncounterScreen
 
         Button drawer = AddIcon(layer, "WardrobeDrawer", "Show wardrobe controls", "open");
         Texture2D openDrawer = drawer.Icon;
-        Texture2D closeDrawer = RosterBars.Icon("close", "encounter");
+        Texture2D closeDrawer = GD.Load<Texture2D>("res://game/textures/svgs/close_1.svg");
         drawer.Pressed += ToggleDrawer;
 
         void ToggleDrawer()
@@ -766,7 +766,7 @@ public partial class EncounterScreen
             AccessibilityName = label,
             ExpandIcon = true,
             IconAlignment = HorizontalAlignment.Center,
-            Icon = RosterBars.Icon(icon, "encounter")
+            Icon = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg")
         };
 
         parent.AddChild(button);

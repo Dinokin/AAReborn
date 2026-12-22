@@ -305,7 +305,7 @@ public partial class RosterScreen
             ShaderMaterial primary = FooterFill(appearance.Primary);
             ShaderMaterial secondary = FooterFill(appearance.Primary.Darkened(.52f));
             SetAction(_clothes, "shirt", RoomText("wardrobe", "Wardrobe"), primary);
-            SetAction(_transferOut, "out", RoomText("transferOut", "Transfer out"), secondary);
+            SetAction(_transferOut, "out_2", RoomText("transferOut", "Transfer out"), secondary);
             SetAction(_transferIn, "in", RoomText("transferIn", "Transfer in"), primary);
             SetAction(_random, "dice", RoomText("randomizeClass", "Randomize"), secondary);
         }
@@ -314,7 +314,7 @@ public partial class RosterScreen
         {
             Button command = panel.GetNode<Button>(action.ToString());
             command.Text = caption;
-            command.Icon = Icon(icon, action == MenuAction.Config ? "roster" : "bedroom");
+            command.Icon = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
             command.AddThemeStyleboxOverride("normal", normal);
             command.AddThemeStyleboxOverride("hover", hover);
             command.AddThemeStyleboxOverride("pressed", hover);
@@ -325,7 +325,7 @@ public partial class RosterScreen
         {
             SetFooterCaption(button, caption);
             button.GetNode<ColorRect>("Fill").Material = material;
-            button.GetNode<TextureRect>("Icon").Texture = Icon(icon, "roster");
+            button.GetNode<TextureRect>("Icon").Texture = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
         }
     }
 
@@ -448,7 +448,7 @@ public partial class RosterScreen
                 var home = new TextureRect
                 {
                     Name = "Home",
-                    Texture = Icon("home", "bedroom"),
+                    Texture = GD.Load<Texture2D>("res://game/textures/svgs/home.svg"),
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                     MouseFilter = MouseFilterEnum.Ignore
                 };
@@ -554,7 +554,7 @@ public partial class RosterScreen
             Place(seat.Button, seat.RemovalMarker, new Rect2(((seat.Button.Size - size) / 2).Round(), size));
         }
 
-        seat.RemovalMarker.Texture = Icon(icon, "roster");
+        seat.RemovalMarker.Texture = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
         seat.Vacancy.Hide();
         seat.Button.AccessibilityName = label;
 

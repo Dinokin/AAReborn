@@ -110,7 +110,7 @@ public partial class CreatorScreen
         {
             var names = new MenuButton
             {
-                Icon = CreatorIcons.Get("dropdown"),
+                Icon = CreatorIcons.Get("dropdown_1"),
                 IconAlignment = HorizontalAlignment.Center,
                 AccessibilityName = "Loaded textures"
             };

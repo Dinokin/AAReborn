@@ -180,7 +180,7 @@ public partial class CampusMap
         }
         else if (meeting)
         {
-            _clock ??= RosterBars.Icon("clock", "campus");
+            _clock ??= GD.Load<Texture2D>("res://game/textures/svgs/clock.svg");
             TextureRect clock = Icon(face, _clock, new Rect2(0, face.Size.Y - ClockSize + 2, ClockSize, ClockSize));
             clock.Name = "Clock";
         }
@@ -193,7 +193,7 @@ public partial class CampusMap
         if (_portraits[seat] is { } cached && cached.Source == source)
             return cached.Texture;
 
-        Texture2D texture = CharacterCardImages.PortraitTexture(source) ?? RosterBars.Icon("person", "roster");
+        Texture2D texture = CharacterCardImages.PortraitTexture(source) ?? GD.Load<Texture2D>("res://game/textures/svgs/person.svg");
         _portraits[seat] = new Portrait(source, texture);
 
         return texture;
