@@ -453,7 +453,7 @@ public partial class RosterScreen
 
             if (status is { AtHome: true })
             {
-                const int homeSize = 30;
+                const int homeSize = 24;
 
                 var home = new TextureRect
                 {
@@ -464,7 +464,7 @@ public partial class RosterScreen
                 };
 
                 button.SetMeta(DisabledButtons.KeepColor, true);
-                Place(button, home, new Rect2(seat.PortraitRight - homeSize, seat.Badge.Position.Y - homeSize, homeSize, homeSize));
+                Place(button, home, new Rect2(seat.PortraitRight - homeSize, seat.Portrait.Position.Y, homeSize, homeSize));
             }
         }
 

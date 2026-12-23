@@ -349,7 +349,7 @@ public partial class RosterScreen
     {
         if (seat.Lover is null)
         {
-            const int size = 34;
+            const int size = 24;
 
             seat.Lover = new TextureRect
             {
@@ -358,7 +358,7 @@ public partial class RosterScreen
                 MouseFilter = MouseFilterEnum.Ignore
             };
 
-            Place(seat.Button, seat.Lover, new Rect2(seat.PortraitRight - size, seat.Portrait.Position.Y, size, size));
+            Place(seat.Button, seat.Lover, new Rect2(seat.Portrait.Position, new Vector2(size, size)));
         }
 
         seat.Lover.Texture = GD.Load<Texture2D>("res://game/textures/svgs/lover.svg");
