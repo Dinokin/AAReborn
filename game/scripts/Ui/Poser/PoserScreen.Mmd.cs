@@ -615,7 +615,6 @@ public partial class PoserScreen
         _frame = 0;
         _clearance.Frame = double.NaN;
         _soundtrack.Stop();
-        SetPhysicsProcess(false);
         WatchPerformance(false);
 
         foreach (Performer performer in _performers.Values)
@@ -648,7 +647,6 @@ public partial class PoserScreen
         }
 
         _playing = !_playing;
-        SetPhysicsProcess(_playing);
         RefreshPausedFacePreview();
         SetDancePhysics();
         SyncMusic();
@@ -658,7 +656,6 @@ public partial class PoserScreen
     private void FinishPerformance(bool finishCurrentTick = false)
     {
         _playing = false;
-        SetPhysicsProcess(false);
         _soundtrack.Stop();
         RefreshPausedFacePreview();
         SetDancePhysics(finishCurrentTick);
@@ -705,7 +702,7 @@ public partial class PoserScreen
 
     private void HoldAfterPhysics(Performer performer)
     {
-        // Let secondary motion read the final body sample in its usual physics callbacks.
+        // Let the skeleton publish the final sample before suspending secondary motion.
         Callable.From(CompleteHold).CallDeferred();
 
         void CompleteHold()

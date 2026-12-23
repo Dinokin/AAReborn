@@ -12,6 +12,7 @@ namespace aa
         void (*run)(worker_job*);
         worker_job* next = nullptr;
         worker_job* previous = nullptr;
+        std::condition_variable* completion = nullptr;
         unsigned particles = 0;
         bool in_flight = false;
     };
@@ -29,7 +30,6 @@ namespace aa
         std::vector<std::thread> pool_;
         worker_job* first_ = nullptr;
         worker_job* last_ = nullptr;
-        worker_job* waiting_ = nullptr;
         unsigned outstanding_ = 0;
         unsigned garments_ = 0;
         bool expanded_ = false;
@@ -75,7 +75,9 @@ namespace aa
             job.in_flight = false;
             if (job.particles && --garments_ <= primary_workers)
                 expanded_ = false;
-            if (!--outstanding_ || waiting_ == &job)
+            if (job.completion)
+                job.completion->notify_one();
+            if (!--outstanding_)
                 done_.notify_one();
         }
 
@@ -113,14 +115,17 @@ namespace aa
                 return;
             }
 
-            waiting_ = &job;
+            // A sheet can wait for its own contact queries while the renderer waits for that sheet.
+            thread_local std::condition_variable completion;
+            job.completion = &completion;
             while (job.in_flight)
-                done_.wait(lock);
-            waiting_ = nullptr;
+                completion.wait(lock);
+            job.completion = nullptr;
         }
 
         public:
             static constexpr unsigned parallel_threshold = 4;
+            static constexpr unsigned parallel_particles = 1500;
 
             void submit(worker_job& job)
             {
@@ -144,6 +149,8 @@ namespace aa
                         expanded_ = true;
 
                     workers = expanded_ ? maximum_workers : std::min(outstanding_, primary_workers);
+                    if (job.particles >= parallel_particles)
+                        workers = std::max(workers, parallel_threshold);
                 }
                 if (pool_.size() < workers)
                     grow(workers);
@@ -153,14 +160,20 @@ namespace aa
                     overflow_.notify_all();
             }
 
+            bool busy(const worker_job& job)
+            {
+                std::lock_guard lock(mutex_);
+                return job.in_flight;
+            }
+
             void finish(worker_job& job)
             {
                 std::unique_lock lock(mutex_);
                 finish_locked(job, lock);
             }
 
-            template <class Actor>
-            void run_batch(const std::vector<Actor*>& actors, void (*run)(worker_job*))
+            template <bool nested = false, class Batch>
+            void run_batch(const Batch& actors, void (*run)(worker_job*))
             {
                 if (actors.size() < parallel_threshold || concurrency_ < 2)
                 {
@@ -171,10 +184,11 @@ namespace aa
                 }
 
                 unsigned workers = std::min(static_cast<unsigned>(actors.size() - 1), primary_workers);
-                if (pool_.size() < workers)
-                    grow(workers);
+                // Only the submitter can grow the pool. A sheet uses the workers already available.
+                if constexpr (!nested)
+                    if (pool_.size() < workers)
+                        grow(workers);
 
-                // Insert the whole pose batch ahead of deferred garments and keep the last pose for the caller.
                 std::unique_lock lock(mutex_);
                 worker_job* previous = nullptr;
                 for (auto it = actors.begin(); it != actors.end() - 1; ++it)
@@ -185,7 +199,7 @@ namespace aa
                 }
 
                 lock.unlock();
-                if (workers >= std::min(primary_workers, static_cast<unsigned>(pool_.size())))
+                if (workers >= primary_workers)
                     work_.notify_all();
                 else
                     for (unsigned i = 0; i < workers; ++i)
@@ -222,7 +236,6 @@ namespace aa
     };
 
     extern job_queue* jobs;
-    void register_body_playback();
     const void* simulation_api();
     void flush_garments();
     void shutdown_simulation();

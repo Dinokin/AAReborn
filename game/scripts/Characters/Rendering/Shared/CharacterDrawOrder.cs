@@ -23,6 +23,7 @@ internal sealed partial class CharacterDrawOrder : Node
     private readonly Dictionary<Node, int> _indices = [];
     private readonly List<NativeFace.DrawTransform> _transforms = [];
     private ulong _indexedRevision;
+    private OrderedCharacterMesh.ViewportMeshes _meshes = null!;
     private bool _treeChanged = true;
     private Viewport _viewport = null!;
 
@@ -33,6 +34,7 @@ internal sealed partial class CharacterDrawOrder : Node
     public override void _EnterTree()
     {
         _viewport = GetViewport();
+        _meshes = OrderedCharacterMesh.InViewport(_viewport);
         RenderingServer.FramePreDraw += UpdateOrder;
     }
 
@@ -112,16 +114,10 @@ internal sealed partial class CharacterDrawOrder : Node
         if ((SortingCamera is null && _viewport is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled }) || (SortingCamera?.Invoke() ?? _viewport.GetCamera3D()) is not { } camera)
             return;
 
-        if (_indexedRevision != OrderedCharacterMesh.TreeRevision)
-            _treeChanged = true;
+        if (_indexedRevision != _meshes.Revision || (_treeChanged && (_branches.Count == 0 || BranchOrderChanged())))
+            IndexViewport();
 
-        if (_treeChanged)
-        {
-            if (_branches.Count == 0 || _indexedRevision != OrderedCharacterMesh.TreeRevision || BranchOrderChanged())
-                IndexViewport();
-
-            _treeChanged = false;
-        }
+        _treeChanged = false;
 
         _frames.Clear();
 
@@ -175,7 +171,7 @@ internal sealed partial class CharacterDrawOrder : Node
     private void IndexViewport()
     {
         UnsubscribeParents();
-        _indexedRevision = OrderedCharacterMesh.TreeRevision;
+        _indexedRevision = _meshes.Revision;
         _branches.Clear();
         _transforms.Clear();
         _frames.Bounds.Clear();
@@ -188,11 +184,8 @@ internal sealed partial class CharacterDrawOrder : Node
         });
 
         // Godot returns group members in tree order. Visit each shared ancestor once, parent first.
-        foreach (Node mesh in GetTree().GetNodesInGroup(OrderedCharacterMesh.DrawGroup))
-        {
-            if (mesh.GetViewport() == _viewport)
-                IndexBranch(mesh);
-        }
+        foreach (Node mesh in GetTree().GetNodesInGroup(_meshes.Group))
+            IndexBranch(mesh);
 
         _indices.Clear();
     }

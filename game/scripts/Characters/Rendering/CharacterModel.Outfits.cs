@@ -9,6 +9,8 @@ namespace AAReborn.Characters.Rendering;
 
 internal static partial class CharacterModel
 {
+    private static readonly CampusFootwearMode[] CampusFootwearModes = Enum.GetValues<CampusFootwearMode>();
+
     private static OutfitGeometry BuildOutfitGeometry(OutfitBuildContext context, OutfitSource layer, Appearance bodyColors)
     {
         var result = new OutfitGeometry(layer.Outfit, bodyColors)
@@ -89,6 +91,9 @@ internal static partial class CharacterModel
         }
 
         SkirtFrames? skirtBranches = null;
+        Dictionary<string, Transform3D>? campusLegFrames = null;
+        Func<string, bool>? campusLegVisibility = null;
+        HashSet<string>? selectedLegs = null;
 
         if (context.Encounter)
         {
@@ -96,6 +101,10 @@ internal static partial class CharacterModel
 
             if (layer.Skirt is not null)
                 result.BuildSkirt = BuildEncounterSkirt;
+        }
+        else if (context.CampusFootwear)
+        {
+            result.Footwear = BuildCampusLegs(bodyColors.DisplayOutfit!.Value);
         }
         else if (context.EditWardrobe)
         {
@@ -105,10 +114,7 @@ internal static partial class CharacterModel
         }
         else
         {
-            EncounterOutfit? display = bodyColors.DisplayOutfit;
-            int socks = display?.Socks ?? layer.Outfit.Socks;
-            int shoes = display?.Shoes ?? (context.Outdoor ? layer.Outfit.OutdoorShoes : layer.Outfit.IndoorShoes);
-            AddLegs(garmentTarget, new LegChoice(socks, shoes, context.Outdoor), bodyColors, null);
+            AddLegs(garmentTarget, LegChoice.Resolve(layer.Outfit, context.Outdoor, bodyColors.DisplayOutfit), bodyColors, null);
         }
 
         if (!context.Encounter && layer.Skirt is { } skirt && bodyColors.DisplayOutfit?.HideSkirt != true)
@@ -173,32 +179,78 @@ internal static partial class CharacterModel
 
         return result;
 
+        CampusLegs BuildCampusLegs(EncounterOutfit campus)
+        {
+            var choices = new Dictionary<LegChoice, List<MeshInstance3D>>(CampusFootwearModes.Length);
+            Appearance? indoorColors = null;
+            var clothing = (ClothingPreviewState)campus.BodyVariant;
+            var footwear = new CampusLegs(BuildBranch(LegChoice.Resolve(layer.Outfit, context.Outdoor && campus.Shoes != 0, campus), true));
+
+            foreach (CampusFootwearMode mode in CampusFootwearModes)
+            {
+                var display = EncounterOutfit.ForCampus(clothing, mode, layer.Outfit, campus.SkirtBranch);
+                var choice = LegChoice.Resolve(layer.Outfit, mode == CampusFootwearMode.Outdoor && display.Shoes != 0, display);
+
+                // Initial assembly can fall back to bare legs, but later unsupported switches keep the previous branch.
+                if (context.LegSelection.Frames(choice.Socks, choice.Shoes) is not null)
+                    footwear.Branches[(int)mode] = choices.TryGetValue(choice, out List<MeshInstance3D>? meshes) ? meshes : BuildBranch(choice, false);
+            }
+
+            return footwear;
+
+            List<MeshInstance3D> BuildBranch(LegChoice choice, bool visible)
+            {
+                Appearance colors = choice.Outdoor ? bodyColors.ForCampusLegs(layer.Outfit, true) : indoorColors ??= bodyColors.ForCampusLegs(layer.Outfit, false);
+                var meshes = new List<MeshInstance3D>();
+                AddLegs(garmentTarget, choice, colors, meshes);
+
+                foreach (OrderedCharacterMesh mesh in meshes)
+                {
+                    mesh.CampusFootwear = true;
+                    mesh.Visible = visible;
+                }
+
+                choices.Add(choice, meshes);
+
+                return meshes;
+            }
+        }
+
+        EditableLegs? PrepareLegs(bool outdoor)
+        {
+            WardrobeOutfit selectedOutfit = result.Outfit;
+            var legSelectionKey = LegChoice.Resolve(selectedOutfit, outdoor, bodyColors.DisplayOutfit);
+
+            // 5415C0 leaves the previous branch visible for an unsupported combination.
+            if (result.VisibleLegs is not null && context.LegSelection.Frames(legSelectionKey.Socks, legSelectionKey.Shoes) is null)
+                return null;
+
+            if (result.LegChoices!.TryGetValue(legSelectionKey, out EditableLegs? choice))
+                return choice;
+
+            choice = new EditableLegs(new Appearance(context.CardFields, selectedOutfit, context.Male, context.Height, bodyColors.Style, context.Overrides, outdoor, true)
+            {
+                UseCase = bodyColors.UseCase,
+                MosaicAnimation = bodyColors.MosaicAnimation,
+                KeepHiddenMeshes = bodyColors.KeepHiddenMeshes,
+                TrackPalette = bodyColors.TrackPalette
+            }, []);
+
+            choice.Colors.SkinLiquid = bodyColors.SkinLiquid;
+            AddLegs(garmentTarget, legSelectionKey, choice.Colors, choice.Meshes);
+
+            result.LegChoices.Add(legSelectionKey, choice);
+
+            return choice;
+        }
+
         void SelectLegs(bool outdoor)
         {
             WardrobeOutfit selectedOutfit = result.Outfit;
             bodyColors.RefreshFootwearMaterials(selectedOutfit);
-            var legSelectionKey = new LegChoice(bodyColors.DisplayOutfit?.Socks ?? selectedOutfit.Socks, bodyColors.DisplayOutfit?.Shoes ?? (outdoor ? selectedOutfit.OutdoorShoes : selectedOutfit.IndoorShoes), outdoor);
+            EditableLegs? choice = PrepareLegs(outdoor);
 
-            // 5415C0 leaves the previous branch visible for an unsupported combination.
-            if (result.VisibleLegs is not null && context.LegSelection.Frames(legSelectionKey.Socks, legSelectionKey.Shoes) is null)
-                return;
-
-            if (!result.LegChoices!.TryGetValue(legSelectionKey, out EditableLegs? choice))
-            {
-                choice = new EditableLegs(new Appearance(context.CardFields, selectedOutfit, context.Male, context.Height, bodyColors.Style, context.Overrides, outdoor, true)
-                {
-                    UseCase = bodyColors.UseCase,
-                    MosaicAnimation = bodyColors.MosaicAnimation,
-                    KeepHiddenMeshes = bodyColors.KeepHiddenMeshes,
-                    TrackPalette = bodyColors.TrackPalette
-                }, []);
-
-                choice.Colors.SkinLiquid = bodyColors.SkinLiquid;
-                AddLegs(garmentTarget, legSelectionKey, choice.Colors, choice.Meshes);
-                result.LegChoices.Add(legSelectionKey, choice);
-            }
-
-            if (ReferenceEquals(choice, result.VisibleLegs))
+            if (choice is null || ReferenceEquals(choice, result.VisibleLegs))
                 return;
 
             if (result.VisibleLegs is { } previousLegChoice)
@@ -247,12 +299,17 @@ internal static partial class CharacterModel
 
         void AddLegs(EncounterClothing.Target target, LegChoice choice, Appearance legColors, List<MeshInstance3D>? meshes)
         {
-            HashSet<string>? names = context.LegSelection.Frames(choice.Socks, choice.Shoes) ?? context.LegSelection.Frames(0, 0);
+            selectedLegs = context.LegSelection.Frames(choice.Socks, choice.Shoes) ?? context.LegSelection.Frames(0, 0);
+            Func<string, bool> legVisibility = campusLegVisibility ?? ModelVisibility(context.Legs, IsSelected, ShowReplacement);
+            Dictionary<string, Transform3D> frames = AddMeshes(target.Model, context.Legs, context.Legs.Root, Transform3D.Identity, legColors, legVisibility, context.Rig, skinRig: target.Rig, created: meshes, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(context.Legs), positionedFrames: campusLegFrames);
 
-            Func<string, bool> legVisibility = ModelVisibility(context.Legs, IsSelected, ShowReplacement);
-            AddMeshes(target.Model, context.Legs, context.Legs.Root, Transform3D.Identity, legColors, legVisibility, context.Rig, skinRig: target.Rig, created: meshes, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(context.Legs));
+            if (context.CampusFootwear)
+            {
+                campusLegFrames = frames;
+                campusLegVisibility = legVisibility;
+            }
 
-            bool IsSelected(string name) => names?.Contains(name) == true;
+            bool IsSelected(string name) => selectedLegs?.Contains(name) == true;
 
             bool ShowReplacement(string name) => IsSelected(name) || !context.LegSelection.Controls(name);
         }
@@ -319,6 +376,7 @@ internal static partial class CharacterModel
         public required int InitialClip { get; init; }
         public required bool Conversation { get; init; }
         public required bool Encounter { get; init; }
+        public bool CampusFootwear { get; init; }
         public required bool EditWardrobe { get; init; }
         public required CardModelOverrides? Overrides { get; init; }
         public byte[]? CardFields { get; set; }
@@ -333,6 +391,7 @@ internal static partial class CharacterModel
         public EditableLegs? VisibleLegs { get; set; }
         public Dictionary<LegChoice, EditableLegs>? LegChoices { get; set; }
         public Action<bool>? SelectLegs { get; set; }
+        public CampusLegs? Footwear { get; set; }
         public Action? SelectSkirt { get; set; }
         public Action? LiftSkirt { get; set; }
         public Action<int>? SelectAccessory { get; set; }
@@ -349,7 +408,29 @@ internal static partial class CharacterModel
         }
     }
 
-    private readonly record struct LegChoice(int Socks, int Shoes, bool Outdoor);
+    private readonly record struct LegChoice(int Socks, int Shoes, bool Outdoor)
+    {
+        internal static LegChoice Resolve(WardrobeOutfit outfit, bool outdoor, EncounterOutfit? display) => new(display?.Socks ?? outfit.Socks, display?.Shoes ?? (outdoor ? outfit.OutdoorShoes : outfit.IndoorShoes), outdoor);
+    }
+
+    internal sealed class CampusLegs(List<MeshInstance3D> visible)
+    {
+        internal readonly List<MeshInstance3D>?[] Branches = new List<MeshInstance3D>?[CampusFootwearModes.Length];
+
+        internal void Select(CampusFootwearMode mode)
+        {
+            if (Branches[(int)mode] is not { } next || ReferenceEquals(visible, next))
+                return;
+
+            foreach (MeshInstance3D mesh in visible)
+                mesh.Hide();
+
+            foreach (MeshInstance3D mesh in next)
+                mesh.Show();
+
+            visible = next;
+        }
+    }
 
     private sealed record EditableLegs(Appearance Colors, List<MeshInstance3D> Meshes)
     {

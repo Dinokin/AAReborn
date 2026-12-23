@@ -166,7 +166,10 @@ namespace
         segment.upper = key_frame(keys, low) == frame + 1 ? low : high;
     }
 
-    Quaternion rotation(const Key& key) { return Quaternion(key.first.x, key.first.y, key.first.z, key.second.x).normalized(); }
+    Quaternion rotation(const Key& key)
+    {
+        return Quaternion(key.first.x, key.first.y, key.first.z, key.second.x).normalized();
+    }
 
     void locate_track(const uint8_t* keys, const Track& track, float frame, Segment& segment)
     {
@@ -219,7 +222,12 @@ namespace
         }
     }
 
-    enum class PoseResult : int { missing, sample, fallback };
+    enum class PoseResult : int
+    {
+        missing,
+        sample,
+        fallback
+    };
 
     struct InitialTrack
     {
@@ -239,13 +247,13 @@ namespace
 
     void initial_pose(const uint8_t* bytes, InitialTrack* tracks, int count, float frame)
     {
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& track = tracks[i];
             const auto* keys = bytes + track.offset;
             int previous = -1;
             track.result = PoseResult::missing;
-            for (int j = 0; j < track.count; ++j)
+            for (auto j = 0; j < track.count; ++j)
             {
                 const int current = key_frame(keys, j);
                 if (current < frame)
@@ -293,8 +301,11 @@ namespace
         }
 
         // Each track writes its original destination, so mixed encodings can share full packets.
-        if (active >= int(simd::width))
-            std::partition(request->tracks, request->tracks + active, [](const Track& track) { return track.encoding == Encoding::Quaternion; });
+        if (active >= static_cast<int>(simd::width))
+            std::partition(request->tracks, request->tracks + active, [](const Track& track)
+            {
+                return track.encoding == Encoding::Quaternion;
+            });
 
         return active;
     }
@@ -313,7 +324,7 @@ namespace
             Key from, to;
             std::memcpy(&from, keys + segment.lower * sizeof(Key), sizeof(Key));
             std::memcpy(&to, keys + segment.upper * sizeof(Key), sizeof(Key));
-            packet.weights.values[i] = from.frame == to.frame ? 0 : (frame - from.frame) / (float(to.frame) - from.frame);
+            packet.weights.values[i] = from.frame == to.frame ? 0 : (frame - from.frame) / (static_cast<float>(to.frame) - from.frame);
             packet.first.set(i, Quaternion(from.first.x, from.first.y, from.first.z, from.second.x), from.third, from.fourth);
             packet.last.set(i, Quaternion(to.first.x, to.first.y, to.first.z, to.second.x), to.third, to.fourth);
         }
@@ -326,14 +337,14 @@ namespace
 
     void sample(const Sampling* request, const Scatter* output)
     {
-        int index = 0;
+        auto index = 0;
         while (index < request->count)
         {
             int end = index;
             while (end < request->count && request->tracks[end].encoding == Encoding::Quaternion)
                 ++end;
 
-            for (; end - index >= int(simd::width); index += simd::width)
+            for (; end - index >= static_cast<int>(simd::width); index += simd::width)
             {
                 Track* tracks = request->tracks + index;
                 Transform3D poses[simd::width];
@@ -384,8 +395,8 @@ namespace
 
     void scatter(const Scatter& input, const Transform3D* samples)
     {
-        for (int i = 0; i < input.count; ++i)
-            input.output[input.slots[i]] = { samples[i], 1 };
+        for (auto i = 0; i < input.count; ++i)
+            input.output[input.slots[i]] = {samples[i], 1};
 
         if (!input.rotations)
             return;
@@ -397,7 +408,7 @@ namespace
 
             LocalSlot& slot = input.output[index];
             if (!slot.active)
-                slot = { input.frames[index].rest, 1 };
+                slot = {input.frames[index].rest, 1};
 
             slot.pose.basis *= rotation;
         };
@@ -411,11 +422,7 @@ namespace
         const float* a = &previous.basis[0].x;
         const float* b = &current.basis[0].x;
         #if defined(__aarch64__) || defined(_M_ARM64)
-        const auto head = vceqq_f32(vld1q_f32(a), vld1q_f32(b));
-        const auto middle = vceqq_f32(vld1q_f32(a + 4), vld1q_f32(b + 4));
-        const auto tail = vceqq_f32(vld1q_f32(a + 8), vld1q_f32(b + 8));
-
-        return vminvq_u32(vandq_u32(head, vandq_u32(middle, tail))) != 0;
+        const auto head = vceqq_f32(vld1q_f32(a), vld1q_f32(b)); const auto middle = vceqq_f32(vld1q_f32(a + 4), vld1q_f32(b + 4)); const auto tail = vceqq_f32(vld1q_f32(a + 8), vld1q_f32(b + 8)); return vminvq_u32(vandq_u32(head, vandq_u32(middle, tail))) != 0;
         #else
         const auto head = _mm256_cmp_ps(_mm256_loadu_ps(a), _mm256_loadu_ps(b), _CMP_EQ_OQ);
         const auto tail = _mm_cmpeq_ps(_mm_loadu_ps(a + 8), _mm_loadu_ps(b + 8));
@@ -526,7 +533,9 @@ namespace
         {
             const auto& joint = input.frames[neck->neck];
             if (joint.slot < 0)
+            {
                 poses[0] = poses[1];
+            }
             else
             {
                 const auto& local = input.locals[joint.slot];
@@ -534,7 +543,9 @@ namespace
             }
         }
         else
+        {
             poses[0] = frame(neck->neck);
+        }
 
         if (neck->parent < 0 && neck->parent_bone >= 0)
             poses[1] = rig->get_bone_global_pose(neck->parent_bone);
@@ -546,7 +557,9 @@ namespace
             target = aa::compose(aa::compose(anchor, *neck->base), *neck->offset).origin;
         }
         else if (neck->camera)
+        {
             target = camera.local();
+        }
 
         aa::apply_neck(*neck, poses, target);
         if (neck->write_neck)
@@ -582,7 +595,7 @@ namespace
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
         ERR_FAIL_NULL(rig);
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
             rig->set_bone_pose(bindings[i].bone, samples[bindings[i].track]);
     }
 
@@ -618,13 +631,15 @@ namespace
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
         ERR_FAIL_NULL(rig);
-        for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
-        {
-            if (rig->get_bone_parent(bone) < 0)
-                rig->set_bone_pose(bone, *delta * rig->rest(bone));
-            else if (reset)
-                rig->set_bone_pose(bone, rig->rest(bone));
-        }
+        if (reset)
+            for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
+            {
+                if (rig->get_bone_parent(bone) >= 0)
+                    rig->set_bone_pose(bone, rig->rest(bone));
+            }
+
+        for (int bone = rig->get_first_root(); bone >= 0; bone = rig->get_bone_sibling(bone))
+            rig->set_bone_pose(bone, *delta * rig->rest(bone));
     }
 
     using aa::HeadPiece;
@@ -634,7 +649,6 @@ namespace
     using aa::move_head;
 
     static_assert(sizeof(HeadPiece) == 64 && sizeof(HeadBinding) == 64);
-
 }
 
 namespace aa
@@ -644,7 +658,7 @@ namespace aa
         uint64_t previous = 0;
         AACharacterRig* rig = nullptr;
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& piece = pieces[i];
 
@@ -659,7 +673,7 @@ namespace aa
             {
                 auto* node = ObjectDB::get_instance<Node3D>(ObjectID(piece.instance));
                 ERR_FAIL_NULL(node);
-                node->set_transform(aa::compose(delta, piece.rest));
+                node->set_transform(compose(delta, piece.rest));
                 continue;
             }
 
@@ -670,12 +684,12 @@ namespace aa
                 previous = piece.instance;
 
                 if (reset)
-                    for (int bone = 0; bone < rig->get_bone_count(); ++bone)
+                    for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
                         rig->set_bone_pose(bone, rig->rest(bone));
             }
 
             ERR_FAIL_INDEX(piece.bone, rig->get_bone_count());
-            rig->set_bone_pose(piece.bone, aa::compose(delta, piece.rest));
+            rig->set_bone_pose(piece.bone, compose(delta, piece.rest));
         }
     }
 
@@ -684,10 +698,9 @@ namespace aa
         auto* body = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding.body));
         ERR_FAIL_NULL(body);
         ERR_FAIL_INDEX(binding.neck, body->get_bone_count());
-        const auto delta = aa::compose(body->get_bone_global_pose(binding.neck), binding.inverse_neck);
+        const auto delta = compose(body->get_bone_global_pose(binding.neck), binding.inverse_neck);
         place_head(delta, pieces, count, reset);
     }
-
 }
 
 namespace
@@ -727,7 +740,12 @@ namespace
         place_head(delta, placement.pieces, placement.count, placement.reset);
     }
 
-    enum class PhotoPhase : int32_t { Adjust = 0, Apply = 1, Restore = 2 };
+    enum class PhotoPhase : int32_t
+    {
+        Adjust = 0,
+        Apply = 1,
+        Restore = 2
+    };
 
     struct PhotoJoint
     {
@@ -751,9 +769,9 @@ namespace
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(update->rig));
         ERR_FAIL_NULL_V(rig, 0);
-        bool changed = false;
+        auto changed = false;
 
-        for (int i = 0; i < update->count; ++i)
+        for (auto i = 0; i < update->count; ++i)
         {
             auto& joint = update->joints[i];
             const int bone = joint.bone;
@@ -808,10 +826,10 @@ namespace
         if (request.skirt_count)
             submit_indexed(request.skeleton, request.skirt, request.samples, request.skirt_count);
 
-        int extra = 0;
+        auto extra = 0;
         if (request.photo_count)
         {
-            const PhotoUpdate update{request.skeleton, request.photo, nullptr, request.photo_count, PhotoPhase::Apply};
+            const PhotoUpdate update {request.skeleton, request.photo, nullptr, request.photo_count, PhotoPhase::Apply};
             extra = adjust_photo(&update);
         }
 
@@ -825,10 +843,13 @@ namespace
         return extra;
     }
 
-    int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length) { return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD); }
+    int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
+    {
+        return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD);
+    }
 
-    constexpr int midpoint = 50;
-    constexpr float half_range = .02f;
+    constexpr auto midpoint = 50;
+    constexpr auto half_range = .02f;
 
     float proportion(int size, float low, float high)
     {
@@ -849,19 +870,19 @@ namespace
 
     void fit_waist(int figure, int size, Vector3& scale)
     {
-        constexpr float low[] = { .85f, .8f, .75f };
-        constexpr float high[] = { 1.2f, 1.18f, 1.1f };
+        constexpr float low[] = {.85f, .8f, .75f};
+        constexpr float high[] = {1.2f, 1.18f, 1.1f};
         size = std::clamp(size, 0, 100);
         scale = Vector3(proportion(size, low[figure], high[figure]), 1, proportion(size, .75f, figure == 0 ? 1.1f : 1.f));
     }
 
     void fit_ribbons(int figure, int size, int height, Basis* rotations)
     {
-        constexpr float small[] = { 33, 33, 45 };
-        constexpr float large[] = { -33, -33, -20 };
-        constexpr float alternate_small[] = { 25, 25, 22 };
-        constexpr float alternate_large[] = { -30, -25, -30 };
-        constexpr float lift[] = { -20, -10, -20 };
+        constexpr float small[] = {33, 33, 45};
+        constexpr float large[] = {-33, -33, -20};
+        constexpr float alternate_small[] = {25, 25, 22};
+        constexpr float alternate_large[] = {-30, -25, -30};
+        constexpr float lift[] = {-20, -10, -20};
         const float fraction = std::abs(size - midpoint) * half_range;
         const float raised = std::max(0, height - midpoint) * half_range;
         const float regular = (size > midpoint ? large : small)[figure] * fraction;
@@ -880,9 +901,11 @@ namespace
     {
         const int offset = size > midpoint ? midpoint : 0;
         const float weight = (std::min(size, 100) - offset) * half_range;
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
+        {
             if (ranges[i].present)
                 ranges[i].first = ranges[i].first.interpolate_with(ranges[i].last, weight);
+        }
     }
 
     struct SkinBind
@@ -896,18 +919,18 @@ namespace
     void bind_skin(uint64_t id, SkinBind* bindings, int count, const int* frame_bone)
     {
         auto* skin = id ? ObjectDB::get_instance<Skin>(ObjectID(id)) : nullptr;
-        int next = 0;
+        auto next = 0;
         if (skin)
         {
             next = skin->get_bind_count();
             int end = next + (frame_bone != nullptr);
-            for (int i = 0; i < count; ++i)
+            for (auto i = 0; i < count; ++i)
                 end += bindings[i].joint >= 0;
             if (end != next)
                 skin->set_bind_count(end);
         }
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& bone = bindings[i];
             const auto bind = bone.modified ? aa::compose(bone.bind, bone.modifier) : bone.bind;
@@ -935,7 +958,12 @@ namespace
         Vector3 scale, rotation, translation;
     };
 
-    enum class SliderOperation : int { add = 0, multiply = 1, divide = 2 };
+    enum class SliderOperation : int
+    {
+        add = 0,
+        multiply = 1,
+        divide = 2
+    };
 
     struct SliderPreview
     {
@@ -954,9 +982,11 @@ namespace
 
     Vector3 replace_zero(Vector3 axes, float fallback)
     {
-        for (int i = 0; i < 3; ++i)
+        for (auto i = 0; i < 3; ++i)
+        {
             if (axes[i] == 0)
                 axes[i] = fallback;
+        }
 
         return axes;
     }
@@ -987,7 +1017,7 @@ namespace
 
     void compose_slider(const SliderTransform& slider, int frame, Transform3D& transform)
     {
-        constexpr float minimum_frame_scale = .0001f;
+        constexpr auto minimum_frame_scale = .0001f;
         const auto scale = frame ? replace_zero(slider.scale, minimum_frame_scale) : slider.scale;
         transform = Transform3D(Basis::from_euler(slider.rotation).scaled_local(scale), slider.translation);
     }
@@ -995,7 +1025,7 @@ namespace
     void preview_slider(const SliderPreview& input, SliderResult& result)
     {
         const auto translation = input.delta.translation * input.factors.translation;
-        const SliderTransform slider{ input.baseline.scale + input.delta.scale * input.factors.scale, input.baseline.rotation + input.delta.rotation, input.baseline.translation + translation };
+        const SliderTransform slider {input.baseline.scale + input.delta.scale * input.factors.scale, input.baseline.rotation + input.delta.rotation, input.baseline.translation + translation};
         compose_slider(slider, input.frame, result.modifier);
         result.translation = input.frame ? Vector3() : input.offset.xform(translation);
     }
@@ -1016,7 +1046,7 @@ namespace
 
         const int first = skin->get_bind_count();
         skin->set_bind_count(first + count);
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             skin->set_bind_bone(first + i, bindings[i].joint);
             skin->set_bind_pose(first + i, bindings[i].pose);
@@ -1038,7 +1068,7 @@ namespace
 
     void compose_hierarchy(ModelFrame* frames, int count)
     {
-        for (int index = 1; index < count; ++index)
+        for (auto index = 1; index < count; ++index)
         {
             auto& frame = frames[index];
             if (frame.parent >= 0)
@@ -1068,14 +1098,14 @@ namespace
 
     int slider_modifiers(const SliderChange* changes, int count, SliderTarget* targets, SliderLayout layout)
     {
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& change = changes[i];
-            if (unsigned(change.target) >= unsigned(layout.count) || !adjust_slider(targets[change.target].combined, change.adjustment, change.operation))
+            if (static_cast<unsigned>(change.target) >= static_cast<unsigned>(layout.count) || !adjust_slider(targets[change.target].combined, change.adjustment, change.operation))
                 return 0;
         }
 
-        for (int i = 0; i < layout.count; ++i)
+        for (auto i = 0; i < layout.count; ++i)
             compose_slider(targets[i].combined, layout.frame, targets[i].pose);
 
         return 1;
@@ -1127,14 +1157,20 @@ class AARemakeAnimation : public Object
         GDCLASS(AARemakeAnimation, Object);
 
     protected:
-        static void _bind_methods() { ClassDB::bind_method(D_METHOD("get_api", "version"), &AARemakeAnimation::get_api); }
+        static void _bind_methods()
+        {
+            ClassDB::bind_method(D_METHOD("get_api", "version"), &AARemakeAnimation::get_api);
+        }
 
     public:
-        void flush_garments() { aa::flush_garments(); }
+        void flush_garments()
+        {
+            aa::flush_garments();
+        }
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 39;
+            constexpr int64_t api_version = 45;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };
@@ -1149,7 +1185,6 @@ void initialize_aareborn_module(ModuleInitializationLevel level)
     GDREGISTER_INTERNAL_CLASS(AACharacterRig);
     aa::register_prop_collision();
     aa::register_mosaic();
-    aa::register_body_playback();
     GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
     aa::jobs = new aa::job_queue;
     runtime = memnew(AARemakeAnimation);

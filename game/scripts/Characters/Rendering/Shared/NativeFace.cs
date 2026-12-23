@@ -166,6 +166,43 @@ internal static unsafe class NativeFace
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct ImageBuffer
+    {
+        internal readonly byte* Pixels;
+        internal readonly byte* Mask;
+        internal readonly long Size;
+    }
+
+    // Godot owns these buffers. Keep the images alive and do not resize or convert them while mapped.
+    internal readonly ref struct ImagePixels
+    {
+        private readonly Image _image;
+        private readonly Image? _mask;
+        internal readonly Span<byte> Pixels;
+        internal readonly ReadOnlySpan<byte> Mask;
+
+        internal ImagePixels(Image image, Image? mask = null)
+        {
+            _image = image;
+            _mask = mask;
+            ImageBuffer buffer = Runtime->GetImageBuffer(image.GetInstanceId(), mask?.GetInstanceId() ?? 0);
+
+            if (buffer.Pixels == null)
+                throw new InvalidDataException("Character palette requires an uncompressed RGBA8 texture and matching mask.");
+
+            var length = checked((int)buffer.Size);
+            Pixels = new Span<byte>(buffer.Pixels, length);
+            Mask = buffer.Mask == null ? [] : new ReadOnlySpan<byte>(buffer.Mask, length);
+        }
+
+        public void Dispose()
+        {
+            GC.KeepAlive(_image);
+            GC.KeepAlive(_mask);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Api
     {
         internal delegate* unmanaged[Cdecl]<ref Clock, Controller*, ref GazeInput, in EyeRig, int> Eyes;
@@ -203,6 +240,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<ShadowPair*, int, void> SyncCasters;
         internal delegate* unmanaged[Cdecl]<DrawBatch*, DrawCursor, DrawCursor> SubmitDraws;
         internal delegate* unmanaged[Cdecl]<DrawTransform*, int, DrawBounds*, in DrawView, int> UpdateTransforms;
+        internal delegate* unmanaged[Cdecl]<ulong, ulong, ImageBuffer> GetImageBuffer;
     }
 
     [StructLayout(LayoutKind.Sequential)]

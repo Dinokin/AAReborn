@@ -61,6 +61,12 @@ public partial class SettingsScreen
         BindPicker(shadows, GameSettings.ShadowResolutionKey);
         Switch("show_shadows", "Show shadows", SystemGroup);
         Switch("show_outlines", "Character outlines", SystemGroup);
+        Switch(GameSettings.BuiltInBackgroundsKey, "Use built-in backgrounds");
+        Button models = Switch(GameSettings.CampusModelsKey, "High-poly models");
+        Button correction = Switch(GameSettings.CampusCorrectionKey, "Animation corrections");
+        Button physics = Switch(GameSettings.CampusPhysicsKey, "Character physics");
+        BindDependentSwitch(Additional, GameSettings.CampusModelsKey, models, correction);
+        BindDependentSwitch(Additional, GameSettings.CampusModelsKey, models, physics);
         Heading("memory", "Memory");
         Button automatic = Switch(GameSettings.AutomaticAssetCacheKey, "Automatic cache size");
         string cache = TextFor(GameSettings.AssetCacheSizeKey, "Asset cache size (MiB)");
@@ -284,7 +290,7 @@ public partial class SettingsScreen
         Heading("encounters", "Encounters");
         Button master = Switch(EncounterAiOptions.MasterKey, "H AI", EncounterAiOptions.Group);
         Button lovers = Switch(EncounterAiOptions.EvilLoversKey, "Evil Lover AI", EncounterAiOptions.Group);
-        Bind(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, RefreshAi);
+        BindDependentSwitch(EncounterAiOptions.Group, EncounterAiOptions.MasterKey, master, lovers);
         Switch("skip_intimate_scene", "Skip H scene");
         Switch("everyone_in_mood", "Everyone in H mood");
         Switch("pregnancy_chance_enabled", "Override pregnancy chance");
@@ -295,17 +301,6 @@ public partial class SettingsScreen
         BindPicker(risk, "pregnancy_chance");
         Switch("force_condom_enabled", "Override condom use");
         Switch("force_condom", "Use condoms");
-
-        void RefreshAi()
-        {
-            bool enabled = EncounterAiOptions.MasterEnabled;
-
-            if (!enabled && lovers.HasFocus())
-                master.GrabFocus();
-
-            lovers.Disabled = !enabled;
-            lovers.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
-        }
     }
 
     private void Autosave()

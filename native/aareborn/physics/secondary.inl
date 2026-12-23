@@ -3,12 +3,10 @@
 namespace tty
 {
     constexpr size_t chest_chains = 4;
-    constexpr size_t glute_samples = 5;
 
     enum class operation : int32_t
     {
         fit = 0,
-        schedule = 1,
         mask = 2,
         chest_animation = 3
     };
@@ -68,11 +66,10 @@ namespace tty
         result.upward = first.upward + (last.upward - first.upward) * weight;
         result.rotation = first.rotation + (last.rotation - first.rotation) * weight;
         result.correction = first.correct ? first.correction + (last.correction - first.correction) * weight : 0;
-        result.suppress_positive = uint8_t(first.suppress);
+        result.suppress_positive = static_cast<uint8_t>(first.suppress);
     }
 
     struct chest_binding;
-    struct schedule;
 
     struct binding
     {
@@ -80,66 +77,52 @@ namespace tty
         int32_t count, mask;
         parameters animated;
         const chest_binding* animation;
-        schedule* playback;
-    };
-
-    struct schedule
-    {
-        uint64_t owner, driver;
-        int32_t priority, enabled;
     };
 
     static_assert(sizeof(parameters) == 144 && offsetof(parameters, mass) == 124);
     static_assert(sizeof(chain) == 312 && offsetof(chain, translation) == 280);
-    static_assert(sizeof(binding) == 176 && sizeof(schedule) == 24);
-
-    struct sample
-    {
-        double time;
-        Vector3 origin;
-    };
+    static_assert(sizeof(binding) == 168);
 
     struct spring_state
     {
-        Vector3 displacement, velocity, contact_direction;
+        Transform3D last_anchor;
+        Vector3 displacement, previous, rendered, velocity, contact_direction;
+        float last_pressure = 0;
+        bool sampled = false;
         float clearance = 0;
         float pressure = 0;
-        double time = 0;
-        std::vector<sample> history;
+        static constexpr double delay_ticks = .035 * fixed_step::rate;
+        static constexpr auto whole_ticks = static_cast<size_t>(delay_ticks);
+        std::array<Vector3, whole_ticks + 1> history;
+        bool seeded = false;
 
         void reset()
         {
             displacement = {};
+            previous = {};
+            rendered = {};
+            sampled = false;
             velocity = {};
             contact_direction = {};
             pressure = 0;
-            history.clear();
-            time = 0;
+            seeded = false;
         }
 
-        Vector3 delay(Vector3 origin, bool glute)
+        Vector3 delay(Vector3 origin)
         {
-            constexpr auto delay_seconds = .035;
-            double target = time - delay_seconds;
-            size_t expired = glute && history.size() == glute_samples ? 1 : 0;
-            if (!glute)
-                while (expired + 1 < history.size() && history[expired + 1].time <= target)
-                    ++expired;
+            if (!seeded)
+            {
+                history.fill(origin);
+                seeded = true;
+            }
 
-            if (expired)
-                history.erase(history.begin(), history.begin() + expired);
-            history.push_back({time, origin});
+            constexpr auto weight = delay_ticks - whole_ticks;
+            auto delayed = history[whole_ticks - 1].lerp(history[whole_ticks], weight);
+            for (size_t i = whole_ticks; i > 0; --i)
+                history[i] = history[i - 1];
+            history.front() = origin;
 
-            if (history.size() == 1 || ((!glute || history.size() < glute_samples) && target <= history.front().time))
-                return history.front().origin;
-
-            size_t next = history.size() - 1;
-            while (next > 1 && history[next - 1].time >= target)
-                --next;
-
-            const auto& older = history[next - 1];
-            const auto& newer = history[next];
-            return older.origin.lerp(newer.origin, static_cast<float>((target - older.time) / (newer.time - older.time)));
+            return delayed;
         }
 
         struct contact_frame
@@ -149,16 +132,15 @@ namespace tty
         };
 
         // DEVIATION: TTY had no limb contact. Filter compression along the initial normal to avoid tangential impulses.
-        void contact(const chain& c, AACharacterRig& rig, contact_frame frame, float dt)
+        float contact(const chain& c, AACharacterRig& rig, contact_frame frame)
         {
-            constexpr float thigh_ratio = .21f;
-            constexpr float arm_ratio = .16f;
-            constexpr float tip_radius = .25f;
-            constexpr float resting_gap = .07f;
-            constexpr float half_pressure = .12f;
-            constexpr float response_rate = 24;
-            constexpr float glute_travel = .24f;
-            constexpr float chest_travel = .045f;
+            constexpr auto thigh_ratio = .21f;
+            constexpr auto arm_ratio = .16f;
+            constexpr auto tip_radius = .25f;
+            constexpr auto resting_gap = .07f;
+            constexpr auto half_pressure = .12f;
+            constexpr auto glute_travel = .24f;
+            constexpr auto chest_travel = .045f;
             Vector3 start = rig.get_bone_global_pose(c.limb_start).origin;
             Vector3 segment = rig.get_bone_global_pose(c.limb_end).origin - start;
             Vector3 tip = rig.get_bone_global_pose(c.contact_tip).origin;
@@ -169,27 +151,21 @@ namespace tty
             if (contact_direction.is_zero_approx())
             {
                 if (Math::is_zero_approx(frame.anchor.determinant()))
-                    return;
+                    return 0;
 
                 contact_direction = frame.anchor.inverse().xform(frame.world.xform(offset)).normalized();
                 clearance = std::max(0.f, resting_gap - gap);
             }
 
-            if (gap + clearance >= 0 && Math::is_zero_approx(pressure))
-            {
-                pressure = 0;
-                return;
-            }
-
             float compression = std::max(0.f, -gap - clearance);
-            float target = (c.side ? glute_travel : chest_travel) * compression / (compression + half_pressure);
-            pressure += (target - pressure) * (1 - std::exp(-dt * response_rate));
+
+            return (c.side ? glute_travel : chest_travel) * compression / (compression + half_pressure);
         }
 
         void solve(const parameters& p, float dt, float mass, Vector3 acceleration)
         {
             // Compensate Jolt's implicit damping to preserve the TTY step at normal frame rates.
-            constexpr float stability_margin = .95f;
+            constexpr auto stability_margin = .95f;
             float gain = 1;
             float drag = p.drag;
             float resistance = (drag + p.stiffness * dt) * dt;
@@ -206,7 +182,7 @@ namespace tty
 
             velocity += acceleration * (dt * gain);
             // Independent translational axes need only Jolt's spring constraint, without a physics world per joint.
-            for (int axis = 0; axis < 3; ++axis)
+            for (auto axis = 0; axis < 3; ++axis)
             {
                 if (p.lower[axis] == p.upper[axis])
                 {
@@ -230,16 +206,18 @@ namespace tty
             }
         }
 
-        void advance(const Transform3D& anchor, const parameters& p, double seconds, bool glute)
+        void advance(const Transform3D& anchor, const parameters& p, float target)
         {
             constexpr auto particle_mass_scale = .5f;
             float mass = p.mass * particle_mass_scale;
             if (mass <= 0 || !anchor.is_finite() || Math::is_zero_approx(anchor.basis.determinant()))
                 return;
 
-            time += seconds;
-            auto dt = static_cast<float>(seconds);
-            Vector3 motion = delay(anchor.origin, glute) - anchor.origin;
+            constexpr float response_rate = 24;
+            constexpr auto dt = static_cast<float>(fixed_step::seconds);
+            previous = displacement;
+            pressure += (target - pressure) * (1 - std::exp(-dt * response_rate));
+            Vector3 motion = delay(anchor.origin) - anchor.origin;
             Vector3 force = Vector3(0, p.gravity, 0) + motion.limit_length(std::sqrt(std::max(0.f, p.motion_limit_squared))) * (p.gain / mass);
             Vector3 acceleration = anchor.basis.inverse().xform(force);
             acceleration -= contact_direction * (pressure * p.stiffness / mass);
@@ -254,9 +232,9 @@ namespace tty
 
         float angle(const parameters& p, Vector3::Axis axis, Vector3::Axis rotation_axis) const
         {
-            bool negative = displacement[axis] < 0;
+            bool negative = rendered[axis] < 0;
             float limit = negative ? p.lower[axis] : p.upper[axis];
-            return limit == 0 ? 0 : displacement[axis] / limit * (negative ? p.lower_angles[rotation_axis] : p.upper_angles[rotation_axis]);
+            return limit == 0 ? 0 : rendered[axis] / limit * (negative ? p.lower_angles[rotation_axis] : p.upper_angles[rotation_axis]);
         }
 
         void evaluate(const chain& c, const parameters& p, const Transform3D& anchor, Transform3D& pose) const
@@ -264,9 +242,9 @@ namespace tty
             Vector3 scale = p.scale;
             if (c.axes != response::rotation)
             {
-                Vector3 offset = displacement * c.translation;
-                if (displacement.y > 0)
-                    offset.y = displacement.y * c.upward;
+                Vector3 offset = rendered * c.translation;
+                if (rendered.y > 0)
+                    offset.y = rendered.y * c.upward;
 
                 pose.origin = anchor.xform(offset);
                 bool positive = offset.z > 0;
@@ -310,11 +288,11 @@ namespace tty
         parameters animated {};
         chest_binding chest {};
         int mask = 0;
-        double fraction = 0;
+        fixed_step ticks;
 
         void reset()
         {
-            fraction = 0;
+            ticks = {};
             for (auto& spring : springs)
                 spring.reset();
         }
@@ -349,9 +327,6 @@ namespace tty
             for (size_t index = 0; index < chains.size(); ++index)
             {
                 auto& c = chains[index];
-                if (c.source == static_cast<int>(index))
-                    springs[index].history.reserve(glute_samples);
-
                 if (c.side)
                     continue;
 

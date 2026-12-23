@@ -3,6 +3,7 @@ render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, fog_
 
 #include "res://game/shaders/color_space.gdshaderinc"
 
+uniform bool preserve_transparency;
 uniform sampler2D opaque_color : hint_screen_texture, filter_nearest, repeat_disable;
 
 void vertex() {
@@ -11,6 +12,9 @@ void vertex() {
 
 void fragment() {
 	// Encode the room and any opaque props before the ordered character draws blend.
-	ALBEDO = linear_to_srgb(texture(opaque_color, SCREEN_UV).rgb);
+	vec4 opaque = texture(opaque_color, SCREEN_UV);
+	if (preserve_transparency && opaque.a == 0.0)
+		discard;
+	ALBEDO = linear_to_srgb(opaque.rgb);
 	ALPHA = 1.0;
 }

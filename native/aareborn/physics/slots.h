@@ -33,7 +33,10 @@ namespace aa
                     index = static_cast<uint32_t>(slots_.size());
                     slots_.emplace_back();
                 }
-                else { first_free_ = slots_[index].next; }
+                else
+                {
+                    first_free_ = slots_[index].next;
+                }
 
                 storage_slot& slot = slots_[index];
                 slot.item = std::move(item);

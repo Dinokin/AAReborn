@@ -7,14 +7,19 @@ internal sealed unsafe class NativeCharacter
 {
     private readonly ulong _actor;
     private readonly ulong _bodyNode;
+    private readonly CharacterPhysics _physics;
 
-    internal NativeCharacter(CharacterSkeleton body)
+    internal NativeCharacter(CharacterPhysics physics)
     {
+        _physics = physics;
+        CharacterSkeleton body = physics.Hair.Body;
         _bodyNode = body.GetInstanceId();
         _actor = Runtime->Create(body.Handle);
     }
 
     private static Api* Runtime => (Api*)NativeAnimation.Simulation;
+
+    internal bool WarmingGarment => Runtime->Warming(_actor) != 0;
 
     internal static void PrepareSprings(ulong rig, in ChestFit fit, in SpringBatch springs)
     {
@@ -31,11 +36,22 @@ internal sealed unsafe class NativeCharacter
     {
         fixed (T* address = &payload)
         {
-            var input = new BindingInput(rig, (nint)address, sizeof(T), operation, part);
-
-            if (Runtime->Bind(_actor, input) < 0)
-                throw new InvalidOperationException($"Invalid character binding for {part}, operation {operation}.");
+            Bind(_actor, new BindingInput(rig, (nint)address, sizeof(T), operation, part));
         }
+    }
+
+    internal static void BindGarment<T>(NativeCharacter? runtime, ulong rig, int operation, ref T payload) where T : unmanaged
+    {
+        fixed (T* address = &payload)
+        {
+            Bind(runtime?._actor ?? 0, new BindingInput(rig, (nint)address, sizeof(T), operation, Part.Garment));
+        }
+    }
+
+    private static void Bind(ulong actor, in BindingInput input)
+    {
+        if (Runtime->Bind(actor, input) < 0)
+            throw new InvalidOperationException($"Invalid character binding for {input.Target}, operation {input.Operation}.");
     }
 
     internal void Change(Part part, ActionKind action)
@@ -73,12 +89,19 @@ internal sealed unsafe class NativeCharacter
             throw new InvalidOperationException("Character reset failed.");
     }
 
-    internal void Simulate(CharacterSkeleton rig, double seconds)
+    internal void Simulate(CharacterSkeleton rig, double seconds, bool preparing = false)
     {
-        var input = new SimulationFrame(_actor, rig.Handle, _bodyNode, seconds);
+        ref NativeAnimation.BoundHead head = ref _physics.Head;
+        bool body = rig.Handle == head.Binding.Body;
 
-        if (Runtime->Run(input) < 0)
-            throw new InvalidOperationException("Character simulation failed.");
+        fixed (NativeAnimation.HeadPiece* pieces = body ? head.Pieces : null)
+        {
+            NativeAnimation.HeadBinding binding = body ? head.Binding : default;
+            var input = new SimulationFrame(_actor, rig.Handle, _bodyNode, seconds, preparing ? 1 : 0, body ? head.Pieces.Length : 0, body ? (nint)(&binding) : 0, (nint)pieces);
+
+            if (Runtime->Run(input) < 0)
+                throw new InvalidOperationException("Character simulation failed.");
+        }
     }
 
     internal readonly record struct WindTarget(ulong Actor, int Hair);
@@ -112,6 +135,7 @@ internal sealed unsafe class NativeCharacter
         internal delegate* unmanaged[Cdecl]<ulong, in PoseOutput, int> Capture;
         internal delegate* unmanaged[Cdecl]<ulong, in ChestFit, in SpringBatch, int> Springs;
         internal delegate* unmanaged[Cdecl]<in NativePlayback.Wind, int, in WindTarget, in WindTarget, void> SetWind;
+        internal delegate* unmanaged[Cdecl]<ulong, int> Warming;
     }
 
     internal enum Part
@@ -144,5 +168,5 @@ internal sealed unsafe class NativeCharacter
     internal readonly record struct JointOffset(int Index, Vector3 Offset);
 
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct SimulationFrame(ulong Actor, ulong Rig, ulong Body, double Seconds);
+    internal readonly record struct SimulationFrame(ulong Actor, ulong Rig, ulong Body, double Seconds, int Preparing, int PieceCount, nint Head, nint Pieces);
 }

@@ -4,7 +4,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed unsafe partial class CharacterMount : Node3D
 {
-    internal required string BoneName { get; init; }
+    internal required string BoneName { get; set; }
+    internal bool SimulationOnly { get; init; }
     internal bool PlacedOnEntry { get; set; }
 
     public override void _EnterTree()

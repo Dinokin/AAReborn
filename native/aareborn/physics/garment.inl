@@ -2,9 +2,15 @@ namespace cloth
 {
     enum class binding_operation : int32_t
     {
-        fit = 0,
+        fit = static_cast<int32_t>(surface_drape::normal),
         contacts = 1,
-        groups = 2
+        groups = 2,
+        fit_seated = static_cast<int32_t>(surface_drape::seated),
+        fit_pivot = static_cast<int32_t>(surface_drape::pivot),
+        fit_hanging = static_cast<int32_t>(surface_drape::hanging),
+        fit_stride = static_cast<int32_t>(surface_drape::stride),
+        attach = 7,
+        redrape = 8
     };
 
     enum class mesh_role : int32_t
@@ -23,12 +29,6 @@ namespace cloth
         int32_t row, group;
     };
 
-    struct source_mesh
-    {
-        uint64_t mesh, skin, destination;
-        int32_t group, visible, affected;
-    };
-
     struct fit_input
     {
         source_mesh* sources;
@@ -36,7 +36,7 @@ namespace cloth
         Transform3D world;
         leg_joints left, right;
         int32_t count, bones, hip, capture_count;
-        uint64_t stage_ray;
+        uint64_t stage_owner;
     };
 
     struct skin_group
@@ -57,14 +57,14 @@ namespace cloth
 
     void inspect_skins(const group_input& input, int bones)
     {
-        for (int i = 0; i < input.count; ++i)
+        for (auto i = 0; i < input.count; ++i)
         {
             auto& item = input.bindings[i];
             auto* skin = ObjectDB::get_instance<Skin>(ObjectID(item.skin));
             for (int j = 0, count = skin->get_bind_count(); j < count; ++j)
             {
                 int bone = skin->get_bind_bone(j);
-                if (unsigned(bone) >= unsigned(bones))
+                if (static_cast<unsigned>(bone) >= static_cast<unsigned>(bones))
                     continue;
 
                 const auto& binding = input.joints[bone];
@@ -75,7 +75,7 @@ namespace cloth
                 }
 
                 item.group = std::min(item.group, binding.group);
-                item.roles |= 1u << int(binding.role);
+                item.roles |= 1u << static_cast<int>(binding.role);
             }
         }
     }
@@ -90,9 +90,15 @@ namespace cloth
     static_assert(sizeof(joint) == 12 && sizeof(fit_input) == 112 && offsetof(fit_input, left) == 64 && offsetof(fit_input, capture_count) == 100);
     static_assert(sizeof(diagnostics) == 16 && sizeof(collider_fit) == 36);
 
-    point3 xyz(const Vector3& v) { return {v.x, v.y, v.z}; }
+    point3 xyz(const Vector3& v)
+    {
+        return {v.x, v.y, v.z};
+    }
 
-    Vector3 vector(point3 v) { return {v.x, v.y, v.z}; }
+    Vector3 vector(point3 v)
+    {
+        return {v.x, v.y, v.z};
+    }
 
     void read_body(AACharacterRig& rig, const fit_input& input, source_mesh& source, body_samples& samples)
     {
@@ -104,14 +110,14 @@ namespace cloth
         int count = skin->get_bind_count();
         std::vector<int> leg(count, -1);
         std::vector<Transform3D> fitted(count);
-        bool needs_lower_leg = false;
+        auto needs_lower_leg = false;
         for (auto i = 0; i < count; ++i)
         {
             int bone = skin->get_bind_bone(i);
             if (static_cast<unsigned>(bone) >= static_cast<unsigned>(input.bones))
                 continue;
 
-            fitted[i] = aa::compose(rig.world<true>(bone), skin->get_bind_pose(i));
+            fitted[i] = compose(rig.world<true>(bone), skin->get_bind_pose(i));
             auto role = input.joints[bone].role;
             needs_lower_leg |= role == mesh_role::arm;
             if (role != mesh_role::leg && role != mesh_role::lower_leg && role != mesh_role::waist)
@@ -177,7 +183,10 @@ namespace cloth
 
     void fit_body(garment_state& state, AACharacterRig& rig, const fit_input& input, const body_samples& samples)
     {
-        auto rest = [&](int index) { return xyz(rig.world<true>(index).origin * metres); };
+        auto rest = [&](int index)
+        {
+            return xyz(rig.world<true>(index).origin * metres);
+        };
         auto left = input.left, right = input.right;
         samples.fit_leg(state.fit.data(), left, {rest(left.hip), rest(left.knee), rest(left.foot)});
         samples.fit_leg(state.fit.data() + contacts_per_leg, right, {rest(right.hip), rest(right.knee), rest(right.foot)});
@@ -191,12 +200,14 @@ namespace cloth
         }
     }
 
-    bool read_pose(garment_state& state, AACharacterRig& rig, const Basis& rotation, surface_pose& pose)
+    #include "stage.inl"
+
+    bool read_pose(garment_state& state, AACharacterRig& rig, const Transform3D& world, surface_pose& pose)
     {
-        Transform3D frame(rotation.scaled(Vector3(metres, metres, metres)), rotation.xform(vector(state.rest_hip * -metres)));
+        Transform3D frame(state.orientation.scaled(Vector3(metres, metres, metres)), state.orientation.xform(vector(state.rest_hip * -metres)));
         auto& hip = rig.get_bone_global_pose(state.hip);
         pose.translation = float3(frame.xform(hip.origin));
-        auto q = (rotation * hip.basis.orthonormalized()).get_rotation_quaternion();
+        auto q = (state.orientation * hip.basis.orthonormalized()).get_rotation_quaternion();
         pose.rotation = {q.x, q.y, q.z, q.w};
 
         joint_matrix matrix {{xyz(frame.basis[0]), xyz(frame.basis[1]), xyz(frame.basis[2])}, xyz(frame.origin)};
@@ -207,24 +218,10 @@ namespace cloth
         for (auto i = 0; i < collider_count; ++i)
             pose.contacts[i] = {packed(shapes[i].start), packed(shapes[i].end), shapes[i].first_radius, shapes[i].last_radius};
 
+        read_stage(state, world, frame, pose);
+
         return true;
     }
-
-    struct pending
-    {
-        uint64_t mesh;
-        int surface, stride;
-        std::vector<mesh_vertex> vertices;
-        std::vector<AABB> bounds;
-    };
-
-    struct draw_group
-    {
-        pattern_mesh mesh;
-        std::vector<int> bones;
-        std::vector<pending> streams;
-        std::vector<source_mesh*> sources;
-    };
 
     struct surface_fit
     {
@@ -252,7 +249,6 @@ namespace cloth
                     const auto& binding = bindings[bind];
                     // The waist-only simulation replaces skinning. Fitted panels must keep their authored leg weights.
                     if (!skirt_chain)
-                    {
                         switch (binding.role)
                         {
                             case mesh_role::leg:
@@ -264,7 +260,6 @@ namespace cloth
                             case mesh_role::row:
                                 break;
                         }
-                    }
 
                     position += transforms[bind].xform(arrays.vertices[i]) * weight;
                     for (auto row = 0; row < 3; ++row)
@@ -350,7 +345,7 @@ namespace cloth
                 if (static_cast<unsigned>(bone) >= static_cast<unsigned>(input.bones))
                     continue;
 
-                transforms[i] = aa::compose(aa::compose(inverse, rig.world<true>(bone)), skin->get_bind_pose(i));
+                transforms[i] = compose(compose(inverse, rig.world<true>(bone)), skin->get_bind_pose(i));
                 bindings[i] = input.joints[bone];
                 if (bindings[i].role == mesh_role::row)
                 {
@@ -427,36 +422,56 @@ namespace cloth
         }
     };
 
-    bool bind_group(handle actor, garment_state& state, draw_group& group, const surface_pose& pose)
+    surface_pattern group_pattern(const draw_group& group, const garment_state& state)
+    {
+        auto pattern = group.mesh.pattern();
+        pattern.waist_only = group.bones.empty();
+        pattern.drape = state.drape;
+
+        return pattern;
+    }
+
+    void prepare_group(draw_group& group, float units)
     {
         auto& mesh = group.mesh;
         if (mesh.faces.empty())
-            return true;
+            return;
 
         mesh.reduce();
         mesh.refine();
         mesh.attach();
         if (mesh.faces.empty())
-            return true;
+            return;
 
         auto pattern = mesh.pattern();
-        pattern.waist_only = group.bones.empty();
+        {
+            const triangle_bounds bounds(pattern);
+            group.draws.reserve(group.streams.size());
+            for (auto& stream : group.streams)
+            {
+                draw_stream source {stream.vertices.data(), static_cast<int>(stream.vertices.size()), stream.stride, units, stream.surface, stream.mesh};
+                aa_cloth_bind(group.draws, &pattern, &source, bounds);
+                std::vector<mesh_vertex>().swap(stream.vertices);
+            }
+        }
+
+        for (auto* source : group.sources)
+            source->affected = 1;
+    }
+
+    bool bind_group(handle actor, garment_state& state, draw_group& group, const surface_pose& pose)
+    {
+        if (group.mesh.faces.empty())
+            return true;
+
+        auto pattern = group_pattern(group, state);
+        pattern.prepared = group.prepared;
         auto sheet = create_sheet(actor, pattern, pose);
         if (!sheet)
             return false;
 
         auto bound = lookup(actor, sheet);
-        {
-            const triangle_bounds bounds(pattern);
-            bound->simulation.draws.reserve(group.streams.size());
-            for (auto& stream : group.streams)
-            {
-                draw_stream source {stream.vertices.data(), static_cast<int>(stream.vertices.size()), stream.stride, state.units, stream.surface, stream.mesh};
-                aa_cloth_bind(&bound->simulation, &pattern, &source, bounds);
-                std::vector<mesh_vertex>().swap(stream.vertices);
-            }
-        }
-
+        bound->simulation.draws = std::move(group.draws);
         auto gpu = std::make_unique<garment_gpu>();
         if (gpu->bind(group, state.hip, *bound))
         {
@@ -474,9 +489,6 @@ namespace cloth
                 bound->streams.emplace_back(stream.mesh, stream.surface, bound->simulation.draws[i].vertices.size() * (sizeof(Float3) + stream.stride));
             }
         }
-
-        for (auto* source : group.sources)
-            source->affected = 1;
 
         auto& bones = group.bones;
         std::sort(bones.begin(), bones.end());
@@ -511,23 +523,27 @@ namespace cloth
 
         state.hip = input.hip;
         auto& rest = rig.world<true>(input.hip);
-        state.stage_ray = input.stage_ray;
-        if (state.stage_ray)
-            state.stage_length = rest.origin.distance_to(rig.world<true>(input.left.foot).origin);
-
+        state.stage_owner = input.stage_owner;
         state.rest_hip = xyz(rest.origin);
         state.units = rest.basis.get_column(1).length() * metres;
         state.origin = xyz(input.world.origin);
         if (state.units <= 0)
             return true;
 
+        auto* pending = actor ? nullptr : rig.pending_garment.get();
+        if (pending)
+            pending->sources.assign(input.sources, input.sources + input.count);
+
         body_samples samples;
         std::vector<std::vector<source_mesh*>> groups;
         for (auto i = 0; i < input.count; ++i)
         {
-            auto& source = input.sources[i];
+            auto& source = pending ? pending->sources[i] : input.sources[i];
             source.affected = 0;
-            if (source.group < 0) { read_body(rig, input, source, samples); }
+            if (source.group < 0)
+            {
+                read_body(rig, input, source, samples);
+            }
             else
             {
                 if (static_cast<size_t>(source.group) > groups.size())
@@ -541,9 +557,12 @@ namespace cloth
 
         fit_body(state, rig, input, samples);
         surface_pose pose;
-        if (!read_pose(state, rig, input.world.basis.orthonormalized(), pose))
-            return false;
-
+        if (!pending)
+        {
+            state.orientation = input.world.basis.orthonormalized();
+            if (!read_pose(state, rig, input.world, pose))
+                return false;
+        }
         auto inverse = rest.affine_inverse();
         auto hips = (rig.world<true>(input.left.hip).origin + rig.world<true>(input.right.hip).origin) * .5f;
         float pivot = inverse.xform(hips).y;
@@ -567,9 +586,26 @@ namespace cloth
                     return false;
             }
 
-            if (!bind_group(actor, state, group, pose))
+            prepare_group(group, state.units);
+            if (pending)
+            {
+                if (state.drape != surface_drape::seated && !group.mesh.faces.empty())
+                {
+                    auto pattern = group_pattern(group, state);
+                    group.prepared = free_surface(pattern, panel_blend(panel_depth(pattern)));
+                }
+
+                pending->groups.push_back(std::move(group));
+            }
+            else if (!bind_group(actor, state, group, pose))
+            {
                 return false;
+            }
         }
+
+        if (pending)
+            for (auto i = 0; i < input.count; ++i)
+                input.sources[i].affected = pending->sources[i].affected;
 
         for (auto& panel : state.panels)
             input.capture_count += static_cast<int>(panel.bones.size());
@@ -597,13 +633,12 @@ namespace cloth
     }
 }
 
-bool garment_bind(handle actor, character_state& character, const binding_input& input)
+bool garment_bind(handle actor, character_state* character, const binding_input& input)
 {
     auto rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));
     if (!rig || !input.payload)
         return false;
 
-    auto& state = character.garment;
     switch (static_cast<cloth::binding_operation>(input.operation))
     {
         case cloth::binding_operation::groups:
@@ -612,13 +647,56 @@ bool garment_bind(handle actor, character_state& character, const binding_input&
 
             cloth::inspect_skins(*static_cast<const cloth::group_input*>(input.payload), rig->get_bone_count());
             return true;
+        case cloth::binding_operation::attach:
+        {
+            if (!character || !rig->pending_garment || input.size != sizeof(cloth::fit_input))
+                return false;
+
+            auto prepared = std::move(rig->pending_garment);
+            auto& fit = *static_cast<cloth::fit_input*>(input.payload);
+            auto& state = prepared->state;
+            state.origin = cloth::xyz(fit.world.origin);
+            state.orientation = fit.world.basis.orthonormalized();
+            surface_pose pose;
+            if (!cloth::read_pose(state, *rig, fit.world, pose))
+                return false;
+
+            for (auto& group : prepared->groups)
+            {
+                if (!cloth::bind_group(actor, state, group, pose))
+                {
+                    cloth::release(actor, state);
+                    return false;
+                }
+            }
+
+            for (auto& panel : state.panels)
+                fit.capture_count += static_cast<int>(panel.bones.size());
+
+            character->garment = std::move(state);
+            return true;
+        }
         case cloth::binding_operation::fit:
+        case cloth::binding_operation::fit_seated:
+        case cloth::binding_operation::fit_pivot:
+        case cloth::binding_operation::fit_hanging:
+        case cloth::binding_operation::fit_stride:
         {
             if (input.size != sizeof(cloth::fit_input))
                 return false;
 
             garment_state next;
             next.rig = input.rig;
+            next.drape = static_cast<surface_drape>(input.operation);
+            if (!character)
+            {
+                rig->pending_garment = std::make_shared<campus_garment>();
+                rig->pending_garment->state = std::move(next);
+                return cloth::bind(0, rig->pending_garment->state, *rig, *static_cast<cloth::fit_input*>(input.payload));
+            }
+
+            rig->pending_garment.reset();
+            auto& state = character->garment;
             if (!cloth::bind(actor, next, *rig, *static_cast<cloth::fit_input*>(input.payload)))
             {
                 cloth::release(actor, next);
@@ -629,10 +707,18 @@ bool garment_bind(handle actor, character_state& character, const binding_input&
             state = std::move(next);
             return true;
         }
+        case cloth::binding_operation::redrape:
+            if (!character || input.size != sizeof(surface_drape) || character->garment.rig != input.rig || !rig->detail)
+                return false;
+
+            character->garment.redrape = *static_cast<const surface_drape*>(input.payload);
+            return true;
         case cloth::binding_operation::contacts:
         {
-            if (input.size != sizeof(cloth::diagnostics) || state.rig != input.rig)
+            if (!character || input.size != sizeof(cloth::diagnostics) || character->garment.rig != input.rig)
                 return false;
+
+            auto& state = character->garment;
 
             auto& query = *static_cast<cloth::diagnostics*>(input.payload);
             if (query.count != collider_count || !query.contacts)
@@ -694,45 +780,39 @@ bool garment_step(handle actor, character_state& character, const simulation_fra
         return true;
 
     auto origin = cloth::xyz(frame.world.origin);
-    bool displaced = state.displaced(origin);
-    double elapsed = state.advanced == frame.frame ? 0 : std::clamp(frame.seconds, 0., .1);
-    if (state.dirty || !character.modes.running[static_cast<int>(simulation_part::garment)] || !state.advances(elapsed, displaced))
+    bool displaced = !rig.detail && state.displaced(origin);
+    double elapsed = state.advanced == frame.frame ? 0 : frame.seconds;
+    if (rig.detail && state.has_pose && !state.reset)
     {
-        // A paused refit leaves the old surface visible until Prepare can replace it.
-        if (!state.has_pose || state.reset || static_cast<unsigned>(state.hip) >= static_cast<unsigned>(rig.get_bone_count()))
-            return true;
+        bool resumed = state.advanced == UINT64_MAX || frame.frame > state.advanced + 1;
 
-        for (auto& panel : state.panels)
+        // Publish the settled surface at the new pose before advancing from the first visible frame.
+        if (resumed && elapsed > 0)
         {
-            auto* sheet = lookup(actor, panel.sheet);
-            if (!sheet->gpu || !sheet->gpu->snapshot<true>(rig, sheet->positions) || state.submitted)
-                continue;
-
-            if (!sheet->gpu->dispatch<true>(sheet->positions, sheet->simulation) && !state.dirty)
-                return false;
+            state.advanced = frame.frame;
+            elapsed = 0;
         }
-
-        return true;
     }
+    if (state.dirty || !character.modes.running[static_cast<int>(simulation_part::garment)] || !state.advances(elapsed, displaced))
+        return true;
 
     surface_pose pose;
-    const auto rotation = frame.world.basis.orthonormalized();
-    if (!cloth::read_pose(state, rig, rotation, pose))
+    // DEVIATION: campus navigation snaps heading on physics ticks. Keep cloth
+    // in its fitted avatar frame so those turns cannot inject angular impulses.
+    if (!rig.detail)
+        state.orientation = frame.world.basis.orthonormalized();
+    if (!cloth::read_pose(state, rig, frame.world, pose))
         return false;
 
-    pose.stage_point = float3(rotation.xform((frame.stage_point - cloth::vector(state.rest_hip)) * cloth::metres));
-    pose.stage_normal = float3(frame.stage_normal);
-    pose.wind = float3(frame.wind);
+    pose.wind = float3(rig.detail && !frame.wind.is_zero_approx() ? state.orientation.xform(frame.world.basis.orthonormalized().xform_inv(frame.wind)) : frame.wind);
     if (displaced && !cloth::recreate(actor, state, pose))
         return false;
 
-    step_interval interval {elapsed, state.reset};
+    step_interval interval {elapsed, state.reset, state.redrape};
+    state.redrape.reset();
     for (auto& panel : state.panels)
     {
         auto* sheet = lookup(actor, panel.sheet);
-        if (sheet->gpu)
-            sheet->gpu->snapshot<false>(rig, sheet->positions);
-
         submit(*sheet, pose, interval);
     }
 
@@ -742,6 +822,27 @@ bool garment_step(handle actor, character_state& character, const simulation_fra
     state.has_pose = true;
     state.reset = false;
     state.submitted = true;
+
+    return true;
+}
+
+bool publish_garment(handle actor, garment_state& state, AACharacterRig& rig)
+{
+    if (state.panels.empty() || !state.has_pose || state.reset || static_cast<unsigned>(state.hip) >= static_cast<unsigned>(rig.get_bone_count()))
+        return true;
+
+    // Workers write the particle prefix. Only the scene thread writes the delayed skin palette.
+    for (auto& panel : state.panels)
+    {
+        auto* sheet = lookup(actor, panel.sheet);
+        if (!sheet->gpu)
+            continue;
+
+        if (state.submitted)
+            sheet->gpu->snapshot<false>(rig, sheet->positions);
+        else if (sheet->gpu->snapshot<true>(rig, sheet->positions) && !sheet->gpu->dispatch<true>(sheet->positions, sheet->simulation) && !state.dirty)
+            return false;
+    }
 
     return true;
 }

@@ -1,0 +1,29 @@
+gradle.projectsEvaluated {
+    def integration = rootProject.file("../../../../../android")
+    rootProject.tasks.named("zipGradleBuild", Zip) {
+        inputs.file(new File(integration, "build.gradle"))
+        filesMatching("build.gradle") {
+            filter { line -> line == 'android {' ? 'android {\n    androidResources.noCompress += ["dll", "astc.ctex"]' : line }
+        }
+
+        from(new File(integration, "hardlinker/AndroidManifest.xml")) {
+            into "src/mono"
+        }
+        from(new File(integration, "hardlinker/src")) {
+            into "src/mono/kotlin"
+        }
+
+        from(rootProject.file("../../../bin/libAAReborn.so")) {
+            into "src/mono/jniLibs/arm64-v8a"
+        }
+        from(new File(integration, "coreclr/AARebornApplication.kt")) {
+            into "src/mono/kotlin/com/godot/game/app"
+        }
+        // Android merges each variant manifest with the shared .NET flavor manifest.
+        rootProject.supportedFlavorsBuildTypes.template.each { buildType ->
+            from(new File(integration, "coreclr/AndroidManifest.xml")) {
+                into "src/mono${buildType.capitalize()}"
+            }
+        }
+    }
+}

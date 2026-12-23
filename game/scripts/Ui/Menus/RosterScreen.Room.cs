@@ -4,6 +4,7 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
+using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using Godot;
 using NoticeRemovalReason = AAReborn.Gameplay.Class.Social.CampusSocialState.NoticeRemovalReason;
@@ -21,6 +22,8 @@ public partial class RosterScreen
     private readonly List<RoomSeat> _roomSeats = [];
     private RosterBars _bars = null!;
     private RoomColors _boys = null!;
+    private bool _builtInClassroom;
+    private SubViewport? _classroom;
     private Control _commands = null!;
     private RoomColors _girls = null!;
     private Button _menuButton = null!;
@@ -63,8 +66,6 @@ public partial class RosterScreen
         Vector2 boardSize = new(UiLayout.Frame.X, UiLayout.Frame.Y * BoardScale);
         float center = (HeaderHeight + FooterTop) / 2f;
         backdrop.SetShaderParameter("board_size", boardSize);
-        SubViewport classroom = CampusRoomView.CreateBackdropSnapshot(this, (int)CampusRoom.Classroom);
-        backdrop.SetShaderParameter("classroom", classroom.GetTexture());
         backdrop.SetShaderParameter("strip", new Vector2(UiLayout.Frame.Y / 2 - center, center - HeaderHeight));
         background.Material = backdrop;
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -253,6 +254,15 @@ public partial class RosterScreen
     {
         if (MissingAssets)
             return;
+
+        if (_classroom is null || _builtInClassroom != GameSettings.Instance.UseBuiltInBackgrounds)
+        {
+            _classroom?.QueueFree();
+            _classroom = CampusRoomView.CreateBackdropSnapshot(this, (int)CampusRoom.Classroom);
+            _builtInClassroom = GameSettings.Instance.UseBuiltInBackgrounds;
+            var backdrop = (ShaderMaterial)GetNode<TextureRect>("Background").Material;
+            backdrop.SetShaderParameter("classroom", _classroom.GetTexture());
+        }
 
         UiAppearance appearance = Assets.Instance.Appearance;
 

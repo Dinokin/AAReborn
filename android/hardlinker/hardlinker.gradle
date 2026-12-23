@@ -1,7 +1,0 @@
-gradle.projectsEvaluated {
-    rootProject.tasks.named("zipGradleBuild", Zip) {
-        from(rootProject.file("../../../../../android/hardlinker/src/mono")) {
-            into "src/mono"
-        }
-    }
-}

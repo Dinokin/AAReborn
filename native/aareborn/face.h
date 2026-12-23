@@ -14,6 +14,28 @@ namespace aa
         }
     };
 
+    enum class BlinkPhase : int
+    {
+        opening = -1,
+        waiting = 0,
+        closing = 1
+    };
+
+    struct Blink
+    {
+        double clock;
+        int due, duration, repeat;
+        BlinkPhase phase;
+    };
+
+    struct campus_eyes
+    {
+        Blink blink {};
+        double delay;
+        campus_eyes();
+        float advance(double delta, bool closed);
+    };
+
     bool camera_target(uint64_t id, CameraView* view);
 
     struct Neck

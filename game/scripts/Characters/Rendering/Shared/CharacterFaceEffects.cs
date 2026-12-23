@@ -56,12 +56,11 @@ internal sealed class CharacterFaceEffects
     internal static Material CreateMaterial(XxMaterial native, Texture2D? originalTexture, XxSurface surface)
     {
         bool tears = native.Name.EndsWith("_M_namida", StringComparison.Ordinal);
-        string shaderPath = tears ? "res://game/shaders/characters/character_face_tears.gdshader" : "res://game/shaders/characters/character_face_overlay.gdshader";
 
         var material = new ShaderMaterial
         {
             ResourceName = native.Name,
-            Shader = GD.Load<Shader>(shaderPath),
+            Shader = tears ? CharacterModel.Shaders.FaceTears : CharacterModel.Shaders.FaceOverlay,
             // Both cheeks have native submesh priority100. Keep them over opaque
             // skin, without writing depth or introducing new outline passes.
             RenderPriority = tears ? TearRenderPriority : CheekRenderPriority

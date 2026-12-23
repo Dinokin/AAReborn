@@ -1,4 +1,5 @@
 #include "face.h"
+#include "core/io/image.h"
 #include "playback.h"
 #include "runtime_random.h"
 #include "scene/3d/mesh_instance_3d.h"
@@ -17,10 +18,10 @@
 namespace
 {
     constexpr float maximum_openness = 9;
-    constexpr float openness_cap = 8.99899959564209f;
+    constexpr auto openness_cap = 8.99899959564209f;
     constexpr double milliseconds_per_second = 1000;
-    const Vector3 up(0, 1, 0);
-    const Vector3 forward(0, 0, 1);
+    constexpr Vector3 up(0, 1, 0);
+    constexpr Vector3 forward(0, 0, 1);
 
     uint32_t advance(double seconds, double& fraction)
     {
@@ -28,7 +29,7 @@ namespace
             return 0;
 
         double elapsed = seconds * milliseconds_per_second + fraction;
-        uint32_t milliseconds = uint32_t(std::min(elapsed, double(UINT32_MAX)));
+        auto milliseconds = static_cast<uint32_t>(std::min(elapsed, double(UINT32_MAX)));
         fraction = elapsed >= UINT32_MAX ? 0 : elapsed - milliseconds;
 
         return milliseconds;
@@ -93,7 +94,7 @@ namespace
                 return 0;
             }
 
-            float ratio = duration == 0 ? 1 : elapsed / float(duration);
+            float ratio = duration == 0 ? 1 : elapsed / static_cast<float>(duration);
             elapsed += dt;
             active = ratio < 1;
 
@@ -128,9 +129,7 @@ namespace
         float angle;
         Basis rotation;
 
-        explicit Axis(const Vector3& target, float cap = -1) :
-            direction(forward.cross(target).normalized()),
-            angle(angle_between(target, forward))
+        explicit Axis(const Vector3& target, float cap = -1) : direction(forward.cross(target).normalized()), angle(angle_between(target, forward))
         {
             if (cap > 0 && angle > cap)
                 angle = cap;
@@ -182,7 +181,7 @@ namespace
         Transform3D aim(const Parameters& parameters, const Transform3D& local, bool wrap, bool projected = false) const
         {
             constexpr float maximum_distance = 50;
-            constexpr float minimum_axis_squared = 0.001f;
+            constexpr auto minimum_axis_squared = 0.001f;
             Transform3D world(parent.basis, parent.xform(local.origin));
             Vector3 relative = world.affine_inverse().xform(position);
             float scale = 1;
@@ -203,7 +202,7 @@ namespace
             float angle = yaw.angle;
 
             if ((projected ? bound > 0 : bound >= 0) && angle >= bound)
-                angle = wrap && angle > float(Math::PI) - bound ? float(Math::PI) - angle : bound;
+                angle = wrap && angle > static_cast<float>(Math::PI) - bound ? static_cast<float>(Math::PI) - angle : bound;
 
             Basis pitch;
             if (parameters.pitch_negative != 0 || parameters.pitch_positive != 0)
@@ -233,12 +232,12 @@ namespace
             float tolerance = parameters.tolerance / (distance == 0 ? 1.f : distance);
             float determinant = bounded.x * facing.z - bounded.z * facing.x;
 
-            return { angle_between(bounded, facing) <= tolerance, (determinant > 0) - (determinant < 0) };
+            return {angle_between(bounded, facing) <= tolerance, (determinant > 0) - (determinant < 0)};
         }
     };
 
     // The eyes share a clock and a region decision, but retain separate damped poses.
-    template<int Count>
+    template <int Count>
     struct Gaze
     {
         static constexpr bool eyes = Count == 2;
@@ -257,16 +256,18 @@ namespace
 
         bool inside(const Parameters& source) const
         {
-            for (int index = 0; index < Count; ++index)
+            for (auto index = 0; index < Count; ++index)
+            {
                 if (targets[index].check(parameters(index, source), Transform3D(Basis(), local[index].origin), true).inside)
                     return true;
+            }
 
             return false;
         }
 
         void begin(uint32_t duration, uint32_t delay)
         {
-            for (int index = 0; index < Count; ++index)
+            for (auto index = 0; index < Count; ++index)
             {
                 Controller& state = controllers[index];
                 state.previous = state.current;
@@ -285,7 +286,7 @@ namespace
             if (input.selected.algorithm != Algorithm::averted)
                 return;
 
-            for (int index = 0; index < Count; ++index)
+            for (auto index = 0; index < Count; ++index)
             {
                 Parameters old = parameters(index, input.previous);
                 float yaw = controllers[index].side ? old.yaw_negative : old.yaw_positive;
@@ -293,7 +294,7 @@ namespace
 
                 if (targets[index].check(old, candidate, false, distance).inside)
                 {
-                    for (int side = 0; side < Count; ++side)
+                    for (auto side = 0; side < Count; ++side)
                         controllers[side].side = !controllers[side].side;
 
                     break;
@@ -303,7 +304,7 @@ namespace
 
         bool avert() const
         {
-            int nearest = 0;
+            auto nearest = 0;
 
             if constexpr (eyes)
                 if (targets[1].position.distance_squared_to(targets[1].parent.origin) < targets[0].position.distance_squared_to(targets[0].parent.origin))
@@ -321,7 +322,7 @@ namespace
         {
             const Parameters& selected = input.selected;
             Algorithm algorithm = selected.algorithm;
-            bool wrap = true;
+            auto wrap = true;
             Basis shared_pitch;
 
             if (selected.uses_region())
@@ -355,7 +356,7 @@ namespace
                         begin(selected.enter_duration, selected.enter_delay);
                     }
 
-                    for (int index = 0; index < Count; ++index)
+                    for (auto index = 0; index < Count; ++index)
                         local[index] = controllers[index].cached;
 
                     return;
@@ -372,7 +373,7 @@ namespace
                 }
             }
 
-            for (int index = 0; index < Count; ++index)
+            for (auto index = 0; index < Count; ++index)
             {
                 Transform3D& pose = local[index];
                 Controller& state = controllers[index];
@@ -392,7 +393,7 @@ namespace
                         break;
                     case Algorithm::damped:
                     {
-                        constexpr float gain_scale = .005f;
+                        constexpr auto gain_scale = .005f;
                         Transform3D bounded = targets[index].aim(limits, pose, wrap);
                         float weight = mutate ? std::min(1.f, dt * limits.gain * gain_scale) : 0;
                         pose = state.damped.interpolate_with(bounded, weight);
@@ -409,8 +410,7 @@ namespace
                         pose.basis = Basis(up, state.side ? limits.yaw_negative : limits.yaw_positive) * shared_pitch;
                         break;
                     case Algorithm::region:
-                    case Algorithm::immediate_region:
-                        CRASH_NOW();
+                    case Algorithm::immediate_region: CRASH_NOW();
                 }
             }
         }
@@ -420,13 +420,13 @@ namespace
             evaluate(mutate);
 
             if constexpr (eyes)
-                for (int index = 0; index < Count; ++index)
+                for (auto index = 0; index < Count; ++index)
                     correct_openness(local[index], parameters(index, input.selected), input.openness);
         }
 
         void update(const Transform3D* parents)
         {
-            constexpr float eye_separation = .25f;
+            constexpr auto eye_separation = .25f;
             Vector3 scale;
             if constexpr (!eyes)
             {
@@ -439,9 +439,9 @@ namespace
             if constexpr (eyes)
                 offset = parents[1].basis.xform(Vector3(eye_separation, 0, 0));
 
-            for (int index = 0; index < Count; ++index)
+            for (auto index = 0; index < Count; ++index)
             {
-                targets[index] = { parents[index], index ? input.target + offset : input.target - offset, index ? input.convergence : -input.convergence };
+                targets[index] = {parents[index], index ? input.target + offset : input.target - offset, index ? input.convergence : -input.convergence};
                 origins[index] = local[index].origin;
 
                 if (!clock.initialized)
@@ -470,7 +470,7 @@ namespace
             {
                 float weight = clock.blend(dt);
 
-                for (int index = 0; index < Count; ++index)
+                for (auto index = 0; index < Count; ++index)
                 {
                     controllers[index].cached = local[index];
                     local[index] = controllers[index].previous.interpolate_with(local[index], weight);
@@ -482,14 +482,14 @@ namespace
 
                 if (input.selected.uses_region() && inside(input.selected) != (clock.region != 0))
                 {
-                    for (int index = 0; index < Count; ++index)
+                    for (auto index = 0; index < Count; ++index)
                         controllers[index].current = local[index];
 
                     sample(true);
                 }
             }
 
-            for (int index = 0; index < Count; ++index)
+            for (auto index = 0; index < Count; ++index)
             {
                 if constexpr (eyes)
                     local[index].origin = origins[index];
@@ -503,7 +503,7 @@ namespace
                 {
                     Basis& basis = local[0].basis;
 
-                    for (int axis = 0; axis < 3; ++axis)
+                    for (auto axis = 0; axis < 3; ++axis)
                         basis.set_column(axis, basis.get_column(axis).normalized() * scale[axis]);
                 }
 
@@ -512,51 +512,40 @@ namespace
         }
     };
 
-    template<int Count>
+    template <int Count>
     void gaze(Clock* clock, Controller* controllers, const GazeInput* input, Transform3D* poses)
     {
-        Gaze<Count> tracking{ *clock, controllers, *input, poses, {}, advance(input->delta, clock->fraction) };
+        Gaze<Count> tracking {*clock, controllers, *input, poses, {}, advance(input->delta, clock->fraction)};
         tracking.update(poses + Count);
     }
 
-    enum class Phase : int
-    {
-        opening = -1,
-        waiting = 0,
-        closing = 1
-    };
-
-    struct Blink
-    {
-        double clock;
-        int due, duration, repeat;
-        Phase phase;
-    };
+    using Blink = aa::Blink;
+    using Phase = aa::BlinkPhase;
 
     int blink_duration()
     {
-        constexpr int duration_divisor = 0x28f;
-        constexpr int minimum_duration = 150;
+        constexpr auto duration_divisor = 0x28f;
+        constexpr auto minimum_duration = 150;
         return aa::runtime_random::draw() / duration_divisor + minimum_duration;
     }
 
     void close_eyes(Blink* state, int now)
     {
-        constexpr int repeat_divisor = 0x2aaa;
+        constexpr auto repeat_divisor = 0x2aaa;
         state->duration = blink_duration();
-        state->due = int(uint32_t(now) + state->duration);
+        state->due = static_cast<int>(uint32_t(now) + state->duration);
         state->repeat = aa::runtime_random::draw() / repeat_divisor + 1;
         state->phase = Phase::closing;
     }
 
     float blink(Blink* state, double delta)
     {
-        constexpr int scale = 30;
-        constexpr int wait_multiplier = 200;
+        constexpr auto scale = 30;
+        constexpr auto wait_multiplier = 200;
         state->clock += std::max(0., delta) * milliseconds_per_second;
-        int now = int(std::min(state->clock, double(INT32_MAX)));
-        int remaining = int(uint32_t(state->due) - now);
-        float fraction = std::max(remaining, 0) / float(state->duration);
+        auto now = static_cast<int>(std::min(state->clock, double(INT32_MAX)));
+        auto remaining = static_cast<int>(uint32_t(state->due) - now);
+        float fraction = std::max(remaining, 0) / static_cast<float>(state->duration);
         float openness = maximum_openness;
         switch (state->phase)
         {
@@ -569,8 +558,8 @@ namespace
                 openness *= 1 - fraction;
                 if (now > state->due)
                 {
-                    float bucket = (aa::runtime_random::draw() / (aa::runtime_random::maximum / scale)) / float(scale);
-                    state->due = int(uint32_t(now) + int((2 - bucket) * bucket * scale) * wait_multiplier);
+                    float bucket = (aa::runtime_random::draw() / (aa::runtime_random::maximum / scale)) / static_cast<float>(scale);
+                    state->due = static_cast<int>(uint32_t(now) + int((2 - bucket) * bucket * scale) * wait_multiplier);
                     state->phase = Phase::waiting;
                 }
 
@@ -580,7 +569,7 @@ namespace
                 if (now > state->due && --state->repeat < 1)
                 {
                     state->duration = blink_duration();
-                    state->due = int(uint32_t(now) + state->duration);
+                    state->due = static_cast<int>(uint32_t(now) + state->duration);
                     state->phase = Phase::opening;
                 }
 
@@ -592,10 +581,10 @@ namespace
 
     float preview_blink(float* clock, float delta)
     {
-        constexpr float closing = .08f;
-        constexpr float opening = .14f;
-        constexpr float duration = .22f;
-        constexpr float minimum_pause = 1.5f;
+        constexpr auto closing = .08f;
+        constexpr auto opening = .14f;
+        constexpr auto duration = .22f;
+        constexpr auto minimum_pause = 1.5f;
         constexpr float pause_range = 3;
         *clock += delta;
         float closure = *clock < closing ? *clock / closing : (duration - *clock) / opening;
@@ -620,8 +609,8 @@ namespace
 
     uint32_t interval()
     {
-        constexpr int interval_range = 101;
-        constexpr int minimum_interval = 100;
+        constexpr auto interval_range = 101;
+        constexpr auto minimum_interval = 100;
         return aa::runtime_random::draw() % interval_range + minimum_interval;
     }
 
@@ -630,8 +619,8 @@ namespace
         constexpr uint32_t transition = 50;
         constexpr float minimum_openness = 2;
         constexpr double coordinate_scale = 10;
-        constexpr float unit = .1f;
-        state->elapsed += std::min(advance(delta, state->fraction), uint32_t(INT32_MAX));
+        constexpr auto unit = .1f;
+        state->elapsed += std::min(advance(delta, state->fraction), static_cast<uint32_t>(INT32_MAX));
 
         if (state->elapsed >= state->interval)
         {
@@ -644,7 +633,7 @@ namespace
             double high = std::trunc(limits->maximum * coordinate_scale);
 
             if (low >= INT32_MIN && high <= INT32_MAX && high >= low && high - low < INT32_MAX)
-                state->target = (aa::runtime_random::draw() % (int(high - low) + 1) + int(low)) * unit;
+                state->target = (aa::runtime_random::draw() % (static_cast<int>(high - low) + 1) + static_cast<int>(low)) * unit;
         }
 
         float progress = std::min(state->elapsed, transition) * (1.f / transition);
@@ -661,7 +650,7 @@ namespace
     float shimmer(Shimmer* state, double delta)
     {
         constexpr uint32_t duration = 50;
-        constexpr float amplitude = .009f;
+        constexpr auto amplitude = .009f;
         state->clock = std::min(duration, state->clock + advance(delta, state->fraction));
         float progress = state->clock * (1.f / duration);
         float start = state->phase ? amplitude : -amplitude;
@@ -677,14 +666,20 @@ namespace
 
     float seek_shimmer(double seconds)
     {
-        constexpr int stroke = 50;
-        const int elapsed = int(std::fmod(seconds, .1) * 1000) + stroke / 2;
-        Shimmer state{ 0, uint32_t(elapsed % stroke), elapsed / stroke % 2 };
+        constexpr auto stroke = 50;
+        const int elapsed = static_cast<int>(std::fmod(seconds, .1) * 1000) + stroke / 2;
+        Shimmer state {0, static_cast<uint32_t>(elapsed % stroke), elapsed / stroke % 2};
 
         return shimmer(&state, 0);
     }
 
-    enum class HighlightMode : int { clear, advance, seek, hold };
+    enum class HighlightMode : int
+    {
+        clear,
+        advance,
+        seek,
+        hold
+    };
 
     float apply_shimmer(Shimmer& state, double seconds, uint64_t rig_id, HighlightMode mode)
     {
@@ -699,13 +694,12 @@ namespace
                 break;
             case HighlightMode::clear:
                 break;
-            case HighlightMode::hold:
-            default:
+            case HighlightMode::hold: default:
                 return 0;
         }
 
         if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(rig_id)))
-            aa::apply_expression(*rig, { 1, offset, 1, 1 });
+            aa::apply_expression(*rig, {1, offset, 1, 1});
 
         return offset;
     }
@@ -727,7 +721,7 @@ namespace
             input.highlight = shimmer(&light, delta);
 
         if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig)))
-            aa::apply_expression(*rig, { width, input.mode == HighlightMode::clear ? 0.f : input.highlight, input.eye_scale, 0 });
+            aa::apply_expression(*rig, {width, input.mode == HighlightMode::clear ? 0.f : input.highlight, input.eye_scale, 0});
 
         return width;
     }
@@ -761,7 +755,7 @@ namespace
 
         double elapsed = now - state->begin;
         double duration = state->end - state->begin;
-        return duration == 0 || elapsed == 0 ? 0 : float(elapsed / duration);
+        return duration == 0 || elapsed == 0 ? 0 : static_cast<float>(elapsed / duration);
     }
 
     struct ExpressionState
@@ -818,15 +812,15 @@ namespace
 
     float brow_time(int expression, float openness, float maximum)
     {
-        constexpr int first_fixed = 4;
-        constexpr int last_fixed = 7;
+        constexpr auto first_fixed = 4;
+        constexpr auto last_fixed = 7;
         return expression >= first_fixed && expression <= last_fixed ? std::min(maximum, openness_cap) : coordinate(openness, maximum, 0);
     }
 
     Vector3 brow_position(const BrowKey* keys, int count, const Brow* request)
     {
         const float time = brow_time(request->expression, request->openness, request->maximum);
-        int index = 0;
+        auto index = 0;
 
         while (index < count && time > keys[index].frame)
             ++index;
@@ -843,7 +837,7 @@ namespace
     void brow(const BrowKey* keys, int count, const Brow& request)
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request.rig));
-        if (!rig || unsigned(request.bone) >= unsigned(rig->get_bone_count()))
+        if (!rig || static_cast<unsigned>(request.bone) >= static_cast<unsigned>(rig->get_bone_count()))
             return;
 
         auto pose = rig->rest(request.bone);
@@ -853,7 +847,7 @@ namespace
         rig->set_bone_pose(request.bone, pose);
     }
 
-    constexpr int samples = 10;
+    constexpr auto samples = 10;
 
     struct Blend
     {
@@ -876,13 +870,13 @@ namespace
 
     Blend sample(float openness, const float* times)
     {
-        int lower = 0;
+        auto lower = 0;
 
         while (lower < samples - 2 && openness > times[lower + 1])
             ++lower;
 
         float range = times[lower + 1] - times[lower];
-        return { lower, range > 0 ? (openness - times[lower]) / range : 0 };
+        return {lower, range > 0 ? (openness - times[lower]) / range : 0};
     }
 
     struct Morph
@@ -918,7 +912,12 @@ namespace
         }
     }
 
-    enum class SamplingMode : int { unset = 0, playback = 1, photo = 2 };
+    enum class SamplingMode : int
+    {
+        unset = 0,
+        playback = 1,
+        photo = 2
+    };
 
     struct WeightState
     {
@@ -957,7 +956,7 @@ namespace
                 break;
         }
 
-        state = { pose, request.mode };
+        state = {pose, request.mode};
         return 1;
     }
 
@@ -969,7 +968,7 @@ namespace
 
     void accumulate(const Key* keys, const float* channel, float* weights)
     {
-        for (int index = 0; index < samples * 2; ++index)
+        for (auto index = 0; index < samples * 2; ++index)
         {
             float weight = channel[index];
 
@@ -1014,7 +1013,7 @@ namespace
 
     void photo_mouth(float mouth, float extension, const float* sample, PhotoMouth& result)
     {
-        result = { sample ? *sample : std::min(mouth, maximum_openness), extension / maximum_openness };
+        result = {sample ? *sample : std::min(mouth, maximum_openness), extension / maximum_openness};
     }
 
     void bind_tongue(Tongue* tongue, const Basis* parent, const Basis* head, const Vector3* ends)
@@ -1027,7 +1026,7 @@ namespace
         Basis axes = inverse * *head;
         tongue->forward_travel = axes.get_column(2) * length;
         tongue->downward_travel = -axes.get_column(1) * length;
-        constexpr float extension_drop = .30f;
+        constexpr auto extension_drop = .30f;
         tongue->extension_travel = tongue->forward_travel + tongue->downward_travel * extension_drop;
     }
 
@@ -1038,7 +1037,7 @@ namespace
         if (selection)
         {
             bool same_start = expression.timed == selection->timed && (!selection->timed || expression.start == selection->start);
-            mouth = { same_start ? mouth.openness : selection->start, 0, 0, 0 };
+            mouth = {same_start ? mouth.openness : selection->start, 0, 0, 0};
             expression = *selection;
         }
         else
@@ -1056,8 +1055,8 @@ namespace
     {
         if (vowel)
         {
-            constexpr float maximum_drop = .45f;
-            constexpr float depth_clearance = .1f;
+            constexpr auto maximum_drop = .45f;
+            constexpr auto depth_clearance = .1f;
             tongue->base = *local;
             tongue->base.origin += tongue->downward_travel * (maximum_drop * vowel->drop) - tongue->forward_travel * (depth_clearance * vowel->weight);
         }
@@ -1092,12 +1091,12 @@ namespace
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding.rig));
         ERR_FAIL_NULL(rig);
-        for (int i = 0; i < rig->get_bone_count(); ++i)
+        for (auto i = 0; i < rig->get_bone_count(); ++i)
             binding.joints[i].root = rig->get_bone_parent(i) < 0;
         if (binding.width_bone < 0)
             return;
 
-        Vector3 ends[2]{};
+        Vector3 ends[2] {};
         if (binding.tip >= 0)
         {
             ends[0] = rig->get_bone_global_rest(binding.width_bone).origin;
@@ -1109,7 +1108,12 @@ namespace
         bind_tongue(tongue, &basis, head, ends);
     }
 
-    enum class TongueMode : int { playback, photo, authored };
+    enum class TongueMode : int
+    {
+        playback,
+        photo,
+        authored
+    };
 
     struct TongueBatch
     {
@@ -1135,7 +1139,7 @@ namespace
             PhotoMouth pose;
             photo_mouth(input.openness, tongue->extension, batch->mode == TongueMode::authored ? &batch->sample : nullptr, pose);
             tongue->extension = pose.extension;
-            batch->motion.coordinate = tongue_frame(*tongue, { pose.openness, 0, 0, 0 }, nullptr);
+            batch->motion.coordinate = tongue_frame(*tongue, {pose.openness, 0, 0, 0}, nullptr);
         }
 
         aa::sample_appearance(batch->motion);
@@ -1144,7 +1148,7 @@ namespace
         ERR_FAIL_NULL(rig);
         ERR_FAIL_COND(batch->count > rig->get_bone_count());
 
-        for (int bone = 0; bone < batch->count; ++bone)
+        for (auto bone = 0; bone < batch->count; ++bone)
         {
             const TongueJoint& joint = batch->joints[bone];
             Transform3D local = joint.track < 0 ? joint.rest : batch->motion.output[joint.track];
@@ -1215,20 +1219,20 @@ namespace
             return;
 
         count = std::min(count, mesh->get_blend_shape_count() - offset);
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
             set_weight(*mesh, offset + i, weights[i]);
     }
 
     void apply_preview_blink(float* clock, float delta, const uint64_t* meshes, int count)
     {
         const float closure = preview_blink(clock, delta);
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
             set_weights(meshes[i], 0, &closure, 1);
     }
 
     void apply_palette(const PaletteBatch& batch, const float* weights, int length)
     {
-        for (int i = 0; i < batch.count; ++i)
+        for (auto i = 0; i < batch.count; ++i)
         {
             const auto& binding = batch.bindings[i];
             auto* instance = ObjectDB::get_instance<MeshInstance3D>(ObjectID(binding.instance));
@@ -1240,7 +1244,7 @@ namespace
                 continue;
 
             const int slots = std::min(binding.count, instance->get_blend_shape_count());
-            for (int slot = 0; slot < slots; ++slot)
+            for (auto slot = 0; slot < slots; ++slot)
             {
                 const int source = batch.slots[binding.offset + slot];
                 set_weight(*instance, slot, source < length ? weights[source] : 0.f);
@@ -1251,7 +1255,7 @@ namespace
     void copy_shapes(MeshInstance3D& source, MeshInstance3D& destination)
     {
         const int count = std::min(source.get_blend_shape_count(), destination.get_blend_shape_count());
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
             set_weight(destination, i, source.get_blend_shape_value(i));
     }
 
@@ -1293,8 +1297,8 @@ namespace
 
         uint64_t current = 0;
         MeshInstance3D* mesh = nullptr;
-        int slots = 0;
-        for (int index = 0; index < batch.count; ++index)
+        auto slots = 0;
+        for (auto index = 0; index < batch.count; ++index)
         {
             const auto& binding = batch.bindings[index];
             if (current != binding.mesh)
@@ -1310,20 +1314,20 @@ namespace
             if (binding.tracks < 0)
             {
                 const int count = std::min(binding.count, slots - binding.offset);
-                for (int i = 0; i < count; ++i)
+                for (auto i = 0; i < count; ++i)
                     set_weight(*mesh, binding.offset + i, pose[binding.source + i]);
 
                 continue;
             }
 
             std::fill_n(batch.scratch, binding.count, 0.f);
-            for (int track = 0; track < binding.tracks; ++track)
+            for (auto track = 0; track < binding.tracks; ++track)
             {
                 const auto& mapping = batch.tracks[binding.source + track];
                 accumulate(mapping.keys, pose + mapping.channel, batch.scratch);
             }
             const int count = std::min(binding.count, slots);
-            for (int i = 0; i < count; ++i)
+            for (auto i = 0; i < count; ++i)
                 set_weight(*mesh, i, batch.scratch[i]);
         }
     }
@@ -1383,7 +1387,7 @@ namespace
 
     void sync_casters(const shadow_pair* pairs, int count)
     {
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto* source = ObjectDB::get_instance<MeshInstance3D>(ObjectID(pairs[i].source));
             auto* caster = ObjectDB::get_instance<MeshInstance3D>(ObjectID(pairs[i].caster));
@@ -1431,7 +1435,7 @@ namespace
         const float near_plane = camera->get_near();
         const Vector3 forward_axis = -view.basis.get_column(2);
 
-        for (int i = 1; i < count; ++i)
+        for (auto i = 1; i < count; ++i)
         {
             auto& branch = branches[i];
             const auto& parent = branches[branch.parent];
@@ -1497,7 +1501,7 @@ namespace
         const auto eye = branches ? update_branches(branches, count, view.camera) : view.eye;
         uint64_t current = 0;
         AACharacterRig* rig = nullptr;
-        for (int i = 0; i < view.count; ++i)
+        for (auto i = 0; i < view.count; ++i)
         {
             auto& entry = bounds[i];
             if (branches && !branches[entry.branch].visible)
@@ -1509,27 +1513,26 @@ namespace
                 rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(current));
             }
 
-            if (entry.rig && (!rig || unsigned(entry.bone) >= unsigned(rig->get_bone_count())))
+            if (entry.rig && (!rig || static_cast<unsigned>(entry.bone) >= static_cast<unsigned>(rig->get_bone_count())))
                 return i;
 
             const auto& parent = branches ? branches[entry.branch].world : entry.world;
-            const auto world = entry.rig ? aa::compose(parent, rig->get_bone_global_pose(entry.bone)) :
-                    branches ? aa::compose(parent, entry.world) : entry.world;
+            const auto world = entry.rig ? aa::compose(parent, rig->get_bone_global_pose(entry.bone)) : branches ? aa::compose(parent, entry.world) : entry.world;
             entry.distance = eye.distance_to(world.xform(entry.minimum)) + eye.distance_to(world.xform(entry.maximum));
         }
 
         return -1;
     }
 
-    template<class T>
+    template <class T>
     uint64_t resource_id(const Ref<T>& resource)
     {
-        return resource.is_valid() ? uint64_t(resource->get_instance_id()) : 0;
+        return resource.is_valid() ? static_cast<uint64_t>(resource->get_instance_id()) : 0;
     }
 
     struct shape_targets
     {
-        static constexpr int capacity = 3;
+        static constexpr auto capacity = 3;
         MeshInstance3D* meshes[capacity];
         int count = 0;
 
@@ -1545,20 +1548,22 @@ namespace
             }
 
             int limits[capacity];
-            int maximum = 0;
-            for (int target = 0; target < count; ++target)
+            auto maximum = 0;
+            for (auto target = 0; target < count; ++target)
             {
                 limits[target] = meshes[target]->get_blend_shape_count();
                 maximum = std::max(maximum, limits[target]);
             }
 
             maximum = std::min(maximum, source.get_blend_shape_count());
-            for (int slot = 0; slot < maximum; ++slot)
+            for (auto slot = 0; slot < maximum; ++slot)
             {
                 const auto weight = source.get_blend_shape_value(slot);
-                for (int target = 0; target < count; ++target)
+                for (auto target = 0; target < count; ++target)
+                {
                     if (slot < limits[target])
                         set_weight(*meshes[target], slot, weight);
+                }
             }
         }
     };
@@ -1576,7 +1581,7 @@ namespace
                 break;
 
             int offset = cursor.offset;
-            for (int i = 0; i < command.count; ++i)
+            for (auto i = 0; i < command.count; ++i)
             {
                 const auto& surface = batch->surfaces[command.first + i];
                 if (resource_id(source->get_active_material(i)) != surface.material)
@@ -1612,7 +1617,12 @@ namespace
         return cursor;
     }
 
-    enum class Side : int { both, left, right };
+    enum class Side : int
+    {
+        both,
+        left,
+        right
+    };
 
     struct ShapeMesh
     {
@@ -1640,7 +1650,7 @@ namespace
 
     void interpolate_shape(const ShapeMesh& mesh, const Mapping& mapping)
     {
-        for (int i = 0; i < mapping.count; ++i)
+        for (auto i = 0; i < mapping.count; ++i)
         {
             const int vertex = mapping.vertices[i];
             const int index = mapping.indices[i];
@@ -1671,16 +1681,9 @@ namespace
 
             // Replicate each vertex decision across its contiguous XYZ components.
             #if defined(__aarch64__) || defined(_M_ARM64)
-            shape_packet mask;
-            float32x4x3_t axes = {{active, active, active}};
-            vst3q_f32(reinterpret_cast<float*>(mask.chunks), axes);
-            return mask;
+            shape_packet mask; float32x4x3_t axes = {{active, active, active}}; vst3q_f32(reinterpret_cast<float*>(mask.chunks), axes); return mask;
             #else
-            return {{
-                _mm256_permutevar8x32_ps(active, _mm256_setr_epi32(0, 0, 0, 1, 1, 1, 2, 2)),
-                _mm256_permutevar8x32_ps(active, _mm256_setr_epi32(2, 3, 3, 3, 4, 4, 4, 5)),
-                _mm256_permutevar8x32_ps(active, _mm256_setr_epi32(5, 5, 6, 6, 6, 7, 7, 7))
-            }};
+            return {{_mm256_permutevar8x32_ps(active, _mm256_setr_epi32(0, 0, 0, 1, 1, 1, 2, 2)), _mm256_permutevar8x32_ps(active, _mm256_setr_epi32(2, 3, 3, 3, 4, 4, 4, 5)), _mm256_permutevar8x32_ps(active, _mm256_setr_epi32(5, 5, 6, 6, 6, 7, 7, 7))}};
             #endif
         }
 
@@ -1690,7 +1693,7 @@ namespace
             return !all_lanes(flip_bits(mask, equal(zero_lane(), zero_lane())));
         }
 
-        template<bool both>
+        template <bool both>
         static simd::lane apply(const Vector3* first, const Vector3* last, Vector3* output, const shape_packet& mask)
         {
             using namespace simd;
@@ -1698,7 +1701,7 @@ namespace
             std::memcpy(neutral.chunks, first, sizeof(neutral));
             std::memcpy(sampled.chunks, last, sizeof(sampled));
             lane changed = zero_lane();
-            for (int chunk = 0; chunk < 3; ++chunk)
+            for (auto chunk = 0; chunk < 3; ++chunk)
             {
                 auto same = equal(neutral.chunks[chunk], sampled.chunks[chunk]);
                 if constexpr (both)
@@ -1721,13 +1724,13 @@ namespace
 
     static_assert(sizeof(shape_packet) == sizeof(Vector3) * simd::width);
 
-    template<bool both>
+    template <bool both>
     int compose_endpoint(const ShapeMesh& mesh, const Vector3* fitted, Side side)
     {
         using namespace simd;
         lane changes = zero_lane();
-        int i = 0;
-        for (; i <= mesh.count - int(width); i += width)
+        auto i = 0;
+        for (; i <= mesh.count - static_cast<int>(width); i += width)
         {
             shape_packet mask {};
             if constexpr (!both)
@@ -1767,8 +1770,8 @@ namespace
         if (mesh.amount == 1)
             return side == Side::both ? compose_endpoint<true>(mesh, fitted, side) : compose_endpoint<false>(mesh, fitted, side);
 
-        bool changed = false;
-        for (int i = 0; i < mesh.count; ++i)
+        auto changed = false;
+        for (auto i = 0; i < mesh.count; ++i)
         {
             if (!includes(side, fitted, i))
             {
@@ -1809,10 +1812,10 @@ namespace
         return point;
     }
 
-    template<class Target>
+    template <class Target>
     void write_vertices(Target* target, const Mapping& mapping, const ShapeMesh& mesh)
     {
-        for (int i = 0; i < mapping.count; ++i)
+        for (auto i = 0; i < mapping.count; ++i)
         {
             const int vertex = mapping.vertices[i];
             const int index = mapping.indices[i];
@@ -1836,8 +1839,15 @@ namespace
             Quaternion rotation;
             Vector3 position, scale;
         } first, last;
+
         int percent, mode;
-        enum Mode { move = 1, rotate = 2, scale = 4 };
+
+        enum Mode
+        {
+            move = 1,
+            rotate = 2,
+            scale = 4
+        };
     };
 
     static_assert(sizeof(Adjustment) == 88);
@@ -1845,7 +1855,7 @@ namespace
     void apply_scale(Basis& basis, Vector3 target)
     {
         const auto scale = basis.get_scale_abs();
-        for (int axis = 0; axis < 3; ++axis)
+        for (auto axis = 0; axis < 3; ++axis)
             target[axis] = scale[axis] == 0 ? 0 : target[axis] / scale[axis];
 
         basis = basis.scaled_local(target);
@@ -1863,7 +1873,7 @@ namespace
     void scale_hair(HairScale* tracks, int count, int percent)
     {
         const float blend = percent * .01f;
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& track = tracks[i];
             track.pose = track.rest;
@@ -1873,7 +1883,7 @@ namespace
 
     void adjust(Transform3D& local, const Adjustment* changes, int count)
     {
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& change = changes[i];
             const float blend = change.percent * .01f;
@@ -1928,7 +1938,7 @@ namespace
 
     void copy_geometry(const Geometry& mesh, int count)
     {
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
             copy_vertex(mesh, i);
     }
 
@@ -1944,14 +1954,14 @@ namespace
         mesh.normals[index] = (total > 0 ? mesh.normals[index] : mesh.frame.basis.xform(vertex.normal)).normalized();
     }
 
-    template<bool skinned>
+    template <bool skinned>
     void prepare_vertices(const SurfaceInput& input)
     {
-        constexpr int influences = 4;
-        for (int i = 0; i < input.count; ++i)
+        constexpr auto influences = 4;
+        for (auto i = 0; i < input.count; ++i)
         {
             const auto& vertex = input.open.vertices[i];
-            const auto open = input.sampled ? input.sampled[i] : MorphVertex{vertex.position, vertex.normal};
+            const auto open = input.sampled ? input.sampled[i] : MorphVertex {vertex.position, vertex.normal};
             if (input.uvs)
                 input.uvs[i] = vertex.uv;
 
@@ -1964,9 +1974,9 @@ namespace
 
             float total = 0;
             const int start = i * influences;
-            for (int j = 0; input.slots && j < influences; ++j)
+            for (auto j = 0; input.slots && j < influences; ++j)
             {
-                const auto bone = uint8_t(vertex.bones >> (8 * j));
+                const auto bone = static_cast<uint8_t>(vertex.bones >> (8 * j));
                 if (bone == UINT8_MAX)
                     continue;
 
@@ -2013,13 +2023,33 @@ namespace
             else if (total != 1)
             {
                 float* weights = input.weights + start;
-#if defined(__aarch64__) || defined(_M_ARM64)
+                #if defined(__aarch64__) || defined(_M_ARM64)
                 simd::store_values(weights, simd::quotient(simd::load_values(weights), simd::splat(total)));
-#else
+                #else
                 _mm_storeu_ps(weights, _mm_div_ps(_mm_loadu_ps(weights), _mm_set1_ps(total)));
-#endif
+                #endif
             }
         }
+    }
+
+    struct ImageBuffer
+    {
+        uint8_t* pixels;
+        const uint8_t* mask;
+        int64_t size;
+    };
+
+    ImageBuffer image_buffer(uint64_t image_id, uint64_t mask_id)
+    {
+        auto* image = ObjectDB::get_instance<Image>(ObjectID(image_id));
+        auto* mask = mask_id ? ObjectDB::get_instance<Image>(ObjectID(mask_id)) : nullptr;
+        if (!image || image->is_empty() || image->get_format() != Image::FORMAT_RGBA8 || image->has_mipmaps())
+            return {};
+
+        if (mask_id && (!mask || mask->get_format() != Image::FORMAT_RGBA8 || mask->has_mipmaps() || mask->get_size() != image->get_size()))
+            return {};
+
+        return {image->ptrw(), mask ? mask->ptr() : nullptr, image->get_data_size()};
     }
 
     void prepare_surface(const SurfaceInput& input)
@@ -2042,7 +2072,7 @@ namespace
         const auto& first = groups[0];
         const auto& last = groups[1];
         const float weight = size <= 50 ? size * .02f : 1.f;
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& vertex = vertices[first.indices[i]];
             if (first.normals && last.normals)
@@ -2054,7 +2084,7 @@ namespace
 
     void sample_times(float* times, float maximum, float minimum, const Vector2* cycle)
     {
-        int count = 0;
+        auto count = 0;
         if (cycle)
         {
             times[count++] = cycle->x;
@@ -2067,25 +2097,25 @@ namespace
             times[count++] = 0;
             times[count++] = maximum_openness;
             if (range != 0)
-            {
-                for (int i = 1; i < samples - 1; ++i)
+                for (auto i = 1; i < samples - 1; ++i)
                 {
                     const float time = (i - minimum) * maximum_openness / range;
                     if (time > 0 && time < maximum_openness)
                         times[count++] = time;
                 }
-            }
 
             std::sort(times, times + count);
-            count = int(std::unique(times, times + count) - times);
+            count = static_cast<int>(std::unique(times, times + count) - times);
         }
 
         while (count < samples)
         {
-            int largest = 0;
-            for (int i = 1; i < count - 1; ++i)
+            auto largest = 0;
+            for (auto i = 1; i < count - 1; ++i)
+            {
                 if (times[i + 1] - times[i] > times[largest + 1] - times[largest])
                     largest = i;
+            }
 
             const float midpoint = (times[largest] + times[largest + 1]) * .5f;
             std::move_backward(times + largest + 1, times + count, times + count + 1);
@@ -2097,22 +2127,36 @@ namespace
 
     void select_key(const int* times, int count, float time, Key* selection)
     {
-        for (int i = 0; i + 1 < count; ++i)
+        for (auto i = 0; i + 1 < count; ++i)
         {
             if (time >= times[i] && time <= times[i + 1])
             {
-                *selection = { i, i + 1, (time - times[i]) / (times[i + 1] - times[i]) };
+                *selection = {i, i + 1, (time - times[i]) / (times[i + 1] - times[i])};
                 return;
             }
         }
 
         const int index = time >= times[count - 1] ? count - 1 : 0;
-        *selection = { index, index, 0 };
+        *selection = {index, index, 0};
     }
 
 
-    enum class ExpressionMode : int { current = 0, previous = 1, baked = 2, palette = 3, timed = 4 };
-    enum class MorphChannel : int { none = -1, eyes = 0, mouth = 1, brows = 2 };
+    enum class ExpressionMode : int
+    {
+        current = 0,
+        previous = 1,
+        baked = 2,
+        palette = 3,
+        timed = 4
+    };
+
+    enum class MorphChannel : int
+    {
+        none = -1,
+        eyes = 0,
+        mouth = 1,
+        brows = 2
+    };
 
     struct ExpressionSource
     {
@@ -2142,7 +2186,7 @@ namespace
     };
 
     static_assert(sizeof(ExpressionRequest) == 32 && sizeof(ExpressionSource) == 48 && sizeof(ExpressionSelection) == 48);
-    constexpr int brows_per_style = 7;
+    constexpr auto brows_per_style = 7;
 
     void select_channels(const ExpressionSource& source, ExpressionSelection& selection, float* eyes, float* mouth_times)
     {
@@ -2155,25 +2199,28 @@ namespace
         }
 
         const int brow = source.style * brows_per_style;
-        selection.eyes = { source.eyes, source.previous_eyes < 0 ? source.eyes : source.previous_eyes, source.eye_limit, 0 };
-        selection.brows = { brow + source.brow, brow + (source.previous_brow < 0 ? source.brow : source.previous_brow), source.eye_limit, 0 };
-        selection.mouth = source.cycle ? ChannelExpression{ 0, 0, source.start, 0 } : ChannelExpression{ source.mouth, source.previous_mouth < 0 ? source.mouth : source.previous_mouth, source.mouth_limit, source.mouth_minimum };
+        selection.eyes = {source.eyes, source.previous_eyes < 0 ? source.eyes : source.previous_eyes, source.eye_limit, 0};
+        selection.brows = {brow + source.brow, brow + (source.previous_brow < 0 ? source.brow : source.previous_brow), source.eye_limit, 0};
+        selection.mouth = source.cycle ? ChannelExpression {0, 0, source.start, 0} : ChannelExpression {source.mouth, source.previous_mouth < 0 ? source.mouth : source.previous_mouth, source.mouth_limit, source.mouth_minimum};
     }
 
     Key expression_block(const int* times, int count, int expression, float openness)
     {
-        const auto* first = std::lower_bound(times, times + count, expression, [](int time, int index) { return time / samples < index; });
+        const auto* first = std::lower_bound(times, times + count, expression, [](int time, int index)
+        {
+            return time / samples < index;
+        });
         if (first == times + count || *first / samples != expression)
-            return { -1, -1, 0 };
+            return {-1, -1, 0};
 
         const auto* last = first + 1;
         while (last < times + count && *last / samples == expression)
             ++last;
 
         Key key;
-        select_key(first, int(last - first), float(expression) * samples + openness, &key);
-        key.first += int(first - times);
-        key.last += int(first - times);
+        select_key(first, static_cast<int>(last - first), static_cast<float>(expression) * samples + openness, &key);
+        key.first += static_cast<int>(first - times);
+        key.last += static_cast<int>(first - times);
 
         return key;
     }
@@ -2182,7 +2229,7 @@ namespace
     {
         if (!count)
         {
-            result = { -1, -1, 0 };
+            result = {-1, -1, 0};
             return;
         }
 
@@ -2245,10 +2292,10 @@ namespace
 
     void sample_channel(const ChannelSampling& channel, Key* selection, ShapeMesh* target, Mapping* mapping)
     {
-        for (int i = 0; i < channel.length; ++i)
+        for (auto i = 0; i < channel.length; ++i)
         {
             const int index = channel.first + i;
-            Key key{ index, index, 0 };
+            Key key {index, index, 0};
             if (channel.times)
             {
                 auto request = channel.request;
@@ -2305,7 +2352,7 @@ namespace
     void sample_vertices(const ChannelSampling& channel, Mapping& mapping, const VertexSeries& series)
     {
         const bool mouth_track = channel.request.kind == MorphChannel::mouth;
-        for (int i = 0; i < channel.length; ++i)
+        for (auto i = 0; i < channel.length; ++i)
         {
             const int index = channel.first + i;
             auto request = channel.request;
@@ -2325,7 +2372,7 @@ namespace
             if (!mapping.limit)
                 continue;
 
-            ShapeMesh mesh{};
+            ShapeMesh mesh {};
             mesh.count = series.count;
             mesh.first = lower.positions;
             mesh.last = upper.positions;
@@ -2336,7 +2383,14 @@ namespace
         }
     }
 
-    enum class AppearanceMode : int { timed = 1, eyes = 3, alternate = 4, mouth = 5, brows = 6 };
+    enum class AppearanceMode : int
+    {
+        timed = 1,
+        eyes = 3,
+        alternate = 4,
+        mouth = 5,
+        brows = 6
+    };
 
     struct Appearance
     {
@@ -2384,16 +2438,15 @@ namespace
                 neutral = source.style * brows_per_style * samples + samples - 1;
                 time = (source.style * brows_per_style + source.brow) * samples + eyes;
                 break;
-            case AppearanceMode::timed:
-            default:
+            case AppearanceMode::timed: default:
                 return;
         }
 
-        const int block = int(std::floor(time / samples));
+        const auto block = static_cast<int>(std::floor(time / samples));
         const int closed = source.eyes * samples;
         int first = -1, last = -1, fallback = -1;
         const bool blink = source.mode == AppearanceMode::eyes || source.mode == AppearanceMode::alternate;
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& key = keys[i];
             if (key.time == neutral && key.available)
@@ -2435,7 +2488,13 @@ namespace
             result.first = result.last = endpoint.time;
     }
 
-    enum class MaterialWrite : int { visibility = 0, scalar = 1, vector = 2, albedo_alpha = 3 };
+    enum class MaterialWrite : int
+    {
+        visibility = 0,
+        scalar = 1,
+        vector = 2,
+        albedo_alpha = 3
+    };
 
     struct MaterialParameters
     {
@@ -2460,7 +2519,7 @@ namespace
         const StringName vector(names.vector);
         const StringName secondary(names.secondary);
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& update = updates[i];
             auto* material = update.material ? ObjectDB::get_instance<Material>(ObjectID(update.material)) : nullptr;
@@ -2497,10 +2556,8 @@ namespace
             }
 
             if (update.secondary)
-            {
                 if (auto* shader = ObjectDB::get_instance<ShaderMaterial>(ObjectID(update.secondary)))
                     shader->set_shader_parameter(secondary, update.color.w);
-            }
         }
     }
 
@@ -2586,7 +2643,7 @@ namespace
         const auto& eyes = binding.joints;
         int right = eyes.right.observation;
         int left = eyes.left.observation;
-        Transform3D poses[] = { rig->rest(right), rig->rest(left), parent_pose(right), parent_pose(left) };
+        Transform3D poses[] = {rig->rest(right), rig->rest(left), parent_pose(right), parent_pose(left)};
         gaze<2>(clock, controllers, input, poses);
         apply_eye(*rig, eyes.right, poses, Basis());
         apply_eye(*rig, eyes.left, poses + 1, Basis());
@@ -2615,6 +2672,20 @@ void aa::apply_neck(const Neck& neck, Transform3D* poses, const Vector3& target)
         input->target = target;
 
     gaze<1>(static_cast<Clock*>(neck.clock), static_cast<Controller*>(neck.controller), input, poses);
+}
+
+aa::campus_eyes::campus_eyes() : delay(.85 + 1.65 * runtime_random::unit())
+{
+    close_eyes(&blink, 0);
+}
+
+float aa::campus_eyes::advance(double delta, bool closed)
+{
+    delay -= delta;
+    if (closed)
+        return 0;
+
+    return delay > 0 ? openness_cap : std::min(::blink(&blink, delta), openness_cap);
 }
 
 const void* aa::face_api()
@@ -2656,7 +2727,11 @@ const void* aa::face_api()
         decltype(&sync_casters) sync_casters_fn;
         decltype(&submit_draws) submit_draws_fn;
         decltype(&update_transforms) update_transforms_fn;
-    } api = { track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, photo_palette, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms };
+        decltype(&image_buffer) image_buffer_fn;
+    } api = {
+        track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, photo_palette, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws,
+        update_transforms, image_buffer
+    };
 
     return &api;
 }

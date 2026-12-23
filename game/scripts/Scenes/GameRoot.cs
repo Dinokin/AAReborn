@@ -557,11 +557,16 @@ public partial class GameRoot : Control
         RequestMusic(CampusMusicRules.DefaultTrack, CampusDepartureMusicFadeMilliseconds);
         PlayClick(_confirmSound);
         Tween tween = BeginFade(Colors.Black, 0);
-        _departingCampus = CreateCampus(details, player);
-        _departingCampus.PrepareDeparture();
-        AddChild(_departingCampus);
+        PrepareCampus(details, player, null);
         tween.TweenProperty(_fade, "color:a", 1.0, CampusEvents.PreparationSeconds);
         tween.TweenCallback(Callable.From(RevealDeparture));
+    }
+
+    private void PrepareCampus(ClassData details, RosterMember player, ClassSaveResume? resume)
+    {
+        _departingCampus = CreateCampus(details, player, resume);
+        _departingCampus.PrepareDeparture(resume is not null);
+        AddChild(_departingCampus);
     }
 
     private void RevealDeparture()
@@ -580,7 +585,11 @@ public partial class GameRoot : Control
         _departingCampus = null;
         _campus = campus;
         campus.FinishDeparture();
-        FinishOpeningCampus(false);
+
+        if (campus.RestoredSnapshot)
+            campus.ProcessMode = ProcessModeEnum.Disabled;
+
+        FinishOpeningCampus(campus.Resuming);
         Reveal(CreateTween(), CampusEvents.RevealSeconds);
     }
 
@@ -591,6 +600,13 @@ public partial class GameRoot : Control
         if (_bedroom is null || details is null || !details.Roster.TryGetValue(details.PlayerSeat, out RosterMember? player))
         {
             PlayBedroomMusic();
+
+            return;
+        }
+
+        if (GameSettings.Instance.HighPolyCampus)
+        {
+            PrepareCampus(details, player, resume);
 
             return;
         }
@@ -1106,6 +1122,14 @@ public partial class GameRoot : Control
 
         void StartReveal()
         {
+            if (_departingCampus is { Resuming: true })
+            {
+                tween.Kill();
+                RevealDeparture();
+
+                return;
+            }
+
             if (_campusAwaitingReveal is not null)
                 return;
 

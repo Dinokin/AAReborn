@@ -31,6 +31,10 @@ public partial class GameSettings
     internal const string ResolutionHeightKey = "resolution_height";
     internal const string FullscreenKey = "fullscreen";
     internal const string FramerateKey = "framerate";
+    internal const string BuiltInBackgroundsKey = "use_built_in_backgrounds";
+    internal const string CampusModelsKey = "high_poly_campus_models";
+    internal const string CampusCorrectionKey = "campus_animation_correction";
+    internal const string CampusPhysicsKey = "campus_character_physics";
     internal const string VSyncKey = "vsync";
     internal const string AntialiasingKey = "antialiasing";
     internal const string ShadowResolutionKey = "shadow_resolution";
@@ -49,6 +53,11 @@ public partial class GameSettings
     internal Vector2I Resolution => new(GetValue("additional", ResolutionWidthKey).AsInt32(), GetValue("additional", ResolutionHeightKey).AsInt32());
 
     internal AntialiasingMode ActiveAntialiasing => (AntialiasingMode)GetValue("additional", AntialiasingKey).AsInt32();
+
+    internal bool UseBuiltInBackgrounds { get; private set; }
+    internal bool HighPolyCampus { get; private set; }
+    internal bool CorrectCampusAnimations { get; private set; }
+    internal bool CampusPhysics { get; private set; }
 
     internal event Action? WindowSettingsApplied;
 
@@ -72,6 +81,10 @@ public partial class GameSettings
     private void ApplyDisplaySettings(bool applyWindow)
     {
         Engine.MaxFps = GetValue("additional", FramerateKey).AsInt32();
+        UseBuiltInBackgrounds = GetValue("additional", BuiltInBackgroundsKey).AsBool();
+        HighPolyCampus = GetValue("additional", CampusModelsKey).AsBool();
+        CorrectCampusAnimations = GetValue("additional", CampusCorrectionKey).AsBool();
+        CampusPhysics = GetValue("additional", CampusPhysicsKey).AsBool();
         ApplyVSync();
         Window window = GetTree().Root;
         ViewportResolution.ApplyAntialiasing(window, ActiveAntialiasing);

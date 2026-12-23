@@ -1,6 +1,5 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Ui.Menus;
 using Godot;
 using static AAReborn.Ui.Menus.ClassSetupScreen;
 

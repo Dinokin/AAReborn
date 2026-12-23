@@ -56,7 +56,7 @@ public partial class PoserScreen
         ApplySequenceVolume();
     }
 
-    public override void _PhysicsProcess(double delta)
+    private void AdvancePerformance(double delta)
     {
         if (!_playing || _scrubbing || _capturing)
             return;

@@ -58,7 +58,7 @@ internal sealed partial class CardModelOverrides
             };
 
         byte[]? global = CharacterTextureFormat.IsSupported(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
-        byte[]? bytes = global ?? Assets.Instance.ReadMember(resolved.Pack, resolved.Member, optional);
+        byte[]? bytes = global ?? Assets.Instance.ReadSharedMember(resolved.Pack, resolved.Member, optional);
         bool redirected = !resolved.Pack.Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(member, StringComparison.OrdinalIgnoreCase);
 
         return bytes is null

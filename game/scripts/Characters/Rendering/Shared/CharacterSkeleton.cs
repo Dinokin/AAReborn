@@ -452,7 +452,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
             int bone = mount.Bind(this);
 
             if (bone >= 0)
-                (_mounts ??= []).Add(new Mount(mount.GetInstanceId(), bone));
+                (_mounts ??= []).Add(new Mount(mount.GetInstanceId(), bone, mount.SimulationOnly ? 1 : 0));
         }
 
         if (_mounts is not null || publication == Publication.Publish)
@@ -466,6 +466,14 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
 
         _mountVersion = _version;
+    }
+
+    internal void PlaceMounts()
+    {
+        if (_mountVersion != _version)
+            RefreshMounts(Publication.PlaceMounts);
+        else
+            Send(Command.Publish, argument: (long)Publication.PlaceMounts);
     }
 
     internal void PublishPose()
@@ -491,7 +499,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
 
         _garment?.Prepare();
-        _hair?.Prepare(delta);
+        _hair?.Prepare(delta > 0);
         runtime.Simulate(this, delta);
     }
 
@@ -592,7 +600,11 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         CampusFrames = 72,
         MatchesLayout = 73,
         ParentIndices = 74,
-        HeadRoots = 75
+        HeadRoots = 75,
+        BindCampusDetail = 76,
+        CampusDetailBatch = 77,
+        CampusClocks = 78,
+        CampusPoses = 79
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -620,5 +632,5 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     internal readonly record struct PickCandidate(ulong Rig, ulong Mesh, Transform3D World, Vector3 Start, Vector3 End, int Order, Vector3 Point = default, int Hit = 0);
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Mount(ulong Instance, int Index);
+    private readonly record struct Mount(ulong Instance, int Index, int SimulationOnly);
 }

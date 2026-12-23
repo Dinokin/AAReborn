@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;

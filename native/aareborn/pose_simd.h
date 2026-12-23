@@ -12,6 +12,61 @@ namespace
             float magnitude, angle, sine;
         };
 
+        struct rotation_weights
+        {
+            float first, last;
+        };
+
+        rotation_weights spherical_weights(float magnitude, float weight, rotation_arc* arc)
+        {
+            float angle, sine;
+            if (arc && arc->sine != 0 && arc->magnitude == magnitude)
+            {
+                angle = arc->angle;
+                sine = arc->sine;
+            }
+            else
+            {
+                angle = Math::acos(magnitude);
+                sine = Math::sin(angle);
+                if (arc)
+                    *arc = {magnitude, angle, sine};
+            }
+
+            // Godot evaluates the first sine in double precision.
+            return {static_cast<float>(Math::sin((1.0 - weight) * angle) / sine), Math::sin(weight * angle) / sine};
+        }
+
+        // Sparse history keeps each quaternion contiguous. Use its four components directly.
+        Quaternion interpolate_rotation(const Quaternion& from, const Quaternion& to, float weight)
+        {
+            static_assert(sizeof(Quaternion) == 4 * sizeof(float));
+            #if defined(__aarch64__) || defined(_M_ARM64)
+            const auto first = vld1q_f32(&from.x); const auto last = vld1q_f32(&to.x); if (vminvq_u32(vceqq_f32(first, last)))
+                return from;
+            #else
+            const auto first = _mm_loadu_ps(&from.x);
+            const auto last = _mm_loadu_ps(&to.x);
+            if (_mm_movemask_ps(_mm_cmpeq_ps(first, last)) == 0xf)
+                return from;
+            #endif
+
+            const float cosine = from.dot(to);
+            const float magnitude = Math::abs(cosine);
+            auto weights = 1.f - magnitude > CMP_EPSILON ? spherical_weights(magnitude, weight, nullptr) : rotation_weights {1.f - weight, weight};
+            if (cosine < 0)
+                weights.last = -weights.last;
+
+            Quaternion result;
+            #if defined(__aarch64__) || defined(_M_ARM64)
+            vst1q_f32(&result.x, vaddq_f32(vmulq_n_f32(first, weights.first), vmulq_n_f32(last, weights.last)));
+            #else
+            _mm_storeu_ps(&result.x, _mm_add_ps(_mm_mul_ps(first, _mm_set1_ps(weights.first)), _mm_mul_ps(last, _mm_set1_ps(weights.last))));
+            #endif
+
+            return result;
+        }
+
         struct rotations
         {
             lane x, y, z, w;
@@ -39,7 +94,6 @@ namespace
                 lane start = difference(splat(1), fraction);
                 lane end = fraction;
 
-                // Keep Godot's spherical weights, including its double precision first sine.
                 if (!all_lanes(less_equal(difference(splat(1), magnitude), splat(CMP_EPSILON))))
                 {
                     column angles, first, last;
@@ -52,23 +106,9 @@ namespace
                         if (1.f - angles.values[i] <= CMP_EPSILON)
                             continue;
 
-                        rotation_arc* arc = arcs ? arcs[i] : nullptr;
-                        float omega, denominator;
-                        if (arc && arc->sine != 0 && arc->magnitude == angles.values[i])
-                        {
-                            omega = arc->angle;
-                            denominator = arc->sine;
-                        }
-                        else
-                        {
-                            omega = Math::acos(angles.values[i]);
-                            denominator = Math::sin(omega);
-                            if (arc)
-                                *arc = {angles.values[i], omega, denominator};
-                        }
-                        float weight = last.values[i];
-                        first.values[i] = float(Math::sin((1.0 - weight) * omega) / denominator);
-                        last.values[i] = Math::sin(weight * omega) / denominator;
+                        const auto weights = spherical_weights(angles.values[i], last.values[i], arcs ? arcs[i] : nullptr);
+                        first.values[i] = weights.first;
+                        last.values[i] = weights.last;
                     }
 
                     start = first.read();
@@ -78,33 +118,58 @@ namespace
                 rotations a = scaled(start);
                 rotations b = other.scaled(select(opposite, difference(zero_lane(), end), end));
 
-                return rotations{sum(a.x, b.x), sum(a.y, b.y), sum(a.z, b.z), sum(a.w, b.w)}.normalized();
+                return rotations {sum(a.x, b.x), sum(a.y, b.y), sum(a.z, b.z), sum(a.w, b.w)}.normalized();
             }
         };
 
-        struct endpoints
+        struct rotation_columns
         {
             column x, y, z, w;
-            column position[3], scale[3];
 
-            void set(unsigned index, const Quaternion& rotation, const Vector3& origin, const Vector3& stretch)
+            void set(unsigned index, const Quaternion& rotation)
             {
                 x.values[index] = rotation.x;
                 y.values[index] = rotation.y;
                 z.values[index] = rotation.z;
                 w.values[index] = rotation.w;
+            }
 
-                for (int axis = 0; axis < 3; ++axis)
+            rotations read() const
+            {
+                return {x.read(), y.read(), z.read(), w.read()};
+            }
+
+            void write(const rotations& result)
+            {
+                x.write(result.x);
+                y.write(result.y);
+                z.write(result.z);
+                w.write(result.w);
+            }
+
+            Quaternion get(unsigned index) const
+            {
+                return Quaternion(x.values[index], y.values[index], z.values[index], w.values[index]);
+            }
+        };
+
+        struct endpoints : rotation_columns
+        {
+            column position[3], scale[3];
+
+            void set(unsigned index, const Quaternion& rotation, const Vector3& origin, const Vector3& stretch)
+            {
+                rotation_columns::set(index, rotation);
+
+                for (auto axis = 0; axis < 3; ++axis)
                 {
                     position[axis].values[index] = origin[axis];
                     scale[axis].values[index] = stretch[axis];
                 }
             }
-
-            rotations read() const { return {x.read(), y.read(), z.read(), w.read()}; }
         };
 
-        inline lane lerp(lane a, lane b, lane weight)
+        lane lerp(lane a, lane b, lane weight)
         {
             return sum(a, product_of(difference(b, a), weight));
         }
@@ -115,8 +180,8 @@ namespace
 
             void set(unsigned index, int first, int last)
             {
-                starts.values[index] = float(first);
-                spans.values[index] = float(last - first);
+                starts.values[index] = static_cast<float>(first);
+                spans.values[index] = static_cast<float>(last - first);
             }
 
             lane weights(float frame) const
@@ -151,7 +216,7 @@ namespace
                 packet.evaluate(poses);
             }
 
-            template<bool normalize_keys = false>
+            template <bool normalize_keys = false>
             void evaluate(Transform3D* poses, rotation_arc* const* arcs = nullptr) const
             {
                 rotations start = first.read();
@@ -178,7 +243,7 @@ namespace
                 lane scale[3];
                 column matrix[3][3], origin[3];
 
-                for (int axis = 0; axis < 3; ++axis)
+                for (auto axis = 0; axis < 3; ++axis)
                 {
                     scale[axis] = lerp(first.scale[axis].read(), last.scale[axis].read(), weight);
                     origin[axis].write(lerp(first.position[axis].read(), last.position[axis].read(), weight));
@@ -196,7 +261,7 @@ namespace
 
                 for (unsigned i = 0; i < width; ++i)
                 {
-                    for (int axis = 0; axis < 3; ++axis)
+                    for (auto axis = 0; axis < 3; ++axis)
                     {
                         poses[i].basis[axis] = Vector3(matrix[axis][0].values[i], matrix[axis][1].values[i], matrix[axis][2].values[i]);
                         poses[i].origin[axis] = origin[axis].values[i];

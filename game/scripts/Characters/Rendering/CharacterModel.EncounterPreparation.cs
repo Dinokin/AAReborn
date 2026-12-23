@@ -135,11 +135,28 @@ internal static partial class CharacterModel
         return new PreparedGaze(gaze, gazeRouting, eyeLookTargets, neckLookTargets);
     }
 
+    private static bool SameSkinSlots(Dictionary<int, int> slots, Dictionary<int, int> previous)
+    {
+        if (slots.Count != previous.Count)
+            return false;
+
+        foreach ((int bone, int slot) in slots)
+        {
+            if (!previous.TryGetValue(bone, out int prior) || prior != slot)
+                return false;
+        }
+
+        return true;
+    }
+
     internal sealed record PreparedGaze(CharacterConversationGaze? Controller, OriginalGazeRouting? Routing, CharacterGazeFormat.LookTargets EyeTargets, CharacterGazeFormat.LookTargets NeckTargets);
 
     private readonly record struct SurfaceSources(Dictionary<string, XxVertex[]>? Blink, RenderedMeshes? Rendered, PreviewVisibility? Visibility);
 
-    internal sealed record RenderedFrame(OrderedCharacterMesh Instance, ulong Geometry, Dictionary<int, int> Slots, int BindCount);
+    internal sealed record RenderedFrame(OrderedCharacterMesh Instance, ulong Geometry, Dictionary<int, int> Slots, int BindCount)
+    {
+        internal ArrayMesh? CampusGeometry { get; init; }
+    }
 
     internal sealed record RenderedOutfit(PreparedBody Body, XxModel? Skirt, RenderedMeshes Meshes);
 
@@ -148,6 +165,7 @@ internal static partial class CharacterModel
         internal Dictionary<XxFrame, RenderedFrame> Frames { get; set; } = new(ReferenceEqualityComparer.Instance);
         internal required Node3D Model { get; init; }
         internal RenderedMeshes? Previous { get; set; }
+        internal bool ShareGeometry { get; init; }
 
         internal CharacterShadows? Shadows { get; set; }
 
@@ -168,23 +186,21 @@ internal static partial class CharacterModel
             return storage;
         }
 
-        internal OrderedCharacterMesh? Find(XxFrame frame, Dictionary<int, int> slots, int bindCount, NodePath skeleton)
+        internal RenderedFrame? Find(XxFrame frame, Dictionary<int, int> slots, int bindCount, NodePath skeleton)
         {
-            if (Previous is null || !Previous.Frames.TryGetValue(frame, out RenderedFrame? prior) || prior.BindCount != bindCount || prior.Slots.Count != slots.Count || Frames.ContainsKey(frame))
+            if (Previous is null || !Previous.Frames.TryGetValue(frame, out RenderedFrame? prior) || prior.BindCount != bindCount || Frames.ContainsKey(frame) || !SameSkinSlots(slots, prior.Slots))
                 return null;
 
-            foreach (KeyValuePair<int, int> pair in slots)
-            {
-                if (!prior.Slots.TryGetValue(pair.Key, out int index) || index != pair.Value)
-                    return null;
-            }
+            // A detached preview can read the immutable mesh without touching the campus scene tree.
+            if (ShareGeometry && prior.CampusGeometry is not null)
+                return prior;
 
             OrderedCharacterMesh mesh = prior.Instance;
 
             if (!GodotObject.IsInstanceValid(mesh) || mesh.Mesh.GetInstanceId() != prior.Geometry || mesh.Skeleton != skeleton)
                 return null;
 
-            return mesh;
+            return prior;
         }
     }
 
@@ -194,7 +210,7 @@ internal static partial class CharacterModel
         private readonly List<XxModel> _textureSources = [];
         internal XxModel Skeleton { get; } = skeleton;
         internal XxModel Legs { get; } = legs;
-        internal CharacterLegSelection? LegSelection { get; private set; }
+        internal CharacterLegSelection? LegSelection { get; set; }
         internal PreviewVisibility? Visibility { get; private set; }
         internal XxModel Face { get; } = face;
         internal BpsModel? Colliders { get; init; }
@@ -214,6 +230,29 @@ internal static partial class CharacterModel
         internal PreparedTextures Textures { get; } = new();
 
         internal bool Matches(RosterMember currentMember, AauMemberAppearance? currentStyle) => ReferenceEquals(request.Member, currentMember) && ReferenceEquals(request.Style, currentStyle) && (SharedTextures is null || SharedTextures.Matches(currentStyle?.NativeCard ?? currentMember.NativeCard, currentStyle));
+
+        internal PreparedEncounterModels SnapshotCampus(bool forWardrobe = false)
+        {
+            var snapshot = new PreparedEncounterModels(request, Skeleton, Legs, Face)
+            {
+                Body = Body,
+                Skirt = Skirt,
+                Glasses = Glasses,
+                Tongue = Tongue,
+                Colliders = Colliders,
+                MorphedFace = MorphedFace,
+                LegSelection = LegSelection,
+                Rendered = forWardrobe ? null : Rendered,
+                SharedTextures = new EncounterTextures(SharedTextures!, forWardrobe)
+            };
+
+            snapshot.Hair.EnsureCapacity(Hair.Count);
+
+            foreach (KeyValuePair<HairKey, HairPart?> pair in Hair)
+                snapshot.Hair.Add(pair.Key, pair.Value);
+
+            return snapshot;
+        }
 
         internal void AdoptOutfit(RenderedOutfit outfit)
         {
@@ -478,6 +517,12 @@ internal static partial class CharacterModel
     internal sealed class PreparingCharacter
     {
         private volatile PreparedEncounterModels? _readyModels;
+
+        internal PreparingCharacter(PreparedEncounterModels models)
+        {
+            _readyModels = models;
+            Completion = Task.CompletedTask;
+        }
 
         internal PreparingCharacter(Assets assets, EncounterModelRequest request, CancellationToken cancellation, bool prepareGarments = false)
         {

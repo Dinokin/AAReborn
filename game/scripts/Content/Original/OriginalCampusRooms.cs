@@ -283,7 +283,7 @@ internal sealed class OriginalCampusRooms
 
     private static IEnumerable<string[]> ReadRows(string file)
     {
-        byte[]? bytes = Assets.Instance.ReadMember(Tables, file);
+        byte[]? bytes = Assets.Instance.ReadSharedMember(Tables, file);
 
         return bytes is null ? [] : SplitRows(ShiftJis.GetString(bytes));
     }
@@ -384,7 +384,7 @@ internal sealed class OriginalCampusRooms
 
     internal static CampusRoomNavigation? ReadNavigation(Room room)
     {
-        if (room.Navigation.Length == 0 || Assets.Instance.ReadMember(Artwork, room.Navigation) is not { } navigationBytes)
+        if (room.Navigation.Length == 0 || Assets.Instance.ReadSharedMember(Artwork, room.Navigation) is not { } navigationBytes)
             return null;
 
         XxModel navigationModel = Assets.Instance.ReadModel(navigationBytes, skipTextures: true);

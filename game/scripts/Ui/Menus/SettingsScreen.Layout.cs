@@ -287,8 +287,13 @@ public partial class SettingsScreen
         theme.SetStylebox("slider", "HSlider", track);
         theme.SetStylebox("grabber_area", "HSlider", Box(new Color("27baff"), 4));
         theme.SetStylebox("grabber_area_highlight", "HSlider", Box(new Color("a4efff"), 4));
-        theme.SetIcon("checked", "CheckButton", GD.Load<Texture2D>("res://game/textures/svgs/switch-on.svg"));
-        theme.SetIcon("unchecked", "CheckButton", GD.Load<Texture2D>("res://game/textures/svgs/switch-off.svg"));
+
+        Texture2D switchOn = GD.Load<Texture2D>("res://game/textures/svgs/switch-on.svg");
+        Texture2D switchOff = GD.Load<Texture2D>("res://game/textures/svgs/switch-off.svg");
+        theme.SetIcon("checked", "CheckButton", switchOn);
+        theme.SetIcon("checked_disabled", "CheckButton", switchOn);
+        theme.SetIcon("unchecked", "CheckButton", switchOff);
+        theme.SetIcon("unchecked_disabled", "CheckButton", switchOff);
 
         return theme;
     }
@@ -351,6 +356,23 @@ public partial class SettingsScreen
         string label = TextFor(key, caption);
 
         return Toggle(Row(label), group, key, label);
+    }
+
+    private void BindDependentSwitch(string group, string key, Button parent, Button dependent)
+    {
+        Bind(group, key, Refresh);
+
+        void Refresh()
+        {
+            bool enabled = parent.ButtonPressed;
+
+            if (!enabled && dependent.HasFocus())
+                parent.GrabFocus();
+
+            dependent.Disabled = !enabled;
+            dependent.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
+            dependent.SelfModulate = enabled ? Colors.White : UiAppearance.DisabledTint;
+        }
     }
 
     private Button Toggle(HBoxContainer row, string group, string key, string label)

@@ -5,6 +5,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed partial class JoltGarment
 {
+    private int _boundHip;
+    private int _pendingHip = -1;
     private bool _raised;
     private IList<MeshInstance3D> _skirt = [];
 
@@ -41,7 +43,7 @@ internal sealed partial class JoltGarment
             fixed (SkinGroup* bindings = CollectionsMarshal.AsSpan(skins))
             {
                 var request = new GroupInput((nint)roles, (nint)bindings, skins.Count);
-                Runtime!.Bind(NativeCharacter.Part.Garment, _rig.Handle, (int)Operation.Groups, ref request);
+                NativeCharacter.BindGarment(Runtime, _rig.Handle, (int)Operation.Groups, ref request);
             }
         }
 
@@ -58,7 +60,7 @@ internal sealed partial class JoltGarment
         if (hip < 0)
             hip = _rig.FindBone("a01_J_Hip_010");
 
-        if (hip < 0 || !_rig.IsVisibleInTree())
+        if (hip < 0 || (!_campus && Runtime is not null && !_rig.IsVisibleInTree()))
             return;
 
         Limb left = FindLimb('L');
@@ -110,10 +112,11 @@ internal sealed partial class JoltGarment
                 continue;
             }
 
-            node.VisibilityChanged += Refit;
-            _sources.Add(node);
+            node.VisibilityChanged += SourceVisibilityChanged;
+            bool visible = SourceVisible(node);
+            _sources.Add(new SourceMesh(node, visible));
 
-            if (!node.IsVisibleInTree() || node.Mesh is not ArrayMesh original)
+            if (!visible || node.Mesh is not ArrayMesh original)
                 continue;
 
             if (!groups.TryGetValue(selected, out int group))
@@ -158,7 +161,8 @@ internal sealed partial class JoltGarment
                 Mesh = node.Mesh?.GetInstanceId() ?? 0,
                 Skin = skins[index].Skin,
                 Group = (int)SkinRole.Body,
-                Visible = node.IsVisibleInTree() ? 1 : 0
+                // Fit both shoe choices once so a doorway does not rebuild and resettle the whole garment.
+                Visible = node is OrderedCharacterMesh { CampusFootwear: true } || SourceVisible(node) ? 1 : 0
             });
         }
 
@@ -170,16 +174,16 @@ internal sealed partial class JoltGarment
                 {
                     Sources = (nint)meshes,
                     Joints = (nint)roles,
-                    World = _rig.GlobalTransform,
+                    World = Runtime is null ? Transform3D.Identity : _rig.GlobalTransform,
                     Left = left,
                     Right = right,
                     Count = sources.Count,
                     Bones = joints.Length,
-                    StageRay = _stageRay,
+                    StageOwner = _rig.GetInstanceId(),
                     Hip = hip
                 };
 
-                Runtime!.Bind(NativeCharacter.Part.Garment, _rig.Handle, (int)Operation.Fit, ref input);
+                NativeCharacter.BindGarment(Runtime, _rig.Handle, (int)_fit, ref input);
                 _captureCount = input.CaptureCount;
             }
         }
@@ -190,8 +194,12 @@ internal sealed partial class JoltGarment
                 continue;
 
             MeshInstance3D node = candidates[body[i]].Mesh;
-            node.VisibilityChanged += Refit;
-            _sources.Add(node);
+
+            if (node is OrderedCharacterMesh { CampusFootwear: true })
+                continue;
+
+            node.VisibilityChanged += SourceVisibilityChanged;
+            _sources.Add(new SourceMesh(node, sources[garments.Count + i].Visible != 0));
         }
 
         for (var i = 0; i < garments.Count; i++)
@@ -199,11 +207,40 @@ internal sealed partial class JoltGarment
             if (sources[i].Affected == 0)
                 continue;
 
-            Replacement replacement = garments[i];
+            _replacements.Add(garments[i]);
+        }
+
+        if (Runtime is null)
+            _pendingHip = hip;
+        else
+            ApplyReplacements(hip);
+    }
+
+    private void AttachCampusBinding()
+    {
+        var input = new Input
+        {
+            World = _rig.GlobalTransform
+        };
+
+        NativeCharacter.BindGarment(Runtime, _rig.Handle, (int)Operation.Attach, ref input);
+        _captureCount = input.CaptureCount;
+        ApplyReplacements(_pendingHip);
+        _pendingHip = -1;
+    }
+
+    private void ApplyReplacements(int hip)
+    {
+        _boundHip = hip;
+
+        foreach (Replacement replacement in _replacements)
+        {
             var skin = (Skin)replacement.Skin.Duplicate();
             skin.AddBind(hip, Transform3D.Identity);
-            _replacements.Add(replacement);
             CharacterShadows.RebindGarment(replacement.Node, replacement.Dynamic, skin);
+
+            if (_campus && replacement.Node is OrderedCharacterMesh mesh)
+                mesh.SubmitDraws(0, 0, false);
         }
     }
 
@@ -244,11 +281,21 @@ internal sealed partial class JoltGarment
 
     private readonly record struct GroupInput(nint Joints, nint Bindings, int Count);
 
+    internal enum Drape
+    {
+        Normal = 0,
+        Seated = 3,
+        Pivot = 4,
+        Hanging = 5,
+        RunningStride = 6
+    }
+
     private enum Operation
     {
-        Fit = 0,
         Contacts = 1,
-        Groups = 2
+        Groups = 2,
+        Attach = 7,
+        Redrape = 8
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -274,7 +321,7 @@ internal sealed partial class JoltGarment
         internal int Bones;
         internal int Hip;
         internal int CaptureCount;
-        internal ulong StageRay;
+        internal ulong StageOwner;
     }
 
     private readonly record struct Replacement(MeshInstance3D Node, Mesh Original, Skin Skin, ArrayMesh Dynamic);

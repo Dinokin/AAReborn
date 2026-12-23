@@ -8,7 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterConversationAnimation : Node
 {
-    private const int PhysicsPriority = -20;
+    private const int AnimationPriority = -20;
     private const string BreathingSpineBone = "a01_J_Spin_020";
 
     private Node3D[] _attachments = [];
@@ -49,7 +49,7 @@ internal partial class CharacterConversationAnimation : Node
         var animation = new CharacterConversationAnimation
         {
             Name = "ConversationAnimation",
-            ProcessPhysicsPriority = PhysicsPriority,
+            ProcessPriority = AnimationPriority,
             _timeline = playback.Previous?._timeline ?? new Timeline(playback.Motion, playback.Clip),
             _model = model,
             _modelId = model.GetInstanceId(),
@@ -116,7 +116,7 @@ internal partial class CharacterConversationAnimation : Node
         _attachments = attachments;
         _headPieces = CharacterModel.BindHead(attachments);
         _headAdjustment = headAdjustment;
-        _PhysicsProcess(0);
+        _Process(0);
     }
 
     internal void BindCondomPackage(Node3D package, string motionFrame, CharacterAppearanceMotion.BoneAnimation motion)
@@ -125,7 +125,7 @@ internal partial class CharacterConversationAnimation : Node
         UpdateCondomPackage();
     }
 
-    public override void _PhysicsProcess(double delta)
+    public override void _Process(double delta)
     {
         AdvancePose(delta, false);
     }

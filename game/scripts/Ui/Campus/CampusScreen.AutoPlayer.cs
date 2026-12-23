@@ -102,17 +102,32 @@ public partial class CampusScreen
 
         try
         {
-            CampusAvatar replacement = !force && TakePreparedPlayer(appearance) is { } prepared ? CampusAvatar.Build(prepared) : CampusAvatar.Build(_player, appearance);
-            replacement.UsesRosterClock = true;
+            if (force)
+                _population.ParkPlayer(null);
+
+            CampusAvatar? replacement = _population.TakePlayer(appearance);
+
+            if (replacement is null)
+            {
+                replacement = !force && TakePreparedPlayer(appearance) is { } prepared ? CampusAvatar.Build(prepared) : CampusAvatar.Build(_player, appearance);
+                replacement.UsesRosterClock = true;
+            }
 
             if (_avatar is { } prior)
             {
                 replacement.KeepStandingPhase(prior);
-                prior.QueueFree();
+
+                // Keep the fitted outfit while a locker or shower temporarily changes the player's clothing.
+                if (!force && prior.ConversationModel is not null && prior.Appearance.Clothing == ClothingPreviewState.Dressed && appearance.Clothing != ClothingPreviewState.Dressed)
+                    _population.ParkPlayer(prior);
+                else
+                    prior.QueueFree();
             }
 
+            if (replacement.GetParent() is null)
+                _actor.AddChild(replacement);
+
             _avatar = replacement;
-            _actor.AddChild(replacement);
             replacement.SetRoomFootwear(_currentRoom);
             bool carryingBag = _world.SchoolDay.CarryingBag(_details.PlayerSeat);
             replacement.SetCarryingBag(carryingBag);

@@ -174,6 +174,9 @@ public partial class PoserScreen
             entry.Pivot.AddChild(entry.Visual);
             _visualOwners.Add(entry.Visual, entry);
 
+            if (!_propsActive && entry.Item.Kind == PoserItemKind.Object)
+                PoserObjectPhysics.UseVisual(entry.Visual, true);
+
             if (entry.Visual is PoserCharacter actor)
             {
                 entry.Item = actor.ResolveAppearance(entry.Item);

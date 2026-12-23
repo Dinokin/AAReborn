@@ -10,6 +10,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed class CharacterLightingState
 {
     internal const int MaximumOrdinaryLights = 3;
+    private const int ConversationDayLighting = 3;
+    private const int ConversationEveningLighting = 4;
     private const int MaximumProfileSelector = 99;
     private const int NativeRandomMaximum = 32767;
     private const float NativeRandomReciprocal = 0.000030518509447574615f;
@@ -23,12 +25,14 @@ internal sealed class CharacterLightingState
 
     private readonly Matrix[] _matrices;
     private readonly int[] _ordinaryLights;
+    private readonly Basis _orientation;
     private readonly int _shadowLight = -1;
     private readonly float[] _yaw;
 
-    internal CharacterLightingState(XlModel profile)
+    internal CharacterLightingState(XlModel profile, Basis? orientation = null)
     {
         Profile = profile;
+        _orientation = orientation ?? Basis.Identity;
         _matrices = new Matrix[profile.Lights.Count];
         _yaw = new float[profile.Lights.Count];
         Span<int> ordinary = stackalloc int[MaximumOrdinaryLights];
@@ -73,7 +77,11 @@ internal sealed class CharacterLightingState
 
     internal event Action? Changed;
 
-    internal static CharacterLightingState Load(int selector)
+    internal static int ConversationProfile(bool evening) => evening ? ConversationEveningLighting : ConversationDayLighting;
+
+    internal static CharacterLightingState Load(int selector) => new(ReadProfile(selector));
+
+    internal static XlModel ReadProfile(int selector)
     {
         if ((uint)selector > MaximumProfileSelector)
             throw new ArgumentOutOfRangeException(nameof(selector));
@@ -90,9 +98,7 @@ internal sealed class CharacterLightingState
             throw new FileNotFoundException(message, member);
         }
 
-        var lightingProfile = XlModel.Read(lightingProfileBytes);
-
-        return new CharacterLightingState(lightingProfile);
+        return XlModel.Read(lightingProfileBytes);
     }
 
     internal void Reset()
@@ -155,7 +161,7 @@ internal sealed class CharacterLightingState
         float directionY = -matrix.M32;
         float directionZ = -matrix.M33;
 
-        return new Vector3(directionX, directionY, directionZ).Normalized();
+        return (_orientation * new Vector3(directionX, directionY, directionZ)).Normalized();
     }
 }
 

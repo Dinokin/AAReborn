@@ -55,7 +55,7 @@ namespace
     };
 
     constexpr float curve_maximum = 127;
-    constexpr int curve_iterations = 18;
+    constexpr auto curve_iterations = 18;
 
     struct Curve
     {
@@ -66,13 +66,13 @@ namespace
             double low = 0;
             double high = 1;
 
-            for (int iteration = 0; iteration < curve_iterations; ++iteration)
+            for (auto iteration = 0; iteration < curve_iterations; ++iteration)
             {
                 double parameter = (low + high) * 0.5;
-                double x = Math::bezier_interpolate(0.0, double(start_x), double(end_x), double(curve_maximum), parameter);
+                double x = Math::bezier_interpolate(0.0, start_x, end_x, static_cast<double>(curve_maximum), parameter);
 
                 if (x == target)
-                    return float(parameter);
+                    return static_cast<float>(parameter);
 
                 if (x < target)
                     low = parameter;
@@ -80,12 +80,12 @@ namespace
                     high = parameter;
             }
 
-            return float((low + high) * 0.5);
+            return static_cast<float>((low + high) * 0.5);
         }
 
         float evaluate(float parameter) const
         {
-            return Math::bezier_interpolate(0.f, float(start_y), float(end_y), curve_maximum, parameter) / curve_maximum;
+            return Math::bezier_interpolate(0.f, start_y, end_y, curve_maximum, parameter) / curve_maximum;
         }
 
         float map(float fraction) const
@@ -93,7 +93,7 @@ namespace
             if (start_x == start_y && end_x == end_y)
                 return fraction;
 
-            return evaluate(solve(double(fraction) * curve_maximum));
+            return evaluate(solve(static_cast<double>(fraction) * curve_maximum));
         }
 
         float interpolate(float from, float to, float fraction) const
@@ -125,7 +125,7 @@ namespace
         Curve distance, fov;
     };
 
-    template<typename T>
+    template <typename T>
     struct Key
     {
         int frame;
@@ -140,7 +140,7 @@ namespace
         float fraction;
     };
 
-    template<typename T>
+    template <typename T>
     struct Timeline
     {
         const Key<T>* keys;
@@ -170,7 +170,7 @@ namespace
 
         int previous(double frame) const
         {
-            int low = 0;
+            auto low = 0;
             int high = count;
             while (low < high)
             {
@@ -198,7 +198,7 @@ namespace
             if (start == count - 1 || first == frame)
                 return {start, start, 0};
 
-            return {start, start + 1, float((frame - first) / (keys[start + 1].frame - first))};
+            return {start, start + 1, static_cast<float>((frame - first) / (keys[start + 1].frame - first))};
         }
     };
 
@@ -222,21 +222,21 @@ namespace
         return Math::lerp(track.keys[interval.start].sample, track.keys[interval.end].sample, interval.fraction);
     }
 
-    template<typename T>
+    template <typename T>
     bool matches_keys(const Timeline<T>& keys, const Timeline<T>& other)
     {
         int previous = -1;
-        for (int i = 0; i < keys.count; ++i)
+        for (auto i = 0; i < keys.count; ++i)
         {
             const auto& key = keys.keys[i];
-            const double frame = float(key.frame);
+            const double frame = static_cast<float>(key.frame);
             while (previous + 1 < other.count && other.keys[previous + 1].frame <= frame)
                 ++previous;
 
             if constexpr (std::is_same_v<T, float>)
             {
                 // Match GodotSharp Mathf.IsEqualApprox, whose epsilon differs from native CMP_EPSILON.
-                constexpr float epsilon = 1e-6f;
+                constexpr auto epsilon = 1e-6f;
                 const float sample = morph(other, other.interval(frame, previous));
                 if (key.sample != sample && !(std::abs(key.sample - sample) < std::max(epsilon, epsilon * std::abs(key.sample))))
                     return false;
@@ -250,7 +250,7 @@ namespace
         return true;
     }
 
-    template<typename T>
+    template <typename T>
     int same_track(const Timeline<T>& left, const Timeline<T>& right)
     {
         if (!left.count || !right.count)
@@ -269,11 +269,11 @@ namespace
             if (!changes)
                 return 1.f;
 
-            constexpr float handoff = 3.f;
+            constexpr auto handoff = 3.f;
             constexpr float infinity = std::numeric_limits<float>::infinity();
             const int* first = changes + 1;
-            const int* next = std::upper_bound(first, first + count, double(frame));
-            if (bool(changes[0]) == ((next - first) % 2 == 0))
+            const int* next = std::upper_bound(first, first + count, static_cast<double>(frame));
+            if (static_cast<bool>(changes[0]) == ((next - first) % 2 == 0))
                 return 1.f;
 
             float since = next > first ? frame - next[-1] : infinity;
@@ -287,8 +287,10 @@ namespace
     int cut(const Timeline<CameraKey>& track, double from, float to)
     {
         for (int i = track.previous(to); i > 0 && track.keys[i].frame > from; --i)
+        {
             if (track.keys[i].frame == track.keys[i - 1].frame + 1)
                 return 1;
+        }
 
         return 0;
     }
@@ -323,7 +325,7 @@ namespace
     void group_focus(CameraPlacement& shot)
     {
         aa::camera_focus focus;
-        for (int i = 0; i < shot.actor_count; ++i)
+        for (auto i = 0; i < shot.actor_count; ++i)
         {
             const auto& actor = shot.actors[i];
             if (actor.focus_group != shot.focus_group || (actor.bones[0] < 0 && actor.bones[1] < 0))
@@ -373,8 +375,8 @@ namespace
         auto transform = aa::compose(placement, Transform3D(axes, target + axes.get_column(2) * distance)).orthonormalized();
         if (shot.count)
         {
-            shot.current /= float(shot.count);
-            transform.origin += shot.current - shot.rest / float(shot.count);
+            shot.current /= static_cast<float>(shot.count);
+            transform.origin += shot.current - shot.rest / static_cast<float>(shot.count);
         }
         else
         {
@@ -479,18 +481,19 @@ namespace
     {
         static constexpr int size = sizeof(simd::lane) / sizeof(double);
         double start[size], end[size], target[size];
+
         struct Results
         {
-            static constexpr int capacity = 4;
+            static constexpr auto capacity = 4;
             const Curve* curves[capacity];
             float* weights[capacity];
             int count;
 
             void publish(float parameter) const
             {
-                for (int i = 0; i < count; ++i)
+                for (auto i = 0; i < count; ++i)
                 {
-                    int previous = 0;
+                    auto previous = 0;
                     while (previous < i && (curves[i]->start_y != curves[previous]->start_y || curves[i]->end_y != curves[previous]->end_y))
                         ++previous;
 
@@ -507,12 +510,7 @@ namespace
             double parameter[size];
             // Midpoints are exact binary fractions. Freeze a lane on an exact hit.
             #if defined(__aarch64__) || defined(_M_ARM64)
-            auto a = vld1q_f64(start);
-            auto b = vld1q_f64(end);
-            auto goal = vld1q_f64(target);
-            auto t = vdupq_n_f64(.5);
-            auto step = vdupq_n_f64(.25);
-            for (int i = 0; i < curve_iterations; ++i)
+            auto a = vld1q_f64(start); auto b = vld1q_f64(end); auto goal = vld1q_f64(target); auto t = vdupq_n_f64(.5); auto step = vdupq_n_f64(.25); for (int i = 0; i < curve_iterations; ++i)
             {
                 auto u = vsubq_f64(vdupq_n_f64(1), t);
                 auto square = vmulq_f64(t, t);
@@ -521,15 +519,14 @@ namespace
                 auto x = vaddq_f64(vaddq_f64(first, second), vmulq_n_f64(vmulq_f64(square, t), curve_maximum));
                 t = vbslq_f64(vcltq_f64(x, goal), vaddq_f64(t, step), vbslq_f64(vcgtq_f64(x, goal), vsubq_f64(t, step), t));
                 step = vmulq_n_f64(step, .5);
-            }
-            vst1q_f64(parameter, t);
+            } vst1q_f64(parameter, t);
             #else
             auto a = _mm256_loadu_pd(start);
             auto b = _mm256_loadu_pd(end);
             auto goal = _mm256_loadu_pd(target);
             auto t = _mm256_set1_pd(.5);
             auto step = _mm256_set1_pd(.25);
-            for (int i = 0; i < curve_iterations; ++i)
+            for (auto i = 0; i < curve_iterations; ++i)
             {
                 auto u = _mm256_sub_pd(_mm256_set1_pd(1), t);
                 auto square = _mm256_mul_pd(t, t);
@@ -544,8 +541,8 @@ namespace
             _mm256_storeu_pd(parameter, t);
             #endif
 
-            for (int i = 0; i < size; ++i)
-                results[i].publish(float(parameter[i]));
+            for (auto i = 0; i < size; ++i)
+                results[i].publish(static_cast<float>(parameter[i]));
 
             count = 0;
         }
@@ -558,7 +555,7 @@ namespace
                 return;
             }
 
-            const double goal = double(fraction) * curve_maximum;
+            const double goal = static_cast<double>(fraction) * curve_maximum;
             int lane = count - 1;
             while (lane >= 0 && (target[lane] != goal || start[lane] != curve.start_x || end[lane] != curve.end_x || results[lane].count == Results::capacity))
                 --lane;
@@ -588,7 +585,7 @@ namespace
                 return;
             }
 
-            for (int i = 0; i < count; ++i)
+            for (auto i = 0; i < count; ++i)
                 results[i].publish(results[i].curves[0]->solve(target[i]));
         }
     };
@@ -604,12 +601,12 @@ namespace
             float rotation;
         };
 
-        constexpr int block = 32;
+        constexpr auto block = 32;
         Pending pending[block];
-        for (int base = 0; base < count; base += block)
+        for (auto base = 0; base < count; base += block)
         {
             CurveBatch batch;
-            int used = 0;
+            auto used = 0;
             for (int i = base; i < std::min(count, base + block); ++i)
             {
                 auto& channel = channels[i];
@@ -645,12 +642,12 @@ namespace
 
             batch.finish();
 
-            for (int i = 0; i < used; ++i)
+            for (auto i = 0; i < used; ++i)
             {
                 const Pending& item = pending[i];
                 auto position = item.from->position + (item.to->position - item.from->position) * item.position;
                 auto rotation = item.from->rotation.slerp(item.to->rotation, item.rotation);
-                *item.output = Pose{position, rotation}.scene(scale);
+                *item.output = Pose {position, rotation}.scene(scale);
             }
         }
     }
@@ -665,7 +662,7 @@ namespace
         {
             if (curl_splay_axis != Vector3())
             {
-                constexpr float full_curl = 55.f;
+                constexpr auto full_curl = 55.f;
                 constexpr float splay = -8.f;
                 float curl = 2.f * Math::atan2(Math::abs(pose.rotation.z), Math::abs(pose.rotation.w));
                 float amount = std::min(1.f, curl / Math::deg_to_rad(full_curl));
@@ -690,7 +687,7 @@ namespace
         int upstream, count;
         Influence influences[4];
 
-        template<bool cached>
+        template <bool cached>
         Pose local_at(const Channel* channels, float frame, float scale) const
         {
             auto read = [&](int index)
@@ -705,7 +702,7 @@ namespace
                 pose.position = pose.position + pose.rotation * offset - offset;
             }
 
-            for (int i = 0; i < count; ++i)
+            for (auto i = 0; i < count; ++i)
                 pose = pose * influences[i].weighted(read(influences[i].index));
 
             return joint.local_pose({parent_inverse * pose.position, parent_inverse * pose.rotation * bone});
@@ -810,21 +807,21 @@ namespace
 
     constexpr Vector3 up_axis(0, 1, 0);
     constexpr Vector3 back_axis(0, 0, 1);
-    constexpr float ReferenceLegLength = 9.42f;
-    constexpr float NeckPitchAtHeadFraction = 0.5f;
+    constexpr auto ReferenceLegLength = 9.42f;
+    constexpr auto NeckPitchAtHeadFraction = 0.5f;
     constexpr float WaistBlendFraction = 1.f / 3.f;
-    constexpr float FullWaistBlendAlignmentSquared = 0.0625f;
-    constexpr float MinimumReach = 0.00001f;
-    constexpr float ReliableBend = 0.24f;
-    constexpr float AmbiguousBend = 0.11f;
-    constexpr float ArmReachReserve = 0.99f;
-    constexpr float MaximumShoulderSwing = 0.24f;
-    constexpr float MaximumChestReachFraction = 0.10f;
-    constexpr float ReferenceUpperArmFraction = 0.585f;
-    constexpr float CloseWristDistanceFraction = 0.15f;
-    constexpr float OpenWristDistanceFraction = 0.37f;
-    constexpr float CrossedWristFadeFraction = 0.035f;
-    constexpr float HandSeparationFit = 0.5f;
+    constexpr auto FullWaistBlendAlignmentSquared = 0.0625f;
+    constexpr auto MinimumReach = 0.00001f;
+    constexpr auto ReliableBend = 0.24f;
+    constexpr auto AmbiguousBend = 0.11f;
+    constexpr auto ArmReachReserve = 0.99f;
+    constexpr auto MaximumShoulderSwing = 0.24f;
+    constexpr auto MaximumChestReachFraction = 0.10f;
+    constexpr auto ReferenceUpperArmFraction = 0.585f;
+    constexpr auto CloseWristDistanceFraction = 0.15f;
+    constexpr auto OpenWristDistanceFraction = 0.37f;
+    constexpr auto CrossedWristFadeFraction = 0.035f;
+    constexpr auto HandSeparationFit = 0.5f;
     constexpr Vector2 BendConfidence(AmbiguousBend, ReliableBend);
 
     struct LegReach
@@ -832,12 +829,12 @@ namespace
         Basis ParentInverse;
         Vector3 Offset;
         float Length, Contact;
-        static constexpr float BentReachFraction = 0.995f;
-        static constexpr float ReachTransitionFraction = 0.015f;
-        static constexpr float MaximumPelvisDropFraction = 0.12f;
-        static constexpr float MaximumExtraDropFraction = 0.05f;
-        static constexpr float MaximumPelvisSlideFraction = 0.10f;
-        static constexpr float ResidualDropWeight = 0.45f;
+        static constexpr auto BentReachFraction = 0.995f;
+        static constexpr auto ReachTransitionFraction = 0.015f;
+        static constexpr auto MaximumPelvisDropFraction = 0.12f;
+        static constexpr auto MaximumExtraDropFraction = 0.05f;
+        static constexpr auto MaximumPelvisSlideFraction = 0.10f;
+        static constexpr auto ResidualDropWeight = 0.45f;
 
         float Lowering() const
         {
@@ -874,7 +871,7 @@ namespace
                 return Vector3();
 
             Vector3 rigReach = ParentInverse.inverse() * reach;
-            Vector3 direction = Vector3(rigReach.x, std::min(rigReach.y, 0.f) * ResidualDropWeight, rigReach.z);
+            auto direction = Vector3(rigReach.x, std::min(rigReach.y, 0.f) * ResidualDropWeight, rigReach.z);
             Vector3 localDirection = ParentInverse * direction;
             float along = reach.dot(localDirection);
 
@@ -1030,7 +1027,7 @@ namespace
             if (bend.length_squared() < MinimumReach)
                 return;
 
-            AimArm(chain, parent, ArmTargets{elbow, shoulder + direction * along + bend.normalized() * radius, shoulder + direction * distance}, 1.f);
+            AimArm(chain, parent, ArmTargets {elbow, shoulder + direction * along + bend.normalized() * radius, shoulder + direction * distance}, 1.f);
             Quaternion wristParent = rig.get_bone_global_pose(chain.wrist.parent).basis.get_rotation_quaternion();
             SetBonePoseRotation(chain.wrist.index, (wristParent.inverse() * wrist.basis.get_rotation_quaternion()).normalized());
         }
@@ -1059,7 +1056,7 @@ namespace
         {
             Transform3D transform = center.around(body.center_pivot) * groove.around(body.groove_pivot) * waist.around(body.waist_pivot);
 
-            return Pose{transform * body.hip.origin - body.hip.origin, transform.basis.get_rotation_quaternion()};
+            return Pose {transform * body.hip.origin - body.hip.origin, transform.basis.get_rotation_quaternion()};
         }
 
         Transform3D BaseBoneAt(int index, float frame, int ancestor = -1, const Transform3D* world = nullptr)
@@ -1101,7 +1098,7 @@ namespace
                     Quaternion fitted = body.spine.pose_rotation(waist.rotation);
                     Vector3 scale = rig.poses[body.spine.index].scale;
                     Basis waistBasis = Basis(fitted) * Basis::from_scale(scale);
-                    local = PreserveChestPose(WaistGeometry{parentBasis * waistBasis.inverse(), scale}, body.spine.pose_rotation(spine.rotation), fitted, local);
+                    local = PreserveChestPose(WaistGeometry {parentBasis * waistBasis.inverse(), scale}, body.spine.pose_rotation(spine.rotation), fitted, local);
                 }
             }
             else if (request.by_bone[index])
@@ -1127,7 +1124,7 @@ namespace
             if (waist.rotation != spine.rotation)
             {
                 JointState joint = ReadJoint(body.spine.index);
-                auto geometry = WaistGeometry{joint.parent.basis, joint.scale};
+                auto geometry = WaistGeometry {joint.parent.basis, joint.scale};
                 localChest = PreserveChestPose(geometry, body.spine.pose_rotation(spine.rotation), localWaist.rotation, localChest);
             }
 
@@ -1170,7 +1167,7 @@ namespace
             // Changing the waist pivot must preserve the chest's path through the character's nonuniform figure scale.
             Quaternion authoredChestRotation = (authoredWaist * Basis(chest.rotation)).get_rotation_quaternion();
 
-            return Pose{inverse * (authoredWaist * chest.position), (inverse * Basis(authoredChestRotation)).get_rotation_quaternion()};
+            return Pose {inverse * (authoredWaist * chest.position), (inverse * Basis(authoredChestRotation)).get_rotation_quaternion()};
         }
 
         void ApplyNeck()
@@ -1188,7 +1185,7 @@ namespace
 
                 Quaternion headPitch = Quaternion().slerp(pitch, NeckPitchAtHeadFraction);
                 neck.rotation = neck.rotation * headPitch.inverse();
-                head = Pose{Vector3(), headPitch} * head;
+                head = Pose {Vector3(), headPitch} * head;
             }
 
             body.neck.apply(rig, neck);
@@ -1278,11 +1275,11 @@ namespace
             SetBonePoseRotation(joint.index, direct.slerp(rig.poses[joint.index].rotation, weight).normalized());
         }
 
-        template<typename Sample>
+        template <typename Sample>
         static Vector3 FitBendPlane(BendPlane plane, float frame, Sample sample, Vector2 confidence)
         {
-            const float interval = 0.25f;
-            const int searchSteps = 12;
+            constexpr auto interval = 0.25f;
+            constexpr auto searchSteps = 12;
             float strength = plane.keyed.length();
 
             if (strength >= confidence.y)
@@ -1350,7 +1347,6 @@ namespace
 
             return weight <= 0.f ? stable : stable.rotated(plane.axis, stable.signed_angle_to(plane.keyed / strength, plane.axis) * weight);
         }
-
     };
 
     struct Arm : Player
@@ -1426,9 +1422,12 @@ namespace
             Vector3 bend = (elbow - arm).normalized().slide(direction);
 
             if (bend.length_squared() < ReliableBend * ReliableBend)
-                bend = FitBendPlane(BendPlane{direction, bend, inverse.basis * (-back_axis), parent.basis.get_rotation_quaternion()}, frame, [&](float at) { return BendAt(at); }, BendConfidence);
+                bend = FitBendPlane(BendPlane {direction, bend, inverse.basis * (-back_axis), parent.basis.get_rotation_quaternion()}, frame, [&](float at)
+                {
+                    return BendAt(at);
+                }, BendConfidence);
 
-            auto targets = ArmTargets{elbow, arm + direction * along + bend.normalized() * perpendicular, arm + direction * bounded};
+            auto targets = ArmTargets {elbow, arm + direction * along + bend.normalized() * perpendicular, arm + direction * bounded};
             AimArm(chain, parent, targets, Weight);
         }
 
@@ -1451,19 +1450,20 @@ namespace
     {
         const LegBinding& leg;
 
-        static constexpr float FullToeAimReach = 0.65f;
-        static constexpr float FullToeHeadingProjection = 0.85f;
-        static constexpr float KeyedToeHeadingMiss = 0.65f;
-        static constexpr float ReliableToeHeading = 0.85f;
-        static constexpr float AmbiguousToeHeading = 0.50f;
-        static constexpr float GroundedLiftFraction = 0.025f;
-        static constexpr float AirborneLiftFraction = 0.14f;
-        static constexpr float FullSlideSpeedFraction = 0.09f;
-        static constexpr float MaximumSlidingLiftFraction = 0.055f;
-        static constexpr float SlidingContactWeight = 0.65f;
-        static constexpr float MinimumFitReachSquaredFraction = 0.95f;
-        static constexpr float ContactSampleHalfFrame = 0.5f;
-        static constexpr Vector2 ToeConfidence = Vector2(AmbiguousToeHeading, ReliableToeHeading);
+        static constexpr auto FullToeAimReach = 0.65f;
+        static constexpr auto FullToeHeadingProjection = 0.85f;
+        static constexpr auto KeyedToeHeadingMiss = 0.65f;
+        static constexpr auto ReliableToeHeading = 0.85f;
+        static constexpr auto AmbiguousToeHeading = 0.50f;
+        static constexpr auto GroundedLiftFraction = 0.025f;
+        static constexpr auto AirborneLiftFraction = 0.14f;
+        static constexpr auto FullSlideSpeedFraction = 0.09f;
+        static constexpr auto MaximumSlidingLiftFraction = 0.055f;
+        static constexpr auto SlidingContactWeight = 0.65f;
+        static constexpr auto MinimumFitReachSquaredFraction = 0.95f;
+        static constexpr auto ContactSampleHalfFrame = 0.5f;
+        static constexpr auto ToeConfidence = Vector2(AmbiguousToeHeading, ReliableToeHeading);
+
         LegSample Sample(float frame, Transform3D root)
         {
             Transform3D footController = aa::compose(aa::compose(root, channels[leg.ik_parent].pose.around(leg.ik_parent_origin)), channels[leg.foot_ik].pose.around(leg.ankle.origin));
@@ -1472,12 +1472,12 @@ namespace
             float weight = leg.has_foot_target ? leg.foot_switch.weight(frame) : 0.f;
 
             if (weight <= 0.f)
-                return LegSample{footController, target, {}, 0.f, lift};
+                return LegSample {footController, target, {}, 0.f, lift};
 
             ChainPose joints = ReadChain(leg.thigh.index, leg.shin.index, leg.ankle.index);
             Transform3D inverse = joints.parent.affine_inverse();
 
-            return LegSample{footController, target, LegChain{inverse, joints.root, inverse * joints.middle, inverse * joints.end}, weight, lift};
+            return LegSample {footController, target, LegChain {inverse, joints.root, inverse * joints.middle, inverse * joints.end}, weight, lift};
         }
 
         static float ContactWeight(float lift, float legLength)
@@ -1509,12 +1509,11 @@ namespace
                 contact *= Math::lerp(1.f, SlidingContactWeight, slide);
             }
 
-            return LegReach{chain.parent_inverse.basis, reach, legLength, contact};
+            return LegReach {chain.parent_inverse.basis, reach, legLength, contact};
         }
 
         void Apply(float frame, const LegSample& sample)
         {
-
             if (sample.weight > 0.f)
             {
                 const LegChain& chain = sample.chain;
@@ -1532,7 +1531,7 @@ namespace
             float toeWeight = leg.toe_ik == 0 ? 0.f : leg.toe_switch.weight(frame);
 
             if (footWeight > 0.f || toeWeight > 0.f)
-                PoseAnkle(sample.foot_controller, AnkleFit{footWeight, toeWeight, sample.weight, ContactWeight(sample.lift, body.scale * ReferenceLegLength)}, frame);
+                PoseAnkle(sample.foot_controller, AnkleFit {footWeight, toeWeight, sample.weight, ContactWeight(sample.lift, body.scale * ReferenceLegLength)}, frame);
 
             if (leg.toe.index >= 0)
                 leg.toe.apply(rig, channels[leg.toe_deformation].pose);
@@ -1556,7 +1555,7 @@ namespace
                 PoseHipHelper(leg.outer_hip, Quaternion().slerp(thighRotation, 0.5f), thighShift * 0.5f);
 
             if (leg.kneecap.index >= 0)
-                leg.kneecap.apply(rig, Pose{Vector3(), Quaternion().slerp(leg.shin.read_rotation_delta(rig), 0.5f)});
+                leg.kneecap.apply(rig, Pose {Vector3(), Quaternion().slerp(leg.shin.read_rotation_delta(rig), 0.5f)});
         }
 
         void PoseAnkle(Transform3D footController, AnkleFit fit, float frame)
@@ -1620,8 +1619,11 @@ namespace
 
                             if (targetRun < ReliableToeHeading * currentLength)
                             {
-                                auto bend = BendPlane{up, targetHeading / currentLength, fallback, parent.basis.get_rotation_quaternion()};
-                                stable = FitBendPlane(bend, frame, [&](float at) { return ToeHeadingAt(at); }, ToeConfidence);
+                                auto bend = BendPlane {up, targetHeading / currentLength, fallback, parent.basis.get_rotation_quaternion()};
+                                stable = FitBendPlane(bend, frame, [&](float at)
+                                {
+                                    return ToeHeadingAt(at);
+                                }, ToeConfidence);
                                 float ambiguity = 1.f - Math::smoothstep(AmbiguousToeHeading, ReliableToeHeading, targetRun / currentLength);
                                 float lengthWeight = Math::smoothstep(0.f, AmbiguousToeHeading * currentLength, targetLength);
                                 stableWeight = Math::lerp(stableWeight, lengthWeight, ambiguity);
@@ -1666,7 +1668,7 @@ namespace
         {
             // These skin joints are siblings of the thigh and must orbit its pivot.
             Vector3 offset = helper.origin - leg.thigh.origin;
-            helper.apply(rig, Pose{thighShift + rotation * offset - offset, rotation});
+            helper.apply(rig, Pose {thighShift + rotation * offset - offset, rotation});
         }
 
         void Solve(const LegChain& chain, Vector3 target, float frame)
@@ -1684,7 +1686,10 @@ namespace
             Vector3 bend = direction.cross((thigh.basis * leg.rest_lateral).normalized());
 
             if (perpendicular > MinimumReach && bend.length_squared() < ReliableBend * ReliableBend)
-                bend = FitBendPlane(BendPlane{direction, bend, thigh.basis * leg.rest_forward, parent.basis.get_rotation_quaternion()}, frame, [&](float at) { return BendAt(at); }, BendConfidence);
+                bend = FitBendPlane(BendPlane {direction, bend, thigh.basis * leg.rest_forward, parent.basis.get_rotation_quaternion()}, frame, [&](float at)
+                {
+                    return BendAt(at);
+                }, BendConfidence);
 
             Vector3 desiredKnee = thigh.origin + direction * along + bend.normalized() * perpendicular;
             Aim(leg.thigh.index, parent * chain.knee, parent * desiredKnee);
@@ -1715,7 +1720,6 @@ namespace
 
             return (rotation * direction).slide(up_axis) / offset.length();
         }
-
     };
 
     void sample_body(const Playback& request, float frame)
@@ -1726,14 +1730,14 @@ namespace
 
         const Body& body = *request.body;
         Channel* channels = request.channels;
-        Player player{*rig, request, body, channels};
+        Player player {*rig, request, body, channels};
 
         sample_channels(channels, request.channel_count, frame, body.scale);
 
         body.root.apply(*rig, channels[body.parent].pose);
         body.hip.apply(*rig, player.HipPose(channels[body.center].pose, channels[body.groove].pose, channels[body.waist].pose));
 
-        for (int i = 0; i < request.binding_count; ++i)
+        for (auto i = 0; i < request.binding_count; ++i)
         {
             const Binding& binding = request.bindings[i];
             binding.joint.write(*rig, binding.local_at<true>(channels, frame, body.scale));
@@ -1742,8 +1746,8 @@ namespace
         player.ApplyNeck();
         player.ApplySpine();
         Transform3D root = channels[body.parent].pose.around(body.root.origin);
-        Leg left{player, body.left_leg};
-        Leg right{player, body.right_leg};
+        Leg left {player, body.left_leg};
+        Leg right {player, body.right_leg};
         LegSample leftFoot = left.Sample(frame, root);
         LegSample rightFoot = right.Sample(frame, root);
         // DEVIATION: move the AA2 pelvis toward near-ground targets before its knees run out of reach.
@@ -1771,7 +1775,7 @@ namespace
 
         Arm arms[] = {{player, body.left_arm}, {player, body.right_arm}};
         Vector3 chestReach;
-        int count = 0;
+        auto count = 0;
         for (Arm& arm : arms)
         {
             if (!arm.chain.target)
@@ -1914,7 +1918,7 @@ namespace
 
         void accumulate(NativeMorph* tracks, int count, float frame)
         {
-            for (int i = 0; i < count; ++i)
+            for (auto i = 0; i < count; ++i)
             {
                 NativeMorph& track = tracks[i];
                 float weight = std::clamp(morph(track.track, track.track.locate_cached(frame)), 0.f, 1.f);
@@ -1930,7 +1934,7 @@ namespace
 
         void scale_weights(int start, int end, float factor)
         {
-            for (; end - start >= int(simd::width); start += simd::width)
+            for (; end - start >= static_cast<int>(simd::width); start += simd::width)
             {
                 #if defined(__aarch64__) || defined(_M_ARM64)
                 vst1q_f32(weights + start, vmulq_n_f32(vld1q_f32(weights + start), factor));
@@ -1971,10 +1975,10 @@ namespace
 
         void mouth(float frame)
         {
-            constexpr float maximum = 9.f;
-            constexpr float vowel_boost = .5f;
-            constexpr float spread_width = .35f;
-            constexpr float smile_drop = .65f;
+            constexpr auto maximum = 9.f;
+            constexpr auto vowel_boost = .5f;
+            constexpr auto spread_width = .35f;
+            constexpr auto smile_drop = .65f;
             constexpr float drop[] = {1.33f, .38f, .18f, .65f, 1, 1.33f, .38f, .28f, .65f, 1};
             float closed = weights[ClosedMouth];
             float limit = 1 - closed;
@@ -2025,13 +2029,13 @@ namespace
 
         void eyes_pose(AACharacterRig& skeleton, float frame)
         {
-            constexpr float contraction = .2f;
+            constexpr auto contraction = .2f;
             float size = (1 - weights[Surprise] * contraction) * (1 - weights[SmallPupils] * contraction);
             if (size != iris_scale || (reset && size != 1))
             {
                 iris_scale = size;
                 Basis resize = Basis::from_scale(Vector3(size, 1, size));
-                for (int i = 0; i < iris_count; ++i)
+                for (auto i = 0; i < iris_count; ++i)
                 {
                     Transform3D pose = irises[i].rest;
                     pose.basis *= resize;
@@ -2044,12 +2048,12 @@ namespace
             {
                 Pose individual = sample(track, frame);
 
-                return Pose{combined.position + individual.position, combined.rotation * individual.rotation}.scene(scale);
+                return Pose {combined.position + individual.position, combined.rotation * individual.rotation}.scene(scale);
             };
 
             Pose left_eye = eye_pose(left);
             Pose right_eye = eye_pose(right);
-            for (int i = 0; i < eye_count; ++i)
+            for (auto i = 0; i < eye_count; ++i)
             {
                 const EyeJoint& eye = eyes[i];
                 Transform3D pose = eye.rest;
@@ -2086,10 +2090,10 @@ namespace
         if (!rig)
             return;
 
-        for (int i = 0; i < binding.iris_count; ++i)
+        for (auto i = 0; i < binding.iris_count; ++i)
             binding.irises[i].rest = rig->rest(binding.irises[i].bone);
 
-        for (int i = 0; i < binding.eye_count; ++i)
+        for (auto i = 0; i < binding.eye_count; ++i)
         {
             auto& eye = binding.eyes[i];
             const int parent = rig->get_bone_parent(eye.bone);
@@ -2107,7 +2111,7 @@ namespace
         ERR_FAIL_NULL(rig);
         const Basis rotation = Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto& eye = eyes[i];
             rig->set_bone_pose(eye.bone, Transform3D(rotation * eye.rest.basis, eye.rest.origin));
@@ -2128,7 +2132,7 @@ namespace
         if (state.iris_scale != 1)
         {
             if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(handle)))
-                for (int i = 0; i < count; ++i)
+                for (auto i = 0; i < count; ++i)
                     rig->set_bone_pose(irises[i].bone, irises[i].rest);
 
             state.iris_scale = 1;
@@ -2183,10 +2187,7 @@ namespace
 
         bool motion = face.tongue_bone.count != 0;
         bool active = face.authored_tongue || face.keyed_mouth || state.applied;
-        face.apply_tongue = active && (!state.applied || state.keyed != face.keyed_mouth ||
-                state.openness != face.openness || state.tongue != face.tongue ||
-                state.vowel_weight != face.vowel_weight || state.tongue_drop != face.tongue_drop ||
-                state.has_motion != motion || (motion && state.motion != face.tongue_motion));
+        face.apply_tongue = active && (!state.applied || state.keyed != face.keyed_mouth || state.openness != face.openness || state.tongue != face.tongue || state.vowel_weight != face.vowel_weight || state.tongue_drop != face.tongue_drop || state.has_motion != motion || (motion && state.motion != face.tongue_motion));
         if (face.apply_tongue)
         {
             state.applied = true;
@@ -2241,9 +2242,11 @@ namespace
         if (!rig)
             return 0;
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
+        {
             if (!bind_joint(rig, joints[i]))
                 return 0;
+        }
 
         return 1;
     }
@@ -2254,9 +2257,11 @@ namespace
         if (!rig)
             return 0;
 
-        for (auto* joint : { &leg.thigh, &leg.shin, &leg.ankle, &leg.toe, &leg.kneecap, &leg.upper_hip, &leg.outer_hip })
+        for (auto* joint : {&leg.thigh, &leg.shin, &leg.ankle, &leg.toe, &leg.kneecap, &leg.upper_hip, &leg.outer_hip})
+        {
             if (!bind_joint(rig, *joint))
                 return 0;
+        }
 
         if (leg.thigh.parent < 0)
             return 0;
@@ -2276,14 +2281,14 @@ namespace
 
     float translation_scale(const Vector3& thigh, const Vector3& shin, const Vector3& foot)
     {
-        constexpr float reference_length = 9.42f;
+        constexpr auto reference_length = 9.42f;
         return (thigh.distance_to(shin) + shin.distance_to(foot)) / reference_length;
     }
 
     float rig_scale(uint64_t id, int thigh, int shin, int foot)
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
-        if (!rig || unsigned(thigh) >= unsigned(rig->get_bone_count()) || unsigned(shin) >= unsigned(rig->get_bone_count()) || unsigned(foot) >= unsigned(rig->get_bone_count()))
+        if (!rig || static_cast<unsigned>(thigh) >= static_cast<unsigned>(rig->get_bone_count()) || static_cast<unsigned>(shin) >= static_cast<unsigned>(rig->get_bone_count()) || static_cast<unsigned>(foot) >= static_cast<unsigned>(rig->get_bone_count()))
             return -1;
 
         return translation_scale(rig->get_bone_global_rest(thigh).origin, rig->get_bone_global_rest(shin).origin, rig->get_bone_global_rest(foot).origin);
@@ -2297,14 +2302,14 @@ namespace
         body.groove_pivot = body.center_pivot + Vector3(0, .2f * body.scale, 0);
         body.waist_pivot = Vector3(body.hip.origin.x, lower.y + (leg.thigh.origin.y - lower.y) * .6f, lower.z - (lower.y - body.root.origin.y) * .02f);
         body.arm_length = 0;
-        for (const auto* arm : { &body.left_arm, &body.right_arm })
+        for (const auto* arm : {&body.left_arm, &body.right_arm})
             body.arm_length += arm->arm.origin.distance_to(arm->elbow.origin) + arm->elbow.origin.distance_to(arm->wrist.origin);
 
         body.arm_length *= .5f;
-        for (auto* side : { &body.left_leg, &body.right_leg })
+        for (auto* side : {&body.left_leg, &body.right_leg})
             side->ik_parent_origin = Vector3(side->ankle.origin.x, body.root.origin.y, side->ankle.origin.z);
 
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& binding = bindings[i];
             binding.parent_inverse = binding.parent_inverse.inverse();
@@ -2346,13 +2351,17 @@ namespace
         if (!rig)
             return 0;
 
-        for (auto* joint : { &joints.arm, &joints.forearm, &joints.elbow_skin, &joints.hand, &joints.collar, &joints.shoulder_skin, &joints.upper_arm_skin, &joints.forearm_skin, &joints.wrist_skin })
+        for (auto* joint : {&joints.arm, &joints.forearm, &joints.elbow_skin, &joints.hand, &joints.collar, &joints.shoulder_skin, &joints.upper_arm_skin, &joints.forearm_skin, &joints.wrist_skin})
+        {
             if (!bind_joint(rig, *joint))
                 return 0;
+        }
 
-        for (auto* finger : { &joints.thumb, &joints.index, &joints.middle, &joints.ring, &joints.little })
+        for (auto* finger : {&joints.thumb, &joints.index, &joints.middle, &joints.ring, &joints.little})
+        {
             if (!bind_joint(rig, finger->first) || !bind_joint(rig, finger->second) || !bind_joint(rig, finger->third))
                 return 0;
+        }
 
         const auto& arm = joints.arm.origin;
         const auto& elbow = joints.forearm.origin;
@@ -2362,12 +2371,12 @@ namespace
         fit.forearm = arm_rotation((wrist - elbow).normalized(), side, 40);
         fit.skin = fit.upper.slerp(fit.forearm, .5f);
         fit.target = arm + arm_rotation(direction, side, 37).xform(wrist - arm);
-        const float slope = Math::deg_to_rad(41.f);
-        const float yaw = Math::deg_to_rad(2.f);
+        constexpr float slope = Math::deg_to_rad(41.f);
+        constexpr float yaw = Math::deg_to_rad(2.f);
         const Vector3 along(side * std::cos(slope) * std::cos(yaw), -std::sin(slope) * std::cos(yaw), std::sin(yaw));
         const auto across = Vector3(0, 0, 1).slide(along).normalized().rotated(along, -side * Math::deg_to_rad(12.5f));
         const Basis palm(along, across, along.cross(across));
-        fit.spread = palm.get_column(2) * float(side);
+        fit.spread = palm.get_column(2) * static_cast<float>(side);
         const auto finger_direction = along.rotated(across, side * Math::deg_to_rad(5.f));
         fit.hand = fit.forearm;
         if (joints.index.first.index >= 0 && joints.middle.first.index >= 0 && joints.little.first.index >= 0)
@@ -2378,7 +2387,7 @@ namespace
             fit.hand = (palm * native.transposed()).get_rotation_quaternion();
         }
 
-        for (auto* finger : { &joints.index, &joints.middle, &joints.ring, &joints.little })
+        for (auto* finger : {&joints.index, &joints.middle, &joints.ring, &joints.little})
         {
             if (finger->first.index < 0 || finger->second.index < 0 || finger->third.index < 0)
                 continue;
@@ -2419,7 +2428,7 @@ namespace
             output[AuthoredRightMouth] = 0;
         }
 
-        for (int side = 0; side < 2; ++side)
+        for (auto side = 0; side < 2; ++side)
         {
             if (!(side == 0 ? channels.left : channels.right))
                 continue;

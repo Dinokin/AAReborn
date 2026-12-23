@@ -44,6 +44,53 @@ namespace hair
 
     static_assert(sizeof(bone_binding) == 120 && sizeof(chain_input) == 48);
 
+    struct strand_pose
+    {
+        Vec3 position;
+        Quat rotation;
+
+        static strand_pose from(const Transform3D& pose)
+        {
+            auto q = pose.basis.get_rotation_quaternion();
+
+            return {Vec3(float3(pose.origin)), Quat(q.x, q.y, q.z, q.w)};
+        }
+
+        strand_pose blend(const strand_pose& next, float weight) const
+        {
+            return {interpolate(position, next.position, weight), rotation.SLERP(next.rotation, weight)};
+        }
+    };
+
+    template <class T>
+    struct samples
+    {
+        T previous, current;
+
+        void push(const T& pose, bool initialize)
+        {
+            previous = initialize ? pose : current;
+            current = pose;
+        }
+
+        T at(float weight) const
+        {
+            if (weight == 0)
+                return previous;
+            if constexpr (std::is_same_v<T, Vec3>)
+                return interpolate(previous, current, weight);
+            else if constexpr (std::is_same_v<T, Quat>)
+                return weight == 1 ? current : previous.SLERP(current, weight);
+            else
+                return weight == 1 ? current : previous.blend(current, weight);
+        }
+    };
+
+    struct writeback
+    {
+        int index, translation;
+    };
+
     struct segment
     {
         bone_binding binding;
@@ -69,7 +116,12 @@ namespace hair
     constexpr float original_iterations = 10;
     constexpr float spring_gain = original_step_rate / original_iterations;
 
-    enum class angular_limit : uint8_t { fixed, limited, free };
+    enum class angular_limit : uint8_t
+    {
+        fixed,
+        limited,
+        free
+    };
 
     struct angular_axis
     {
@@ -119,7 +171,7 @@ namespace hair
         }
     };
 
-    template<class Translation>
+    template <class Translation>
     struct hair_joint final : TwoBodyConstraint
     {
         Translation translation;
@@ -130,12 +182,10 @@ namespace hair
         bool angular_stops = false;
         bool angular_velocity = false;
 
-        template<class Settings>
-        hair_joint(Body& parent, Body& child, const Settings& settings, const liquid::link& link)
-            : TwoBodyConstraint(parent, child, settings), translation(parent, child, settings),
-              parent_frame(link.parent.rotation), child_frame(link.child.rotation)
+        template <class Settings>
+        hair_joint(Body& parent, Body& child, const Settings& settings, const liquid::link& link) : TwoBodyConstraint(parent, child, settings), translation(parent, child, settings), parent_frame(link.parent.rotation), child_frame(link.child.rotation)
         {
-            for (int i = 0; i < 3; ++i)
+            for (auto i = 0; i < 3; ++i)
             {
                 auto& axis = axes[i];
                 axis.lower = Vec3(link.source.lower[1])[i];
@@ -146,20 +196,21 @@ namespace hair
                 angular_stops |= axis.limit != angular_limit::free;
                 angular_velocity |= axis.limit != angular_limit::free || axis.stiffness > 0;
                 if constexpr (std::is_same_v<Translation, SixDOFConstraint>)
-                {
                     if (settings.mMotorSettings[i].mSpringSettings.mMode == ESpringMode::StiffnessAndDamping)
                     {
                         translation.SetMotorState(static_cast<SixDOFConstraint::EAxis>(i), EMotorState::Velocity);
                         linear_springs = true;
                     }
-                }
             }
 
             interior_x = axes[0].interior_slope();
             interior_z = axes[2].interior_slope();
         }
 
-        EConstraintSubType GetSubType() const override { return EConstraintSubType::User1; }
+        EConstraintSubType GetSubType() const override
+        {
+            return EConstraintSubType::User1;
+        }
 
         Mat44 GetConstraintToBody1Matrix() const override
         {
@@ -177,13 +228,23 @@ namespace hair
             return translation.GetConstraintToBody2Matrix();
         }
 
-        void NotifyShapeChanged(const BodyID& id, Vec3Arg offset) override { translation.NotifyShapeChanged(id, offset); }
-        JPH::Ref<ConstraintSettings> GetConstraintSettings() const override { return nullptr; }
+        void NotifyShapeChanged(const BodyID& id, Vec3Arg offset) override
+        {
+            translation.NotifyShapeChanged(id, offset);
+        }
+
+        JPH::Ref<ConstraintSettings> GetConstraintSettings() const override
+        {
+            return nullptr;
+        }
         #ifdef JPH_DEBUG_RENDERER
-        void DrawConstraint(DebugRenderer* renderer) const override { translation.DrawConstraint(renderer); }
+        void DrawConstraint(DebugRenderer* renderer) const override
+        {
+            translation.DrawConstraint(renderer);
+        }
         #endif
 
-        template<bool PositionOnly>
+        template <bool PositionOnly>
         Vec3 update_axes()
         {
             // AA2Play 0x66ed41 uses the Euler joint axes, which diverge from child-local axes during bends.
@@ -206,10 +267,8 @@ namespace hair
             float z_cos = 1 - 2 * (y * y + z * z);
             float pitch = JPH::ASin(2 * (w * y - z * x));
             if constexpr (PositionOnly)
-            {
                 if (x_cos > 0 && z_cos > 0 && std::abs(x_sin) < interior_x * x_cos && std::abs(z_sin) < interior_z * z_cos)
                     return Vec3(0, pitch, 0);
-            }
 
             axes[0].direction = middle.Cross(parent_z);
             axes[2].direction = child_x.Cross(middle);
@@ -224,7 +283,7 @@ namespace hair
             auto child = mBody2->GetCenterOfMassTransform() * GetConstraintToBody2Matrix().GetTranslation();
             Vec3 displacement = parent.Multiply3x3Transposed(Vec3(child - parent.GetTranslation()));
             Vec3 velocity = Vec3::sZero();
-            for (int i = 0; i < 3; ++i)
+            for (auto i = 0; i < 3; ++i)
             {
                 auto motor = static_cast<SixDOFConstraint::EAxis>(i);
                 if (translation.GetMotorState(motor) != EMotorState::Velocity)
@@ -258,7 +317,7 @@ namespace hair
                 return;
 
             Vec3 angles = update_axes<false>();
-            for (int i = 0; i < 3; ++i)
+            for (auto i = 0; i < 3; ++i)
                 axes[i].prepare(*mBody1, *mBody2, angles[i], seconds);
         }
 
@@ -269,8 +328,10 @@ namespace hair
                 return;
 
             for (auto& axis : axes)
+            {
                 if (axis.row.IsActive())
                     axis.row.WarmStart(*mBody1, *mBody2, ratio);
+            }
         }
 
         bool SolveVelocityConstraint(float seconds) override
@@ -280,8 +341,10 @@ namespace hair
                 return applied;
 
             for (auto& axis : axes)
+            {
                 if (axis.row.IsActive())
                     applied |= axis.row.SolveVelocityConstraint(*mBody1, *mBody2, axis.direction, axis.minimum_impulse, axis.maximum_impulse);
+            }
 
             return applied;
         }
@@ -292,8 +355,8 @@ namespace hair
                 return translation.SolvePositionConstraint(seconds, baumgarte);
 
             Vec3 angles = update_axes<true>();
-            bool applied = false;
-            for (int i = 0; i < 3; ++i)
+            auto applied = false;
+            for (auto i = 0; i < 3; ++i)
             {
                 auto& axis = axes[i];
                 if (axis.limit == angular_limit::free)
@@ -313,27 +376,48 @@ namespace hair
 
     struct chains final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
     {
-        static constexpr auto maximum_delta = .1;
         static constexpr auto reset_distance_squared = .25f;
         static constexpr auto gravity = 9.81f;
         std::vector<segment> segments;
         std::vector<collision_filter> filters;
+        fixed_step ticks;
+        int neck_bone = -1;
+        samples<strand_pose> head;
+        strand_pose mount;
+        std::vector<samples<strand_pose>> targets;
+        std::vector<samples<Vec3>> forces, translations;
+        std::vector<samples<Quat>> rotations;
         std::vector<int> driven;
         std::vector<wind_body> wind_bodies;
-        std::vector<int> output;
+        std::vector<writeback> output;
         std::vector<initial_tilt> tilts;
         std::vector<JPH::Ref<TwoBodyConstraint>> constraints;
         PhysicsSystem physics;
         uint64_t sampled = UINT64_MAX;
         Vector3 origin;
+        bool campus = false;
+        bool wind_enabled = false;
         bool reset = true;
 
-        uint GetNumBroadPhaseLayers() const override { return 1; }
-        BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer) const override { return BroadPhaseLayer(0); }
+        uint GetNumBroadPhaseLayers() const override
+        {
+            return 1;
+        }
+
+        BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer) const override
+        {
+            return BroadPhaseLayer(0);
+        }
         #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-        const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override { return "Hair"; }
+        const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override
+        {
+            return "Hair";
+        }
         #endif
-        bool ShouldCollide(ObjectLayer, BroadPhaseLayer) const override { return true; }
+        bool ShouldCollide(ObjectLayer, BroadPhaseLayer) const override
+        {
+            return true;
+        }
 
         bool ShouldCollide(ObjectLayer first, ObjectLayer second) const override
         {
@@ -360,7 +444,7 @@ namespace hair
             const auto& collider = input.bodies[pelvis];
             const auto& center = collider.rest.origin;
             std::vector<int> tips;
-            for (int i = 0; i < input.count; ++i)
+            for (auto i = 0; i < input.count; ++i)
             {
                 const auto& anchor = input.bones[i];
                 if (!(anchor.flags & back_anchor))
@@ -372,7 +456,7 @@ namespace hair
 
                 if (tips.empty())
                 {
-                    for (int j = 0; j < input.count; ++j)
+                    for (auto j = 0; j < input.count; ++j)
                     {
                         const auto& body = input.bodies[j];
                         if (body.mass > 0 && body.rest.origin.y <= center.y && body.rest.origin.z > center.z && ShouldCollide(ObjectLayer(j), ObjectLayer(pelvis)))
@@ -423,10 +507,14 @@ namespace hair
                 return false;
 
             const auto neck = skeleton.get_bone_global_rest(input.neck);
+            campus = skeleton.detail != nullptr;
+            neck_bone = input.neck;
             const uint capacity = std::max(64, input.count);
             physics.Init(capacity, 1, capacity * 8, capacity * 4, *this, *this, *this);
             auto& bodies = physics.GetBodyInterfaceNoLock();
             int pelvis = -1;
+            auto force_count = 0;
+            auto translation_count = 0;
             segments.reserve(input.count);
             filters.reserve(input.count);
             for (auto i = 0; i < input.count; ++i)
@@ -457,22 +545,42 @@ namespace hair
                 Vector3 center(spec.rest.origin.x, spec.rest.origin.y, spec.rest.origin.z);
                 Vector3 offset = parent < 0 ? center : rig->get_bone_global_rest(parent).affine_inverse().xform(center);
                 segments.push_back({bone, body, Basis(Quaternion(q.x, q.y, q.z, q.w)), offset, bone.local.inverse()});
+                // Campus characters are about 20 units tall.
+                constexpr auto campus_gravity_scale = 10.f;
+                auto& binding = segments.back().binding;
+                if (campus && i < input.hair_count)
+                    binding.gravity *= campus_gravity_scale;
+
                 if (body->IsDynamic())
-                    bodies.SetGravityFactor(body->GetID(), bone.flags & local_gravity ? 0.f : -bone.gravity / gravity);
+                    bodies.SetGravityFactor(body->GetID(), bone.flags & local_gravity ? 0.f : -binding.gravity / gravity);
                 if (!body->IsDynamic() || (bone.flags & local_gravity))
+                {
                     driven.push_back(i);
+                    if (body->IsDynamic())
+                        ++force_count;
+                }
                 if (bone.flags & hip)
                     pelvis = i;
                 if (bone.flags & write)
-                    output.push_back(i);
+                    output.push_back({i, (bone.flags & translate) ? translation_count++ : -1});
             }
 
             if (pelvis >= 0)
                 fit_back_hair(input, pelvis);
 
-            std::sort(output.begin(), output.end(), [this](int a, int b) { return segments[a].binding.bone < segments[b].binding.bone; });
+            std::sort(output.begin(), output.end(), [this](writeback a, writeback b)
+            {
+                return segments[a.index].binding.bone < segments[b.index].binding.bone;
+            });
             // Keep the original sort's tie order within each rig.
-            std::stable_sort(output.begin(), output.end(), [this](int a, int b) { return segments[a].binding.rig < segments[b].binding.rig; });
+            std::stable_sort(output.begin(), output.end(), [this](writeback a, writeback b)
+            {
+                return segments[a.index].binding.rig < segments[b.index].binding.rig;
+            });
+            targets.resize(driven.size() - force_count);
+            forces.resize(force_count);
+            rotations.resize(output.size());
+            translations.resize(translation_count);
             constraints.reserve(input.link_count);
             for (auto i = 0; i < input.link_count; ++i)
             {
@@ -526,7 +634,7 @@ namespace hair
             auto& bodies = physics.GetBodyInterfaceNoLock();
             for (const auto& target : wind_bodies)
             {
-                const Vector3 draws{ runtime_random::unit(), runtime_random::unit(), runtime_random::unit() };
+                const Vector3 draws {runtime_random::unit(), runtime_random::unit(), runtime_random::unit()};
                 const auto force = (direction * draws).normalized() * (runtime_random::unit() * strength);
                 const auto impulse = Vec3(force.x, force.y, force.z) * Vec3(target.linear_factor);
                 if (!impulse.IsNearZero())
@@ -534,18 +642,40 @@ namespace hair
             }
         }
 
-        bool advance(const simulation_frame& frame, const Transform3D& world)
+        void capture(const strand_pose& anchor, bool initialize)
+        {
+            auto inverse = anchor.rotation.Conjugated();
+            for (size_t i = 0; i < output.size(); ++i)
+            {
+                const auto& joint = output[i];
+                const auto* body = segments[joint.index].body;
+                rotations[i].push(inverse * body->GetRotation(), initialize);
+                if (joint.translation >= 0)
+                    translations[joint.translation].push(inverse * (body->GetCenterOfMassPosition() - anchor.position), initialize);
+            }
+        }
+
+        bool advance(const simulation_frame& frame, const Transform3D& world, AACharacterRig& skeleton)
         {
             auto& bodies = physics.GetBodyInterfaceNoLock();
-            auto seconds = static_cast<float>(std::min(frame.seconds, maximum_delta));
-            bool initialize = reset || frame.seconds > maximum_delta || origin.distance_squared_to(frame.world.origin) > reset_distance_squared;
+            bool initialize = reset || frame.seconds > fixed_step::maximum_delta || (!campus && origin.distance_squared_to(frame.world.origin) > reset_distance_squared);
+            if (initialize)
+                ticks = {};
+
+            ticks.advance(frame.seconds);
+            auto neck = skeleton.get_bone_global_pose(neck_bone);
+            liquid::normalize_axes(neck.basis);
+            mount = strand_pose::from(neck);
+            head.push(campus ? mount : strand_pose::from(compose(world, neck)), initialize);
             uint64_t current_rig = 0;
             AACharacterRig* rig = nullptr;
             Transform3D initial_world;
+            size_t target_index = 0, force_index = 0;
             const size_t count = initialize ? segments.size() : driven.size();
             for (size_t i = 0; i < count; ++i)
             {
-                const auto& part = segments[initialize ? i : driven[i]];
+                size_t index = initialize ? i : driven[i];
+                const auto& part = segments[index];
                 const auto& bone = part.binding;
                 auto id = part.body->GetID();
                 bool dynamic = part.body->IsDynamic();
@@ -561,6 +691,7 @@ namespace hair
                     {
                         initial_world = world;
                         for (const auto& tilt : tilts)
+                        {
                             if (tilt.rig == current_rig)
                             {
                                 Vector3 anchor = rig->get_bone_global_pose(tilt.anchor).origin;
@@ -568,70 +699,121 @@ namespace hair
                                 initial_world = compose(world, Transform3D(rotation, anchor - rotation.xform(anchor)));
                                 break;
                             }
+                        }
                     }
                 }
 
                 const auto& joint = rig->get_bone_global_pose(bone.bone);
-                if (!initialize && dynamic)
-                {
-                    auto acceleration = world.basis.xform(joint.basis.get_column(1)).normalized() * bone.gravity;
-                    bodies.AddForce(id, Vec3(float3(acceleration)) / part.body->GetMotionProperties()->GetInverseMass());
-                    continue;
-                }
-
-                auto pose = compose(initialize && (bone.flags & tilt_on_reset) ? initial_world : world, joint);
-                liquid::normalize_axes(pose.basis);
-
-                auto target = compose(pose, bone.local);
-                auto rotation = target.basis.get_rotation_quaternion();
-                Vec3 position(float3(target.origin));
-                Quat orientation(rotation.x, rotation.y, rotation.z, rotation.w);
-                if (initialize)
-                    bodies.SetPositionRotationAndVelocity(id, position, orientation, Vec3::sZero(), Vec3::sZero());
-                else
-                    bodies.MoveKinematic(id, position, orientation, seconds);
-
                 if (dynamic && (bone.flags & local_gravity))
                 {
-                    auto acceleration = pose.basis.get_column(1).normalized() * bone.gravity;
-                    bodies.AddForce(id, Vec3(float3(acceleration)) / part.body->GetMotionProperties()->GetInverseMass());
+                    auto acceleration = world.basis.xform(joint.basis.get_column(1)).normalized() * bone.gravity;
+                    auto force = Vec3(float3(acceleration)) / part.body->GetMotionProperties()->GetInverseMass();
+                    forces[force_index++].push(force, initialize);
                 }
+
+                if (dynamic && !initialize)
+                    continue;
+
+                auto pose = campus && !initialize ? joint : compose(initialize && (bone.flags & tilt_on_reset) ? initial_world : world, joint);
+                liquid::normalize_axes(pose.basis);
+                auto target = strand_pose::from(compose(pose, bone.local));
+                if (!dynamic)
+                    targets[target_index++].push(target, initialize);
+
+                if (initialize)
+                    bodies.SetPositionRotationAndVelocity(id, target.position, target.rotation, Vec3::sZero(), Vec3::sZero());
+            }
+
+            if (initialize && !ticks.count)
+                capture(head.current, true);
+
+            constexpr auto duration = fixed_step::seconds;
+            for (auto tick = 0; tick < ticks.count; ++tick)
+            {
+                float weight = ticks.sample(tick);
+                target_index = 0;
+                force_index = 0;
+                for (int index : driven)
+                {
+                    const auto* body = segments[index].body;
+                    if (body->IsDynamic())
+                    {
+                        bodies.AddForce(body->GetID(), forces[force_index++].at(weight));
+                    }
+                    else
+                    {
+                        auto pose = targets[target_index++].at(weight);
+                        bodies.MoveKinematic(body->GetID(), pose.position, pose.rotation, duration);
+                    }
+                }
+
+                if (wind_enabled && !frame.wind.is_zero_approx())
+                    apply_wind(frame.wind, frame.wind.length());
+
+                // One collision pass per tick left visible strand reversals at foot contact.
+                constexpr auto collision_steps = 2;
+                if (!step_rigid(physics, duration, collision_steps))
+                    return false;
+
+                if (tick >= ticks.count - 2)
+                    capture(head.at(weight), initialize && !tick);
             }
 
             reset = false;
-            origin = frame.world.origin;
+            if (!campus)
+                origin = frame.world.origin;
+
             sampled = frame.frame;
-            int steps = std::max(1, static_cast<int>(std::ceil(seconds * original_step_rate - .0001f)));
-            return step_rigid(physics, seconds, steps);
+
+            return true;
         }
 
-        bool apply(const simulation_frame& frame, AACharacterRig& rig)
+        bool apply(const simulation_frame& frame, AACharacterRig& rig, uint64_t body_rig)
         {
-            float scale = frame.world.basis.get_column(0).length();
-            if (scale == 0)
-                return true;
+            if (sampled != frame.frame && frame.seconds > 0)
+            {
+                auto* skeleton = ObjectDB::get_instance<AACharacterRig>(ObjectID(body_rig));
+                if (!skeleton)
+                    return false;
 
-            Transform3D world(frame.world.basis.orthonormalized(), frame.world.origin / scale);
-            if (sampled != frame.frame && frame.seconds > 0 && !advance(frame, world))
-                return false;
+                // DEVIATION: AA2 used KYS on campus. Simulate detailed hair in avatar space so
+                // fixed-tick travel and instant waypoint turns don't kick the strands between frames.
+                Transform3D world;
+                if (!campus)
+                {
+                    float scale = frame.world.basis.get_column(0).length();
+                    if (scale == 0)
+                        return true;
+
+                    world = Transform3D(frame.world.basis.orthonormalized(), frame.world.origin / scale);
+                }
+
+                if (!advance(frame, world, *skeleton))
+                    return false;
+            }
 
             if (reset)
                 return true;
 
-            auto first = std::lower_bound(output.begin(), output.end(), frame.rig, [this](int index, uint64_t id) { return segments[index].binding.rig < id; });
-            if (first == output.end() || segments[*first].binding.rig != frame.rig)
+            auto first = std::lower_bound(output.begin(), output.end(), frame.rig, [this](writeback joint, uint64_t id)
+            {
+                return segments[joint.index].binding.rig < id;
+            });
+            if (first == output.end() || segments[first->index].binding.rig != frame.rig)
                 return true;
 
-            const auto inverse = world.inverse();
+            const float blend = ticks.blend();
             for (auto it = first; it != output.end(); ++it)
             {
-                const auto& part = segments[*it];
+                const auto& part = segments[it->index];
                 const auto& bone = part.binding;
                 if (bone.rig != frame.rig)
                     break;
 
-                auto q = part.body->GetRotation();
-                Basis orientation = inverse.basis * Basis(Quaternion(q.GetX(), q.GetY(), q.GetZ(), q.GetW()));
+                // Interpolate in neck space so the roots follow the current animated head.
+                auto q = mount.rotation * rotations[it - output.begin()].at(blend);
+                Basis orientation(Quaternion(q.GetX(), q.GetY(), q.GetZ(), q.GetW()));
+
                 const bool revision = (bone.flags & revise) && part.body->IsActive();
                 if (revision)
                 {
@@ -642,11 +824,12 @@ namespace hair
                 int parent = rig.get_bone_parent(bone.bone);
                 const auto& parent_pose = parent < 0 ? Transform3D() : rig.get_bone_global_pose(parent);
                 auto& pose = rig.modify(bone.bone);
-                if (bone.flags & translate)
+                if (it->translation >= 0)
                 {
                     auto parent_inverse = parent_pose.affine_inverse();
-                    auto p = part.body->GetCenterOfMassPosition();
-                    Vector3 origin_in_rig = inverse.xform(Vector3(p.GetX(), p.GetY(), p.GetZ()));
+                    auto p = mount.position + mount.rotation * translations[it->translation].at(blend);
+                    Vector3 origin_in_rig(p.GetX(), p.GetY(), p.GetZ());
+
                     if (revision && parent >= 0)
                     {
                         auto displacement = parent_inverse.xform(origin_in_rig) - part.parent_offset;

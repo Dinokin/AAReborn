@@ -1,4 +1,5 @@
-﻿using AAReborn.Formats.Original.Models;
+﻿using System.Runtime.CompilerServices;
+using AAReborn.Formats.Original.Models;
 using Godot;
 using Array = Godot.Collections.Array;
 
@@ -15,7 +16,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private static readonly StringName SharpDecal = "sharp_decal";
     private static readonly StringName Decal = "decal";
     private static int _materialRevision;
-    internal static readonly StringName DrawGroup = "_aa_ordered_meshes";
+    private static readonly ConditionalWeakTable<Viewport, ViewportMeshes> Groups = new();
     private readonly List<SurfaceDraws> _draws = [];
     private bool _directionalShadows;
     private NativeFace.DrawSource _drawSource;
@@ -29,7 +30,6 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private ArrayMesh? _submittedMesh;
     private int _submittedRevision;
     private Skin? _submittedSkin;
-    internal static ulong TreeRevision { get; private set; }
 
     internal XxSortedDraw? SortedDraw { get; init; }
 
@@ -42,17 +42,28 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     internal XxMeshStencil Stencil { get; init; }
 
+    internal bool CampusFootwear { get; set; }
+
     internal bool CastsNativeShadow { get; init; }
+
+    internal static ViewportMeshes InViewport(Viewport viewport)
+    {
+        return Groups.GetValue(viewport, static owner => new ViewportMeshes(owner));
+    }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationEnterTree)
-            AddToGroup(DrawGroup);
-
         if ((long)what is NotificationEnterTree or NotificationExitTree)
         {
             _sortRig = null;
-            TreeRevision++;
+            ViewportMeshes meshes = InViewport(GetViewport());
+
+            if (what == NotificationEnterTree)
+                AddToGroup(meshes.Group);
+            else
+                RemoveFromGroup(meshes.Group);
+
+            meshes.Revision++;
         }
 
         if (_hasHardwareCullMaterials && (long)what is NotificationTransformChanged or NotificationEnterTree)
@@ -68,8 +79,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     internal static void SetOutline(Material material, ShaderMaterial? outline)
     {
-        InvalidatePasses();
-
+        // Native submission checks material IDs. Only in-place edits need to invalidate existing draws.
         if (outline is null)
             material.RemoveMeta(OrderedOutline);
         else
@@ -130,6 +140,27 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         return new NativeFace.DrawCommand(_drawSource, first, _drawSurfaces.Length, depth, _hasShapes ? 1 : 0);
     }
 
+    internal static void PrepareDraws(Node parent, JoltGarment? cloth, bool directionalShadows)
+    {
+        for (int i = 0, count = parent.GetChildCount(); i < count; i++)
+        {
+            Node child = parent.GetChild(i);
+
+            if (child is Node3D { Visible: false })
+                continue;
+
+            if (child is OrderedCharacterMesh mesh)
+            {
+                if (cloth?.PendingMesh(mesh) != true)
+                    mesh.SubmitDraws(0, 0, directionalShadows);
+            }
+            else if (child.GetChildCount() > 0)
+            {
+                PrepareDraws(child, cloth, directionalShadows);
+            }
+        }
+    }
+
     internal int SubmitDraws(float rendererDepth, int drawIndex, bool directionalShadows, bool detachedThumbnail = false)
     {
         var mesh = (ArrayMesh)Mesh;
@@ -163,7 +194,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
                 if (!detachedThumbnail)
                 {
-                    _mirrored = GlobalBasis.Determinant() < 0;
+                    _mirrored = IsInsideTree() && GlobalBasis.Determinant() < 0;
                     SetNotifyTransform(true);
                 }
 
@@ -239,7 +270,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         for (var surface = 0; surface < surfaceCount; surface++)
         {
             ArrayMesh geometry = packed is null ? source : DrawGeometry(source, packed, surface);
-            Material material = source.SurfaceGetMaterial(surface);
+            Material material = GetActiveMaterial(surface);
             MeshInstance3D color = CreateDraw(geometry);
             MeshInstance3D? outline = Outline(material) is null ? null : CreateDraw(geometry);
 
@@ -330,7 +361,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     {
         ShaderMaterial depth = _shadowMaterials[surface] ??= new ShaderMaterial
         {
-            Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader")
+            Shader = CharacterModel.Shaders.ShadowDepth
         };
 
         MeshInstance3D caster = _shadowCaster!;
@@ -426,6 +457,12 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         if (_shadowCaster is { } shadow)
             NativeFace.CopyWeights(this, shadow);
+    }
+
+    internal sealed class ViewportMeshes(Viewport viewport)
+    {
+        internal readonly StringName Group = new($"_aa_ordered_meshes_{viewport.GetInstanceId()}");
+        internal ulong Revision;
     }
 
     private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? Outline)

@@ -120,7 +120,7 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         _dirty = true;
     }
 
-    internal void Prepare(double delta)
+    internal void Prepare(bool allowBinding)
     {
         if (Runtime is null)
             return;
@@ -128,7 +128,7 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         if (!_dirty && NeedsRefit())
             Refit();
 
-        bool enabled = Active && (!_dirty || delta > 0);
+        bool enabled = Active && (!_dirty || allowBinding);
 
         if (enabled != _enabled)
         {

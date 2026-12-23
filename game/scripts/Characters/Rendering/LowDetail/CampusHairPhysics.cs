@@ -20,18 +20,20 @@ internal sealed unsafe class CampusHairPhysics
 {
     internal const int HistoryLength = 10;
 
+    private readonly ulong _avatar;
     private readonly Bone[] _bones;
     private readonly Chain[] _chains;
     private readonly CoupledRange? _coupledRange;
 
-    private CampusHairPhysics(Bone[] bones, Chain[] chains, CoupledRange? coupledRange)
+    private CampusHairPhysics(Bone[] bones, Chain[] chains, CoupledRange? coupledRange, ulong avatar)
     {
+        _avatar = avatar;
         _bones = bones;
         _chains = chains;
         _coupledRange = coupledRange;
     }
 
-    internal static CampusHairPhysics? Bind(Node3D model, byte[] descriptor)
+    internal static CampusHairPhysics? Bind(Node3D model, byte[] descriptor, ulong avatar)
     {
         if (KysHairDescriptor.Decode(descriptor) is not { } decoded)
             return null;
@@ -67,7 +69,7 @@ internal sealed unsafe class CampusHairPhysics
             offset += chain.Bones.Length;
         }
 
-        return new CampusHairPhysics(bones, chains, decoded.Coupling);
+        return new CampusHairPhysics(bones, chains, decoded.Coupling, avatar);
     }
 
     internal Hair Binding()
@@ -76,7 +78,7 @@ internal sealed unsafe class CampusHairPhysics
         {
             fixed (Chain* chains = _chains)
             {
-                return new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0);
+                return new Hair((nint)bones, (nint)chains, _chains.Length, _coupledRange?.First ?? 0, _coupledRange?.Last ?? -1, _coupledRange?.IncludeEnds == true ? 1 : 0, _avatar);
             }
         }
     }
@@ -133,8 +135,16 @@ internal sealed unsafe class CampusHairPhysics
         internal delegate* unmanaged[Cdecl]<in Hair, int> Initialize;
     }
 
-    internal readonly record struct Hair(nint Bones, nint Chains, int Count, int First, int Last, int IncludeEnds);
-    private readonly record struct Chain(ulong Direction, int Offset, int Count);
+    internal readonly record struct Hair(nint Bones, nint Chains, int Count, int First, int Last, int IncludeEnds, ulong Avatar);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct Chain(ulong Direction, int Offset, int Count)
+    {
+        private Transform3D _lastParent;
+        private Vector3 _lastDirection;
+        private int _millisecondPhase;
+        private double _phase;
+    }
 
     [InlineArray(HistoryLength)]
     private struct History<T> where T : unmanaged
@@ -156,6 +166,8 @@ internal sealed unsafe class CampusHairPhysics
         private int _latest;
         private History<Vector3> _samples;
         private History<uint> _durations;
+        private Transform3D _previousLocal;
+        private Transform3D _local;
 
         private readonly Node3D FrameNode => (Node3D)GodotObject.InstanceFromId(Frame)!;
 
@@ -188,7 +200,11 @@ internal sealed unsafe class CampusHairPhysics
             checkpoint.SampleDurations.AsSpan().CopyTo(_durations);
 
             if (checkpoint.LocalPose is { } pose)
+            {
+                _previousLocal = pose;
+                _local = pose;
                 FrameNode.Transform = pose;
+            }
         }
     }
 }

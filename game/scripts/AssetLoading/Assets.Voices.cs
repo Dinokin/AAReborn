@@ -220,9 +220,9 @@ public partial class Assets
     {
         internal byte[]? ReadVoice(string pack, string member)
         {
-            byte[]? bytes = ReadAsset(pack, member, true).Bytes;
+            byte[]? bytes = Read(pack, member, true);
 
-            return bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? ReadAsset(pack, Path.ChangeExtension(member, ".ogg"), true).Bytes : bytes;
+            return bytes is null && member.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? Read(pack, Path.ChangeExtension(member, ".ogg"), true) : bytes;
         }
     }
 }

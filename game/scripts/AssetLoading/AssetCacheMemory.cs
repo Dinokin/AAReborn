@@ -1,5 +1,7 @@
 ﻿using System.Buffers.Text;
 using Godot;
+using Godot.Collections;
+using FileAccess = System.IO.FileAccess;
 
 namespace AAReborn.AssetLoading;
 
@@ -14,7 +16,7 @@ internal static class AssetCacheMemory
     {
         if (OperatingSystem.IsWindows())
         {
-            using Godot.Collections.Dictionary memory = OS.GetMemoryInfo();
+            using Dictionary memory = OS.GetMemoryInfo();
 
             // Godot reports the Windows commit limit under "available".
             return BudgetMiB(memory["physical"].AsInt64() / BytesPerKiB, memory["free"].AsInt64() / BytesPerKiB);
@@ -23,7 +25,7 @@ internal static class AssetCacheMemory
         try
         {
             // Linux and Android include reclaimable filesystem pages in MemAvailable.
-            using var file = new FileStream("/proc/meminfo", FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite, 1);
+            using var file = new FileStream("/proc/meminfo", FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1);
             Span<byte> header = stackalloc byte[512];
             ReadOnlySpan<byte> fields = header[..file.Read(header)];
 

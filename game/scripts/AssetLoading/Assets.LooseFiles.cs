@@ -16,11 +16,13 @@ public partial class Assets
 
     internal byte[]? ReadDataFile(string relative, bool optional = false) => ReportIfMissing(_installation?.ReadDataFile(relative), relative, optional: optional);
 
+    internal byte[]? ReadSharedDataFile(string relative) => _installation?.ReadDataFile(relative, true);
+
     internal byte[]? ReadGlobalTexture(string name)
     {
         var path = $"override/Global/{name}";
 
-        return _installation?.ReadDataFile(path, true);
+        return ReadSharedDataFile(path);
     }
 
     internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "", bool skipTextures = false)

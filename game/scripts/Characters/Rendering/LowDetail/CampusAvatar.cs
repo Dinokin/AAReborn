@@ -8,6 +8,7 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Settings;
 using Godot;
 using Godot.Collections;
 using Array = System.Array;
@@ -87,6 +88,8 @@ public partial class CampusAvatar : Node3D
     internal CharacterAppearanceState Appearance { get; private init; }
 
     internal int BodyAnimationSlot => _motion.CurrentSlot;
+    internal bool SamplesOriginal => UsesOriginal && Visible;
+    internal ref readonly CampusMotion.FrameRequest BodyMotion => ref _bodyMotion;
 
     internal float StandingPhaseDegrees
     {
@@ -94,7 +97,10 @@ public partial class CampusAvatar : Node3D
         set => _motion.StandingPhaseDegrees = value;
     }
 
-    internal Vector3 SubtitleHeadPosition => _head.GlobalPosition + Vector3.Up * SubtitleClearanceAboveFace;
+    private Vector3 HeadPosition => _campusModel?.HeadPosition ?? _head.GlobalPosition;
+    internal Vector3 SubtitleHeadPosition => HeadPosition + Vector3.Up * SubtitleClearanceAboveFace;
+
+    internal static Preparation CurrentPreparation => GameSettings.Instance.HighPolyCampus ? Preparation.Detailed : Preparation.Original;
 
     internal void ApplyMotion(CampusActorMotion motion, bool selectGesture = false)
     {
@@ -132,34 +138,73 @@ public partial class CampusAvatar : Node3D
 
     internal static CampusAvatar Build(RosterMember member, CharacterAppearanceState state, bool outdoorShoes = false, bool controlled = true) => Build(Prepare(member, state), outdoorShoes, controlled);
 
-    internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state) => Prepare(member, state, state.ResolveStyle(member));
+    internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state) => Prepare(member, state, state.ResolveStyle(member), CurrentPreparation);
 
-    internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style)
+    internal static Prepared Prepare(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style, Preparation mode)
     {
         using var assetContext = new Assets.CharacterAssetContext(member);
-        var selection = new OutfitSelection(member, state, style);
+        var selection = new OutfitSelection(member, state, style, mode);
         ReadOnlySpan<byte> appearance = selection.Fields;
         CardModelOverrides? overrides = selection.Overrides;
         int gender = selection.Gender;
         bool male = gender == 0;
         string rigPrefix = selection.RigPrefix;
-        string meshPrefix = selection.MeshPrefix;
-        OutfitBody body = selection.ReadBody();
+        OutfitBody body = selection.ReadBody(mode);
         var cardPalette = new CampusAvatarMaterials.CardPalette(appearance, gender, overrides, selection.Parts);
-        string? armTexture = cardPalette.ArmSkinTexture(body.Model);
+
+        if (mode != Preparation.Detailed)
+            cardPalette.ReadExternalTextures(appearance);
+
+        string? armTexture = mode == Preparation.Detailed ? null : cardPalette.ArmSkinTexture(body.Model);
         var palette = new CampusAvatarMaterials(cardPalette, body.Outfit, false, armTexture);
-        var outdoor = new CampusAvatarMaterials(cardPalette, body.Outfit, true, armTexture);
+        CampusAvatarMaterials? outdoor = mode == Preparation.Detailed ? null : new CampusAvatarMaterials(cardPalette, body.Outfit, true, armTexture);
         var preparedBody = new PreparedBody(body, palette, outdoor);
+        string headName = rigPrefix + "_N_kao";
 
         try
         {
             foreach (BodyMesh mesh in body.Meshes)
             {
-                CampusAvatarMaterials colors = mesh.Visibility.OutdoorShoePalette == true ? outdoor : palette;
+                CampusAvatarMaterials colors = mesh.Visibility.OutdoorShoePalette == true ? outdoor! : palette;
                 colors.Prepare(body.Model, mesh.Frame);
             }
 
-            string headName = rigPrefix + "_N_kao";
+            HashSet<string> boneNames = body.FrameNames;
+
+            if (!boneNames.Contains(headName))
+            {
+                var missingHeadAttachmentMessage = $"Missing campus avatar attachment '{headName}'.";
+
+                throw new InvalidDataException(missingHeadAttachmentMessage);
+            }
+
+            // Ignore invalid animation track names.
+            boneNames.RemoveWhere(InvalidBoneName);
+
+            return new Prepared
+            {
+                Member = member,
+                Variant = selection.Variant,
+                Appearance = state,
+                Gender = gender,
+                RigPrefix = rigPrefix,
+                HeightScale = !male && selection.Height == 0 ? ShortFemaleScale : !male && selection.Height == 2 ? TallFemaleScale : 1f,
+                Body = preparedBody,
+                Head = mode == Preparation.Detailed ? null : ReadHead(),
+                Motion = mode == Preparation.RestoreOriginal ? null : ReadMotion()
+            };
+        }
+        catch
+        {
+            preparedBody.Dispose();
+
+            throw;
+        }
+
+        PreparedHead ReadHead()
+        {
+            ReadOnlySpan<byte> appearance = selection.Fields;
+            string meshPrefix = selection.MeshPrefix;
             FormattableString faceAssetFormat = $"{meshPrefix}_10_{(male ? appearance[OriginalCardFields.Face] : 0):D2}_00.xx";
             string faceName = FormattableString.Invariant(faceAssetFormat);
             string faceAssetName = faceName;
@@ -175,18 +220,6 @@ public partial class CampusAvatar : Node3D
 
             XxModel face = CharacterModel.ParseModel(faceName, faceBytes, overrides);
             palette.SetFaceModel(faceName);
-            HashSet<string> boneNames = body.FrameNames;
-
-            if (!boneNames.Contains(headName))
-            {
-                var missingHeadAttachmentMessage = $"Missing campus avatar attachment '{headName}'.";
-
-                throw new InvalidDataException(missingHeadAttachmentMessage);
-            }
-
-            // Ignore invalid animation track names.
-            boneNames.RemoveWhere(InvalidBoneName);
-
             HeadPart facePart = PrepareHeadPart(face, headName, palette);
             byte[]? faceAnimation = CharacterModel.ReadModelBytes(PlayPack, Path.ChangeExtension(faceName, ".xa"), faceArchivePrefix, overrides);
             var hairParts = new HeadPart?[HairKindCount];
@@ -222,6 +255,11 @@ public partial class CampusAvatar : Node3D
                 }
             }
 
+            return new PreparedHead(facePart, ReadFaceShapes(facePart, faceAnimation), hairParts, glassesPart, palette);
+        }
+
+        CampusMotion ReadMotion()
+        {
             string motionName = MotionAssetName(male, selection.Variant);
             byte[]? motion = overrides is null ? Assets.Instance.ReadSharedMember(PlayPack, motionName) : CharacterModel.ReadModelBytes(PlayPack, motionName, null, overrides);
 
@@ -232,26 +270,7 @@ public partial class CampusAvatar : Node3D
                 throw new InvalidDataException(message);
             }
 
-            return new Prepared
-            {
-                Appearance = state,
-                Gender = gender,
-                RigPrefix = rigPrefix,
-                HeightScale = !male && selection.Height == 0 ? ShortFemaleScale : !male && selection.Height == 2 ? TallFemaleScale : 1f,
-                Body = preparedBody,
-                Face = facePart,
-                FaceMorphs = ReadFaceShapes(facePart, faceAnimation),
-                Hair = hairParts,
-                Glasses = glassesPart,
-                ModuleVisuals = member.ModuleVisuals,
-                Motion = CampusMotion.Read(motion, boneNames, member, selection.Height)
-            };
-        }
-        catch
-        {
-            preparedBody.Dispose();
-
-            throw;
+            return CampusMotion.Read(motion, body.FrameNames, member, selection.Height);
         }
 
         static bool IsGlassesMount(XxFrame frame) => frame.Name == "LP_N_megane";
@@ -269,7 +288,11 @@ public partial class CampusAvatar : Node3D
             {
                 Name = "CampusAvatar",
                 _gender = prepared.Gender,
-                Appearance = prepared.Appearance
+                _member = prepared.Member,
+                _variant = prepared.Variant,
+                _height = prepared.HeightScale,
+                Appearance = prepared.Appearance,
+                UsesOriginal = prepared.Head is not null
             };
 
             avatar.SetMeta("body_asset", prepared.Body.Source.Model.Name);
@@ -282,7 +305,8 @@ public partial class CampusAvatar : Node3D
             };
 
             avatar.AddChild(rig);
-            avatar.AddBody(rig, prepared);
+            AddBones(rig, prepared);
+            avatar.AddBody(rig, prepared.Body);
             avatar.ApplyFootwear(outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor);
             avatar._motion = prepared.Motion!;
             avatar._motion.Bind(rig, prepared.RigPrefix);
@@ -297,48 +321,11 @@ public partial class CampusAvatar : Node3D
             rig.AddChild(head);
             avatar._head = head;
             avatar._headBinding = new CampusMotion.Head(head.GetInstanceId(), head.Bind(rig));
-            Node3D faceNode = StaticBranch(prepared.Face, prepared.Palette, frame => avatar.BuildFaceMesh(prepared, frame));
-            faceNode.Name = "Face";
-            head.AddChild(faceNode);
 
-            for (var hairKindIndex = 0; hairKindIndex < prepared.Hair.Length; hairKindIndex++)
-            {
-                if (prepared.Hair[hairKindIndex] is not { } hair)
-                    continue;
-
-                Node3D part = StaticBranch(hair, prepared.Palette);
-                part.Name = $"Hair{hairKindIndex}";
-                head.AddChild(part);
-
-                // The female navigation update calls KYS after the body and head are posed.
-                if (prepared.Gender != 0 && hair.Kys is { } descriptor && CampusHairPhysics.Bind(part, descriptor) is { } physics)
-                    avatar._hairPhysics.Add(physics);
-            }
-
-            Node3D? glassesNode = null;
-
-            if (prepared.Glasses is { } glasses && faceNode.FindChild("LP_N_megane", owned: false) is Node3D mount)
-            {
-                glassesNode = StaticBranch(glasses, prepared.Palette);
-                mount.AddChild(glassesNode);
-            }
-
-            Array<Node> highlights = faceNode.FindChildren("*_O_mehi*", "MeshInstance3D", owned: false);
-            CharacterModuleVisuals visuals = prepared.ModuleVisuals;
-            visuals.Observe(ModuleFacePart.Highlights, highlights.Count > 0);
-            visuals.Bind(avatar, ApplyVisibleFaceParts);
+            if (prepared.Head is { } original)
+                avatar.AddHead(original);
 
             return avatar;
-
-            void ApplyVisibleFaceParts()
-            {
-                if (glassesNode is not null)
-                    glassesNode.Visible = visuals.Override(ModuleFacePart.Glasses) != false;
-
-                if (visuals.Override(ModuleFacePart.Highlights) is { } visible)
-                    foreach (Node3D highlight in highlights)
-                        highlight.Visible = visible;
-            }
         }
         catch
         {
@@ -349,6 +336,50 @@ public partial class CampusAvatar : Node3D
         finally
         {
             prepared.Dispose();
+        }
+    }
+
+    private void AddHead(PreparedHead prepared)
+    {
+        Node3D faceNode = StaticBranch(prepared.Face, prepared.Palette, frame => BuildFaceMesh(prepared, frame));
+        faceNode.Name = "Face";
+
+        Node3D? glassesNode = null;
+
+        if (prepared.Glasses is { } glasses && faceNode.FindChild("LP_N_megane", owned: false) is Node3D mount)
+        {
+            glassesNode = StaticBranch(glasses, prepared.Palette);
+            mount.AddChild(glassesNode);
+        }
+
+        Array<Node> highlights = faceNode.FindChildren("*_O_mehi*", "MeshInstance3D", owned: false);
+        CharacterModuleVisuals visuals = _member.ModuleVisuals;
+        visuals.Observe(ModuleFacePart.Highlights, highlights.Count > 0);
+        visuals.Bind(faceNode, ApplyVisibleFaceParts);
+        _head.AddChild(faceNode);
+
+        for (var hairKindIndex = 0; hairKindIndex < prepared.Hair.Length; hairKindIndex++)
+        {
+            if (prepared.Hair[hairKindIndex] is not { } hair)
+                continue;
+
+            Node3D part = StaticBranch(hair, prepared.Palette);
+            part.Name = $"Hair{hairKindIndex}";
+            _head.AddChild(part);
+
+            // The female navigation update calls KYS after the body and head are posed.
+            if (_gender != 0 && hair.Kys is { } descriptor && CampusHairPhysics.Bind(part, descriptor, GetInstanceId()) is { } physics)
+                _hairPhysics.Add(physics);
+        }
+
+        void ApplyVisibleFaceParts()
+        {
+            if (glassesNode is not null)
+                glassesNode.Visible = visuals.Override(ModuleFacePart.Glasses) != false;
+
+            if (visuals.Override(ModuleFacePart.Highlights) is { } visible)
+                foreach (Node3D highlight in highlights)
+                    highlight.Visible = visible;
         }
     }
 
@@ -383,18 +414,15 @@ public partial class CampusAvatar : Node3D
 
     public override void _Ready()
     {
-        PlayMotion();
-        AdvanceBodyMotion(0);
-        _hairBindings = GC.AllocateArray<CampusHairPhysics.Hair>(_hairPhysics.Count, true);
+        if (UsesRosterClock && GameSettings.Instance.HighPolyCampus && UsesOriginal)
+            ReleaseOriginal();
+        else if (!UsesOriginal)
+            ShowOriginal(false);
+        else if (!Visible)
+            _head.GetParent<CharacterSkeleton>().SetProcess(false);
 
-        for (var index = 0; index < _hairBindings.Length; index++)
-            _hairBindings[index] = _hairPhysics[index].Binding();
-
-        foreach (CampusHairPhysics physics in _hairPhysics)
-            physics.Initialize();
-
-        // The rig, head and pinned buffers stay bound for the lifetime of this avatar.
-        _bodyMotion = _motion.Request(_animationRate, _headBinding, _hairBindings);
+        PlayMotion(true);
+        BindHair();
 
         if (UsesRosterClock)
             SetProcess(false);
@@ -402,19 +430,64 @@ public partial class CampusAvatar : Node3D
             ProcessPriority = SecondaryMotionProcessPriority;
     }
 
+    private void BindHair()
+    {
+        if (_hairPhysics.Count == 0)
+        {
+            _bodyMotion = _motion.Request(_animationRate, _headBinding, []);
+
+            return;
+        }
+
+        _hairBindings = GC.AllocateArray<CampusHairPhysics.Hair>(_hairPhysics.Count, true);
+
+        for (var index = 0; index < _hairBindings.Length; index++)
+            _hairBindings[index] = _hairPhysics[index].Binding();
+
+        if (Visible)
+            InitializeHair();
+
+        _bodyMotion = _motion.Request(_animationRate, _headBinding, _hairBindings);
+    }
+
+    private void InitializeHair()
+    {
+        foreach (CampusHairPhysics physics in _hairPhysics)
+            physics.Initialize();
+    }
+
     public override void _Process(double delta)
     {
         uint milliseconds = CampusMotion.ElapsedMilliseconds(ref _motionTimeRemainder, delta);
-        CampusMotion.Submit([PrepareBodyMotion()], milliseconds);
+        CampusMotion.Submit([_bodyMotion], milliseconds);
         GC.KeepAlive(this);
     }
 
-    internal ref readonly CampusMotion.FrameRequest PrepareBodyMotion() => ref _bodyMotion;
-
-    private void AdvanceBodyMotion(uint elapsedMilliseconds)
+    internal void SetRoomVisible(bool visible)
     {
-        CampusMotion.Submit([_motion.Request(_animationRate, _headBinding, [])], elapsedMilliseconds);
-        GC.KeepAlive(this);
+        if (Visible == visible)
+            return;
+
+        Visible = visible;
+
+        if (!UsesOriginal || !InTree)
+            return;
+
+        CharacterSkeleton rig = _head.GetParent<CharacterSkeleton>();
+        rig.SetProcess(visible);
+
+        if (!visible)
+            return;
+
+        ResumeOriginal(rig);
+        InitializeHair();
+    }
+
+    private void ResumeOriginal(CharacterSkeleton rig)
+    {
+        // The clock advanced without the rig. Place the head before seeding hair at its new world position.
+        CampusMotion.SamplePoses([_motion.Request(_animationRate, _headBinding, [])]);
+        rig.PublishPose();
     }
 
     internal void KeepStandingPhase(CampusAvatar previous)
@@ -427,7 +500,7 @@ public partial class CampusAvatar : Node3D
         return new CampusAvatarCheckpoint(_motion.CaptureCheckpoint(), _gait, _gesture, _animationRate)
         {
             Eyes = _eyeExpression,
-            Hair = _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray()
+            Hair = _bodyMotion.HairCount == 0 || !Visible ? [] : _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray()
         };
     }
 
@@ -437,7 +510,12 @@ public partial class CampusAvatar : Node3D
         _gesture = checkpoint.Gesture;
         SetAnimationRate(checkpoint.Rate);
         SetEyeExpression(checkpoint.Eyes);
-        _motion.RestoreCheckpoint(checkpoint.Body);
+        bool sample = SamplesOriginal;
+        _motion.RestoreCheckpoint(checkpoint.Body, !sample);
+
+        if (!sample)
+            return;
+
         _head.GetParent<CharacterSkeleton>().PublishPose();
 
         if (_hairPhysics.Count != checkpoint.Hair.Length)
@@ -450,7 +528,7 @@ public partial class CampusAvatar : Node3D
     internal float PickDistance(Vector3 origin, Vector3 direction)
     {
         Vector3 feet = GlobalPosition;
-        Vector3 head = _head.GlobalPosition;
+        Vector3 head = HeadPosition;
         float height = feet.DistanceTo(head);
 
         if (height < MinimumPickHeight)
@@ -603,6 +681,9 @@ public partial class CampusAvatar : Node3D
         if (footwear <= FootwearMode.Outdoor)
             _outdoorShoePalette = footwear == FootwearMode.Outdoor;
 
+        if (!UsesOriginal)
+            return;
+
         _outfitFootwear.Select(footwear);
 
         foreach (FootwearMesh mesh in _outfitFootwear.Meshes)
@@ -624,7 +705,7 @@ public partial class CampusAvatar : Node3D
             mesh.Visible = bagShouldBeVisible;
     }
 
-    private void PlayMotion()
+    private void PlayMotion(bool initial = false)
     {
         int slot = _gait switch
         {
@@ -635,8 +716,15 @@ public partial class CampusAvatar : Node3D
             _ => throw new InvalidOperationException($"Unknown campus gait '{_gait}'.")
         };
 
-        if (_motion.Select(slot))
-            AdvanceBodyMotion(0);
+        if (!_motion.Select(slot) && !initial)
+            return;
+
+        if (SamplesOriginal)
+            CampusMotion.Submit([_motion.Request(_animationRate, _headBinding, [])], 0);
+        else
+            CampusMotion.AdvanceClocks([_motion.Request(_animationRate, UsesOriginal ? _headBinding : default, [])], 0);
+
+        GC.KeepAlive(this);
     }
 
     private static XxFrame FindFrame(XxModel model, string name)
@@ -822,6 +910,13 @@ public partial class CampusAvatar : Node3D
         }
     }
 
+    internal enum Preparation
+    {
+        Original,
+        Detailed,
+        RestoreOriginal
+    }
+
     private readonly record struct StaticGeometry(Vector256<byte> Vertices, Vector256<byte> Indices);
 
     private readonly record struct BodyFrameSelection(HashSet<string> Frames, System.Collections.Generic.Dictionary<int, string[]> Groups, string PartPrefix, int Gender)
@@ -845,30 +940,29 @@ public partial class CampusAvatar : Node3D
         internal required HashSet<string> FrameNames { get; init; }
     }
 
-    internal sealed record PreparedBody(OutfitBody Source, CampusAvatarMaterials Palette, CampusAvatarMaterials OutdoorPalette) : IDisposable
+    internal sealed record PreparedBody(OutfitBody Source, CampusAvatarMaterials Palette, CampusAvatarMaterials? OutdoorPalette) : IDisposable
     {
         public void Dispose()
         {
             Palette.Dispose();
-            OutdoorPalette.Dispose();
+            OutdoorPalette?.Dispose();
         }
     }
 
     internal sealed record HeadPart(XxModel Model, XxFrame Frame, byte[]? Kys);
 
+    internal sealed record PreparedHead(HeadPart Face, System.Collections.Generic.Dictionary<string, FaceShapes> FaceMorphs, HeadPart?[] Hair, HeadPart? Glasses, CampusAvatarMaterials Palette);
+
     internal sealed class Prepared : IDisposable
     {
         internal required CharacterAppearanceState Appearance { get; init; }
+        internal required RosterMember Member { get; init; }
+        internal required int Variant { get; init; }
         internal required int Gender { get; init; }
         internal required string RigPrefix { get; init; }
         internal required float HeightScale { get; init; }
         internal required PreparedBody Body { get; init; }
-        internal required HeadPart Face { get; init; }
-        internal required System.Collections.Generic.Dictionary<string, FaceShapes> FaceMorphs { get; init; }
-        internal required HeadPart?[] Hair { get; init; }
-        internal HeadPart? Glasses { get; init; }
-        internal required CharacterModuleVisuals ModuleVisuals { get; init; }
-        internal CampusAvatarMaterials Palette => Body.Palette;
+        internal required PreparedHead? Head { get; init; }
         internal required CampusMotion? Motion { get; set; }
 
         public void Dispose()

@@ -11,10 +11,43 @@
 #include <cmath>
 #include <cstring>
 
+void aa::decode_keys(const uint8_t* bytes, keyframe* keys, const key_block* blocks, int count)
+{
+    // XA tracks can start unaligned and have two unused floats after the quaternion.
+    constexpr auto stride = 52;
+    constexpr auto position_offset = 28;
+    for (auto i = 0; i < count; ++i)
+    {
+        const auto& block = blocks[i];
+        const auto* source = bytes + block.source_bytes;
+        for (auto j = 0; j < block.count; ++j, source += stride)
+        {
+            auto& key = keys[block.destination + j];
+            std::memcpy(&key.frame, source, sizeof(key.frame));
+            std::memcpy(&key.rotation, source + sizeof(key.frame), sizeof(Quaternion));
+            std::memcpy(&key.position, source + position_offset, sizeof(Vector3));
+            std::memcpy(&key.scale, source + position_offset + sizeof(Vector3), sizeof(Vector3));
+            key.rotation *= 1.f / key.rotation.length();
+        }
+    }
+}
+
 namespace
 {
-    enum class Easing : uint8_t { Linear, QuadraticIn, QuadraticOut, Cosine };
-    enum class Mode : int32_t { Conversation, Campus, Restore };
+    enum class Easing : uint8_t
+    {
+        Linear,
+        QuadraticIn,
+        QuadraticOut,
+        Cosine
+    };
+
+    enum class Mode : int32_t
+    {
+        Conversation,
+        Campus,
+        Restore
+    };
 
     struct Clip
     {
@@ -67,9 +100,8 @@ namespace
             case Easing::QuadraticOut:
                 return (2 - fraction) * fraction;
             case Easing::Cosine:
-                return (1 - Math::cos(float(Math::PI) * fraction)) * 0.5f;
-            case Easing::Linear:
-            default:
+                return (1 - Math::cos(static_cast<float>(Math::PI) * fraction)) * 0.5f;
+            case Easing::Linear: default:
                 return fraction;
         }
     }
@@ -84,11 +116,11 @@ namespace
         if (tick.mode == Mode::Campus)
         {
             double delta = width * (tick.delta / (clip.duration * milliseconds_per_second)) * tick.rate;
-            cursor.frame = float(cursor.frame + (clip.reverse ? -delta : delta));
+            cursor.frame = static_cast<float>(cursor.frame + (clip.reverse ? -delta : delta));
         }
         else
         {
-            float delta = float(width * tick.delta / clip.duration);
+            auto delta = static_cast<float>(width * tick.delta / clip.duration);
             cursor.frame += clip.reverse ? -delta : delta;
         }
 
@@ -105,7 +137,7 @@ namespace
             return false;
         }
 
-        if (!fading && clip.transition && uint32_t(clip.successor) < uint32_t(tick.count))
+        if (!fading && clip.transition && static_cast<uint32_t>(clip.successor) < static_cast<uint32_t>(tick.count))
             return true;
 
         cursor.frame = clip.reverse ? clip.start : clip.end;
@@ -142,7 +174,7 @@ namespace
                 }
                 else if (campus || clock.current.slot != outgoing.successor)
                 {
-                    Cursor incoming{outgoing.successor, next.reverse ? next.end : next.start, 0};
+                    Cursor incoming {outgoing.successor, next.reverse ? next.end : next.start, 0};
 
                     if (outgoing.fade == 0)
                     {
@@ -162,7 +194,7 @@ namespace
 
         if (clock.pending.slot >= 0 && clip.fade > 0)
         {
-            float fraction = campus ? float(clock.elapsed) / clip.fade : float(clock.elapsed / clip.fade);
+            float fraction = campus ? static_cast<float>(clock.elapsed) / clip.fade : static_cast<float>(clock.elapsed / clip.fade);
             clock.weight = ease(clip.easing, std::clamp(fraction, 0.f, 1.f));
         }
 
@@ -171,11 +203,11 @@ namespace
 
         clock.held = clock.pending.slot < 0 && clip.start == clip.end;
         clock.offset = 0;
-        constexpr float degrees_per_ms = 0.1f, amplitude = 0.05f;
+        constexpr auto degrees_per_ms = 0.1f, amplitude = 0.05f;
 
         if (clip.standing_sway)
         {
-            clock.phase += float(tick.delta) * degrees_per_ms;
+            clock.phase += static_cast<float>(tick.delta) * degrees_per_ms;
 
             if (clock.phase > 360)
                 clock.phase = 0;
@@ -184,7 +216,13 @@ namespace
         }
     }
 
-    enum class Command : int32_t { Select, Immediate, Campus, Seek };
+    enum class Command : int32_t
+    {
+        Select,
+        Immediate,
+        Campus,
+        Seek
+    };
 
     struct Selection
     {
@@ -208,7 +246,7 @@ namespace
             return 0;
 
         const Clip& clip = clips[request.slot];
-        Cursor incoming{request.slot, clip.reverse ? clip.end : clip.start, 0};
+        Cursor incoming {request.slot, clip.reverse ? clip.end : clip.start, 0};
         clock.weight = 0;
 
         if (request.command == Command::Select && outgoing.fade > 0)
@@ -248,7 +286,7 @@ namespace
 
     void advance_conversation(Clock& clock, const Clip* clips, const ConversationTick& input)
     {
-        const Tick tick{ input.seconds, 1, Mode::Conversation, input.count };
+        const Tick tick {input.seconds, 1, Mode::Conversation, input.count};
         update(clock, clips, tick);
         if (input.skirt_clips)
             update(*input.skirt, input.skirt_clips, tick);
@@ -256,12 +294,12 @@ namespace
 
     void seed_breath(aa::BreathClock& state)
     {
-        constexpr int minimum_period = 3000, range = 2001;
+        constexpr auto minimum_period = 3000, range = 2001;
         state.period = minimum_period + aa::runtime_random::draw() % range;
         state.clock = minimum_period + aa::runtime_random::draw() % range;
     }
 
-    using Key = aa::AppearanceMotion::Key;
+    using Key = aa::keyframe;
     static_assert(sizeof(Key) == 44);
 
     struct AppearanceSampler
@@ -280,7 +318,10 @@ namespace
             else if (coordinate <= last->frame)
             {
                 if (next >= count || keys[next - 1].frame >= coordinate || keys[next].frame < coordinate)
-                    next = int(std::lower_bound(keys + 1, last, coordinate, [](const Key& key, float frame) { return key.frame < frame; }) - keys);
+                    next = static_cast<int>(std::lower_bound(keys + 1, last, coordinate, [](const Key& key, float frame)
+                    {
+                        return key.frame < frame;
+                    }) - keys);
 
                 const Key& upper = keys[next];
                 const Key& lower = keys[next - 1];
@@ -293,7 +334,6 @@ namespace
             return Transform3D(Basis(last->rotation).scaled_local(last->scale), last->position);
         }
     };
-
 }
 
 void aa::breathe(BreathClock& state, const Breath& breath, Transform3D& spine)
@@ -306,14 +346,14 @@ void aa::breathe(BreathClock& state, const Breath& breath, Transform3D& spine)
 
     constexpr float near_distance = 5, range = 15, amplitude = 0.03f;
     const float weight = (breath.camera.distance_to(breath.world.xform(breath.reference)) - near_distance) * (1.f / range);
-    const float phase = Math::deg_to_rad(float(state.clock / state.period) * 360.f);
+    const float phase = Math::deg_to_rad(static_cast<float>(state.clock / state.period) * 360.f);
     spine.origin += spine.basis.get_column(1) * (amplitude * std::clamp(weight, 0.f, 1.f) * Math::cos(phase));
 }
 
 void aa::sample_appearance(const AppearanceMotion& request)
 {
     AppearanceSampler sampler {request.coordinate};
-    for (int i = 0; i < request.count; ++i)
+    for (auto i = 0; i < request.count; ++i)
     {
         const auto& track = request.tracks[i];
         request.output[i] = sampler.sample(request.keys + track.first, track.count);
@@ -329,7 +369,7 @@ namespace
             return;
 
         if (motion)
-            node->set_transform(AppearanceSampler{motion->coordinate}.sample(motion->keys + motion->tracks->first, motion->tracks->count));
+            node->set_transform(AppearanceSampler {motion->coordinate}.sample(motion->keys + motion->tracks->first, motion->tracks->count));
         else if (fallback)
             node->set_transform(*fallback);
 
@@ -343,15 +383,14 @@ namespace
         float previous;
     };
 
-    template<class Sample>
+    template <class Sample>
     int amplitude(const uint8_t* samples)
     {
-        constexpr int window = 220;
+        constexpr auto window = 220;
         constexpr bool narrow = sizeof(Sample) == 1;
-        int i = 0;
+        auto i = 0;
         #if defined(__aarch64__) || defined(_M_ARM64)
-        auto total = vdupq_n_u32(0);
-        for (; i + 8 <= window; i += 8)
+        auto total = vdupq_n_u32(0); for (; i + 8 <= window; i += 8)
         {
             int16x8_t pcm;
             if constexpr (narrow)
@@ -360,8 +399,7 @@ namespace
                 pcm = vreinterpretq_s16_u8(vld1q_u8(samples + i * 2));
 
             total = vpadalq_u16(total, vreinterpretq_u16_s16(vabsq_s16(pcm)));
-        }
-        int sum = vaddvq_u32(total);
+        } int sum = vaddvq_u32(total);
         #else
         auto total = _mm256_setzero_si256();
         for (; i + 16 <= window; i += 16)
@@ -385,7 +423,7 @@ namespace
         {
             Sample sample;
             std::memcpy(&sample, samples + i * sizeof(Sample), sizeof(sample));
-            sum += std::abs(int(sample));
+            sum += std::abs(static_cast<int>(sample));
         }
 
         return narrow ? sum * 256 : sum;
@@ -393,18 +431,18 @@ namespace
 
     float mouth(const Voice& voice, const uint8_t* pcm)
     {
-        constexpr int tail_bytes = 443, amplitude_divisor = 110, step = 512;
+        constexpr auto tail_bytes = 443, amplitude_divisor = 110, step = 512;
         constexpr float scale = 0.5f, response = 0.35f, maximum = 9;
         auto* player = ObjectDB::get_instance<AudioStreamPlayer>(ObjectID(voice.player));
         if (!player || !player->is_playing())
             return -1;
 
-        double cursor = double(std::max(0.f, player->get_playback_position())) * voice.rate * voice.channels;
-        int64_t length = voice.eight_bit ? int64_t(voice.length) * 2 : voice.length;
-        int sum = 0;
+        double cursor = static_cast<double>(std::max(0.f, player->get_playback_position())) * voice.rate * voice.channels;
+        int64_t length = voice.eight_bit ? static_cast<int64_t>(voice.length) * 2 : voice.length;
+        auto sum = 0;
 
-        if (cursor < voice.length && int64_t(cursor) * 2 < length - tail_bytes)
-            sum = voice.eight_bit ? amplitude<int8_t>(pcm + int(cursor)) : amplitude<int16_t>(pcm + int(cursor) * 2);
+        if (cursor < voice.length && static_cast<int64_t>(cursor) * 2 < length - tail_bytes)
+            sum = voice.eight_bit ? amplitude<int8_t>(pcm + static_cast<int>(cursor)) : amplitude<int16_t>(pcm + static_cast<int>(cursor) * 2);
 
         float target = sum / amplitude_divisor / step * scale;
 
@@ -422,7 +460,7 @@ namespace
     {
         constexpr uint32_t period_ms = 200;
         state.fraction += seconds * milliseconds_per_second;
-        uint32_t elapsed = uint32_t(state.fraction);
+        auto elapsed = static_cast<uint32_t>(state.fraction);
         state.fraction -= elapsed;
         state.elapsed += elapsed;
 
@@ -438,45 +476,45 @@ namespace
 
     class AAMosaicPlayback : public Node
     {
-        GDCLASS(AAMosaicPlayback, Node);
+            GDCLASS(AAMosaicPlayback, Node);
 
-        static constexpr int frame_count = 4;
-        Ref<Image> frames[frame_count];
-        Ref<ImageTexture> texture;
-        Mosaic clock;
+            static constexpr auto frame_count = 4;
+            Ref<Image> frames[frame_count];
+            Ref<ImageTexture> texture;
+            Mosaic clock;
 
-    protected:
-        static void _bind_methods() {}
+        protected:
+            static void _bind_methods() {}
 
-        void _notification(int what)
-        {
-            if (what == NOTIFICATION_INTERNAL_PROCESS && mosaic(clock, get_process_delta_time(), frame_count))
-                texture->update(frames[clock.phase]);
-        }
-
-    public:
-        static uint64_t bind(uint64_t owner_id, uint64_t playback_id, uint64_t texture_id, const uint64_t* images)
-        {
-            auto* owner = ObjectDB::get_instance<Node>(ObjectID(owner_id));
-            ERR_FAIL_NULL_V(owner, 0);
-            auto* playback = playback_id ? ObjectDB::get_instance<AAMosaicPlayback>(ObjectID(playback_id)) : memnew(AAMosaicPlayback);
-            ERR_FAIL_NULL_V(playback, 0);
-            playback->texture = ObjectDB::get_instance<ImageTexture>(ObjectID(texture_id));
-            for (int i = 0; i < frame_count; ++i)
-                playback->frames[i] = ObjectDB::get_instance<Image>(ObjectID(images[i]));
-
-            if (playback_id)
+            void _notification(int what)
             {
-                playback->texture->set_image(playback->frames[playback->clock.phase]);
-            }
-            else
-            {
-                playback->set_process_internal(true);
-                owner->add_child(playback, false, Node::INTERNAL_MODE_BACK);
+                if (what == NOTIFICATION_INTERNAL_PROCESS && mosaic(clock, get_process_delta_time(), frame_count))
+                    texture->update(frames[clock.phase]);
             }
 
-            return playback->get_instance_id();
-        }
+        public:
+            static uint64_t bind(uint64_t owner_id, uint64_t playback_id, uint64_t texture_id, const uint64_t* images)
+            {
+                auto* owner = ObjectDB::get_instance<Node>(ObjectID(owner_id));
+                ERR_FAIL_NULL_V(owner, 0);
+                auto* playback = playback_id ? ObjectDB::get_instance<AAMosaicPlayback>(ObjectID(playback_id)) : memnew(AAMosaicPlayback);
+                ERR_FAIL_NULL_V(playback, 0);
+                playback->texture = ObjectDB::get_instance<ImageTexture>(ObjectID(texture_id));
+                for (auto i = 0; i < frame_count; ++i)
+                    playback->frames[i] = ObjectDB::get_instance<Image>(ObjectID(images[i]));
+
+                if (playback_id)
+                {
+                    playback->texture->set_image(playback->frames[playback->clock.phase]);
+                }
+                else
+                {
+                    playback->set_process_internal(true);
+                    owner->add_child(playback, false, INTERNAL_MODE_BACK);
+                }
+
+                return playback->get_instance_id();
+            }
     };
 
     struct Turn
@@ -488,10 +526,10 @@ namespace
 
     void advance_turn(Turn& turn, double elapsed_ms)
     {
-        constexpr int minimum_ms = 17;
-        constexpr int maximum_ms = 50;
-        constexpr float rate_scale = 0.1f;
-        const int milliseconds = int(std::clamp(elapsed_ms, double(minimum_ms), double(maximum_ms)));
+        constexpr auto minimum_ms = 17;
+        constexpr auto maximum_ms = 50;
+        constexpr auto rate_scale = 0.1f;
+        const auto milliseconds = static_cast<int>(std::clamp(elapsed_ms, double(minimum_ms), double(maximum_ms)));
         const float step = milliseconds * (1.0f / minimum_ms) * (turn.rate * rate_scale);
         turn.progress = std::clamp(step + turn.progress, 0.0f, 1.0f);
         turn.orientation = Basis(turn.from.slerp(turn.to, turn.progress));
@@ -501,19 +539,19 @@ namespace
 
     void seed_wind(Wind& wind)
     {
-        constexpr float vertical_range = .2f;
-        const Vector3 direction{ aa::runtime_random::unit() * 2 - 1, aa::runtime_random::unit() * (2 * vertical_range) - vertical_range, aa::runtime_random::unit() * 2 - 1 };
+        constexpr auto vertical_range = .2f;
+        const Vector3 direction {aa::runtime_random::unit() * 2 - 1, aa::runtime_random::unit() * (2 * vertical_range) - vertical_range, aa::runtime_random::unit() * 2 - 1};
         // AA2 consumes a fourth draw with zero amplitude before the strength sample.
         aa::runtime_random::draw();
         const float target = aa::runtime_random::unit();
-        wind = { 0, target, target, direction == Vector3() ? Vector3(0, 0, 1) : direction.normalized(), 0 };
+        wind = {0, target, target, direction == Vector3() ? Vector3(0, 0, 1) : direction.normalized(), 0};
     }
 
     void advance_wind(Wind& wind, double seconds)
     {
-        constexpr double interval = 0.5;
-        constexpr float step = 0.025f;
-        constexpr float strength_scale = 0.5f;
+        constexpr auto interval = 0.5;
+        constexpr auto step = 0.025f;
+        constexpr auto strength_scale = 0.5f;
 
         if (wind.elapsed >= interval)
         {
@@ -523,7 +561,7 @@ namespace
             double next = strength >= 0.5 ? strength - 2 * remaining * remaining : (2 * strength + 1) * strength;
 
             if (std::abs(next - strength) < step)
-                next = float(next) + double((aa::runtime_random::draw() & 1) == 0 ? -step : step);
+                next = static_cast<float>(next) + static_cast<double>((aa::runtime_random::draw() & 1) == 0 ? -step : step);
 
             if (next >= 1.0f - step)
                 next -= step;
@@ -531,11 +569,11 @@ namespace
             if (next < step)
                 next += step;
 
-            wind.target = float(next);
+            wind.target = static_cast<float>(next);
             wind.elapsed = 0;
         }
 
-        const float amount = float(wind.elapsed / interval);
+        const auto amount = static_cast<float>(wind.elapsed / interval);
         wind.elapsed += seconds;
 
         wind.strength = strength_scale * (wind.previous + (wind.target - wind.previous) * amount);
@@ -549,7 +587,13 @@ namespace
 
     static_assert(sizeof(Turn) == 76 && sizeof(Wind) == 32 && sizeof(LoopAxis) == 24);
 
-    enum class EncounterPhase : int32_t { plain, loop, completion, recovery };
+    enum class EncounterPhase : int32_t
+    {
+        plain,
+        loop,
+        completion,
+        recovery
+    };
 
     struct EncounterClock
     {
@@ -561,7 +605,7 @@ namespace
 
     void advance_axis(LoopAxis& axis, double seconds)
     {
-        axis.current += (axis.target - axis.current) * std::min(1.f, axis.rate * float(seconds));
+        axis.current += (axis.target - axis.current) * std::min(1.f, axis.rate * static_cast<float>(seconds));
     }
 
     void ending_speed(EncounterClock& clock, double seconds)
@@ -570,19 +614,21 @@ namespace
         auto& axis = clock.ending;
         if (axis.remaining <= 0)
         {
-            constexpr float offset = 0.75f;
-            constexpr float spread = 2.25f;
-            constexpr float wrap = 1.5f;
+            constexpr auto offset = 0.75f;
+            constexpr auto spread = 2.25f;
+            constexpr auto wrap = 1.5f;
             constexpr float minimum_rate = 2;
             constexpr float rate_range = 3;
-            constexpr int minimum_ms = 500;
-            constexpr int limit_ms = 2001;
+            constexpr auto minimum_ms = 500;
+            constexpr auto limit_ms = 2001;
             axis.target = std::fmod(clock.speed + offset + fraction() * spread, wrap) + offset;
             axis.remaining = range(minimum_ms, limit_ms) / milliseconds_per_second;
             axis.rate = minimum_rate + fraction() * rate_range;
         }
         else
+        {
             axis.remaining -= seconds;
+        }
 
         axis.current = clock.speed;
         advance_axis(axis, seconds);
@@ -593,28 +639,28 @@ namespace
     {
         using namespace aa::runtime_random;
         constexpr float impulse_decay = 10;
-        constexpr float sudden_threshold = 0.75f;
+        constexpr auto sudden_threshold = 0.75f;
         constexpr double cooldown = 3;
-        constexpr float midpoint = 0.5f;
-        constexpr float sudden_scale = 0.2f;
-        constexpr float direction_scale = 0.3f;
-        constexpr float direction_offset = 0.7f;
+        constexpr auto midpoint = 0.5f;
+        constexpr auto sudden_scale = 0.2f;
+        constexpr auto direction_scale = 0.3f;
+        constexpr auto direction_offset = 0.7f;
         constexpr float regular_exponent = 4;
         constexpr float regular_rate = 2;
         constexpr float speed_rate = 3;
-        constexpr int minimum_ms = 500;
-        constexpr int minimum_speed_ms = 1000;
-        constexpr int limit_ms = 3001;
-        constexpr int completion_minimum_ms = 100;
-        constexpr int completion_limit_ms = 501;
-        constexpr int axis_bias_choices = 3;
+        constexpr auto minimum_ms = 500;
+        constexpr auto minimum_speed_ms = 1000;
+        constexpr auto limit_ms = 3001;
+        constexpr auto completion_minimum_ms = 100;
+        constexpr auto completion_limit_ms = 501;
+        constexpr auto axis_bias_choices = 3;
         constexpr float minimum_sudden_rate = 3;
         constexpr float maximum_sudden_rate = 5;
-        constexpr float minimum_regular_rate = 0.5f;
+        constexpr auto minimum_regular_rate = 0.5f;
 
         // 0x4953E0 detects a sharp increase, then 0x495AA0 resamples both axes.
         if (!clock.changed)
-            clock.impulse = std::max(0.f, clock.impulse - float(seconds) * impulse_decay);
+            clock.impulse = std::max(0.f, clock.impulse - static_cast<float>(seconds) * impulse_decay);
 
         clock.changed = 0;
         clock.cooldown -= seconds;
@@ -653,7 +699,9 @@ namespace
                 axis.rate = minimum_rate + (maximum_rate - minimum_rate) * fraction();
             }
             else
+            {
                 axis.remaining -= seconds;
+            }
 
             advance_axis(axis, seconds);
         };
@@ -666,18 +714,18 @@ namespace
     {
         using namespace aa::runtime_random;
         constexpr double decay_seconds = 60;
-        constexpr float fade_start = 0.5f;
-        constexpr float amplitude_scale = 0.5f;
-        constexpr float amplitude_offset = 0.3f;
-        constexpr float base_rate = 0.75f;
-        constexpr float rate_scale = 1.5f;
-        constexpr int minimum_wait = 500;
-        constexpr int wait_range = 1000;
-        constexpr int variation_range = 3000;
+        constexpr auto fade_start = 0.5f;
+        constexpr auto amplitude_scale = 0.5f;
+        constexpr auto amplitude_offset = 0.3f;
+        constexpr auto base_rate = 0.75f;
+        constexpr auto rate_scale = 1.5f;
+        constexpr auto minimum_wait = 500;
+        constexpr auto wait_range = 1000;
+        constexpr auto variation_range = 3000;
         auto& axis = clock.amplitude;
         if (axis.remaining <= 0 && clock.elapsed < decay_seconds)
         {
-            float recovery = 1 - float(clock.elapsed / decay_seconds);
+            float recovery = 1 - static_cast<float>(clock.elapsed / decay_seconds);
             float decay = recovery * recovery;
             if (decay > 0)
             {
@@ -686,17 +734,17 @@ namespace
                 axis.target = low + (std::min(1.f, amplitude_offset + decay) - low) * fraction();
                 float slow = base_rate * (1 + decay);
                 axis.rate = slow + (base_rate + rate_scale * decay - slow) * fraction();
-                int cycle = int(durations[clock.second] / axis.rate * milliseconds_per_second + 1);
+                auto cycle = static_cast<int>(durations[clock.second] / axis.rate * milliseconds_per_second + 1);
                 float wait = 1 - decay;
-                int delay = int(wait * wait_range + minimum_wait);
-                axis.remaining = (cycle + delay + range(0, int(wait * variation_range) + 1)) / milliseconds_per_second;
+                auto delay = static_cast<int>(wait * wait_range + minimum_wait);
+                axis.remaining = (cycle + delay + range(0, static_cast<int>(wait * variation_range) + 1)) / milliseconds_per_second;
                 axis.current = 0;
             }
         }
 
         float duration = durations[clock.second];
         axis.remaining -= seconds;
-        axis.current = std::min(axis.current + axis.rate * float(seconds), duration);
+        axis.current = std::min(axis.current + axis.rate * static_cast<float>(seconds), duration);
         float progress = axis.current / duration;
         clock.weight = axis.target * (progress <= fade_start ? 1 : (1 - progress) / (1 - fade_start));
     }
@@ -737,7 +785,7 @@ namespace
                 break;
         }
 
-        for (int i = 0; i < tick.count; ++i)
+        for (auto i = 0; i < tick.count; ++i)
         {
             auto& role = tick.roles[i];
             aa::advance_loop(role.clock, role.duration, role.cycles, clock.elapsed);
@@ -793,16 +841,35 @@ namespace
 
 const void* aa::playback_api()
 {
-    static const Api api;
+    static constexpr Api api;
     return &api;
 }
 
-aa::campus_frame aa::advance_campus(const campus_request& input, uint32_t milliseconds)
+void aa::advance_campus(const campus_request& input, uint32_t milliseconds)
 {
     auto& clock = *static_cast<Clock*>(input.clock);
-    update(clock, static_cast<const Clip*>(input.clips), { double(milliseconds), input.rate, input.head ? Mode::Campus : Mode::Restore, input.count });
+    update(clock, static_cast<const Clip*>(input.clips), {static_cast<double>(milliseconds), input.rate, input.head ? Mode::Campus : Mode::Restore, input.count});
+}
 
-    return { clock.current.frame, clock.pending.frame, clock.weight, clock.offset, clock.pending.slot >= 0, clock.held };
+aa::campus_frame aa::campus_pose(const campus_request& input)
+{
+    const auto& clock = *static_cast<const Clock*>(input.clock);
+    return {clock.current.frame, clock.pending.frame, clock.weight, clock.offset, clock.pending.slot >= 0, clock.held};
+}
+
+aa::campus_progress aa::detail_progress(const void* playback, const void* clips)
+{
+    const auto& clock = *static_cast<const Clock*>(playback);
+    auto progress = [clips](const Cursor& cursor)
+    {
+        const auto& clip = static_cast<const Clip*>(clips)[cursor.slot];
+        float width = clip.end - clip.start;
+
+        return width > 0 ? std::clamp((cursor.frame - clip.start) / width, 0.f, 1.f) : 0.f;
+    };
+
+    bool blending = clock.pending.slot >= 0 && clock.weight > 0;
+    return {clock.current.slot, progress(clock.current), blending ? progress(clock.pending) : 0.f, blending ? clock.weight : 0.f};
 }
 
 void aa::register_mosaic()
@@ -816,7 +883,8 @@ void aa::advance_loop(loop_clock& clock, float duration, int32_t cycles, double 
     clock.elapsed += std::max(0.0, elapsed - clock.absolute);
     clock.absolute = elapsed;
     float limit = duration * cycles;
-    clock.boundary = duration > 0 && previous > 0 && (cycles == 0 || previous <= limit)
-            && std::ceil(clock.elapsed / duration) > std::ceil(previous / duration);
-    clock.finished = duration > 0 && cycles > 0 && clock.elapsed > limit;
+    clock.boundary = duration > 0 && previous > 0 && (cycles == 0 || previous <= limit) && std::ceil(clock.elapsed / duration) > std::ceil(previous / duration);
+    // DEVIATION: restarting at zero discarded up to a render frame per clip.
+    // Carry the excess time into the next pose so the physics inputs stay in phase.
+    clock.overrun = duration > 0 && cycles > 0 && clock.elapsed > limit ? static_cast<float>(clock.elapsed - limit) : 0;
 }

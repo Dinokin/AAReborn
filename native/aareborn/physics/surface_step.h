@@ -23,7 +23,10 @@ namespace
             unsigned depth;
             unsigned index;
 
-            bool operator<(const ready_constraint& other) const { return depth != other.depth ? depth < other.depth : index > other.index; }
+            bool operator<(const ready_constraint& other) const
+            {
+                return depth != other.depth ? depth < other.depth : index > other.index;
+            }
         };
 
         using indices = std::array<unsigned, width>;
@@ -127,7 +130,16 @@ namespace
             }
         }
 
-        void anchor_vertices(motion&, JPH::Mat44Arg, const JPH::Float3*, float);
+        struct panel_motion
+        {
+            const JPH::Float3* directions = nullptr;
+            bool carry = false;
+            float impulse = 0;
+            JPH::Vec3 shift = JPH::Vec3::sZero();
+            JPH::Quat twist = JPH::Quat::sIdentity();
+        };
+
+        void anchor_vertices(motion&, JPH::Mat44Arg, const panel_motion&);
 
         struct surface_step
         {
@@ -141,7 +153,8 @@ namespace
             friend void prepare(surface_step&, const motion&);
             friend void solve_constraints(const surface_step&, motion&, JPH::SoftBodyUpdateContext&, const JPH::PhysicsSettings&);
 
-            void advance(motion& body, float duration, JPH::Body& owner, JPH::PhysicsSystem& world) const
+            // Only the batched path writes a fresh plane for every free vertex before Jolt resets the contact indices.
+            bool advance(motion& body, float duration, JPH::Body& owner, JPH::PhysicsSystem& world) const
             {
                 // Each worker has exclusive access to its sheet and kinematic colliders.
                 JPH::SoftBodyUpdateContext context;
@@ -154,10 +167,11 @@ namespace
                     while (body.ParallelUpdate(context, settings) == motion::EStatus::DidWork)
                         continue;
 
-                    return;
+                    return false;
                 }
 
-                if (!generate_planes(targets, body, context))
+                bool has_contact_planes = generate_planes(targets, body, context);
+                if (!has_contact_planes)
                 {
                     using state = JPH::SoftBodyUpdateContext::EState;
                     while (context.mState.load(std::memory_order_relaxed) != state::ApplyConstraints)
@@ -165,6 +179,8 @@ namespace
                 }
 
                 solve_constraints(*this, body, context, settings);
+
+                return has_contact_planes;
             }
         };
 
@@ -175,26 +191,34 @@ namespace
         {
             // build_surface creates one identity bind and one unit-weight constraint per vertex.
             // The initial hard skin still initializes normals and velocities through Jolt.
-            friend void anchor_vertices(motion& body, JPH::Mat44Arg anchor, const JPH::Float3* radial_directions, float impulse)
+            friend void anchor_vertices(motion& body, JPH::Mat44Arg anchor, const panel_motion& panel)
             {
                 auto& states = body.*States;
+                auto origin = anchor.GetTranslation() - panel.shift;
+                auto upright = panel.directions ? JPH::Quat::sFromTo(anchor.GetAxisY(), JPH::Vec3::sAxisY()) * anchor.GetQuaternion() : JPH::Quat::sIdentity();
                 const auto& rest = body.GetSettings()->mVertices;
                 auto& vertices = body.GetVertices();
                 for (size_t index = 0; index < rest.size(); ++index)
                 {
                     auto& state = states[index];
                     state.mPreviousPosition = state.mPosition;
-                    state.mPosition = anchor * JPH::Vec3::sLoadFloat3Unsafe(rest[index].mPosition);
+                    auto local = JPH::Vec3::sLoadFloat3Unsafe(rest[index].mPosition);
+                    state.mPosition = anchor * local;
 
-                    // Long panels resist inward collapse using the same target as the skin constraint.
-                    if (!radial_directions || !vertices[index].mInvMass)
+                    if (!panel.carry || !vertices[index].mInvMass)
                         continue;
 
                     auto& vertex = vertices[index];
-                    auto radial = anchor.Multiply3x3(JPH::Vec3(radial_directions[index]));
-                    float inward = (state.mPosition - vertex.mPosition).Dot(radial);
+                    vertex.mPosition = anchor.GetTranslation() + panel.twist * (vertex.mPosition - origin);
+                    if (!panel.directions)
+                        continue;
+
+                    // Keep the rest radius around the gravity axis as the hips tilt.
+                    JPH::Vec3 direction(panel.directions[index]);
+                    auto radial = upright * direction;
+                    float inward = local.Dot(direction) - (vertex.mPosition - anchor.GetTranslation()).Dot(radial);
                     if (inward > 0)
-                        vertex.mVelocity += radial * (impulse * inward);
+                        vertex.mVelocity += radial * (panel.impulse * inward);
                 }
                 body.*Valid = true;
             }

@@ -3,6 +3,13 @@ Import("env_modules")
 
 from pathlib import Path
 
+if env["platform"] == "android":
+    host = env_modules.Clone()
+    host.Replace(LIBS=["android", "dl"], SHLIBSUFFIX=".so")
+    host["LINKFLAGS"].remove("-Wl,-soname,libgodot_android.so")
+    host.Append(LINKFLAGS=["-Wl,-soname,libAAReborn.so", "-Wl,--exclude-libs,ALL", "-static-libstdc++"])
+    host.add_shared_library("#bin/libAAReborn", [host.SharedObject("coreclr/host.cpp")])
+
 opus = Path(Dir("#").abspath).parents[1] / "build/native/opus-1.6.1"
 codec = env_modules.Clone()
 codec.disable_warnings()

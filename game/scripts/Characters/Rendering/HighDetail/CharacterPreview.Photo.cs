@@ -112,7 +112,7 @@ public partial class CharacterPreview
     private void SetModelPhysicsPaused(bool paused)
     {
         _model?.GetNodeOrNull<CharacterPhysics>("CharacterPhysics")?.SetSimulationPaused(paused);
-        _editorAnimation?.SetPhysicsProcess(!paused);
+        _editorAnimation?.SetProcess(!paused);
     }
 
     internal void PhotoMode(bool active)

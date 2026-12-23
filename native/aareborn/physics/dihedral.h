@@ -32,17 +32,35 @@ namespace
             lane w;
         };
 
-        JPH_INLINE directions subtract(directions a, directions b) { return {difference(a.x, b.x), difference(a.y, b.y), difference(a.z, b.z)}; }
+        JPH_INLINE directions subtract(directions a, directions b)
+        {
+            return {difference(a.x, b.x), difference(a.y, b.y), difference(a.z, b.z)};
+        }
 
-        JPH_INLINE directions add(directions a, directions b) { return {sum(a.x, b.x), sum(a.y, b.y), sum(a.z, b.z)}; }
+        JPH_INLINE directions add(directions a, directions b)
+        {
+            return {sum(a.x, b.x), sum(a.y, b.y), sum(a.z, b.z)};
+        }
 
-        JPH_INLINE directions scale(lane factor, directions axis) { return {product_of(factor, axis.x), product_of(factor, axis.y), product_of(factor, axis.z)}; }
+        JPH_INLINE directions scale(lane factor, directions axis)
+        {
+            return {product_of(factor, axis.x), product_of(factor, axis.y), product_of(factor, axis.z)};
+        }
 
-        JPH_INLINE directions divide(directions axis, lane divisor) { return {quotient(axis.x, divisor), quotient(axis.y, divisor), quotient(axis.z, divisor)}; }
+        JPH_INLINE directions divide(directions axis, lane divisor)
+        {
+            return {quotient(axis.x, divisor), quotient(axis.y, divisor), quotient(axis.z, divisor)};
+        }
 
-        JPH_INLINE directions cross(directions a, directions b) { return subtract({product_of(a.y, b.z), product_of(a.z, b.x), product_of(a.x, b.y)}, {product_of(a.z, b.y), product_of(a.x, b.z), product_of(a.y, b.x)}); }
+        JPH_INLINE directions cross(directions a, directions b)
+        {
+            return subtract({product_of(a.y, b.z), product_of(a.z, b.x), product_of(a.x, b.y)}, {product_of(a.z, b.y), product_of(a.x, b.z), product_of(a.y, b.x)});
+        }
 
-        JPH_INLINE lane dot(directions a, directions b) { return sum(sum(product_of(a.x, b.x), product_of(a.y, b.y)), product_of(a.z, b.z)); }
+        JPH_INLINE lane dot(directions a, directions b)
+        {
+            return sum(sum(product_of(a.x, b.x), product_of(a.y, b.y)), product_of(a.z, b.z));
+        }
 
         #if defined(JPH_USE_NEON)
         JPH_INLINE positions transpose(lane first, lane second, lane third, lane fourth)
@@ -51,14 +69,10 @@ namespace
             auto zw = vtrnq_f32(third, fourth);
 
             return {{vcombine_f32(vget_low_f32(xy.val[0]), vget_low_f32(zw.val[0])), vcombine_f32(vget_low_f32(xy.val[1]), vget_low_f32(zw.val[1])), vcombine_f32(vget_high_f32(xy.val[0]), vget_high_f32(zw.val[0]))}, vcombine_f32(vget_high_f32(xy.val[1]), vget_high_f32(zw.val[1]))};
-        }
-
-        JPH_INLINE positions gather(const particle* particles, const unsigned* indices)
+        } JPH_INLINE positions gather(const particle* particles, const unsigned* indices)
         {
             return transpose(particles[indices[0]].mPosition.mValue, particles[indices[1]].mPosition.mValue, particles[indices[2]].mPosition.mValue, particles[indices[3]].mPosition.mValue);
-        }
-
-        JPH_INLINE void scatter(particle* particles, const unsigned* indices, positions corrected)
+        } JPH_INLINE void scatter(particle* particles, const unsigned* indices, positions corrected)
         {
             auto rows = transpose(corrected.xyz.x, corrected.xyz.y, corrected.xyz.z, corrected.w);
             particles[indices[0]].mPosition.mValue = rows.xyz.x;

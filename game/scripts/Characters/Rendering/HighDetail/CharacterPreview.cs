@@ -4,6 +4,7 @@ using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Rendering;
 using AAReborn.Settings;
@@ -48,6 +49,8 @@ public partial class CharacterPreview : TextureRect
     private const float DefaultFocusHeight = 11;
     private const float ConversationCameraDistance = 29;
     private const float DefaultCameraDistance = 60;
+
+    private const int RestingConversationClip = -1;
     private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
     private readonly Camera3D _camera;
     private readonly CameraTouchGestures _cameraTouch = new();
@@ -93,6 +96,8 @@ public partial class CharacterPreview : TextureRect
     private Node3D? _model;
     private Input.MouseModeEnum? _mouseModeBeforeDrag;
     private NativeBlink _nativeBlink = new();
+    private OpeningModel? _opening;
+    private CampusAssetWorker? _openingWorker;
     private GazeBone? _pelvisGazeTarget;
     private float _pitch;
 
@@ -167,6 +172,10 @@ public partial class CharacterPreview : TextureRect
     internal CharacterModel.PreparedEncounterModels? PartnerModels { get; private set; }
 
     internal NativeCharacter.WindTarget ConversationWindTarget => _conversationPhysics is not null && IsVisibleInTree() ? _conversationPhysics.WindTarget : default;
+
+    internal bool PendingOpeningFit => _conversationPhysics?.Cloth is { AwaitingPose: true };
+
+    internal bool SettlingOpeningFit => _conversationPhysics?.Cloth?.Runtime?.WarmingGarment == true;
 
     internal IReadOnlyList<CreatorModelTargets> ModelRuleTargets() => _ruleTargets;
 
@@ -374,6 +383,20 @@ public partial class CharacterPreview : TextureRect
         UpdateCamera();
     }
 
+    internal void SetOpeningSimulation(bool enabled)
+    {
+        _conversationPhysics!.Hair.Body.SetProcess(enabled);
+        _model!.GetNodeOrNull<CharacterConversationAnimation>("ConversationAnimation")?.SetProcess(enabled);
+    }
+
+    internal void SettleOpeningFit()
+    {
+        CharacterPhysics physics = _conversationPhysics!;
+        JoltGarment cloth = physics.Cloth!;
+        cloth.Prepare();
+        cloth.Runtime?.Simulate(physics.Hair.Body, 0, true);
+    }
+
     internal void RenderConversationOpening()
     {
         // Shared previews normally hide both models when their dialogue layer is hidden.
@@ -518,6 +541,11 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
+        _openingWorker?.Dispose();
+        _openingWorker = null;
+        _opening?.Dispose();
+        _opening = null;
+
         if (EditorInput)
             GetWindow().FocusExited -= ClearEditorHover;
 
@@ -590,6 +618,36 @@ public partial class CharacterPreview : TextureRect
             _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
     }
 
+    internal bool PreparingOpening(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, CharacterModel.PreparedEncounterModels sources)
+    {
+        if (_opening is not null)
+            return false;
+
+        if (_openingWorker is null)
+        {
+            _conversation = true;
+
+            var request = new OpeningModel(member, appearance, footwear, PrepareLighting(true))
+            {
+                Shadows = _lightingPass.ShadowEnabled
+            };
+
+            CharacterModel.PreparedEncounterModels snapshot = sources.SnapshotCampus();
+            _openingWorker = new CampusAssetWorker(Assets.Instance);
+            _openingWorker.TryPrepare(() => request.Build(snapshot), prepared => _opening = prepared);
+        }
+
+        _openingWorker.InstallPrepared();
+
+        if (_openingWorker.Busy)
+            return true;
+
+        _openingWorker.Dispose();
+        _openingWorker = null;
+
+        return false;
+    }
+
     internal void Display(RosterMember selected, int useCase = 0, bool resetCamera = true, bool outdoorShoes = false, int? conversationClip = null, CharacterModel.EncounterOutfit? previewOutfit = null, CharacterModel.ConversationLiquid? conversationLiquid = null, CharacterModel.ConversationClothing? conversationClothing = null, CharacterModel.PreparedEncounterModels? preparedModels = null)
     {
         using var assetContext = new Assets.CharacterAssetContext(selected);
@@ -613,7 +671,14 @@ public partial class CharacterPreview : TextureRect
 
         try
         {
-            CharacterLightingBinding? lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
+            OpeningModel? opening = _opening;
+            _opening = null;
+
+            if (opening is not null && (conversationClip != RestingConversationClip || conversationLiquid is not null || !opening.Matches(selected, useCase, conversationClothing)))
+            {
+                opening.Dispose();
+                opening = null;
+            }
 
             CharacterModel.WardrobePreviewMode wardrobeMode = WardrobeEditor
                 ? CharacterModel.WardrobePreviewMode.Neutral
@@ -650,7 +715,21 @@ public partial class CharacterPreview : TextureRect
                 }
                 : null;
 
-            CharacterModel.BuildResult built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip, bindFaceAnimation: animate => _animateFace = animate, bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
+            CharacterModel.BuildResult built;
+
+            if (opening is not null)
+            {
+                built = opening.Built;
+                _animateFace = opening.Face;
+                _setGazeTarget = opening.Gaze;
+                _updatePalette = opening.Palette;
+                selected.Liquid.Attach(built.Model);
+            }
+            else
+            {
+                CharacterLightingBinding? lighting = _conversationView != null ? _conversationView.PrepareLighting(false) : PrepareLighting(resetCamera);
+                built = CharacterModel.Build(selected, useCase, outdoorShoes, wardrobeMode, conversationClip, bindFaceAnimation: animate => _animateFace = animate, bindGazeTarget: setter => _setGazeTarget = setter, lighting: lighting, bindPalette: update => _updatePalette = update, previewOutfit: previewOutfit, creatorPreview: creatorPreview, conversation: presentation, preparedModels: preparedModels);
+            }
 
             PartnerModels = built.Partner;
 
@@ -861,22 +940,22 @@ public partial class CharacterPreview : TextureRect
             _model!.GetNodeOrNull<CharacterConversationAnimation>("ConversationAnimation")?.RefreshPose();
     }
 
-    internal void SetConversationCamera(int cameraPresetIndex, int speakerHeight, int listenerHeight)
+    internal static byte[]? ReadConversationCamera(int cameraPresetIndex, int speakerHeight, int listenerHeight)
     {
-        if (!_conversation || (uint)cameraPresetIndex >= CharacterConversationCamera.PresetCount || (uint)speakerHeight >= CharacterConversationCamera.HeightCount || (uint)listenerHeight >= CharacterConversationCamera.HeightCount)
-            return;
+        if ((uint)cameraPresetIndex >= CharacterConversationCamera.PresetCount || (uint)speakerHeight >= CharacterConversationCamera.HeightCount || (uint)listenerHeight >= CharacterConversationCamera.HeightCount)
+            return null;
 
-        byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_02.lst", true) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
+        byte[]? table = Assets.Instance.ReadSharedMember("jg2p00_00_00", "jg2_00_00_02.lst", true) ?? Assets.Instance.ReadSharedRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
 
-        if (table is null)
-            return;
+        if (table is null || CharacterConversationCamera.Filename(table, cameraPresetIndex, speakerHeight, listenerHeight) is not { } name)
+            return null;
 
-        if (CharacterConversationCamera.Filename(table, cameraPresetIndex, speakerHeight, listenerHeight) is not { } name)
-            return;
+        return Assets.Instance.ReadSharedMember("jg2p01_00_00", name, true) ?? Assets.Instance.ReadSharedRegisteredMember("jg2p01_", name);
+    }
 
-        byte[]? cameraBytes = Assets.Instance.ReadMember("jg2p01_00_00", name, true) ?? Assets.Instance.ReadRegisteredMember("jg2p01_", name);
-
-        if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native || native.Fov <= 0 || native.Fov >= Mathf.Pi)
+    internal void SetConversationCamera(byte[]? cameraBytes)
+    {
+        if (!_conversation || cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native || native.Fov <= 0 || native.Fov >= Mathf.Pi)
             return;
 
         // 5B41E0: native row-vector Tz * RyRxRz * anchor. The conversation
@@ -1327,6 +1406,49 @@ public partial class CharacterPreview : TextureRect
 
             return null;
         }
+    }
+
+    private sealed class OpeningModel(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, CharacterLightingBinding? lighting) : IDisposable
+    {
+        private readonly CharacterModel.ConversationClothing _clothing = new(appearance.Clothing, footwear, null, appearance.Skirt);
+        internal Action<float, float, double>? Face;
+        internal Action<Func<int, Vector3?>?>? Gaze;
+        internal Action<byte[], AauTanEdits>? Palette;
+        internal bool Shadows { get; init; }
+        internal CharacterModel.BuildResult Built { get; private set; }
+
+        public void Dispose()
+        {
+            Built.Model.Free();
+        }
+
+        internal OpeningModel Build(CharacterModel.PreparedEncounterModels snapshot)
+        {
+            var presentation = new CharacterModel.ConversationPresentation(_clothing, null)
+            {
+                Appearance = appearance,
+                Detached = true
+            };
+
+            Built = CharacterModel.Build(member, (int)appearance.Outfit, footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, RestingConversationClip, bindFaceAnimation: animate => Face = animate, bindGazeTarget: setter => Gaze = setter, bindPalette: update => Palette = update, lighting: lighting, conversation: presentation, preparedModels: snapshot);
+
+            try
+            {
+                JoltGarment? cloth = Built.Model.GetNode<CharacterPhysics>("CharacterPhysics").Cloth;
+                cloth?.PrepareBinding(false);
+                OrderedCharacterMesh.PrepareDraws(Built.Model, cloth, Shadows);
+
+                return this;
+            }
+            catch
+            {
+                Dispose();
+
+                throw;
+            }
+        }
+
+        internal bool Matches(RosterMember selected, int outfit, CharacterModel.ConversationClothing? clothing) => ReferenceEquals(member, selected) && (int)appearance.Outfit == outfit && clothing == _clothing && Built.Partner!.Matches(member, selected.ActiveAauAppearance);
     }
 
     internal enum OutfitView

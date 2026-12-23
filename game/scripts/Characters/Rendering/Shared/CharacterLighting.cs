@@ -36,10 +36,24 @@ internal sealed partial class CharacterLighting : Node
 
     internal void Configure(CharacterLightingBinding binding)
     {
+        if (!IsInsideTree())
+        {
+            Binding = binding;
+
+            return;
+        }
+
+        DisconnectLighting();
         Binding = binding;
+        ConnectLighting();
     }
 
     public override void _Ready()
+    {
+        ConnectLighting();
+    }
+
+    private void ConnectLighting()
     {
         Binding.Actor.Changed += Refresh;
 
@@ -50,6 +64,11 @@ internal sealed partial class CharacterLighting : Node
     }
 
     public override void _ExitTree()
+    {
+        DisconnectLighting();
+    }
+
+    private void DisconnectLighting()
     {
         Binding.Actor.Changed -= Refresh;
 

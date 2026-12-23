@@ -9,6 +9,8 @@ public partial class CampusScreen
 {
     private PendingConversationPartner? _conversationPartnerPreparation;
 
+    internal CharacterModel.PreparedEncounterModels? ConversationModel(int seat) => _population.ConversationModel(seat);
+
     private void PrepareIncomingConversationPartner(int seat)
     {
         if (CanNavigate && !_map.Visible && !InDoorway && Travel.PursuitSeat is null && (_conversationPartnerPreparation is null || _conversationPartnerPreparation.Seat == seat || _conversationPartnerPreparation.Preparation.Completion.IsCompleted))
@@ -24,16 +26,27 @@ public partial class CampusScreen
 
         CancelConversationPartner();
         RosterMember member = _details.Roster[seat];
-        CharacterAppearanceState appearance = _world.SchoolDay.Appearance(seat);
+        CancellationTokenSource? stop = null;
+        CharacterModel.PreparingCharacter preparation;
 
-        var request = new CharacterModel.EncounterModelRequest(member, member.ActiveAauAppearance, appearance.Outfit, (int)appearance.Clothing)
+        if (ConversationModel(seat) is { } campus && campus.Matches(member, member.ActiveAauAppearance))
         {
-            Conversation = true
-        };
+            preparation = new CharacterModel.PreparingCharacter(campus);
+        }
+        else
+        {
+            CharacterAppearanceState appearance = _world.SchoolDay.Appearance(seat);
 
-        var stop = new CancellationTokenSource();
+            var request = new CharacterModel.EncounterModelRequest(member, member.ActiveAauAppearance, appearance.Outfit, (int)appearance.Clothing)
+            {
+                Conversation = true
+            };
 
-        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, new CharacterModel.PreparingCharacter(assets, request, stop.Token, true))
+            stop = new CancellationTokenSource();
+            preparation = new CharacterModel.PreparingCharacter(assets, request, stop.Token, true);
+        }
+
+        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, preparation)
         {
             Incoming = incoming
         };
@@ -65,14 +78,14 @@ public partial class CampusScreen
         pending.Dispose();
     }
 
-    internal sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource Cancellation, CharacterModel.PreparingCharacter Preparation) : IDisposable
+    internal sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource? Cancellation, CharacterModel.PreparingCharacter Preparation) : IDisposable
     {
         internal bool Incoming { get; init; }
 
         public void Dispose()
         {
-            Cancellation.Cancel();
-            Cancellation.Dispose();
+            Cancellation?.Cancel();
+            Cancellation?.Dispose();
         }
     }
 }

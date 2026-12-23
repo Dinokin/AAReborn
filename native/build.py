@@ -2,12 +2,13 @@ import argparse
 from enum import StrEnum
 import hashlib
 import os
-import shutil
 from pathlib import Path
 import subprocess
 import sys
 import tarfile
 from urllib.request import urlretrieve
+from zipfile import ZipFile
+from zlib import crc32
 
 
 class Target(StrEnum):
@@ -43,6 +44,47 @@ def install_opus():
         with tarfile.open(archive) as package:
             package.extractall(directory, filter="data")
         ready.touch()
+
+
+def android_template_id(template):
+    with template.open("rb") as archive:
+        digest = hashlib.file_digest(archive, "md5").hexdigest()
+
+    return f"res://{template.relative_to(native.parent).as_posix()} [{digest}]"
+
+
+def build_android_template():
+    # Godot 4.8's SCons wrapper discards the Gradle exit code.
+    gradle_project = engine / "platform/android/java"
+    os.environ["PATH"] = os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
+    gradle = gradle_project / ("gradlew.bat" if windows else "gradlew")
+    script = native.parent / "android/build.gradle"
+    template = engine / "bin/android_source.zip"
+    project = native.parent / "build/android/build"
+    version = project.parent / ".build_version"
+    installed = {}
+    if project.is_dir() and version.is_file() and template.is_file() and version.read_text().strip() == android_template_id(template):
+        with ZipFile(template) as archive:
+            installed = {entry.filename: entry.CRC for entry in archive.infolist() if not entry.is_dir()}
+
+    subprocess.run([gradle, "--init-script", script, "generateGodotMonoTemplates", "--quiet"], cwd=gradle_project, check=True)
+    if not installed:
+        return
+
+    # Refresh the host, Kotlin sources and Gradle rules together. Leave removed files or local edits to Godot's reinstall flow.
+    with ZipFile(template) as archive:
+        if installed.keys() - set(archive.namelist()):
+            return
+
+        changed = [entry for entry in archive.infolist() if not entry.is_dir() and installed.get(entry.filename) != entry.CRC]
+        for entry in changed:
+            path = project / entry.filename
+            if path.exists() and crc32(path.read_bytes()) != installed.get(entry.filename):
+                return
+
+        archive.extractall(project, changed)
+
+    version.write_text(android_template_id(template) + "\n")
 
 
 def build(target, jobs, clean):
@@ -90,18 +132,7 @@ def build(target, jobs, clean):
     run(sys.executable, "-m", "SCons", *options)
 
     if target == Target.ANDROID:
-        # Godot 4.8's SCons wrapper discards the Gradle exit code.
-        java = engine / "platform/android/java"
-        os.environ["PATH"] = os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))
-        gradle = java / ("gradlew.bat" if windows else "gradlew")
-        hardlinker = native.parent / "android/hardlinker"
-        subprocess.run([gradle, "--init-script", hardlinker / "hardlinker.gradle", "generateGodotMonoTemplates", "--quiet"], cwd=java, check=True)
-        library = Path("libs/release/godot-lib.template_release.aar")
-        project = native.parent / "build/android/build"
-        installed = project / library
-        if installed.is_file():
-            shutil.copyfile(java / "app" / library, installed)
-            shutil.copytree(hardlinker / "src/mono", project / "src/mono", dirs_exist_ok=True)
+        build_android_template()
         return
 
     if windows:

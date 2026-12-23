@@ -27,10 +27,10 @@ internal static class OriginalCampusAvatarTables
 
     internal static CampusFootwearMode FootwearInRoom(int room) => (uint)room < RoomFootwear.Length ? (CampusFootwearMode)RoomFootwear[room] : CampusFootwearMode.Indoor;
 
-    internal static PartsTable ReadParts(int gender, CardModelOverrides? overrides)
+    internal static PartsTable ReadParts(int gender, CardModelOverrides? overrides, bool includeFrameGroups)
     {
         string name = gender == 0 ? "jg2pl_00_00_00_03.lst" : "jg2pl_00_01_00_03.lst";
-        byte[]? skinTableBytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", name) : overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
+        byte[]? skinTableBytes = overrides is null ? Assets.Instance.ReadSharedMember("jg2p00_00_00", name) : overrides.ReadArchive("jg2p00_00_00", name)?.Bytes;
 
         if (skinTableBytes is null)
             throw new FileNotFoundException("The campus skin table is missing.", name);
@@ -56,11 +56,15 @@ internal static class OriginalCampusAvatarTables
             skins[column] = new SkinPart(rows[0][column + 1], rows[1][column + 1]);
 
         WardrobeCompositePart[] wardrobeComposites = ReadWardrobeComposites(lines);
+
+        if (!includeFrameGroups)
+            return new PartsTable(skins, wardrobeComposites, null);
+
         string frameTable = FormattableString.Invariant($"jg2pl_00_{gender:D2}_00_03.lst");
 
         if (frameTable != name)
         {
-            byte[]? frameBytes = overrides is null ? Assets.Instance.ReadMember("jg2p00_00_00", frameTable) : overrides.ReadArchive("jg2p00_00_00", frameTable)?.Bytes;
+            byte[]? frameBytes = overrides is null ? Assets.Instance.ReadSharedMember("jg2p00_00_00", frameTable) : overrides.ReadArchive("jg2p00_00_00", frameTable)?.Bytes;
 
             if (frameBytes is null)
                 throw new InvalidDataException($"Missing campus avatar frame table '{frameTable}'.");
@@ -103,5 +107,5 @@ internal static class OriginalCampusAvatarTables
 
     internal sealed record SkinPart(string Material, string Texture);
     internal sealed record WardrobeCompositePart(string Material, string Texture, WardrobeCompositeMode Mode);
-    internal sealed record PartsTable(SkinPart[] Skins, WardrobeCompositePart[] WardrobeComposites, Dictionary<int, string[]> FrameGroups);
+    internal sealed record PartsTable(SkinPart[] Skins, WardrobeCompositePart[] WardrobeComposites, Dictionary<int, string[]>? FrameGroups);
 }

@@ -242,13 +242,20 @@ internal static partial class CharacterModel
         bool catalog = wardrobeMode == WardrobePreviewMode.Catalog;
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
-        WardrobeOutfit[]? wardrobe = encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
         CharacterAppearanceState appearanceState = conversation.Appearance ?? new CharacterAppearanceState((WardrobeSlot)useCase, ClothingPreviewState.Dressed);
         AauMemberAppearance? style = appearanceState.ResolveStyle(member);
+        CampusResources? resources = creatorPreview?.CampusResources;
+        bool campus = resources is not null;
+        WardrobeOutfit[]? wardrobe = !campus && encounter is null && wardrobeMode != WardrobePreviewMode.ReadOnly ? member.Wardrobe : null;
+
+        // Each build owns its texture dictionaries, even if two outfit requests overlap.
+        if (resources is not null && preparedModels is null)
+            resources.WardrobeSources.Remove(member, out preparedModels);
+
         PreparedEncounterModels? prepared = preparedModels is { } candidate && candidate.Matches(member, style) ? candidate : null;
         byte[] card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         bool conversationPartner = conversationClip.HasValue && conversation.Clothing.HasValue;
-        EncounterTextures? sharedTextures = encounter?.Textures ?? (conversationPartner ? prepared?.SharedTextures ?? new EncounterTextures() : null);
+        EncounterTextures? sharedTextures = encounter?.Textures ?? (conversationPartner || campus ? prepared?.SharedTextures ?? new EncounterTextures() : null);
         bool transfer = conversationPartner || encounter is { BodyOnly: false };
 
         if (transfer && prepared?.Resume is { } resume)
@@ -279,7 +286,7 @@ internal static partial class CharacterModel
         string prefix = sex + "00";
         int height = RosterCard.ReadCampusBodyVariantField(appearance, !male);
         int figure = RosterCard.ReadCampusFigureField(appearance);
-        WardrobeOutfit outfit = appearanceState.ReadOutfit(member);
+        WardrobeOutfit outfit = creatorPreview?.CampusOutfit ?? appearanceState.ReadOutfit(member);
         ConversationClothing? conversationClothing = conversation.Clothing;
         ConversationLiquid? conversationLiquid = conversation.Liquid;
         int slot = outfit.Style;
@@ -287,7 +294,7 @@ internal static partial class CharacterModel
         int faceSlot = appearance[CardFaceSlotOffset];
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         string skeletonName = FormattableString.Invariant(skeletonNameFormat);
-        XxModel skeleton = prepared?.Skeleton ?? ReadModel(skeletonName, overrides);
+        XxModel skeleton = prepared?.Skeleton ?? (resources is not null && overrides is null ? resources.StockSkeleton(skeletonName) : ReadModel(skeletonName, overrides));
         System.Collections.Generic.Dictionary<string, Transform3D>? restPose = null;
 
         System.Collections.Generic.Dictionary<string, Transform3D> RestPose()
@@ -314,7 +321,7 @@ internal static partial class CharacterModel
         FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
         string poseName = FormattableString.Invariant(previewMotionNameFormat);
         byte[]? poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
-        int lastEditorPoseNumber = photoPosing && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
+        int lastEditorPoseNumber = photoPosing && !campus && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
         int editorClip = creatorPreview is { PoseNumber: var poseNumber } && poseNumber <= lastEditorPoseNumber ? poseNumber : 0;
 
         OriginalPersonality? personality = Assets.Instance.Personalities.Find(member.Personality);
@@ -335,10 +342,12 @@ internal static partial class CharacterModel
 
         model.SetMeta("preview_clip", initialClip);
 
-        if (transfer || encounter is { BodyOnly: true })
-            sharedTextures!.Building = new RenderedMeshes
+        if (sharedTextures is not null)
+            sharedTextures.Building = new RenderedMeshes
             {
-                Model = model
+                Model = model,
+                Previous = conversationPartner ? prepared?.Rendered : null,
+                ShareGeometry = conversationPartner && prepared?.Rendered is not null
             };
 
         System.Collections.Generic.Dictionary<string, Transform3D> ReadPreviewRig(int clip)
@@ -419,7 +428,7 @@ internal static partial class CharacterModel
             if (!catalog && (male || figure < FigureCount))
             {
                 FormattableString bodyPhysicsName = $"{prefix}_00_{(male ? height : figure):D2}_00.bps";
-                physics.Hair.Colliders = prepared?.Colliders ?? ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), null, overrides);
+                physics.Hair.Colliders = prepared?.Colliders ?? ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), resources, overrides);
 
                 if (!male && encounter is { BodyOnly: false })
                     physics.SetLiquidTarget(physics.Hair.Colliders);
@@ -475,11 +484,12 @@ internal static partial class CharacterModel
                 {
                     SharedSkin = shared,
                     EncounterTextures = sharedTextures,
+                    Campus = resources,
                     StageLighting = staged,
                     UseCase = activeUseCase,
                     DisplayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(garment) ?? previewOutfit,
                     MosaicAnimation = mosaic,
-                    PredecodedTextures = prepared?.Textures,
+                    PredecodedTextures = campus ? null : prepared?.Textures,
                     KeepHiddenMeshes = bindShape is not null,
                     TrackPalette = bindPalette is not null,
                     RuleTargets = ruleTargets,
@@ -558,12 +568,28 @@ internal static partial class CharacterModel
                     Conversation = conversationClip.HasValue,
                     Encounter = encounter is not null,
                     EditWardrobe = wardrobe is not null,
+                    CampusFootwear = campus,
                     Overrides = overrides,
-                    Prepared = prepared,
-                    CardFields = wardrobe is null ? null : fields.ToArray()
+                    Prepared = campus ? null : prepared,
+                    CardFields = wardrobe is not null ? fields.ToArray() : null
                 };
 
                 skirt = catalog || male || bodyVariant == 0 ? null : preparedBody is null ? ReadSkirtModel(slot, figure, overrides) : prepared!.Skirt;
+
+                if (resources is not null)
+                {
+                    if (preparedBody is null)
+                    {
+                        resources.Share(bodyModel);
+
+                        if (skirt is not null)
+                            resources.Share(skirt);
+                    }
+
+                    if (prepared is null)
+                        resources.Share(legs);
+                }
+
                 geometry = catalog ? null : BuildOutfitGeometry(context, new OutfitSource(outfit, bodyModel, skirt), bodyColors);
 
                 if (encounter is not null && male)
@@ -695,17 +721,17 @@ internal static partial class CharacterModel
             CharacterFaceAnimation.Motion? faceAnimationMotion = null;
 
             if (conversationClip.HasValue || encounter is not null || photoPosing || motionPalette is not null)
-                faceAnimationMotion = readyFace is null ? CharacterAppearanceMotion.ReadFaceMotion(faceMotion) : readyFace.Animation;
+                faceAnimationMotion = readyFace?.Animation ?? CharacterAppearanceMotion.ReadFaceMotion(faceMotion);
 
             Assets faceAssets = Assets.Instance;
             string faceEditMotionName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
-            byte[]? faceEdit = readyFace is null || liveSliders || cardPose?.Face is not null ? faceAssets.ReadMember(Maker, faceEditMotionName) : null;
+            byte[]? faceEdit = readyFace is null || liveSliders || cardPose?.Face is not null ? faceAssets.ReadSharedMember(Maker, faceEditMotionName) : null;
             List<MeshInstance3D>? faceMeshes = conversationClip.HasValue || encounter is not null || photoPosing || motionPalette is not null || cardPose is not null ? new List<MeshInstance3D>() : null;
             CharacterRig? faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             List<MeshInstance3D>? creatorFaceMeshes = bindShape is null ? null : faceMeshes;
             PreparedEncounterModels? partner = null;
 
-            if (transfer)
+            if (transfer || campus)
             {
                 var request = new EncounterModelRequest(member, style, appearanceState.Outfit, bodyVariant)
                 {
@@ -717,6 +743,7 @@ internal static partial class CharacterModel
                     SharedTextures = sharedTextures,
                     Rendered = sharedTextures!.Building,
                     Body = preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel),
+                    LegSelection = campus ? context.LegSelection : null,
                     Skirt = skirt,
                     Colliders = physics.Hair.Colliders,
                     Tongue = prepared?.Tongue
@@ -738,10 +765,9 @@ internal static partial class CharacterModel
 
             if (faceRenderRig is not null && faceMeshes is not null)
             {
-                PreparedGaze gaze = prepared?.Gaze ?? ReadGaze(faceName, male, overrides);
-
-                faceController = new CharacterConversationFace(model, faceRenderRig.Skeleton, bodyRig.Skeleton, faceMeshes, gaze.Controller, gaze.Routing, gaze.EyeTargets, gaze.NeckTargets)
+                faceController = new CharacterConversationFace(model, faceRenderRig.Skeleton, bodyRig.Skeleton, faceMeshes)
                 {
+                    Gaze = campus ? null : prepared?.Gaze ?? ReadGaze(faceName, male, overrides),
                     ModuleVisuals = member.ModuleVisuals
                 };
 
@@ -807,19 +833,21 @@ internal static partial class CharacterModel
 
             CharacterConversationAnimation? editorAnimation = null;
             MotionRig? motionRig = null;
+            physics.Head = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]);
 
             if (creatorPreview?.SequencePlayback == true)
                 motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics)
                 {
                     Controller = faceController,
                     Tongue = tongue,
-                    FaceEffects = new CharacterFaceEffects.MotionEffects(faceMeshes!),
-                    Head = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"])
+                    FaceEffects = campus ? null : new CharacterFaceEffects.MotionEffects(faceMeshes!),
+                    Footwear = geometry?.Footwear,
+                    Head = physics.Head
                 };
 
             bool fixedPreview = wardrobeMode == WardrobePreviewMode.Neutral || (wardrobeMode == WardrobePreviewMode.ReadOnly && encounter is null && conversationClip is null);
 
-            if (poseBytes is not null && (photoPosing || fixedPreview))
+            if (!campus && poseBytes is not null && (photoPosing || fixedPreview))
             {
                 Node3D[] headAttachments = HeadAttachments();
                 var playback = new CharacterConversationAnimation.Playback(poseBytes, initialClip, BindConversationPose(), photoPosing ? CharacterConversationAnimation.PlaybackMode.Editor : CharacterConversationAnimation.PlaybackMode.FixedPreview);
@@ -1167,6 +1195,7 @@ internal static partial class CharacterModel
 
                 void RefreshEditorAttachments()
                 {
+                    physics.Head = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]);
                     Node3D[] attachments = HeadAttachments();
 
                     if (editorAnimation is not null)
@@ -1206,7 +1235,7 @@ internal static partial class CharacterModel
                 }
             }
 
-            if (partner is not null)
+            if (transfer && partner is not null)
             {
                 partner.Resume = Resume;
                 partner.Suspend = Suspend;
@@ -1321,9 +1350,12 @@ internal static partial class CharacterModel
                     partner.Body = preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel);
                     partner.Skirt = skirt;
 
+                    int firstAttachment = model.GetChildCount();
+
                     foreach (Node node in retained.GetChildren())
                         node.Reparent(model, false);
 
+                    physics.Head = BindMotionHead(bodyRig, model, firstAttachment, rig["a01_J_Neck_03"]);
                     NativeAnimation.PlaceHead(BindHead(playbackAttachments), rig["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(originalNeck));
                     SetMouthLiquidVisible(model, conversation.Liquid is { MouthVisible: true });
                     tongue?.ResetExpression();
@@ -1379,8 +1411,13 @@ internal static partial class CharacterModel
                 }
 
                 model.AddChild(new CharacterDisplaySettings());
-                member.Liquid.Attach(model);
+
+                if (!conversation.Detached)
+                    member.Liquid.Attach(model);
             }
+
+            if (resources is not null)
+                resources.WardrobeSources.AddOrUpdate(member, partner!.SnapshotCampus(true));
 
             CharacterRig? catalogRig = catalog ? bodyRig.CreateCatalogOutfitRig() : null;
 
@@ -1532,7 +1569,16 @@ internal static partial class CharacterModel
 
             CreatorHairPart? BuildHair(HairKey key, byte adjustment, string rigName)
             {
-                HairPart? hairPart = prepared?.Hair.TryGetValue(key, out HairPart? loaded) == true ? loaded : ReadHair(key, overrides);
+                HairPart? hairPart;
+
+                if (prepared is null || !prepared.Hair.TryGetValue(key, out hairPart))
+                {
+                    hairPart = ReadHair(key, overrides, resources: resources);
+
+                    if (hairPart is { } loaded)
+                        resources?.Share(loaded.Model);
+                }
+
                 partner?.Hair.TryAdd(key, hairPart);
 
                 if (hairPart is not { } hair)
@@ -1932,14 +1978,14 @@ internal static partial class CharacterModel
         }
     }
 
-    private static BpsModel? ReadPhysics(string pack, string name, string? registry, CardModelOverrides? overrides)
+    private static BpsModel? ReadPhysics(string pack, string name, CampusResources? resources, CardModelOverrides? overrides)
     {
-        if (ReadModelBytes(pack, name, registry, overrides) is not { } physicsBytes)
+        if (ReadModelBytes(pack, name, null, overrides) is not { } physicsBytes)
             return null;
 
         try
         {
-            return BpsModel.Read(physicsBytes);
+            return resources?.Physics.GetValue(physicsBytes, BpsModel.Read) ?? BpsModel.Read(physicsBytes);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
@@ -2073,10 +2119,10 @@ internal static partial class CharacterModel
         bool small = bodyDetailSize < SizeMidpoint;
         Assets lowerEndpointAssets = Assets.Instance;
         string lowerUvCarrierName = small ? "A00_O_tikubi00S_uv.sviex" : normal;
-        byte[]? from = lowerEndpointAssets.ReadMember(archive, lowerUvCarrierName);
+        byte[]? from = lowerEndpointAssets.ReadSharedMember(archive, lowerUvCarrierName);
         Assets upperEndpointAssets = Assets.Instance;
         string upperUvCarrierName = small ? normal : "A00_O_tikubi00D_uv.sviex";
-        byte[]? to = upperEndpointAssets.ReadMember(archive, upperUvCarrierName);
+        byte[]? to = upperEndpointAssets.ReadSharedMember(archive, upperUvCarrierName);
         int halfRangeSize;
 
         if (small)
@@ -2236,7 +2282,10 @@ internal static partial class CharacterModel
         System.Collections.Generic.Dictionary<string, Transform3D> frames = positionedFrames ?? FrameTransforms(rootFrame, origin, shared, pose);
         System.Collections.Generic.Dictionary<string, Transform3D>? closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
         using NodePath? skeletonPath = skinRig is null ? null : new NodePath(model is EditorOutfitMeshes ? $"../../{skinRig.Skeleton.Name}" : $"../{skinRig.Skeleton.Name}");
-        skinRig?.AddFrames(rootFrame, frames, origin);
+
+        if (positionedFrames is null)
+            skinRig?.AddFrames(rootFrame, frames, origin);
+
         var materials = new System.Collections.Generic.Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
         HashSet<XxFrame>? genitalAccessoryFrames = null;
         SurfaceArrays scratch = default;
@@ -2358,9 +2407,14 @@ internal static partial class CharacterModel
                     }
                 }
 
-            OrderedCharacterMesh? reused = rendered?.Find(frame, slots, bindIndex + 1, skeletonPath!);
-            ArrayMesh mesh = reused is null ? new ArrayMesh() : (ArrayMesh)reused.Mesh;
+            RenderedFrame? match = faceAnimation is not null && rendered?.ShareGeometry == true ? null : rendered?.Find(frame, slots, bindIndex + 1, skeletonPath!);
+            OrderedCharacterMesh? reused = match?.Instance;
+            // Only immutable single-surface geometry is directly reusable. Every instance owns its skin and materials.
+            CampusResources? campus = rendered is not null && faceAnimation is null && frame.Surfaces.Length == 1 ? appearance.Campus : null;
+            ArrayMesh? sharedMesh = campus?.Find(frame.Surfaces[0], slots, bindIndex);
+            ArrayMesh mesh = sharedMesh ?? match?.CampusGeometry ?? (reused is null ? new ArrayMesh() : (ArrayMesh)reused.Mesh);
             var materialIndex = 0;
+            Material? campusMaterial = null;
 
             if (animateBlink)
             {
@@ -2368,7 +2422,7 @@ internal static partial class CharacterModel
                 mesh.AddBlendShape("Blink");
             }
 
-            if (skin is not null && preparedMeshes?.TryGetValue(frame, out PreparedFrame? preparedFrame) == true && preparedFrame.Slots.Count == slots.Count && bindIndex == preparedFrame.Slots.Count && preparedFrame.Slots.All(pair => slots.TryGetValue(pair.Key, out int slot) && slot == pair.Value))
+            if (skin is not null && preparedMeshes?.TryGetValue(frame, out PreparedFrame? preparedFrame) == true && bindIndex == preparedFrame.Slots.Count && SameSkinSlots(slots, preparedFrame.Slots))
                 preparedSurfaces = preparedFrame.Surfaces;
 
             CharacterDrawPass drawPass = frame.SortedDraw switch
@@ -2377,6 +2431,27 @@ internal static partial class CharacterModel
                 not null => CharacterDrawPass.SortByCamera,
                 null => CharacterDrawPass.OrderedEarly
             };
+
+            OrderedCharacterMesh CreateInstance() => new()
+            {
+                Name = frame.Name,
+                Mesh = mesh,
+                SortingUseAabbCenter = false,
+                SortedDraw = frame.SortedDraw,
+                CreatorRuleModel = appearance.KeepHiddenMeshes ? sourceModel.Name : null,
+                DrawPass = drawPass,
+                Stencil = frame.Surfaces[0].Stencil,
+                CastsNativeShadow = frame.CastsShadow
+            };
+
+            // A conversation can borrow campus geometry, but owns its nodes, skin and lighting materials.
+            OrderedCharacterMesh? borrowed = null;
+
+            if (sharedMesh is not null || (reused is not null && rendered!.ShareGeometry))
+            {
+                borrowed = CreateInstance();
+                reused = null;
+            }
 
             foreach (XxSurface originalSurfaceData in DrawOrder(frame.Surfaces))
             {
@@ -2432,6 +2507,13 @@ internal static partial class CharacterModel
                         appearance.BindHairGlossProjection(material, skinRig, spherical);
                 }
 
+                if (borrowed is not null)
+                {
+                    borrowed.SetSurfaceOverrideMaterial(materialIndex++, material);
+
+                    continue;
+                }
+
                 if (reused is not null)
                 {
                     reused.SetSurfaceOverrideMaterial(materialIndex, null);
@@ -2442,7 +2524,10 @@ internal static partial class CharacterModel
                 }
 
                 XxSurface sourceSurface = surface;
-                Material surfaceMaterial = material;
+
+                if (campus is not null)
+                    campusMaterial = material;
+
                 System.Collections.Generic.Dictionary<int, int>? skinBindSlots = skin is null ? null : slots;
                 int fallbackBindSlot = skin is null ? 0 : bindIndex;
 
@@ -2459,7 +2544,7 @@ internal static partial class CharacterModel
                 }
 
                 bool retainChannels = skin is not null && faceAnimation?.NeedsChannels(frame) == true;
-                faceChannels = InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays, retainChannels);
+                faceChannels = InstallSurface(mesh, sourceSurface, campus is null ? material : null, arrays, retainChannels);
             }
 
             if (mesh.GetSurfaceCount() > 0)
@@ -2471,18 +2556,13 @@ internal static partial class CharacterModel
                     continue;
                 }
 
-                OrderedCharacterMesh instance = reused ??
-                    new OrderedCharacterMesh
-                    {
-                        Name = frame.Name,
-                        Mesh = mesh,
-                        SortingUseAabbCenter = false,
-                        SortedDraw = frame.SortedDraw,
-                        CreatorRuleModel = appearance.KeepHiddenMeshes ? sourceModel.Name : null,
-                        DrawPass = drawPass,
-                        Stencil = frame.Surfaces[0].Stencil,
-                        CastsNativeShadow = frame.CastsShadow
-                    };
+                if (campus is not null && sharedMesh is null && match is null)
+                    mesh = campus.Store(frame.Surfaces[0], slots, bindIndex, mesh);
+
+                OrderedCharacterMesh instance = reused ?? borrowed ?? CreateInstance();
+
+                if (campusMaterial is not null)
+                    instance.SetSurfaceOverrideMaterial(0, campusMaterial);
 
                 instance.FrameTransform = openFrame;
                 instance.RigFrame = frameBoneIndex;
@@ -2523,8 +2603,11 @@ internal static partial class CharacterModel
                 created?.Add(instance);
                 faceAnimation?.Attach(instance, frame, bones ?? [], openFrame, faceChannels);
 
-                if (rendered is not null && instance.Mesh == mesh)
-                    rendered.Frames.TryAdd(frame, new RenderedFrame(instance, mesh.GetInstanceId(), slots, bindIndex + 1));
+                if (rendered is not null && (borrowed is null || sharedMesh is not null) && instance.Mesh == mesh)
+                    rendered.Frames.TryAdd(frame, new RenderedFrame(instance, mesh.GetInstanceId(), slots, bindIndex + 1)
+                    {
+                        CampusGeometry = appearance.Campus is null ? null : mesh
+                    });
             }
         }
 
@@ -2845,12 +2928,15 @@ internal static partial class CharacterModel
     internal readonly record struct CreatorPreviewBinding(Action<Func<byte[], RosterMember, bool>>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
     {
         internal bool SequencePlayback { get; init; }
+        internal CampusResources? CampusResources { get; init; }
+        internal WardrobeOutfit? CampusOutfit { get; init; }
         internal PhotoFaceSettings? PerformanceFace { get; init; }
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
     }
 
     internal sealed record MotionRig(CharacterSkeleton Body, CharacterSkeleton Face, CharacterFaceAnimation? FaceAnimation, CharacterPhysics Physics)
     {
+        internal CampusLegs? Footwear { get; init; }
         internal required NativeAnimation.BoundHead Head { get; init; }
         internal CharacterConversationFace? Controller { get; init; }
         internal CharacterTongue? Tongue { get; init; }
@@ -2932,6 +3018,7 @@ internal static partial class CharacterModel
     internal readonly record struct ConversationPresentation(ConversationClothing? Clothing, ConversationLiquid? Liquid)
     {
         internal CharacterAppearanceState? Appearance { get; init; }
+        internal bool Detached { get; init; }
         internal CharacterConversationAnimation? PreviousAnimation { get; init; }
     }
 

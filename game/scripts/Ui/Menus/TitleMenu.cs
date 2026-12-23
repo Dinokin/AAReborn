@@ -187,7 +187,7 @@ public partial class TitleMenu : Control
         for (var index = 0; index < _buttons.Length; index++)
         {
             Button button = _buttons[index];
-            button.Visible = index < entries.Length && !(entries[index].Choice == TitleChoice.Quit && !OS.HasFeature("pc"));
+            button.Visible = index < entries.Length;
 
             if (!button.Visible)
                 continue;

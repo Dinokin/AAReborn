@@ -51,7 +51,12 @@ public partial class PoserScreen
             return;
 
         foreach (SceneEntry entry in _byId.Values)
+        {
             RemoveProp(entry);
+
+            if (entry.Item.Kind == PoserItemKind.Object && entry.Visual is not null)
+                PoserObjectPhysics.UseVisual(entry.Visual, true);
+        }
 
         _propsActive = false;
         _cameraOnlyColliders = false;
@@ -67,6 +72,13 @@ public partial class PoserScreen
         _propsActive = true;
 
         foreach (TreeItem row in DescendantRows(_treeRoot))
-            SetupProp(_byId[RowId(row)]);
+        {
+            SceneEntry entry = _byId[RowId(row)];
+
+            if (entry.Item.Kind == PoserItemKind.Object && entry.Visual is not null)
+                PoserObjectPhysics.UseVisual(entry.Visual, false);
+
+            SetupProp(entry);
+        }
     }
 }

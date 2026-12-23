@@ -63,6 +63,7 @@ public partial class Assets
             _assets = new Assets
             {
                 _installation = source.CopyInstallation(),
+                ClassCacheGeneration = source.ClassCacheGeneration,
                 _suppressMissingAssetLog = suppressMissingAssetLog
             };
 

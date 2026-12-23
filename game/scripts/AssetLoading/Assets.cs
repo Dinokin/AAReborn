@@ -13,7 +13,6 @@ using AAReborn.Storage.Installation;
 using AAReborn.Storage.Settings;
 using Godot;
 using Environment = System.Environment;
-using FileAccess = Godot.FileAccess;
 using Timer = Godot.Timer;
 
 namespace AAReborn.AssetLoading;
@@ -21,12 +20,18 @@ namespace AAReborn.AssetLoading;
 public partial class Assets : Node
 {
     private const string UiPack = "jg2p06_00_00";
+    private const string EditorPack = "jg2e06_00_00";
     private const string AudioPack = "jg2p07_00_00";
     private const int CacheCheckSeconds = 6;
     private const int MaximumLooseBytes = 128 * 1024 * 1024;
     private const int MaximumFaceNamesBytes = 1024 * 1024;
     private const int PatternIdDigits = 3;
     private const int MaximumPatternId = 999;
+
+    private const int PngFirstChunk = 33;
+    private const int PngFrameLength = 8;
+    private const int PngChunkOverhead = 12;
+    private const int ArtworkHeaderLength = PngFirstChunk + PngChunkOverhead + PngFrameLength;
     private static readonly IInstallationFiles DefaultFiles = new DesktopInstallationFiles("data");
     private static IInstallationFiles? _configuredFiles;
 
@@ -35,6 +40,7 @@ public partial class Assets : Node
     [ThreadStatic] private static RosterMember? _assetCharacter;
     private static string _installationConfigurationError = "";
 
+    private static readonly Resource BackgroundFrames = GD.Load<Resource>("res://game/textures/backgrounds/frames.tres");
     internal static readonly StringName ArtworkFrame = new("aa_artwork_frame");
     internal static readonly StringName BundledBackground = new("aa_bundled_background");
     private readonly Lock _installationGate = new();
@@ -42,7 +48,6 @@ public partial class Assets : Node
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
-    private Timer? _cacheTimer;
     private Installation? _installation;
     private MountRequest? _opening;
     private bool _suppressMissingAssetLog;
@@ -138,22 +143,17 @@ public partial class Assets : Node
 
     internal Texture2D? EditorBackdrop(string name)
     {
-        CacheProbe<Texture2D> cached = Lookup(_textures, "jg2e06_00_00", name);
+        CacheProbe<Texture2D> cached = Lookup(_textures, EditorPack, name);
 
         return cached.Found ? cached.Asset : LoadEditorBackdrop(name);
     }
 
     private Texture2D? LoadEditorBackdrop(string name)
     {
-        const string editorPack = "jg2e06_00_00";
-
-        return GetAsset(_textures, $"{editorPack}/{name}", Load);
+        return GetAsset(_textures, $"{EditorPack}/{name}", Load);
 
         Texture2D? Load(Installation installation)
         {
-            if (installation.ReadOverride(editorPack, name) is { } replacement)
-                return DecodeTexture(replacement, name);
-
             string bedroom = name switch
             {
                 "e_back_00.bmp" => "MP43_00.bmp",
@@ -161,10 +161,16 @@ public partial class Assets : Node
                 _ => throw new ArgumentOutOfRangeException(nameof(name))
             };
 
+            if (BuiltInBackground(bedroom) is { } background)
+                return background;
+
+            if (installation.ReadOverride(EditorPack, name) is { } replacement)
+                return DecodeTexture(replacement, name);
+
             using Image? image = DecodeTextureImage(installation.Read(OriginalCampusRooms.Artwork, bedroom), bedroom);
 
             if (image is null)
-                return DecodeTexture(installation.ReadPackedMember(editorPack, name), name);
+                return DecodeTexture(installation.ReadPackedMember(EditorPack, name), name);
 
             image.GenerateMipmaps();
 
@@ -197,72 +203,86 @@ public partial class Assets : Node
 
     private Texture2D? LoadTexture(string pack, string name, Dictionary<string, Texture2D?> textureCache)
     {
-        var textureCacheKey = $"{pack}/{name}";
+        return GetAsset(textureCache, $"{pack}/{name}", _ => ReadTexture(pack, name));
+    }
 
-        return GetAsset(textureCache, textureCacheKey, Load);
+    internal Texture2D? ReadTexture(string pack, string name)
+    {
+        bool artwork = pack == OriginalCampusRooms.Artwork;
 
-        Texture2D? Load(Installation installation)
+        if (artwork && BuiltInBackground(name) is { } background)
+            return background;
+
+        return DecodeTexture(ReportIfMissing(_installation?.Read(pack, name, artwork), name, pack), name);
+    }
+
+    internal void ClearBackgroundTextures()
+    {
+        foreach (string key in _textures.Keys)
         {
-            using Image? image = ReadTextureImage(pack, name);
-
-            return image is null ? null : CreateTexture(image, name);
+            if (key.StartsWith(OriginalCampusRooms.Artwork + "/", StringComparison.OrdinalIgnoreCase) || key.StartsWith(EditorPack + "/", StringComparison.OrdinalIgnoreCase))
+                _textures.Remove(key);
         }
     }
 
-    internal Image? ReadTextureImage(string pack, string name)
+    internal static BackgroundAsset? FindBuiltInBackground(string name)
     {
-        AssetMember member = _installation?.ReadAsset(pack, name) ?? default;
-        Image? image = DecodeTextureImage(ReportIfMissing(member.Bytes, name, pack), name);
+        if (!GameSettings.Instance.UseBuiltInBackgrounds)
+            return null;
 
-        if (member.Bundled && image is not null)
-            image.SetMeta(BundledBackground, true);
+        // Modded room tables can change the file format while keeping the same background ID.
+        string id = Path.GetFileNameWithoutExtension(name).ToUpperInvariant();
+        var path = $"res://game/textures/backgrounds/{id}.png";
 
-        return image;
+        return ResourceLoader.Exists(path) ? new BackgroundAsset(id, path) : null;
+    }
+
+    private static Texture2D? BuiltInBackground(string name)
+    {
+        if (FindBuiltInBackground(name) is not { } background)
+            return null;
+
+        // Room caches own and dispose their textures independently.
+        CompressedTexture2D? texture = ResourceLoader.Load<CompressedTexture2D>(background.Path, cacheMode: ResourceLoader.CacheMode.Ignore);
+
+        if (texture is null)
+            return null;
+
+        texture.ResourceName = background.Id;
+        texture.SetMeta(BundledBackground, true);
+
+        // GPU texture import discards the PNG aaRf camera rectangle.
+        using var key = new StringName(background.Id);
+
+        if (BackgroundFrames.HasMeta(key))
+            texture.SetMeta(ArtworkFrame, BackgroundFrames.GetMeta(key));
+
+        return texture;
     }
 
     internal void ConfigureAssetCache(bool automatic, int sizeMiB)
     {
-        if (_installation is null)
-            return;
-
-        _installation.Cache.Configure(automatic, sizeMiB);
-        ScheduleCacheChecks(automatic);
+        _installation?.Cache.Configure(automatic, sizeMiB);
     }
 
-    private void ScheduleCacheChecks(bool automatic)
+    private void ScheduleCacheChecks()
     {
-        if (!automatic)
+        var timer = new Timer
         {
-            _cacheTimer?.Stop();
+            WaitTime = CacheCheckSeconds,
+            IgnoreTimeScale = true,
+            ProcessMode = ProcessModeEnum.Always,
+            Autostart = true
+        };
 
-            return;
-        }
-
-        if (_cacheTimer is null)
-        {
-            _cacheTimer = new Timer
-            {
-                WaitTime = CacheCheckSeconds,
-                IgnoreTimeScale = true,
-                ProcessMode = ProcessModeEnum.Always
-            };
-
-            _cacheTimer.Timeout += CheckCacheBudget;
-            AddChild(_cacheTimer);
-        }
-
-        _cacheTimer.Start();
-    }
-
-    private void CheckCacheBudget()
-    {
-        _installation?.Cache.UpdateBudget(AssetCacheMemory.BudgetMiB(), Environment.TickCount64);
+        timer.Timeout += () => _installation?.CheckCache(false);
+        AddChild(timer);
     }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationOsMemoryWarning && _cacheTimer?.IsStopped() == false)
-            _installation?.Cache.UpdateBudget(0, Environment.TickCount64);
+        if (what == NotificationOsMemoryWarning)
+            _installation?.CheckCache(true);
     }
 
     internal void ReloadHardlinker()
@@ -330,7 +350,7 @@ public partial class Assets : Node
 
     internal byte[]? ReadSharedFile(string path, int maximumBytes) => _installation?.ReadLoose(path, maximumBytes, true);
 
-    internal byte[]? ReadSharedMember(string pack, string name, bool optional = false) => ReportIfMissing(_installation?.ReadAsset(pack, name, true).Bytes, name, pack, optional);
+    internal byte[]? ReadSharedMember(string pack, string name, bool optional = false) => ReportIfMissing(_installation?.Read(pack, name, true), name, pack, optional);
 
     internal byte[]? ReadOptionalMember(string pack, string name) => ReadMember(pack, name, true);
 
@@ -345,6 +365,8 @@ public partial class Assets : Node
     internal byte[]? ReadRegisteredMember(string packPrefix, string name) => ReadRegisteredMember(packPrefix, name, false);
 
     internal byte[]? ReadRegisteredMember(string packPrefix, string name, bool optional) => ReportIfMissing(_installation?.ReadRegisteredMember(packPrefix, name), name, optional: optional);
+
+    internal byte[]? ReadSharedRegisteredMember(string packPrefix, string name, bool optional = false) => ReportIfMissing(_installation?.ReadRegisteredMember(packPrefix, name, true), name, optional: optional);
 
     internal IEnumerable<string> MemberPacks(string packPrefix, string name) => _installation?.MemberPacks(packPrefix, name) ?? [];
 
@@ -609,8 +631,10 @@ public partial class Assets : Node
                 previous.Dispose();
                 _installation.Cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
             }
-
-            ScheduleCacheChecks(settings.AutomaticAssetCache);
+            else
+            {
+                ScheduleCacheChecks();
+            }
 
             _textures.Add($"{UiPack}/{confirmation.ResourceName}", confirmation);
             _sounds.Add(cue.ResourceName, cue);
@@ -695,9 +719,6 @@ public partial class Assets : Node
         if (image.HasMeta(ArtworkFrame))
             texture.SetMeta(ArtworkFrame, image.GetMeta(ArtworkFrame));
 
-        if (image.HasMeta(BundledBackground))
-            texture.SetMeta(BundledBackground, true);
-
         return texture;
     }
 
@@ -738,20 +759,18 @@ public partial class Assets : Node
     private static void ReadArtworkFrame(ReadOnlySpan<byte> png, Image image)
     {
         // Wide packs can store the original camera rectangle in pixels directly after PNG's IHDR.
-        const int firstChunk = 33;
-        const int frameLength = 8;
-        const int chunkOverhead = 12;
-
-        if (png.Length < firstChunk + chunkOverhead + frameLength || BinaryPrimitives.ReadUInt32BigEndian(png[firstChunk..]) != frameLength || !png[(firstChunk + 4)..].StartsWith("aaRf"u8))
+        if (png.Length < ArtworkHeaderLength || BinaryPrimitives.ReadUInt32BigEndian(png[PngFirstChunk..]) != PngFrameLength || !png[(PngFirstChunk + 4)..].StartsWith("aaRf"u8))
             return;
 
-        ReadOnlySpan<byte> bounds = png.Slice(firstChunk + 8, frameLength);
+        ReadOnlySpan<byte> bounds = png.Slice(PngFirstChunk + 8, PngFrameLength);
         Rect2 frame = new(BinaryPrimitives.ReadInt16BigEndian(bounds), BinaryPrimitives.ReadInt16BigEndian(bounds[2..]), BinaryPrimitives.ReadInt16BigEndian(bounds[4..]), BinaryPrimitives.ReadInt16BigEndian(bounds[6..]));
         Vector2 size = image.GetSize();
 
         if (frame.HasArea() && frame.Size.X <= size.X * 2 && frame.Size.Y <= size.Y * 2 && new Rect2(Vector2.Zero, size).HasPoint(frame.GetCenter()))
             image.SetMeta(ArtworkFrame, frame);
     }
+
+    internal readonly record struct BackgroundAsset(string Id, string Path);
 
     private readonly record struct CacheProbe<T>(bool Found, T? Asset) where T : Resource;
 
@@ -773,8 +792,6 @@ public partial class Assets : Node
             _assetCharacter = _previous;
         }
     }
-
-    private readonly record struct AssetMember(byte[]? Bytes, bool Bundled = false);
 
     private sealed partial class Installation : IDisposable
     {
@@ -854,6 +871,18 @@ public partial class Assets : Node
             _archiveFiles.Dispose();
         }
 
+        internal void CheckCache(bool memoryWarning)
+        {
+            if (Cache.Automatic)
+            {
+                int budget = memoryWarning ? 0 : AssetCacheMemory.BudgetMiB();
+                Cache.UpdateBudget(budget, Environment.TickCount64);
+                memoryWarning = budget == 0;
+            }
+
+            _packed.TrimScratch(memoryWarning);
+        }
+
         private byte[]? ReadSubtitleFile(string path) => ReadLoose(path, Array.MaxLength);
 
         private byte[]? ReadLooseMember(string pack, string member, bool shareBytes = false)
@@ -883,42 +912,33 @@ public partial class Assets : Node
 
         internal byte[]? ReadOverride(string pack, string member) => ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member) : null);
 
-        public byte[]? Read(string pack, string member) => ReadAsset(pack, member).Bytes;
+        public byte[]? Read(string pack, string member) => Read(pack, member, false);
 
-        internal AssetMember ReadAsset(string pack, string member, bool shareBytes = false)
+        internal byte[]? Read(string pack, string member, bool shareBytes)
         {
             if (ReadLooseMember(pack, member, shareBytes) is { } loose)
-                return new AssetMember(loose);
+                return loose;
 
             if (pack == OriginalCampusRooms.Artwork && !_packed.HasBackgroundOverride(pack, member))
             {
-                string file = Path.ChangeExtension(member, ".png");
-                string? path = ResolveLoosePath(_backgroundDirectory, file);
+                string? path = ResolveLoosePath(_backgroundDirectory, Path.ChangeExtension(member, ".png"));
 
-                if (path is not null && ReadLoose(path) is { } background)
-                    return new AssetMember(background);
-
-                if (member.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase) || member.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
-                {
-                    var bundled = $"res://game/textures/backgrounds/{file}";
-
-                    if (FileAccess.FileExists(bundled))
-                        return new AssetMember(FileAccess.GetFileAsBytes(bundled), true);
-                }
+                if (path is not null && ReadLoose(path, shareBytes: shareBytes) is { } background)
+                    return background;
             }
 
-            return new AssetMember(ReadPackedMember(pack, member, shareBytes));
+            return ReadPackedMember(pack, member, shareBytes);
         }
 
         public byte[]? ReadPackedMember(string pack, string member, bool shareBytes = false) => _packed.Read(pack, member, shareBytes) ?? _retail.Read(pack, member, shareBytes);
 
         private static bool IsLeaf(string name) => name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
 
-        public byte[]? ReadRegisteredMember(string packPrefix, string name)
+        public byte[]? ReadRegisteredMember(string packPrefix, string name, bool shareBytes = false)
         {
             foreach (string pack in MemberPacks(packPrefix, name))
             {
-                if (Read(pack, name) is { } bytes)
+                if (Read(pack, name, shareBytes) is { } bytes)
                     return bytes;
             }
 

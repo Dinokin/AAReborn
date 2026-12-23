@@ -9,6 +9,9 @@ feature_profiles/
 script_templates/
 text_editor_themes/
 /android/*
+!/android/.gdignore
+!/android/build.gradle
+!/android/coreclr/
 !/android/hardlinker/
 *.user
 native/.venv/

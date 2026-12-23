@@ -52,10 +52,7 @@ namespace
         float sign;
         Float4 weights, offset, normal;
 
-        explicit gpu_mapping(const mapping& m) : a(m.a), b(m.b), c(m.c), sign(m.sign),
-            weights(m.weights.GetX(), m.weights.GetY(), m.weights.GetZ(), m.tangent.GetX()),
-            offset(m.offset.GetX(), m.offset.GetY(), m.offset.GetZ(), m.tangent.GetY()),
-            normal(m.normal.GetX(), m.normal.GetY(), m.normal.GetZ(), m.tangent.GetZ()) {}
+        explicit gpu_mapping(const mapping& m) : a(m.a), b(m.b), c(m.c), sign(m.sign), weights(m.weights.GetX(), m.weights.GetY(), m.weights.GetZ(), m.tangent.GetX()), offset(m.offset.GetX(), m.offset.GetY(), m.offset.GetZ(), m.tangent.GetY()), normal(m.normal.GetX(), m.normal.GetY(), m.normal.GetZ(), m.tangent.GetZ()) {}
     };
 
     static_assert(sizeof(gpu_mapping) == 64 && offsetof(gpu_mapping, weights) == 16 && offsetof(gpu_mapping, offset) == 32 && offsetof(gpu_mapping, normal) == 48);
@@ -277,10 +274,8 @@ namespace
             }
 
             if constexpr (detect_changes)
-            {
                 if (!changed)
                     return false;
-            }
 
             // Shared matrices still contribute each surface's bounds in the original order.
             fixed_bounds = AABB(hip_pose.origin, Vector3());
@@ -320,7 +315,8 @@ namespace
                     return false;
             }
 
-            update_bounds(simulation.lower, simulation.upper);
+            // Every interpolated position lies within the two enclosing tick bounds.
+            update_bounds(Vec3::sMin(simulation.previous_lower, simulation.lower), Vec3::sMax(simulation.previous_upper, simulation.upper));
             const uint32_t first = palette_only && uploaded ? particle_count : 0;
             uploaded = false;
             if (device->buffer_update(particles, first * sizeof(Float3), static_cast<uint32_t>((positions.size() - first) * sizeof(Float3)), positions.data() + first) != OK)

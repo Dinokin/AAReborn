@@ -24,13 +24,15 @@ internal sealed class PpxAssetIndex
 
     private const int MaxCameraPrefetchBytes = 64 * 1024;
     private const int MaxScratchBytes = 32 * 1024 * 1024;
+    private const int MaxScratchBuffers = 3;
 
     private static readonly StringComparer ArchiveOrder = StringComparer.Create(CultureInfo.GetCultureInfo("en-150"), false);
     private readonly AssetByteCache _cache;
 
     private readonly ArchiveDirectory _directory;
     private readonly ArchiveFileCache _files;
-    private DecodeBuffer? _scratch;
+    private readonly List<DecodeBuffer> _scratch = new(MaxScratchBuffers);
+    private int _scratchGeneration;
 
     internal PpxAssetIndex(ArchiveFileCache files, AssetByteCache cache, CancellationToken cancellation)
     {
@@ -275,7 +277,7 @@ internal sealed class PpxAssetIndex
             index[key] = source;
     }
 
-    private unsafe byte[] ReadCompressedMember(Member member, int length)
+    private byte[] ReadCompressedMember(Member member, int length)
     {
         Chunk chunk = member.Chunk;
         // Readers already waiting for this chunk share the decode. Only the last reader returns the buffer.
@@ -318,13 +320,76 @@ internal sealed class PpxAssetIndex
                 if (Interlocked.Decrement(ref chunk.Readers) == 0 && chunk.Decoded is { } buffer)
                 {
                     chunk.Decoded = null;
-
-                    if (buffer.Managed is not null)
-                        Interlocked.CompareExchange(ref _scratch, buffer, null);
-                    else
-                        NativeMemory.Free(buffer.Oversized);
+                    ReturnBuffer(buffer);
                 }
             }
+        }
+    }
+
+    internal void TrimScratch(bool memoryPressure)
+    {
+        lock (_scratch)
+        {
+            if (memoryPressure)
+            {
+                // Active readers finish with their current buffer, then release it instead of refilling the pool.
+                _scratchGeneration++;
+                _scratch.Clear();
+
+                return;
+            }
+
+            for (int index = _scratch.Count - 1; index >= 0; index--)
+            {
+                DecodeBuffer buffer = _scratch[index];
+
+                if (buffer.Idle)
+                    _scratch.RemoveAt(index);
+                else
+                    buffer.Idle = true;
+            }
+        }
+    }
+
+    private unsafe void ReturnBuffer(DecodeBuffer buffer)
+    {
+        if (buffer.Managed is null)
+        {
+            NativeMemory.Free(buffer.Oversized);
+
+            return;
+        }
+
+        lock (_scratch)
+        {
+            if (buffer.Generation == _scratchGeneration && _scratch.Count < MaxScratchBuffers)
+            {
+                buffer.Idle = false;
+                _scratch.Add(buffer);
+            }
+        }
+    }
+
+    private DecodeBuffer TakeBuffer(Chunk chunk)
+    {
+        // Concurrent readers need separate storage. Prefer a buffer that still has this chunk decoded.
+        lock (_scratch)
+        {
+            if (_scratch.Count == 0)
+                return new DecodeBuffer
+                {
+                    Generation = _scratchGeneration
+                };
+
+            int index = _scratch.Count - 1;
+
+            while (index > 0 && !_scratch[index].Contains(chunk))
+                index--;
+
+            DecodeBuffer buffer = _scratch[index];
+            _scratch.RemoveAt(index);
+
+            return buffer;
         }
     }
 
@@ -343,7 +408,7 @@ internal sealed class PpxAssetIndex
         }
         else
         {
-            buffer = Interlocked.Exchange(ref _scratch, null) ?? new DecodeBuffer();
+            buffer = TakeBuffer(chunk);
 
             if (buffer.Select(chunk, required))
                 return buffer;
@@ -421,6 +486,8 @@ internal sealed class PpxAssetIndex
 
     private sealed unsafe class DecodeBuffer
     {
+        internal int Generation;
+        internal bool Idle;
         internal int Length;
         internal byte[]? Managed;
         internal void* Oversized;
@@ -429,6 +496,8 @@ internal sealed class PpxAssetIndex
         internal bool AtEnd { get; private set; }
         internal Span<byte> Storage => Managed is null ? new Span<byte>(Oversized, Length) : Managed;
         internal Span<byte> Bytes => AtEnd ? Storage[^(int)_current!.DecodedBytes..] : Storage;
+
+        internal bool Contains(Chunk chunk) => ReferenceEquals(_current, chunk) || ReferenceEquals(_previous, chunk);
 
         internal bool Select(Chunk chunk, int required)
         {

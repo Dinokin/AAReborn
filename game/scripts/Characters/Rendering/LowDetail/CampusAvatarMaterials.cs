@@ -85,9 +85,9 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
         AssetFile? external = part switch
         {
-            "meL" => colors.ExternalTextures.LeftEye,
-            "meR" => colors.ExternalTextures.RightEye,
-            "mehi" or "mehi_00" => colors.ExternalTextures.Highlight,
+            "meL" => colors.ExternalTextures?.LeftEye,
+            "meR" => colors.ExternalTextures?.RightEye,
+            "mehi" or "mehi_00" => colors.ExternalTextures?.Highlight,
             _ => null
         };
 
@@ -411,7 +411,6 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
     internal sealed class CardPalette
     {
-        internal readonly CharacterExternalTextures ExternalTextures;
         internal readonly string IrisTexture, HighlightTexture;
         internal readonly CardModelOverrides? Overrides;
         internal readonly OriginalCampusAvatarTables.PartsTable Parts;
@@ -431,10 +430,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             FormattableString highlightName = $"{(gender == 0 ? 's' : 'a')}00_13_00_00_{card[OriginalCardFields.EyeHighlight]:D2}.bmp";
             HighlightTexture = FormattableString.Invariant(highlightName);
             Overrides = overrides;
-            ExternalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
             Tan = CharacterModel.ReadAppearanceColor(overrides?.CustomTanColor ?? CardModelOverrides.DefaultTanColor);
             TanOpacity = card[OriginalCardFields.TanOpacity] / 100f;
             Parts = parts;
+        }
+
+        internal CharacterExternalTextures? ExternalTextures { get; private set; }
+
+        internal void ReadExternalTextures(ReadOnlySpan<byte> card)
+        {
+            ExternalTextures = CharacterExternalTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), Overrides);
         }
 
         internal string? ArmSkinTexture(XxModel body)

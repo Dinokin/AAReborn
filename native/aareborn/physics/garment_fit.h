@@ -5,11 +5,20 @@ namespace cloth
     constexpr auto metres = .0875f;
     static_assert(collider_count == 2 * contacts_per_leg + 1);
 
-    point3 point(const Float3& p) { return {p.x, p.y, p.z}; }
+    point3 point(const Float3& p)
+    {
+        return {p.x, p.y, p.z};
+    }
 
-    Float3 packed(point3 p) { return {p.x, p.y, p.z}; }
+    Float3 packed(point3 p)
+    {
+        return {p.x, p.y, p.z};
+    }
 
-    float squared(point3 v) { return v.dot(v); }
+    float squared(point3 v)
+    {
+        return v.dot(v);
+    }
 
     struct leg_joints
     {
@@ -50,7 +59,7 @@ namespace cloth
 
         std::vector<sample> visible, covered;
 
-        template<size_t count>
+        template <size_t count>
         void fit_sections(int bone, point3 axis, std::array<section*, count> cuts) const
         {
             // Encounter rest poses can be seated or inverted. Slice across the limb, in its own skin group.
@@ -196,7 +205,10 @@ namespace cloth
         alignas(32) std::array<float, directions * levels> limits;
         float top;
 
-        explicit hip_envelope(float pivot) : top(pivot + levels * band * .5f) { limits.fill(-std::numeric_limits<float>::infinity()); }
+        explicit hip_envelope(float pivot) : top(pivot + levels * band * .5f)
+        {
+            limits.fill(-std::numeric_limits<float>::infinity());
+        }
 
         static const axes& normals()
         {
@@ -225,7 +237,7 @@ namespace cloth
 
             using namespace simd;
             const auto& support = normals();
-            for (int i = 0; i < directions; i += width)
+            for (auto i = 0; i < directions; i += width)
             {
                 auto* limit = limits.data() + level * directions + i;
                 auto prior = load_values(limit);
@@ -245,7 +257,7 @@ namespace cloth
             auto nearest = splat(infinity);
             auto direction = point3 {p.x, 0, p.z}.normalized();
             const auto& support = normals();
-            for (int i = 0; i < directions; i += width)
+            for (auto i = 0; i < directions; i += width)
             {
                 auto gap = difference(load_values(limits.data() + level * directions + i), support.project(p, i));
                 if (any_lane(less_equal(gap, zero_lane())))
@@ -283,7 +295,10 @@ namespace cloth
             if (contacts.empty())
                 return;
 
-            std::sort(contacts.begin(), contacts.end(), [](const gap& a, const gap& b) { return a.depth > b.depth; });
+            std::sort(contacts.begin(), contacts.end(), [](const gap& a, const gap& b)
+            {
+                return a.depth > b.depth;
+            });
             constexpr size_t block_size = 16;
             std::vector<spatial_bounds> blocks;
             if (contacts.size() >= block_size * 2)
@@ -342,7 +357,10 @@ namespace cloth
 
         struct hash
         {
-            size_t operator()(const motion_key& key) const { return static_cast<uint32_t>(key[0]) * 73856093u ^ static_cast<uint32_t>(key[1]) * 19349663u ^ static_cast<uint32_t>(key[2]) * 83492791u; }
+            size_t operator()(const motion_key& key) const
+            {
+                return static_cast<uint32_t>(key[0]) * 73856093u ^ static_cast<uint32_t>(key[1]) * 19349663u ^ static_cast<uint32_t>(key[2]) * 83492791u;
+            }
         };
 
         std::vector<surface_particle> points;
@@ -352,8 +370,8 @@ namespace cloth
         std::unordered_map<motion_key, uint32_t, hash> cells;
         std::vector<uint32_t> previous;
 
-        static constexpr float lining_gap = .004f;
-        static constexpr float seam = .0016f;
+        static constexpr auto lining_gap = .004f;
+        static constexpr auto seam = .0016f;
         static constexpr uint32_t linear_limit = 128;
 
         static motion_key cell(point3 p)
@@ -376,12 +394,12 @@ namespace cloth
             }
         }
 
-        template<bool lining_only>
+        template <bool lining_only>
         uint32_t match(point3 target, uint32_t start, uint32_t end) const
         {
             constexpr float radius = lining_only ? lining_gap : seam;
             float nearest = radius * radius;
-            uint32_t best = UINT32_MAX;
+            auto best = UINT32_MAX;
             auto consider = [&](uint32_t i)
             {
                 float distance = squared(point(points[i].rest) - target);
@@ -437,7 +455,10 @@ namespace cloth
             return best;
         }
 
-        surface_pattern pattern() const { return {points.data(), faces.data(), static_cast<int>(points.size()), static_cast<int>(faces.size())}; }
+        surface_pattern pattern() const
+        {
+            return {points.data(), faces.data(), static_cast<int>(points.size()), static_cast<int>(faces.size())};
+        }
 
         bool lining(const std::vector<mesh_vertex>& vertices, size_t start)
         {
@@ -483,7 +504,12 @@ namespace cloth
         void add(const std::vector<mesh_vertex>& vertices, const int32_t* indices, int count)
         {
             size_t preceding = points.size();
-            size_t candidates = preceding && std::all_of(vertices.begin(), vertices.end(), [](auto& v) { return v.influence > 0; }) ? preceding : 0;
+            size_t candidates = preceding && std::all_of(vertices.begin(), vertices.end(), [](auto& v)
+            {
+                return v.influence > 0;
+            })
+                                    ? preceding
+                                    : 0;
             if (candidates)
                 prepare_cells();
 
@@ -707,6 +733,30 @@ namespace cloth
         }
     };
 
+    struct source_mesh
+    {
+        uint64_t mesh, skin, destination;
+        int32_t group, visible, affected;
+    };
+
+    struct pending
+    {
+        uint64_t mesh;
+        int surface, stride;
+        std::vector<mesh_vertex> vertices;
+        std::vector<AABB> bounds;
+    };
+
+    struct draw_group
+    {
+        pattern_mesh mesh;
+        JPH::Ref<surface_settings> prepared;
+        std::vector<int> bones;
+        std::vector<pending> streams;
+        std::vector<surface_draw> draws;
+        std::vector<source_mesh*> sources;
+    };
+
     struct panel
     {
         handle sheet = 0;
@@ -744,24 +794,23 @@ struct garment_state
 {
     uint64_t rig = 0;
     uint64_t advanced = UINT64_MAX;
-    uint64_t stage_ray = 0;
-    float stage_length = 0;
+    uint64_t stage_owner = 0;
+    std::vector<stage_face> stage;
+    std::vector<stage_capsule> capsules;
     int hip = -1;
     float units = 0;
     point3 rest_hip {};
     point3 origin {};
+    Basis orientation;
     std::array<collider_fit, collider_count> fit {};
     std::vector<cloth::panel> panels;
     bool reset = false, has_pose = false, submitted = false, dirty = false;
+    surface_drape drape = surface_drape::normal;
+    std::optional<surface_drape> redrape;
 
     bool advances(double elapsed, bool moved) const
     {
-        return !has_pose || reset || moved || !(elapsed <= 0);
-    }
-
-    bool advances(const simulation_frame& frame) const
-    {
-        return advances(advanced == frame.frame ? 0 : frame.seconds, displaced(point(frame.world.origin)));
+        return !has_pose || reset || moved || redrape || !(elapsed <= 0);
     }
 
     bool displaced(point3 position) const

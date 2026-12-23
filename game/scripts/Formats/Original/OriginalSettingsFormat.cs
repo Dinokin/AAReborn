@@ -182,7 +182,7 @@ internal sealed class OriginalSettingsFormat(Stream? source)
         Add(EncounterAiOptions.Group, EncounterAiSection, Scale.Boolean, (EncounterAiOptions.MasterKey, "HAI"), (EncounterAiOptions.EvilLoversKey, "EvilLoversHAI"));
         Add("additional", "AARebornSubtitles", Scale.Boolean, (GameSettings.SubtitlesEnabledKey, "Enabled"));
         Add("additional", DisplaySection, Scale.Integer, (GameSettings.ResolutionWidthKey, "Width"), (GameSettings.ResolutionHeightKey, "Height"), (GameSettings.FramerateKey, "Framerate"), (GameSettings.AntialiasingKey, "Antialiasing"), (GameSettings.ShadowResolutionKey, "ShadowResolution"));
-        Add("additional", DisplaySection, Scale.Boolean, (GameSettings.FullscreenKey, "Fullscreen"), (GameSettings.VSyncKey, "VSync"));
+        Add("additional", DisplaySection, Scale.Boolean, (GameSettings.FullscreenKey, "Fullscreen"), (GameSettings.VSyncKey, "VSync"), (GameSettings.BuiltInBackgroundsKey, "UseBuiltInBackgrounds"), (GameSettings.CampusModelsKey, "HighPolyCampusModels"), (GameSettings.CampusCorrectionKey, "CampusAnimationCorrection"), (GameSettings.CampusPhysicsKey, "CampusCharacterPhysics"));
         fields.Add(AutomaticAssetCacheField);
         fields.Add(AssetCacheSizeField);
 

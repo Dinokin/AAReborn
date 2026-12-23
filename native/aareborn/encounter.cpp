@@ -8,38 +8,8 @@
 
 namespace
 {
-    struct keyframe
-    {
-        int32_t frame;
-        Quaternion rotation;
-        Vector3 position, scale;
-    };
-
-    struct key_block
-    {
-        int32_t source_bytes, destination, count;
-    };
-
-    void decode_keys(const uint8_t* bytes, keyframe* keys, const key_block* blocks, int count)
-    {
-        // XA tracks can start unaligned and have two unused floats after the quaternion.
-        constexpr int stride = 52;
-        constexpr int position_offset = 28;
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& block = blocks[i];
-            const auto* source = bytes + block.source_bytes;
-            for (int j = 0; j < block.count; ++j, source += stride)
-            {
-                auto& key = keys[block.destination + j];
-                std::memcpy(&key.frame, source, sizeof(key.frame));
-                std::memcpy(&key.rotation, source + sizeof(key.frame), sizeof(Quaternion));
-                std::memcpy(&key.position, source + position_offset, sizeof(Vector3));
-                std::memcpy(&key.scale, source + position_offset + sizeof(Vector3), sizeof(Vector3));
-                key.rotation *= 1.f / key.rotation.length();
-            }
-        }
-    }
+    using aa::keyframe;
+    using aa::decode_keys;
 
     struct track
     {
@@ -115,14 +85,14 @@ namespace
             fraction = (motion.cycles > 0 && time >= motion.duration * motion.cycles) || (time > 0 && remainder == 0) ? 1 : remainder / motion.duration;
         }
 
-        float weight = static_cast<float>(motion.reverse ? 1 - fraction : fraction);
+        auto weight = static_cast<float>(motion.reverse ? 1 - fraction : fraction);
 
         return motion.start + (motion.end - motion.start) * weight;
     }
 
     int upper_key(const keyframe* keys, const track& range, float frame, int upper)
     {
-        int first = 0;
+        auto first = 0;
         int last = range.count - 1;
 
         if (!range.ordered)
@@ -178,7 +148,7 @@ namespace
     void initial_pose(const keyframe* keys, const track* ranges, const clip& window, Transform3D* poses, int count)
     {
         float frame = window.reverse ? window.end : window.start;
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             const auto* source = keys + ranges[i].offset;
             poses[i] = interpolate(source, frame, upper_key(source, ranges[i], frame, 0));
@@ -197,7 +167,7 @@ namespace
     void fit_pose(fit_request* requests, int count, uint64_t staged)
     {
         const auto* rig = staged ? ObjectDB::get_instance<AACharacterRig>(ObjectID(staged)) : nullptr;
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& request = requests[i];
             request.baseline = request.unscaled.affine_inverse() * (rig ? rig->rest(request.bone) : request.baseline);
@@ -213,7 +183,7 @@ namespace
         return bound.corrected(pose, fits);
     }
 
-    template<class TrackAt>
+    template <class TrackAt>
     void sample_packet(const keyframe* source, float frame, TrackAt track_at, Transform3D* poses)
     {
         simd::pose_packet packet;
@@ -236,14 +206,17 @@ namespace
         packet.evaluate(poses, arcs);
     }
 
-    template<class Publish>
+    template <class Publish>
     void sample_layer(const layer& source, float frame, Publish publish)
     {
-        int index = 0;
-        for (; source.count - index >= int(simd::width); index += simd::width)
+        auto index = 0;
+        for (; source.count - index >= static_cast<int>(simd::width); index += simd::width)
         {
             Transform3D poses[simd::width];
-            auto track_at = [&](unsigned i) -> binding& { return source.tracks[index + i]; };
+            auto track_at = [&](unsigned i) -> binding&
+            {
+                return source.tracks[index + i];
+            };
             sample_packet(source.keys, frame, track_at, poses);
 
             for (unsigned i = 0; i < simd::width; ++i)
@@ -285,34 +258,37 @@ namespace
         }
 
         constexpr int width = simd::width;
-        int index = 0;
+        auto index = 0;
         for (; index + width <= variation.count; index += width)
         {
             Transform3D incoming[width], current[width];
-            auto track_at = [&](unsigned i) -> binding& { return variation.tracks[index + i]; };
+            auto track_at = [&](unsigned i) -> binding&
+            {
+                return variation.tracks[index + i];
+            };
             sample_packet(variation.keys, frame, track_at, incoming);
-            bool independent = true;
-            bool translated = true;
-            for (int i = 0; i < width; ++i)
+            auto independent = true;
+            auto translated = true;
+            for (auto i = 0; i < width; ++i)
             {
                 const auto& bound = track_at(i);
                 incoming[i] = bound.corrected(incoming[i], variation.fits);
                 current[i] = rig.get_bone_pose(bound.bone);
                 translated = translated && incoming[i].basis == Basis() && current[i].basis == Basis();
-                for (int j = 0; j < i; ++j)
+                for (auto j = 0; j < i; ++j)
                     independent &= bound.bone != track_at(j).bone;
             }
 
             if (!independent || translated)
             {
-                for (int i = 0; i < width; ++i)
+                for (auto i = 0; i < width; ++i)
                     apply_variation(track_at(i), incoming[i]);
 
                 continue;
             }
 
             simd::pose_packet::crossfade(current, incoming, weight);
-            for (int i = 0; i < width; ++i)
+            for (auto i = 0; i < width; ++i)
                 rig.set_bone_pose(track_at(i).bone, current[i]);
         }
 
@@ -344,7 +320,7 @@ namespace
         }
 
         if (input.reset)
-            for (int bone = 0; bone < rig->get_bone_count(); ++bone)
+            for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
                 rig->set_bone_pose(bone, rig->rest(bone));
 
         constexpr int width = simd::width;
@@ -353,38 +329,41 @@ namespace
             binding* outgoing[width];
             Transform3D incoming[width];
             int slots[width];
-            int count = 0;
+            auto count = 0;
 
             // Keep intervening unmapped tracks intact and publish in original track order.
             constexpr int capacity = width * 4;
             Transform3D pending[capacity];
-            int first = 0;
-            int length = 0;
+            auto first = 0;
+            auto length = 0;
             auto flush = [&]()
             {
                 if (count == width)
                 {
                     Transform3D poses[simd::width];
-                    auto track_at = [&](unsigned i) -> binding& { return *outgoing[i]; };
+                    auto track_at = [&](unsigned i) -> binding&
+                    {
+                        return *outgoing[i];
+                    };
                     sample_packet(input.outgoing.keys, outgoing_frame, track_at, poses);
 
-                    for (int i = 0; i < count; ++i)
+                    for (auto i = 0; i < count; ++i)
                         poses[i] = outgoing[i]->corrected(poses[i], input.outgoing.fits);
 
                     simd::pose_packet::crossfade(poses, incoming, fade_weight);
-                    for (int i = 0; i < count; ++i)
+                    for (auto i = 0; i < count; ++i)
                         pending[slots[i]] = poses[i];
                 }
                 else
                 {
-                    for (int i = 0; i < count; ++i)
+                    for (auto i = 0; i < count; ++i)
                     {
                         const auto pose = sample(*outgoing[i], input.outgoing.keys, outgoing_frame, input.outgoing.fits);
                         pending[slots[i]] = pose.interpolate_with(incoming[i], fade_weight);
                     }
                 }
 
-                for (int i = 0; i < length; ++i)
+                for (auto i = 0; i < length; ++i)
                     rig->set_bone_pose(input.main.tracks[first + i].bone, pending[i]);
 
                 first += length;
@@ -476,13 +455,13 @@ namespace
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));
         ERR_FAIL_NULL(rig);
-        for (int layer_index = 0; layer_index < count; ++layer_index)
+        for (auto layer_index = 0; layer_index < count; ++layer_index)
         {
             const auto& group = layers[layer_index];
-            for (int i = 0; i < group.count; ++i)
+            for (auto i = 0; i < group.count; ++i)
             {
                 int bone = group.tracks[i].bone;
-                if (unsigned(bone) < unsigned(input.count))
+                if (static_cast<unsigned>(bone) < static_cast<unsigned>(input.count))
                     rig->set_bone_pose(bone, input.poses[bone]);
             }
         }
@@ -491,18 +470,18 @@ namespace
     int bind_fade(const bindings& previous, const bindings& current, int* map, int count)
     {
         std::fill_n(map, count, 0);
-        for (int i = 0; i < previous.count; ++i)
+        for (auto i = 0; i < previous.count; ++i)
         {
             int bone = previous.tracks[i].bone;
-            if (unsigned(bone) < unsigned(count))
+            if (static_cast<unsigned>(bone) < static_cast<unsigned>(count))
                 map[bone] = i + 1;
         }
 
-        int matches = 0;
-        for (int i = 0; i < current.count; ++i)
+        auto matches = 0;
+        for (auto i = 0; i < current.count; ++i)
         {
             int bone = current.tracks[i].bone;
-            if (unsigned(bone) < unsigned(count) && map[bone])
+            if (static_cast<unsigned>(bone) < static_cast<unsigned>(count) && map[bone])
                 ++matches;
         }
 
@@ -524,6 +503,6 @@ namespace
 
 const void* aa::encounter_api()
 {
-    static const api functions;
+    static constexpr api functions;
     return &functions;
 }

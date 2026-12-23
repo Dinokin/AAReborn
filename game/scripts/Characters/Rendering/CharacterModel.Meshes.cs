@@ -75,7 +75,7 @@ internal static partial class CharacterModel
         if (overrides is not null)
             return overrides.ReadArchive(archive, name, optional);
 
-        return Assets.Instance.ReadMember(archive, name, optional) is { } bytes ? new AssetFile(name, bytes) : null;
+        return Assets.Instance.ReadSharedMember(archive, name, optional) is { } bytes ? new AssetFile(name, bytes) : null;
     }
 
     private static XxModel ParseModelAsset(string name, AssetFile? file, CardModelOverrides? overrides)
@@ -128,7 +128,7 @@ internal static partial class CharacterModel
         return rows;
     }
 
-    internal static HairPart? ReadHair(HairKey key, CardModelOverrides? overrides, bool lowDetail = false)
+    internal static HairPart? ReadHair(HairKey key, CardModelOverrides? overrides, bool lowDetail = false, CampusResources? resources = null)
     {
         return ReadSlot(key.Slot);
 
@@ -177,9 +177,9 @@ internal static partial class CharacterModel
                 };
 
             string motionName = motionTemplate.Replace("%s", "", StringComparison.Ordinal).Replace("%02d", flipSuffix, StringComparison.Ordinal);
-            byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase) ? overrides is null ? Assets.Instance.ReadMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes : null;
+            byte[]? motion = motionName.EndsWith(".xa", StringComparison.OrdinalIgnoreCase) ? overrides is null ? Assets.Instance.ReadSharedMember(pack, motionName) : overrides.ReadArchive(pack, motionName)?.Bytes : null;
 
-            return new HairPart(hairModel, motion, ReadPhysics(pack, Path.ChangeExtension(name, ".bps"), null, overrides));
+            return new HairPart(hairModel, motion, ReadPhysics(pack, Path.ChangeExtension(name, ".bps"), resources, overrides));
         }
     }
 

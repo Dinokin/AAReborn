@@ -3,7 +3,6 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Ui.Menus;
 using Godot;
 using static AAReborn.Ui.Menus.ClassSetupScreen;
 

@@ -194,7 +194,7 @@ internal static unsafe class NativePlayback
         internal double Absolute;
         internal double Elapsed;
         internal int Boundary;
-        internal int Finished;
+        internal float Overrun;
     }
 
     internal readonly record struct RoleTick(LoopClock Clock, float Duration, int Cycles);

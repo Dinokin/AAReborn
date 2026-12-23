@@ -86,7 +86,7 @@ public partial class CampusAvatar
         };
     }
 
-    private MeshInstance3D BuildFaceMesh(Prepared prepared, XxFrame frame)
+    private MeshInstance3D BuildFaceMesh(PreparedHead prepared, XxFrame frame)
     {
         if (!prepared.FaceMorphs.TryGetValue(frame.Name, out FaceShapes? shapes))
             return Mesh(prepared.Face.Model, frame, prepared.Palette);

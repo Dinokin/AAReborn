@@ -13,7 +13,7 @@ internal sealed partial class CharacterShadows : Node
     private const float ProjectionWidth = 40;
     private const float LightDistance = 30;
     private const float LightPitchDegrees = -20;
-    private const float MaximumShadowDistance = 100;
+    internal const float MaximumShadowDistance = 100;
     private const float ShadowDepthBias = 0.03f;
     private const float ShadowNormalDepthBias = 0.08f;
     private const int InactiveShadowMapSize = 2;

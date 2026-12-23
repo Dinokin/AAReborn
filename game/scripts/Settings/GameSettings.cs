@@ -69,6 +69,10 @@ public partial class GameSettings : Node
             [SubtitlesEnabledKey] = new(false),
             [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue, true),
             [VSyncKey] = new(false),
+            [BuiltInBackgroundsKey] = new(true),
+            [CampusModelsKey] = new(false),
+            [CampusCorrectionKey] = new(true),
+            [CampusPhysicsKey] = new(true),
             [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Smaa),
             [ShadowResolutionKey] = new((int)DefaultShadowResolution, (int)ShadowResolution.Off, (int)ShadowResolution.Pixels8192),
             ["background_voices_enabled"] = new(false),
@@ -269,6 +273,23 @@ public partial class GameSettings : Node
                 break;
             case ("additional", FramerateKey):
                 Engine.MaxFps = normalized.AsInt32();
+
+                break;
+            case ("additional", BuiltInBackgroundsKey):
+                UseBuiltInBackgrounds = normalized.AsBool();
+                Assets.Instance.ClearBackgroundTextures();
+
+                break;
+            case ("additional", CampusModelsKey):
+                HighPolyCampus = normalized.AsBool();
+
+                break;
+            case ("additional", CampusCorrectionKey):
+                CorrectCampusAnimations = normalized.AsBool();
+
+                break;
+            case ("additional", CampusPhysicsKey):
+                CampusPhysics = normalized.AsBool();
 
                 break;
             case ("additional", VSyncKey):

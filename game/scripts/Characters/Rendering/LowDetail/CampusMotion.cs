@@ -71,39 +71,21 @@ internal sealed record CampusMotionCheckpoint(CampusMotion.Playback Current, Cam
 
 internal sealed class CampusMotion
 {
+    private const int StackTrackLimit = 128;
     private const float StaticPosePeriod = 0.001f;
-    private static readonly ConditionalWeakTable<byte[], WeakReference<MotionData>> SharedMotions = new();
+    private static readonly ConditionalWeakTable<byte[], MotionFile> SharedMotions = new();
 
     private readonly CharacterPose.ClipFields[] _clips;
 
     // A roster submission borrows these pinned arrays until the synchronous batch returns.
     private readonly NativePlayback.Clock[] _playback = GC.AllocateArray<NativePlayback.Clock>(1, true);
-    private byte[] _digest;
-    private CharacterPose.QuaternionKey[] _keys;
-    private string[] _names;
     private ulong _rig;
     private MotionData? _source;
-    private Track[] _tracks;
 
-    private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, List<CharacterPose.Track> sources, byte[] bytes)
+    private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, MotionData source)
     {
         _clips = clips;
-        WeakReference<MotionData> slot = SharedMotions.GetValue(bytes, static _ => new WeakReference<MotionData>(null!));
-
-        lock (slot)
-        {
-            if (!slot.TryGetTarget(out _source) || !CollectionsMarshal.AsSpan(sources).SequenceEqual(_source.Selection))
-            {
-                _source = Decode(sources, bytes);
-                slot.SetTarget(_source);
-            }
-
-            _tracks = _source.Tracks;
-            _names = _source.Names;
-            _keys = _source.Keys;
-            _digest = _source.Digest;
-        }
-
+        _source = source;
         Locomotion = locomotion;
         _clock = new NativePlayback.Clock(new NativePlayback.Cursor(locomotion.Standing, clips[locomotion.Standing].InitialFrame));
     }
@@ -119,45 +101,26 @@ internal sealed class CampusMotion
     internal OriginalCampusClips Locomotion { get; }
     internal int CurrentSlot => _clock.Current.Slot;
 
-    private static MotionData Decode(List<CharacterPose.Track> sources, byte[] bytes)
+    internal int PendingSlot => _clock.Weight > 0 ? _clock.Pending.Slot : -1;
+
+    private static MotionData IndexTracks(CharacterPose.Track[] tracks, ReadOnlySpan<int> selection, byte[] bytes)
     {
-        var tracks = new Track[sources.Count];
-        var names = new string[sources.Count];
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var blocks = new CharacterPose.KeyBlock[selection.Length];
         var total = 0;
 
-        for (var index = 0; index < sources.Count; index++)
+        for (var index = 0; index < selection.Length; index++)
         {
-            CharacterPose.Track source = sources[index];
-            names[index] = source.Name;
+            CharacterPose.Track source = tracks[selection[index]];
             int count = source.SamplingKeyCount(bytes);
-            tracks[index] = new Track(total, count);
+            blocks[index] = new CharacterPose.KeyBlock(source.KeysByteOffset, total, count);
+            digest.AppendData(bytes.AsSpan(source.KeysByteOffset, count * CharacterPose.KeySize));
             total += count;
         }
 
-        var keys = new CharacterPose.QuaternionKey[total];
-        var next = 0;
+        digest.AppendData(MemoryMarshal.AsBytes(blocks.AsSpan()));
 
-        for (var track = 0; track < sources.Count; track++)
-        {
-            CharacterPose.Track source = sources[track];
-
-            for (var index = 0; index < tracks[track].Count; index++)
-            {
-                CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(bytes.AsSpan(source.KeyOffset(index)));
-
-                keys[next++] = key with
-                {
-                    Rotation = key.Rotation.Normalized()
-                };
-            }
-        }
-
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        digest.AppendData(MemoryMarshal.AsBytes(tracks.AsSpan()));
-        digest.AppendData(MemoryMarshal.AsBytes(keys.AsSpan()));
-        byte[] digestBytes = digest.GetHashAndReset();
-
-        return new MotionData(sources.ToArray(), tracks, names, keys, digestBytes);
+        return new MotionData(bytes, tracks, selection.ToArray(), blocks, total, digest.GetHashAndReset());
     }
 
     internal static uint ElapsedMilliseconds(ref double remainder, double seconds)
@@ -175,6 +138,52 @@ internal sealed class CampusMotion
         if (!CharacterPose.IsAnimationOnly(animationBytes))
             throw new InvalidDataException("Unsupported campus avatar animation format.");
 
+        MotionFile file = SharedMotions.GetValue(animationBytes, ReadFile);
+        CharacterPose.ClipFields[] clips = file.Clips;
+        OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
+        OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
+        int standing = CharacterPose.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
+        int walking = HasMotion(clips[requested.Walking]) ? requested.Walking : defaults.Walking;
+        int running = HasMotion(clips[requested.Running]) ? requested.Running : defaults.Running;
+
+        if (!CanStand(clips[standing]) || !HasMotion(clips[walking]))
+            throw new InvalidDataException("Invalid campus idle or walk animation bounds.");
+
+        if (!HasMotion(clips[running]))
+            running = walking;
+
+        Span<int> selection = file.Tracks.Length <= StackTrackLimit ? stackalloc int[file.Tracks.Length] : new int[file.Tracks.Length];
+        var count = 0;
+
+        for (var i = 0; i < file.Tracks.Length; i++)
+        {
+            ref readonly CharacterPose.Track track = ref file.Tracks[i];
+
+            if (!boneNames.Contains(track.Name))
+                continue;
+
+            if (track.TransformEncoding != CharacterPose.TrackMode.Quaternion)
+                throw new InvalidDataException($"Unsupported campus animation track mode for '{track.Name}'.");
+
+            selection[count++] = i;
+        }
+
+        if (count == 0)
+            throw new InvalidDataException("The campus animation does not match its body rig.");
+
+        selection = selection[..count];
+
+        lock (file)
+        {
+            if (file.Selection is null || !selection.SequenceEqual(file.Selection.Indices))
+                file.Selection = IndexTracks(file.Tracks, selection, animationBytes);
+
+            return new CampusMotion(clips, new OriginalCampusClips(standing, walking, running), file.Selection);
+        }
+    }
+
+    private static MotionFile ReadFile(byte[] animationBytes)
+    {
         CharacterPose.ClipFields[] clips = GC.AllocateArray<CharacterPose.ClipFields>(CharacterPose.ClipCount, true);
 
         const int firstStanding = 59;
@@ -188,65 +197,31 @@ internal sealed class CampusMotion
             };
         }
 
-        OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
-        OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
-        int standing = CharacterPose.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
-        int walking = HasMotion(clips[requested.Walking]) ? requested.Walking : defaults.Walking;
-        int running = HasMotion(clips[requested.Running]) ? requested.Running : defaults.Running;
-
-        if (!CanStand(clips[standing]) || !HasMotion(clips[walking]))
-            throw new InvalidDataException("Invalid campus idle or walk animation bounds.");
-
-        if (!HasMotion(clips[running]))
-            running = walking;
-
-        var tracks = new List<CharacterPose.Track>();
-
-        foreach (CharacterPose.Track track in CharacterPose.ReadTracks(animationBytes, 0, "Invalid campus animation track count."))
-        {
-            if (!boneNames.Contains(track.Name))
-                continue;
-
-            if (track.TransformEncoding != CharacterPose.TrackMode.Quaternion)
-                throw new InvalidDataException($"Unsupported campus animation track mode for '{track.Name}'.");
-
-            tracks.Add(track);
-        }
-
-        if (tracks.Count == 0)
-            throw new InvalidDataException("The campus animation does not match its body rig.");
-
-        return new CampusMotion(clips, new OriginalCampusClips(standing, walking, running), tracks, animationBytes);
+        return new MotionFile(clips, CharacterPose.ReadTrackArray(animationBytes, "Invalid campus animation track count."));
     }
 
     internal unsafe void Bind(CharacterSkeleton rig, string rigPrefix)
     {
         _rig = rig.Handle;
-        var indices = new int[_tracks.Length];
+        MotionData source = _source!;
+        Span<int> indices = source.Indices.Length <= StackTrackLimit ? stackalloc int[source.Indices.Length] : new int[source.Indices.Length];
 
         for (var index = 0; index < indices.Length; index++)
-            indices[index] = rig.FindBone(_names[index]);
+            indices[index] = rig.FindBone(source.Tracks[source.Indices[index]].Name);
 
-        fixed (CharacterPose.QuaternionKey* keys = _keys)
+        fixed (byte* bytes = source.Bytes, digest = source.Digest)
         {
-            fixed (Track* tracks = _tracks)
+            fixed (CharacterPose.KeyBlock* blocks = source.Blocks)
             {
                 fixed (int* bones = indices)
                 {
-                    fixed (byte* digest = _digest)
-                    {
-                        var binding = new Binding((nint)keys, (nint)tracks, (nint)bones, (nint)digest, _keys.Length, rig.FindBone(rigPrefix + "_N_spin"));
-                        rig.Send(CharacterSkeleton.Command.BindCampus, indices.Length, &binding);
-                    }
+                    var binding = new Binding((nint)bytes, (nint)blocks, (nint)bones, (nint)digest, source.KeyCount, rig.FindBone(rigPrefix + "_N_spin"));
+                    rig.Send(CharacterSkeleton.Command.BindCampus, indices.Length, &binding);
                 }
             }
         }
 
         _source = null;
-        _tracks = [];
-        _keys = [];
-        _names = [];
-        _digest = [];
     }
 
     internal bool Select(int slot) => _clock.Select(_clips, NativePlayback.Command.Campus, slot);
@@ -264,14 +239,14 @@ internal sealed class CampusMotion
         return new CampusMotionCheckpoint(new Playback(current.Slot, current.Frame, current.Loops), pending.Slot < 0 ? null : new Playback(pending.Slot, pending.Frame, pending.Loops), (uint)_clock.Elapsed, StandingPhaseDegrees);
     }
 
-    internal void RestoreCheckpoint(CampusMotionCheckpoint checkpoint)
+    internal void RestoreCheckpoint(CampusMotionCheckpoint checkpoint, bool clockOnly)
     {
         Playback current = checkpoint.Current;
         _clock.Current = new NativePlayback.Cursor(current.Slot, current.Frame, current.Loops);
         _clock.Pending = checkpoint.Pending is { } pending ? new NativePlayback.Cursor(pending.Slot, pending.Frame, pending.Loops) : new NativePlayback.Cursor(-1, 0);
         _clock.Elapsed = checkpoint.FadeElapsedMilliseconds;
         StandingPhaseDegrees = checkpoint.StandingPhaseDegrees;
-        Submit([Request(1, default, [])], 0);
+        Submit([Request(1, default, [])], 0, clockOnly ? CharacterSkeleton.Command.CampusClocks : CharacterSkeleton.Command.Campus);
         GC.KeepAlive(this);
     }
 
@@ -313,23 +288,37 @@ internal sealed class CampusMotion
         return HasBounds(clip) && clip.Duration == 0 && clip.StartFrame > 0 ? StaticPosePeriod : 0;
     }
 
-    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames, uint milliseconds)
+    internal static void AdvanceClocks(ReadOnlySpan<FrameRequest> frames, uint milliseconds)
+    {
+        Submit(frames, milliseconds, CharacterSkeleton.Command.CampusClocks);
+    }
+
+    internal static void SamplePoses(ReadOnlySpan<FrameRequest> frames)
+    {
+        Submit(frames, 0, CharacterSkeleton.Command.CampusPoses);
+    }
+
+    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames, uint milliseconds, CharacterSkeleton.Command command = CharacterSkeleton.Command.Campus)
     {
         if (frames.IsEmpty)
             return;
 
         fixed (FrameRequest* start = frames)
         {
-            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.Campus, frames.Length, milliseconds, (nint)start)) < 0)
+            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, command, frames.Length, milliseconds, (nint)start)) < 0)
                 throw new InvalidOperationException("Invalid campus motion binding.");
         }
     }
 
-    private sealed record MotionData(CharacterPose.Track[] Selection, Track[] Tracks, string[] Names, CharacterPose.QuaternionKey[] Keys, byte[] Digest);
+    private sealed record MotionFile(CharacterPose.ClipFields[] Clips, CharacterPose.Track[] Tracks)
+    {
+        internal MotionData? Selection;
+    }
+
+    private sealed record MotionData(byte[] Bytes, CharacterPose.Track[] Tracks, int[] Indices, CharacterPose.KeyBlock[] Blocks, int KeyCount, byte[] Digest);
 
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
-    private readonly record struct Track(int Start, int Count);
-    private readonly record struct Binding(nint Keys, nint Tracks, nint Bones, nint Digest, int KeyCount, int Spine);
+    private readonly record struct Binding(nint Bytes, nint Blocks, nint Bones, nint Digest, int KeyCount, int Spine);
     internal readonly record struct Head(ulong Node, int Bone);
     internal readonly record struct FrameRequest(ulong Rig, nint Clock, nint Clips, int Count, float Rate, ulong HeadNode, int HeadBone, int HairCount, nint Hair);
 }

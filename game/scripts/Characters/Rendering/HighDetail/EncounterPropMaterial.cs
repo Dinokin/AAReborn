@@ -31,19 +31,15 @@ internal static class EncounterPropMaterial
     {
         int blend = (surface.Flags >> BlendShift) & BlendMask;
 
-        string suffix = blend switch
-        {
-            AdditiveBlend => "_additive",
-            TransparentBlend => (surface.Flags & NoDepthFlag) == 0 ? "_transparent" : "_transparent_no_depth",
-            _ => native.Color.A != 1 || (surface.Flags & NoDepthFlag) != 0 ? "_transparent_no_depth" : ""
-        };
-
-        var shaderPath = $"res://game/shaders/characters/encounter_prop{suffix}.gdshader";
-
         var material = new ShaderMaterial
         {
             ResourceName = native.Name,
-            Shader = GD.Load<Shader>(shaderPath)
+            Shader = blend switch
+            {
+                AdditiveBlend => CharacterModel.Shaders.PropAdditive,
+                TransparentBlend => (surface.Flags & NoDepthFlag) == 0 ? CharacterModel.Shaders.PropTransparent : CharacterModel.Shaders.PropTransparentNoDepth,
+                _ => native.Color.A != 1 || (surface.Flags & NoDepthFlag) != 0 ? CharacterModel.Shaders.PropTransparentNoDepth : CharacterModel.Shaders.Prop
+            }
         };
 
         if (texture is not null)

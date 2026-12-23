@@ -14,7 +14,7 @@ internal sealed partial class CardModelOverrides
 
         Assets? assets = Assets.Instance;
 
-        if (assets?.ReadDataFile(path, true) is { } looseBytes)
+        if (assets?.ReadSharedDataFile(path) is { } looseBytes)
             return looseBytes;
 
         byte[]? embedded = ReadPackedAsset(path);

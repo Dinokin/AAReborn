@@ -36,8 +36,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int FemaleEncounterEndingRow = 449;
     private const int MaleEncounterEndingRow = 499;
     private static readonly Dictionary<string, ConditionTable> ConditionTables = new(StringComparer.Ordinal);
-    private readonly ILookup<(int Action, string Role), OriginalDialogueCondition> _conditions = DialogueConditions();
     private readonly Dictionary<int, OriginalCampusDialogue> _personalities = [];
+    private ILookup<(int Action, string Role), OriginalDialogueCondition>? _conditions;
     private CampusEncounterReplyFlags _openingEncounterFlags;
 
     internal CampusConversationLine[] HomeContinuation(CampusSocialOutcome outcome)
@@ -121,6 +121,8 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private CampusConversationLine[] Select(int actionId, string role, int speaker, int listener, int? subject, bool studyIntent = false, CampusSocialOutcome? outcome = null, bool opening = false)
     {
+        _conditions ??= DialogueConditions();
+
         foreach (OriginalDialogueCondition conditionRecord in _conditions[(actionId, role)])
         {
             int dialogueRowIndex = conditionRecord.Row;
@@ -200,17 +202,35 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return knownConditionMatch.HasValue ? knownConditionMatch.Value != negated : CampusLowTalk.Matches(conditionToken, speaker, listener, subject, details, social, actionId: actionId) == true;
     }
 
-    private CampusConversationLine[] ReadDialogueRow(int speakerSeat, int dialogueRowIndex, int? subject, ExchangeParticipants? exchange = null)
+    internal Task Prepare(int speakerSeat)
     {
         int personality = details.Roster[speakerSeat].Personality;
 
+        return Assets.Instance.PrepareInBackground(ReadOpening, CancellationToken.None);
+
+        CampusConversationLines ReadOpening(CancellationToken stop)
+        {
+            _conditions = DialogueConditions();
+            ReadPersonality(personality);
+
+            return this;
+        }
+    }
+
+    private OriginalCampusDialogue ReadPersonality(int personality)
+    {
         if (!_personalities.TryGetValue(personality, out OriginalCampusDialogue? table))
         {
             table = new OriginalCampusDialogue(Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation));
             _personalities.Add(personality, table);
         }
 
-        if (table.ReadRow(dialogueRowIndex) is not { } row)
+        return table;
+    }
+
+    private CampusConversationLine[] ReadDialogueRow(int speakerSeat, int dialogueRowIndex, int? subject, ExchangeParticipants? exchange = null)
+    {
+        if (ReadPersonality(details.Roster[speakerSeat].Personality).ReadRow(dialogueRowIndex) is not { } row)
             return [];
 
         string? exchangeCaption = exchange is { } participants ? ReadExchangeCaption(row.Captions, participants) : null;

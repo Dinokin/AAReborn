@@ -45,8 +45,7 @@ public partial class PoserScreen
 
     private void BuildPerformanceTimeline()
     {
-        ProcessPhysicsPriority = -20;
-        SetPhysicsProcess(false);
+        ProcessPriority = -20;
         AddChild(_soundtrack);
         _stage.AddChild(_performanceCamera);
         _stage.AddChild(_pelvisSupport);

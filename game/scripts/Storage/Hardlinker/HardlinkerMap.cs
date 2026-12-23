@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using AAReborn.Storage.Installation;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Storage.Hardlinker;
 
@@ -34,7 +35,7 @@ internal static class HardlinkerMap
 
     private static Dictionary<string, string> ReadBundle()
     {
-        using Stream stream = typeof(HardlinkerMap).Assembly.GetManifestResourceStream("Hardlinker.pathmap.json")!;
+        using var stream = new MemoryStream(FileAccess.GetFileAsBytes("res://game/scripts/Storage/Hardlinker/pathmap.json"), false);
 
         return Parse(stream);
     }

@@ -75,7 +75,7 @@ namespace liquid
     {
         const auto rotation = matrix.basis.get_rotation_quaternion();
 
-        return { Float3(matrix.origin.x, matrix.origin.y, matrix.origin.z), Float4(rotation.x, rotation.y, rotation.z, rotation.w) };
+        return {Float3(matrix.origin.x, matrix.origin.y, matrix.origin.z), Float4(rotation.x, rotation.y, rotation.z, rotation.w)};
     }
 
     struct definition
@@ -93,7 +93,7 @@ namespace liquid
 
     void normalize_axes(Basis& basis)
     {
-        for (int axis = 0; axis < 3; ++axis)
+        for (auto axis = 0; axis < 3; ++axis)
             basis.set_column(axis, basis.get_column(axis).normalized());
     }
 
@@ -117,7 +117,7 @@ namespace liquid
     {
         const float transverse = std::max(scale.x, scale.z);
         const float radius = body.shape == shape_type::sphere ? std::max(scale.y, transverse) : transverse;
-        constexpr float minimum = .01f;
+        constexpr auto minimum = .01f;
         constexpr float maximum = 30;
         body.radius = std::clamp(body.radius * radius, minimum, maximum);
         body.size.x = std::clamp(std::abs(body.size.x) * scale.x, minimum, maximum);
@@ -133,7 +133,7 @@ namespace liquid
     void prepare_body(body_input& body, const definition& source, effect_binding* binding)
     {
         const auto lengths = source.pose.basis.get_scale_abs();
-        prepare_properties(body, source.scale_shape ? lengths : Vector3(1, 1, 1), source.kinematic, float(Engine::get_singleton()->get_physics_ticks_per_second()));
+        prepare_properties(body, source.scale_shape ? lengths : Vector3(1, 1, 1), source.kinematic, static_cast<float>(Engine::get_singleton()->get_physics_ticks_per_second()));
         body.rest = rigid_pose(rigid(source.pose, source.local));
         if (binding)
         {
@@ -144,16 +144,20 @@ namespace liquid
 
     link prepare_link(const joint_source& source, const body_input* bodies, const Transform3D* anchors)
     {
-        const auto relative = anchors ? compose(anchors[source.first].inverse(), anchors[source.second]) :
-            compose(transform_of(bodies[source.first].rest).affine_inverse(), transform_of(bodies[source.second].rest));
+        const auto relative = anchors ? compose(anchors[source.first].inverse(), anchors[source.second]) : compose(transform_of(bodies[source.first].rest).affine_inverse(), transform_of(bodies[source.second].rest));
         auto parent = compose(relative, source.local);
         if (source.override_parent)
             parent.basis = source.parent;
 
-        return { source, rigid_pose(parent), rigid_pose(source.local) };
+        return {source, rigid_pose(parent), rigid_pose(source.local)};
     }
 
-    enum class tail_mode : int { uniform, slow, graduated };
+    enum class tail_mode : int
+    {
+        uniform,
+        slow,
+        graduated
+    };
 
     struct emitter
     {
@@ -240,7 +244,7 @@ namespace liquid
 
         const auto yaw_axis = settings.restore ? Vector3() : settings.world.basis.get_column(1).normalized();
         const auto pitch_axis = settings.restore ? Vector3() : settings.world.basis.get_column(0).normalized();
-        for (int i = 0; i < batch.count; ++i)
+        for (auto i = 0; i < batch.count; ++i)
         {
             const auto& source = batch.sources[i];
             prepare_body(batch.bodies[i], {rig->get_bone_global_rest(source.bone), source.local, source.scale_shape, source.kinematic}, batch.bindings + i);
@@ -332,13 +336,30 @@ namespace liquid
 
         struct filter final : BroadPhaseLayerInterface, ObjectVsBroadPhaseLayerFilter, ObjectLayerPairFilter
         {
-            uint GetNumBroadPhaseLayers() const override { return 1; }
-            BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer) const override { return BroadPhaseLayer(0); }
+            uint GetNumBroadPhaseLayers() const override
+            {
+                return 1;
+            }
+
+            BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer) const override
+            {
+                return BroadPhaseLayer(0);
+            }
             #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-            const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override { return "Liquid"; }
+            const char* GetBroadPhaseLayerName(BroadPhaseLayer) const override
+            {
+                return "Liquid";
+            }
             #endif
-            bool ShouldCollide(ObjectLayer layer, BroadPhaseLayer) const override { return layer != fixed; }
-            bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override { return (a == collider && b == drop) || (b == collider && a == drop); }
+            bool ShouldCollide(ObjectLayer layer, BroadPhaseLayer) const override
+            {
+                return layer != fixed;
+            }
+
+            bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override
+            {
+                return (a == collider && b == drop) || (b == collider && a == drop);
+            }
         };
 
         world()
@@ -352,7 +373,10 @@ namespace liquid
         ~world()
         {
             physics.SetContactListener(nullptr);
-            streams.for_each([this](stream& shot) { clear(shot); });
+            streams.for_each([this](stream& shot)
+            {
+                clear(shot);
+            });
             clear_targets();
         }
 
@@ -653,7 +677,7 @@ namespace liquid
 
                 if (!state.attached && state.contact >= 0)
                 {
-                    if (size_t(state.contact) >= targets.size())
+                    if (static_cast<size_t>(state.contact) >= targets.size())
                         return false;
 
                     binding.target_bone = targets[state.contact].bone;
@@ -707,15 +731,17 @@ namespace liquid
         if (!initialize && advance && update.count != static_cast<int>(simulation.targets.size()))
             return false;
 
-        const auto bone_count = unsigned(rig->get_bone_count());
-        for (int i = 0; i < update.count; ++i)
-            if (unsigned(update.bindings[i].bone) >= bone_count)
+        const auto bone_count = static_cast<unsigned>(rig->get_bone_count());
+        for (auto i = 0; i < update.count; ++i)
+        {
+            if (static_cast<unsigned>(update.bindings[i].bone) >= bone_count)
                 return false;
+        }
 
-        const float ticks = initialize ? float(Engine::get_singleton()->get_physics_ticks_per_second()) : 0.f;
+        const float ticks = initialize ? static_cast<float>(Engine::get_singleton()->get_physics_ticks_per_second()) : 0.f;
         int previous_bone = -1;
         Transform3D joint;
-        for (int i = 0; i < update.count; ++i)
+        for (auto i = 0; i < update.count; ++i)
         {
             const auto& binding = update.bindings[i];
             if (previous_bone != binding.bone)
@@ -754,10 +780,10 @@ namespace liquid
             return true;
 
         if (initialize)
-            for (int i = 0; i < update.count; ++i)
+            for (auto i = 0; i < update.count; ++i)
                 simulation.move_target(simulation.targets[i], update.targets[i].rest, update.seconds);
 
-        constexpr int collision_steps = 2;
+        constexpr auto collision_steps = 2;
         return step_rigid(simulation.physics, update.seconds, collision_steps);
     }
 
@@ -807,7 +833,7 @@ namespace liquid
                     return false;
 
                 const auto target_inverse = batch.target_world.affine_inverse();
-                for (int i = 0; i < batch.count; ++i)
+                for (auto i = 0; i < batch.count; ++i)
                 {
                     if (!simulation->sync(batch.frames[i], *skeleton, batch.world, target_inverse))
                         return false;

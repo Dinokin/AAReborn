@@ -174,13 +174,6 @@ internal static class CharacterPose
         return new Track(name, (int)stream.Position, keys, (TrackMode)transformEncoding);
     }
 
-    internal static QuaternionKey ReadQuaternionKey(ReadOnlySpan<byte> bytes)
-    {
-        var rotation = new Quaternion(Float(bytes, KeyFirstFieldOffset), Float(bytes, KeyFirstFieldOffset + sizeof(float)), Float(bytes, KeyFirstFieldOffset + 2 * sizeof(float)), Float(bytes, KeyFirstFieldOffset + 3 * sizeof(float)));
-
-        return new QuaternionKey(ReadKeyFrame(bytes), rotation, Vector(bytes, KeyThirdFieldOffset), Vector(bytes, KeyFourthFieldOffset));
-    }
-
     internal static int ReadKeyFrame(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadInt32LittleEndian(bytes);
 
     private static Vector3 Vector(ReadOnlySpan<byte> bytes, int offset) => new(Float(bytes, offset), Float(bytes, offset + sizeof(float)), Float(bytes, offset + 2 * sizeof(float)));
@@ -212,7 +205,7 @@ internal static class CharacterPose
                     return KeyCount;
             }
 
-            Vector3 scale = ReadQuaternionKey(bytes[KeysByteOffset..]).Scale;
+            Vector3 scale = Vector(bytes, KeysByteOffset + KeyFourthFieldOffset);
 
             return scale.X > 0 && scale.Y > 0 && scale.Z > 0 ? 1 : KeyCount;
         }
@@ -239,5 +232,5 @@ internal static class CharacterPose
         internal bool StandingSway { get; init; }
     }
 
-    internal readonly record struct QuaternionKey(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
+    internal readonly record struct KeyBlock(int SourceBytes, int Destination, int Count);
 }

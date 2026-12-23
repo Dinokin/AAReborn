@@ -33,6 +33,8 @@ public partial class PoserScreen
 
     public override void _Process(double delta)
     {
+        AdvancePerformance(delta);
+
         if (_cleanControls.Visible)
             FadeCleanControls(delta);
 

@@ -4,6 +4,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal partial class CharacterPhysics : Node3D
 {
+    internal NativeAnimation.BoundHead Head;
+
     internal TtyBody Secondary { get; } = new()
     {
         Name = "SecondaryMotion"
@@ -14,28 +16,62 @@ internal partial class CharacterPhysics : Node3D
 
     internal NativeCharacter.WindTarget WindTarget => Secondary.Runtime?.WindBinding(Hair.AcceptsWind) ?? default;
 
+    internal bool SimulationEnabled
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+
+            field = value;
+
+            if (!IsInsideTree())
+                return;
+
+            if (value)
+                AttachSimulation();
+            else
+                ReleaseSimulation();
+        }
+    } = true;
+
     public override void _EnterTree()
     {
         SetPhysicsProcess(false);
-        Secondary.Runtime = new NativeCharacter(Hair.Body);
+
+        if (SimulationEnabled)
+            AttachSimulation();
+    }
+
+    public override void _ExitTree()
+    {
+        _streams = 0;
+        _effects.Clear();
+        ReleaseSimulation();
+    }
+
+    private void AttachSimulation()
+    {
+        Secondary.Runtime = new NativeCharacter(this);
         Hair.Runtime = Secondary.Runtime;
 
         if (Cloth is not null)
             Cloth.Runtime = Secondary.Runtime;
     }
 
-    public override void _ExitTree()
+    private void ReleaseSimulation()
     {
-        NativeCharacter? runtime = Secondary.Runtime;
+        if (Secondary.Runtime is not { } runtime)
+            return;
+
         Secondary.Runtime = null;
         Hair.Runtime = null;
 
         if (Cloth is not null)
             Cloth.Runtime = null;
 
-        _streams = 0;
-        _effects.Clear();
-        runtime?.Release();
+        runtime.Release();
     }
 
     internal void SetSimulationPaused(bool paused)
@@ -48,7 +84,8 @@ internal partial class CharacterPhysics : Node3D
 
     internal void ResetSprings()
     {
-        bool invalidateGarment = Cloth?.MarkDirty() == true;
+        // A detached fit has no simulated pose yet. Its first step already starts at the selected pose.
+        bool invalidateGarment = Cloth is { AwaitingPose: false } cloth && cloth.MarkDirty();
         Secondary.Runtime?.ResetSprings(NativeCharacter.ActionKind.Reset, invalidateGarment);
     }
 

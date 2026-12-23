@@ -1079,14 +1079,15 @@ internal sealed partial class EncounterMotion
             SlapBoundary = ActionBoundary;
             SoundBoundary = _clock.Boundary != 0 && main.Slot == ActiveLoop.Initial.Slot;
 
-            if (_clock.Finished != 0 && main.NextSlot is { } nextClipSlot && ActiveLoop.Clips.TryGetValue(nextClipSlot, out MotionSet? following))
+            if (_clock.Overrun > 0 && main.NextSlot is { } nextClipSlot && ActiveLoop.Clips.TryGetValue(nextClipSlot, out MotionSet? following))
             {
                 ActionBoundary = main.Slot == ActiveLoop.VoiceSlot || following.Main.Slot == ActiveLoop.VoiceSlot;
                 SoundBoundary = following.Main.Slot == ActiveLoop.Initial.Slot;
                 SlapBoundary = following.Main.Slot == ActiveLoop.VoiceSlot;
                 // 6010F0 -> 600FF0 changes the clip on the existing model and preserves its physics bodies.
                 SwitchClip(following);
-                _clock.Elapsed = 0;
+                _clock.Elapsed = _clock.Overrun;
+                _clock.Overrun = 0;
             }
         }
 
@@ -1528,7 +1529,7 @@ internal sealed partial class EncounterMotion
         internal delegate* unmanaged[Cdecl]<ref LoopClock, in Clip, double, void> Advance;
         internal delegate* unmanaged[Cdecl]<in Baseline, Bindings*, int, void> ResetTracks;
         internal delegate* unmanaged[Cdecl]<in Bindings, in Bindings, int*, int, int> BindFade;
-        internal delegate* unmanaged[Cdecl]<byte*, TransformKeyframe*, KeyBlock*, int, void> DecodeKeys;
+        internal delegate* unmanaged[Cdecl]<byte*, TransformKeyframe*, CharacterPose.KeyBlock*, int, void> DecodeKeys;
     }
 
     private sealed class Visual
@@ -2054,7 +2055,7 @@ internal sealed partial class EncounterMotion
             return _openingPose = pose;
         }
 
-        internal static byte[] ReadMember(string archive, string member) => Assets.Instance.ReadMember(archive, member) ?? throw new FileNotFoundException($"Original encounter animation '{member}' is missing.", member);
+        internal static byte[] ReadMember(string archive, string member) => Assets.Instance.ReadSharedMember(archive, member) ?? throw new FileNotFoundException($"Original encounter animation '{member}' is missing.", member);
 
         internal static Motion Read(string archive, string member, int slot) => new MotionFile(ReadMember(archive, member), member, false).Read(slot);
     }
@@ -2103,8 +2104,7 @@ internal sealed partial class EncounterMotion
                 throw new InvalidDataException(invalidSuccessorMessage);
             }
 
-            float sampleStart = sampleWindow?.StartFrame ?? startFrame;
-            float sampleEnd = sampleWindow?.EndFrame ?? endFrame;
+            var window = new SampleWindow(sampleWindow?.StartFrame ?? startFrame, sampleWindow?.EndFrame ?? endFrame);
             Track[] motionTracks;
             TransformKeyframe[] keys;
 
@@ -2112,18 +2112,23 @@ internal sealed partial class EncounterMotion
             {
                 IndexedTrack[] tracks = _tracks ??= ReadDirectory();
                 motionTracks = new Track[tracks.Length];
-                keys = ReadIndexed(tracks, motionTracks, sampleStart, sampleEnd);
+                keys = ReadIndexed(tracks, motionTracks, window);
             }
             else
             {
                 var tracks = new List<Track>();
-                var retained = new List<TransformKeyframe>();
+                var blocks = new List<CharacterPose.KeyBlock>();
+                var total = 0;
 
                 foreach (CharacterPose.Track track in ReadTracks())
-                    tracks.Add(ReadAuthored(track, sampleStart, sampleEnd, retained));
+                {
+                    Track selected = ReadAuthored(track, window, total, blocks);
+                    tracks.Add(selected);
+                    total += selected.Keys.Count;
+                }
 
                 motionTracks = tracks.ToArray();
-                keys = retained.ToArray();
+                keys = Decode(total, CollectionsMarshal.AsSpan(blocks));
             }
 
             // 0x50D100 uses the first clip's start frame for each 1/2, 3/4, ... pair.
@@ -2170,61 +2175,52 @@ internal sealed partial class EncounterMotion
             return tracks.ToArray();
         }
 
-        private unsafe TransformKeyframe[] ReadIndexed(IndexedTrack[] tracks, Track[] motionTracks, float start, float end)
+        private TransformKeyframe[] ReadIndexed(IndexedTrack[] tracks, Track[] motionTracks, SampleWindow window)
         {
-            List<TransformKeyframe>? authored = null;
+            const int stackTrackLimit = 256;
+            Span<CharacterPose.KeyBlock> blocks = tracks.Length <= stackTrackLimit ? stackalloc CharacterPose.KeyBlock[tracks.Length] : new CharacterPose.KeyBlock[tracks.Length];
+            List<CharacterPose.KeyBlock>? authored = null;
+            var blockCount = 0;
             var total = 0;
 
-            // Stage source ranges so each clip needs only one contiguous key allocation.
             for (var index = 0; index < tracks.Length; index++)
             {
                 (CharacterPose.Track track, bool ordered) = tracks[index];
 
                 if (ordered)
                 {
-                    int first = Math.Max(0, LowerBound(track, start) - 1);
-                    int last = Math.Min(track.KeyCount - 1, LowerBound(track, end));
-                    motionTracks[index] = new Track(track.Name, new KeyRange(first, last - first + 1, 1));
+                    int first = Math.Max(0, LowerBound(track, window.Start) - 1);
+                    int last = Math.Min(track.KeyCount - 1, LowerBound(track, window.End));
+                    int count = last - first + 1;
+                    blocks[blockCount++] = new CharacterPose.KeyBlock(track.KeyOffset(first), total, count);
+                    motionTracks[index] = new Track(track.Name, new KeyRange(total, count, 1));
                 }
                 else
                 {
-                    motionTracks[index] = ReadAuthored(track, start, end, authored ??= []);
+                    motionTracks[index] = ReadAuthored(track, window, total, authored ??= []);
                 }
 
                 total = checked(total + motionTracks[index].Keys.Count);
             }
 
+            return Decode(total, blocks[..blockCount], CollectionsMarshal.AsSpan(authored));
+        }
+
+        private unsafe TransformKeyframe[] Decode(int total, ReadOnlySpan<CharacterPose.KeyBlock> blocks, ReadOnlySpan<CharacterPose.KeyBlock> authored = default)
+        {
             TransformKeyframe[] keys = GC.AllocateUninitializedArray<TransformKeyframe>(total);
-            const int StackTrackLimit = 256;
-            Span<KeyBlock> blocks = tracks.Length <= StackTrackLimit ? stackalloc KeyBlock[tracks.Length] : new KeyBlock[tracks.Length];
-            var blockCount = 0;
-            var offset = 0;
-
-            for (var index = 0; index < tracks.Length; index++)
-            {
-                (CharacterPose.Track track, bool ordered) = tracks[index];
-                KeyRange source = motionTracks[index].Keys;
-
-                if (ordered)
-                    blocks[blockCount++] = new KeyBlock(track.KeyOffset(source.Offset), offset, source.Count);
-                else
-                    authored!.CopyTo(source.Offset, keys, offset, source.Count);
-
-                motionTracks[index] = new Track(track.Name, source with
-                {
-                    Offset = offset
-                });
-
-                offset += source.Count;
-            }
 
             fixed (byte* bytes = motionBytes)
             {
                 fixed (TransformKeyframe* destination = keys)
                 {
-                    fixed (KeyBlock* ranges = blocks)
+                    fixed (CharacterPose.KeyBlock* ranges = blocks, extra = authored)
                     {
-                        Runtime->DecodeKeys(bytes, destination, ranges, blockCount);
+                        if (!blocks.IsEmpty)
+                            Runtime->DecodeKeys(bytes, destination, ranges, blocks.Length);
+
+                        if (!authored.IsEmpty)
+                            Runtime->DecodeKeys(bytes, destination, extra, authored.Length);
                     }
                 }
             }
@@ -2250,61 +2246,59 @@ internal sealed partial class EncounterMotion
             return first;
         }
 
-        private Track ReadAuthored(CharacterPose.Track track, float start, float end, List<TransformKeyframe> retained)
+        private Track ReadAuthored(CharacterPose.Track track, SampleWindow window, int destination, List<CharacterPose.KeyBlock> blocks)
         {
-            int first = retained.Count;
-            int precedingOffset = -1;
+            var ordered = true;
+            int previousFrame = int.MinValue;
+            var count = 0;
+            var runStart = 0;
+            var index = 0;
 
-            for (var index = 0; index < track.KeyCount; index++)
+            while (index < track.KeyCount)
             {
-                int offset = track.KeyOffset(index);
-                int frame = CharacterPose.ReadKeyFrame(motionBytes.AsSpan(offset));
+                int frame = Frame(track, index);
 
-                if (frame < start)
+                // Keep only the last key in each run before the window, even on unordered tracks.
+                if (index > 0 && previousFrame < window.Start && frame < window.Start)
                 {
-                    precedingOffset = offset;
-
-                    continue;
+                    FlushRun(index - 1);
+                    runStart = index;
+                }
+                else if (frame < previousFrame)
+                {
+                    ordered = false;
                 }
 
-                if (precedingOffset >= 0)
-                {
-                    retained.Add(ReadTransform(precedingOffset));
-                    precedingOffset = -1;
-                }
+                previousFrame = frame;
+                index++;
 
-                retained.Add(ReadTransform(offset));
-
-                if (frame >= end)
+                if (frame >= window.End)
                     break;
             }
 
-            if (precedingOffset >= 0)
-                retained.Add(ReadTransform(precedingOffset));
+            FlushRun(index);
 
-            for (int index = first + 1; index < retained.Count; index++)
+            return new Track(track.Name, new KeyRange(destination, count, ordered ? 1 : 0));
+
+            void FlushRun(int end)
             {
-                if (retained[index].Frame < retained[index - 1].Frame)
-                    return new Track(track.Name, new KeyRange(first, retained.Count - first, 0));
-            }
+                int length = end - runStart;
 
-            return new Track(track.Name, new KeyRange(first, retained.Count - first, 1));
+                if (length == 0)
+                    return;
+
+                blocks.Add(new CharacterPose.KeyBlock(track.KeyOffset(runStart), destination + count, length));
+                count += length;
+            }
         }
 
         private int Frame(CharacterPose.Track track, int index) => CharacterPose.ReadKeyFrame(motionBytes.AsSpan(track.KeyOffset(index)));
 
-        private TransformKeyframe ReadTransform(int offset)
-        {
-            CharacterPose.QuaternionKey key = CharacterPose.ReadQuaternionKey(motionBytes.AsSpan(offset));
-
-            return new TransformKeyframe(key.Frame, key.Rotation.Normalized(), key.Position, key.Scale);
-        }
-
+        private readonly record struct SampleWindow(float Start, float End);
         private readonly record struct IndexedTrack(CharacterPose.Track Track, bool Ordered);
     }
 
     internal readonly record struct Track(string Name, KeyRange Keys);
 
-    private readonly record struct KeyBlock(int SourceBytes, int Destination, int Count);
     internal readonly record struct TransformKeyframe(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
 }

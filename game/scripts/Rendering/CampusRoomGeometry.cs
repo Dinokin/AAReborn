@@ -1,3 +1,5 @@
+using System.Buffers;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
@@ -15,15 +17,24 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     private const int BlendModeMask = 7;
     private const int AlphaBlendMode = 3;
     private const int DisableAlphaDepthWriteFlag = 0x80;
+    internal static readonly Shader AdditiveShader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader");
     private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
 
     internal Rect2 ArtworkFrame { get; init; }
     internal float ArtworkWidth { get; init; }
+    internal bool PrepareCollisions { get; init; }
+    internal List<ShaderMaterial>? AdditiveMaterials { get; init; }
 
-    internal Node3D Build() => BuildBranch(model.Root, true);
+    internal Node3D Build()
+    {
+        using var arrays = new Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
 
-    private Node3D BuildBranch(XxFrame frame, bool attachmentRoot = false)
+        return BuildBranch(model.Root, arrays, true);
+    }
+
+    private Node3D BuildBranch(XxFrame frame, Array arrays, bool attachmentRoot = false)
     {
         ArrayMesh? mesh = null;
 
@@ -33,15 +44,63 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
                 continue;
 
             mesh ??= new ArrayMesh();
-            using var arrays = new Array();
-            arrays.Resize((int)Mesh.ArrayType.Max);
-            var positions = new Vector3[surface.Vertices.Length];
-            var normals = new Vector3[positions.Length];
-            var uvs = new Vector2[positions.Length];
+            SetSurfaceChannels(arrays, frame, surface);
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            int surfaceIndex = mesh.GetSurfaceCount() - 1;
+            Material material = ReadMaterial(frame, surface);
+            mesh.SurfaceSetMaterial(surfaceIndex, material);
+        }
+
+        // The first cloth query would otherwise build this triangle tree during room entry.
+        if (PrepareCollisions && mesh is not null)
+            mesh.GenerateTriangleMesh()?.Dispose();
+
+        Node3D frameNode = mesh is not null && mesh.GetSurfaceCount() > 0
+            ? new MeshInstance3D
+            {
+                Mesh = mesh,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            }
+            : new Node3D();
+
+        try
+        {
+            if (!string.IsNullOrEmpty(frame.Name))
+                frameNode.Name = frame.Name;
+
+            if (frameNode is MeshInstance3D)
+                frameNode.AddToGroup(JoltGarment.CollisionGroup);
+
+            frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
+
+            foreach (XxFrame childFrame in frame.Children)
+                frameNode.AddChild(BuildBranch(childFrame, arrays));
+
+            return frameNode;
+        }
+        catch
+        {
+            frameNode.Free();
+
+            throw;
+        }
+    }
+
+    private void SetSurfaceChannels(Array arrays, XxFrame frame, XxSurface surface)
+    {
+        int count = surface.Vertices.Length;
+        Vector3[] vectors = ArrayPool<Vector3>.Shared.Rent(count * 2);
+        Vector2[] textureCoordinates = ArrayPool<Vector2>.Shared.Rent(count);
+
+        try
+        {
+            Span<Vector3> positions = vectors.AsSpan(0, count);
+            Span<Vector3> normals = vectors.AsSpan(count, count);
+            Span<Vector2> uvs = textureCoordinates.AsSpan(0, count);
 
             for (var index = 0; index < positions.Length; index++)
             {
-                XxVertex vertex = surface.Vertices[index];
+                ref readonly XxVertex vertex = ref surface.Vertices[index];
                 positions[index] = vertex.Position;
                 normals[index] = vertex.Normal.Normalized();
                 uvs[index] = vertex.Uv;
@@ -58,37 +117,11 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             arrays[(int)Mesh.ArrayType.Normal] = directions;
             arrays[(int)Mesh.ArrayType.TexUV] = coordinates;
             arrays[(int)Mesh.ArrayType.Index] = indices;
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            int surfaceIndex = mesh.GetSurfaceCount() - 1;
-            Material material = ReadMaterial(frame, surface);
-            mesh.SurfaceSetMaterial(surfaceIndex, material);
         }
-
-        Node3D frameNode = mesh is not null && mesh.GetSurfaceCount() > 0
-            ? new MeshInstance3D
-            {
-                Mesh = mesh,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            }
-            : new Node3D();
-
-        try
+        finally
         {
-            if (!string.IsNullOrEmpty(frame.Name))
-                frameNode.Name = frame.Name;
-
-            frameNode.Transform = attachmentRoot ? Transform3D.Identity : frame.Transform;
-
-            foreach (XxFrame childFrame in frame.Children)
-                frameNode.AddChild(BuildBranch(childFrame));
-
-            return frameNode;
-        }
-        catch
-        {
-            frameNode.Free();
-
-            throw;
+            ArrayPool<Vector3>.Shared.Return(vectors);
+            ArrayPool<Vector2>.Shared.Return(textureCoordinates);
         }
     }
 
@@ -136,15 +169,19 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
 
         (ImageTexture? texture, bool hasAlpha) = ReadTexture(native.Texture);
 
-        if (additive is not null && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
+        if ((additive is not null || AdditiveMaterials is not null) && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
         {
             var lit = new ShaderMaterial
             {
-                Shader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader")
+                Shader = AdditiveShader
             };
 
             lit.SetShaderParameter("room_texture", texture);
-            lit.SetShaderParameter("light_overlay", additive);
+
+            if (AdditiveMaterials is not null)
+                AdditiveMaterials.Add(lit);
+            else
+                lit.SetShaderParameter("light_overlay", additive!);
 
             if (ArtworkWidth > OriginalCampusRooms.FrameSize.X)
                 lit.SetShaderParameter("cover_aspects", new Vector2(ArtworkWidth / OriginalCampusRooms.FrameSize.Y, UiLayout.MaximumCoverAspect));

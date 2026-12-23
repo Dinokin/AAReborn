@@ -4,6 +4,7 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay;
@@ -39,8 +40,6 @@ internal sealed partial class CampusConversation : Control
     // DEVIATION: original spaces dialogue on a fixed 28 px grid; now the Godot label uses 21 px type with tighter spacing. Reason: fit three lines inside the caption band.
     private const int CaptionFontSize = 21;
     private const int CaptionLineSpacing = -2;
-    private const int ConversationDayLighting = 3;
-    private const int ConversationEveningLighting = 4;
     private const int DefaultConversationOccupants = 2;
     private const int UnspecifiedRoom = -1;
     private const int MaximumChanceScore = 999;
@@ -101,10 +100,10 @@ internal sealed partial class CampusConversation : Control
     };
 
     private double _actionChoiceElapsed;
-    private bool _awaitingOpeningFrame;
     private Label _caption = null!;
     private ConversationCategory _category = ConversationCategory.None;
     private Control _chance = null!;
+    private ulong _contactFrame;
     private int _dateOutcomeTier;
     private ClassData _details = null!;
     private CampusConversationLines _dialogue = null!;
@@ -112,6 +111,9 @@ internal sealed partial class CampusConversation : Control
     private int _lineIndex;
     private CampusConversationLine[] _lines = [];
     private CampusMap? _meetingMap;
+    private Task? _openingLines;
+    private OpeningStage _openingStage;
+    private OpeningVoice? _openingVoice;
     private CampusAction? _pendingActionChoice;
     private Phase _phase;
     private double _remaining;
@@ -121,6 +123,7 @@ internal sealed partial class CampusConversation : Control
     private Label _speaker = null!;
     private RosterScreen? _subjects;
     private int _voicePersonality;
+    private bool AwaitingOpeningFrame => _openingStage != OpeningStage.None;
     internal bool DeferFightConversationEnd { get; set; }
 
     internal bool IsIntroduction { get; init; }
@@ -187,6 +190,9 @@ internal sealed partial class CampusConversation : Control
         _social = social;
         _session = new CampusConversationSession(details, social, partner);
         _dialogue = new CampusConversationLines(details, social, Period);
+
+        if (PartnerPreparation is not null)
+            _openingLines = _dialogue.Prepare(partner);
     }
 
     public override void _Ready()
@@ -229,7 +235,7 @@ internal sealed partial class CampusConversation : Control
         header.OffsetBottom = HeaderHeight - ConversationHeight / 2;
 
         // 449B70: whole-model L03, or L04 only at native campus period 8.
-        _preview.LightingProfile = Period == CampusPeriod.Evening ? ConversationEveningLighting : ConversationDayLighting;
+        _preview.LightingProfile = CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening);
         AddChild(_preview);
         _preview.SetAnchorsAndOffsetsPreset(LayoutPreset.HcenterWide, LayoutPresetMode.KeepHeight);
 
@@ -270,11 +276,13 @@ internal sealed partial class CampusConversation : Control
         UiLayout.Anchor(_categories, LayoutPreset.CenterRight);
         UiLayout.Anchor(_actions, LayoutPreset.CenterRight);
 
-        if (!IsIntroduction && !ending)
-            CreateCategoryButtons();
-
         if (PartnerPreparation is not null)
+        {
+            _contactFrame = Engine.GetProcessFrames();
             Hide();
+
+            return;
+        }
 
         TryStartDialogue();
     }
@@ -289,39 +297,78 @@ internal sealed partial class CampusConversation : Control
                     return;
 
                 PreparedPartner ??= pending.Preparation.ReadyModels;
+
+                if (!IsPromisedDate && InterruptionPreparation is null && PreparedPartner is { Rendered: not null, Resume: null } resident)
+                {
+                    int seat = _session.Partner;
+                    CharacterAppearanceState appearance = _social.SchoolDay!.Appearance(seat);
+                    CampusFootwearMode footwear = OriginalCampusAvatarTables.FootwearInRoom(_social.SchoolDay.Room(seat));
+
+                    if (_preview.PreparingOpening(_details.Roster[seat], appearance, footwear, resident))
+                        return;
+                }
+            }
+
+            if (_openingLines is { } opening)
+            {
+                if (!opening.IsCompleted)
+                    return;
+
+                opening.GetAwaiter().GetResult();
+                _openingLines = null;
             }
 
             PartnerPreparation = null;
             pending.Dispose();
-            _awaitingOpeningFrame = true;
+            _openingStage = OpeningStage.Frame;
         }
 
         StartDialogue();
         InterruptionPreparation?.Dispose();
         InterruptionPreparation = null;
+
+        if (_openingStage != OpeningStage.Participant)
+            PrepareOpeningPose();
+    }
+
+    private void PrepareOpeningPose()
+    {
+        // Keep the worker fit detached until the first line supplies its pose and camera.
+        if (AwaitingOpeningFrame && _presentLineVoice is not null && _preview.PendingOpeningFit)
+        {
+            _openingStage = OpeningStage.Pose;
+            _preview.SetOpeningSimulation(false);
+
+            return;
+        }
+
         SampleOpeningPoses();
 
         if (_presentLineVoice is not null)
             _presentLineVoice += _ => SampleOpeningPoses();
 
-        if (_awaitingOpeningFrame)
-        {
-            // A hidden preview is not sampled by its parent. Render the close-up before revealing the dialogue layer.
-            _preview.RenderConversationOpening();
-            RenderingServer.FramePostDraw += RevealOpeningFrame;
-        }
+        if (AwaitingOpeningFrame)
+            RenderOpeningFrame();
+    }
 
-        void SampleOpeningPoses()
-        {
-            _preview.SampleConversationOpeningPose();
-            _interruptionPreview?.SampleConversationOpeningPose();
-        }
+    private void SampleOpeningPoses()
+    {
+        _preview.SampleConversationOpeningPose();
+        _interruptionPreview?.SampleConversationOpeningPose();
+    }
+
+    private void RenderOpeningFrame()
+    {
+        // A hidden preview is not sampled by its parent. Render the close-up before revealing the dialogue layer.
+        _openingStage = OpeningStage.Frame;
+        _preview.RenderConversationOpening();
+        RenderingServer.FramePostDraw += RevealOpeningFrame;
     }
 
     private void RevealOpeningFrame()
     {
         RenderingServer.FramePostDraw -= RevealOpeningFrame;
-        _awaitingOpeningFrame = false;
+        _openingStage = OpeningStage.None;
 
         if (IsQueuedForDeletion())
             return;
@@ -334,6 +381,12 @@ internal sealed partial class CampusConversation : Control
         }
 
         Show();
+
+        if (_openingVoice is { } voice)
+        {
+            _openingVoice = null;
+            PlayLine(voice.Voice, voice.Speaker, voice.Preview);
+        }
     }
 
     private void StartDialogue()
@@ -415,10 +468,38 @@ internal sealed partial class CampusConversation : Control
         const int introductionOpeningClip = 78;
         CampusConversationLine[] greeting = BeginGreeting();
 
-        if (greeting.Length != 0 || !IsIntroduction)
-            DisplayParticipant(_preview, _session.Partner, IsIntroduction ? introductionOpeningClip : NoInterruptionClip);
+        if (!IsIntroduction)
+        {
+            BeginPartnerLines(Phase.Greeting, greeting);
+
+            return;
+        }
+
+        if (greeting.Length != 0)
+            DisplayParticipant(_preview, _session.Partner, introductionOpeningClip);
 
         BeginLines(Phase.Greeting, greeting);
+    }
+
+    private void BeginPartnerLines(Phase phase, CampusConversationLine[] lines)
+    {
+        // Keep the first dialogue lookup and the scene attachment on separate frames.
+        if (AwaitingOpeningFrame)
+        {
+            _phase = phase;
+            _lines = lines;
+            _openingStage = OpeningStage.Participant;
+
+            return;
+        }
+
+        DisplayPartnerLines(phase, lines);
+    }
+
+    private void DisplayPartnerLines(Phase phase, CampusConversationLine[] lines)
+    {
+        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
+        BeginLines(phase, lines);
     }
 
     private void DisplayParticipant(CharacterPreview preview, int seat, int clip, bool preserveSkinLiquid = false)
@@ -453,6 +534,9 @@ internal sealed partial class CampusConversation : Control
         else if (InterruptionPreparation is { } other && other.Seat == seat && other.Generation == Assets.Instance.ClassCacheGeneration)
             prepared = other.Preparation.ReadyModels;
 
+        if (prepared is null && GetParent() is CampusScreen campus)
+            prepared = campus.ConversationModel(seat);
+
         preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing, preparedModels: prepared);
 
         if (game?.Modules is not null)
@@ -469,7 +553,7 @@ internal sealed partial class CampusConversation : Control
     {
         GameSettings.Instance.ValueChanged -= OnVoiceSettingsChanged;
 
-        if (_awaitingOpeningFrame)
+        if (_openingStage == OpeningStage.Frame)
             RenderingServer.FramePostDraw -= RevealOpeningFrame;
 
         InterruptionPreparation?.Dispose();
@@ -518,13 +602,53 @@ internal sealed partial class CampusConversation : Control
     {
         if (PartnerPreparation is not null)
         {
-            TryStartDialogue();
+            // NPCs can initiate contact during physics, before this frame processes the new UI.
+            if (Engine.GetProcessFrames() != _contactFrame)
+                TryStartDialogue();
 
             return;
         }
 
-        if (_awaitingOpeningFrame)
-            return;
+        switch (_openingStage)
+        {
+            case OpeningStage.Participant:
+                DisplayPartnerLines(_phase, _lines);
+                PrepareOpeningPose();
+
+                return;
+            case OpeningStage.Pose:
+                TickPreparedLineVoice();
+
+                if (HasPendingLineVoice || IsQueuedForDeletion())
+                    return;
+
+                SampleOpeningPoses();
+                _preview.SettleOpeningFit();
+                _openingStage = OpeningStage.Caption;
+
+                return;
+            case OpeningStage.Caption:
+                // Shape the hidden text while the garment settles. Otherwise Show() does both labels on the reveal frame.
+                _ = _speaker.GetLineCount();
+                _ = _caption.GetLineCount();
+                _openingStage = OpeningStage.Garment;
+
+                return;
+            case OpeningStage.Garment:
+                if (_preview.SettlingOpeningFit)
+                    return;
+
+                _preview.SetOpeningSimulation(true);
+                RenderOpeningFrame();
+
+                return;
+            case OpeningStage.Frame:
+                return;
+            case OpeningStage.None:
+                break;
+            default:
+                throw new InvalidOperationException();
+        }
 
         if (GameSession.Instance?.Modules is { } modules)
             foreach ((CharacterPreview preview, LoadedConversationModel appearance) in _modulePreviews)
@@ -600,7 +724,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Input(InputEvent input)
     {
-        if (PartnerPreparation is not null || _awaitingOpeningFrame || IsIntroduction || MenuShortcuts.IsQuitShortcut(input))
+        if (PartnerPreparation is not null || AwaitingOpeningFrame || IsIntroduction || MenuShortcuts.IsQuitShortcut(input))
             return;
 
         if (HandleConversationCameraInput(input))
@@ -941,6 +1065,10 @@ internal sealed partial class CampusConversation : Control
         StopLineVoice();
         _phase = Phase.Choices;
         _session.WaitForTalkChoice();
+
+        if (_categories.GetChildCount() == 0)
+            CreateCategoryButtons();
+
         _categories.Show();
         _actions.Show();
     }
@@ -1045,7 +1173,14 @@ internal sealed partial class CampusConversation : Control
             }
         }
 
+        int listener = speakerSeat == _details.PlayerSeat ? _session.Partner : _details.PlayerSeat;
+        int speakerHeight = RosterCard.ReadCampusHeightCategory(member.NativeCard);
+        int listenerHeight = RosterCard.ReadCampusHeightCategory(_details.Roster[listener].NativeCard);
+        Task<byte[]?> camera = Assets.Instance.PrepareInBackground(ReadCamera, CancellationToken.None);
+        _lineCamera = camera;
         PrepareLineVoice(lineIndex, member.Personality, Present);
+
+        byte[]? ReadCamera(CancellationToken stop) => CharacterPreview.ReadConversationCamera(line.CameraMode, speakerHeight, listenerHeight);
 
         void Present(PreparedDialogueVoice? voice)
         {
@@ -1065,20 +1200,27 @@ internal sealed partial class CampusConversation : Control
 
             CharacterPreview preview = _session.ManualIntervention is { ActionId: not (int)CampusAction.ContestConversation } intervention ? speakerSeat == intervention.Observer ? _preview : _interruptionPreview! : speakerSeat == _session.InterruptedPartner ? _interruptionPreview! : _preview;
             preview.SetConversationPose(line.Clip, line.Face);
-            int listener = speakerSeat == _details.PlayerSeat ? _session.Partner : _details.PlayerSeat;
-            _preview.SetConversationCamera(line.CameraMode, RosterCard.ReadCampusHeightCategory(member.NativeCard), RosterCard.ReadCampusHeightCategory(_details.Roster[listener].NativeCard));
+            _preview.SetConversationCamera(camera.GetAwaiter().GetResult());
             _remaining = CaptionDuration(line.Caption);
 
             if (voice is not null)
             {
-                PlayConversationVoice(voice.Stream, member);
-                preview.SetConversationVoice(_voice, voice.Mouth);
-                _remaining = !IsIntroduction && _encounterInterruption is null ? Math.Max(_remaining, voice.Stream.GetLength() / _voice.PitchScale) : 0;
+                if (_openingStage == OpeningStage.Pose)
+                    _openingVoice = new OpeningVoice(voice, member, preview);
+                else
+                    PlayLine(voice, member, preview);
             }
 
             if (_phase == Phase.GustOpening)
                 PlayGustEffect();
         }
+    }
+
+    private void PlayLine(PreparedDialogueVoice voice, RosterMember member, CharacterPreview preview)
+    {
+        PlayConversationVoice(voice.Stream, member);
+        preview.SetConversationVoice(_voice, voice.Mouth);
+        _remaining = !IsIntroduction && _encounterInterruption is null ? Math.Max(_remaining, voice.Stream.GetLength() / _voice.PitchScale) : 0;
     }
 
     private void PlayConversationVoice(AudioStream voice, RosterMember member, AudioStreamPlayer? player = null)
@@ -1167,6 +1309,18 @@ internal sealed partial class CampusConversation : Control
         parent.AddChild(label);
 
         return label;
+    }
+
+    private readonly record struct OpeningVoice(PreparedDialogueVoice Voice, RosterMember Speaker, CharacterPreview Preview);
+
+    private enum OpeningStage
+    {
+        None,
+        Participant,
+        Pose,
+        Caption,
+        Garment,
+        Frame
     }
 
     private enum ConversationCategory

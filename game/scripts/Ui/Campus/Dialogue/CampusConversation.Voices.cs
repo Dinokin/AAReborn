@@ -7,6 +7,7 @@ namespace AAReborn.Ui.Campus.Dialogue;
 internal sealed partial class CampusConversation
 {
     private QueuedDialogueVoice? _currentLineVoice;
+    private Task<byte[]?>? _lineCamera;
     private QueuedDialogueVoice? _nextLineVoice;
     private Action<PreparedDialogueVoice?>? _presentLineVoice;
     private int _voiceClassGeneration;
@@ -32,7 +33,7 @@ internal sealed partial class CampusConversation
         _nextLineVoice = Queue(Resolve(lineIndex + 1));
         _presentLineVoice = present;
 
-        if (!_awaitingOpeningFrame)
+        if (!AwaitingOpeningFrame)
             TickPreparedLineVoice();
 
         PersonalityResource? Resolve(int index)
@@ -59,9 +60,10 @@ internal sealed partial class CampusConversation
         if (!HasPendingLineVoice)
             return false;
 
-        if (_currentLineVoice is { Ready: false } || _pendingObserverChallenge is { Ready: false })
+        if (_lineCamera is { IsCompleted: false } || _currentLineVoice is { Ready: false } || _pendingObserverChallenge is { Ready: false })
             return true;
 
+        _lineCamera = null;
         PreparedDialogueVoice? challenge = _pendingObserverChallenge?.Take();
         _pendingObserverChallenge = null;
 
@@ -79,6 +81,7 @@ internal sealed partial class CampusConversation
 
     private void StopLineVoice(bool keepObserverChallenge = false)
     {
+        _lineCamera = null;
         _voice.Stop();
         _currentLineVoice?.Discard();
         _nextLineVoice?.Discard();

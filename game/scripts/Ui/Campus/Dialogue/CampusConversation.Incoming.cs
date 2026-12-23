@@ -34,8 +34,7 @@ internal sealed partial class CampusConversation
         InitializeConversationContact(_session.Partner, _details.PlayerSeat);
         _session.BeginIncoming(RoomId);
         CampusConversationLine[] question = _dialogue.Opening(_session.Action, _session.Partner, _details.PlayerSeat, _session.Subject);
-        DisplayParticipant(_preview, _session.Partner, NoInterruptionClip);
-        BeginLines(Phase.IncomingQuestion, question);
+        BeginPartnerLines(Phase.IncomingQuestion, question);
 
         return true;
     }

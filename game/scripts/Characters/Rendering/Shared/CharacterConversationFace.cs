@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -17,16 +16,12 @@ internal sealed class CharacterConversationFace
     private const char MaximumNumberedFrame = '3';
     private readonly CharacterSkeleton _body;
     private readonly CharacterFaceEffects _effects;
-    private readonly CharacterGazeFormat.LookTargets _eyeTargets;
-    private readonly CharacterConversationGaze? _gaze;
     private readonly EyeHighlightShimmer _highlight = new();
     private readonly Node3D _model;
     private readonly ulong _modelId;
     private readonly CharacterMouthVariation _mouth = new();
-    private readonly CharacterGazeFormat.LookTargets _neckTargets;
     private readonly Func<int, Vector3?> _resolveOtherFrame;
     private readonly CharacterSkeleton _rig;
-    private readonly OriginalGazeRouting? _routing;
     private int _browBone;
     private Vector2 _editorGazeDegrees;
     private CharacterFaceExpression _expressionState = new(0, MaximumInitialEyeOpenness, 0, 0, false);
@@ -42,7 +37,7 @@ internal sealed class CharacterConversationFace
     private EyeBinding _rightEye = new("", NoBone, NoBone);
     private OriginalGazeRouting.Row _route;
 
-    internal CharacterConversationFace(Node3D model, CharacterSkeleton rig, CharacterSkeleton body, IEnumerable<MeshInstance3D> meshes, CharacterConversationGaze? gaze, OriginalGazeRouting? routing, CharacterGazeFormat.LookTargets eyeTargets, CharacterGazeFormat.LookTargets neckTargets)
+    internal CharacterConversationFace(Node3D model, CharacterSkeleton rig, CharacterSkeleton body, IEnumerable<MeshInstance3D> meshes)
     {
         _model = model;
         _modelId = model.GetInstanceId();
@@ -51,19 +46,16 @@ internal sealed class CharacterConversationFace
         _body = body;
         _resolveOtherFrame = OtherFrame;
         _effects = new CharacterFaceEffects(meshes);
-        _gaze = gaze;
-        _routing = routing;
-        _eyeTargets = eyeTargets;
-        _neckTargets = neckTargets;
     }
 
     internal Func<int, Vector3?>? OtherCharacterFrame { get; set; }
     internal Action<float>? ApplyTongueWidth { get; set; }
+    internal CharacterModel.PreparedGaze? Gaze { get; init; }
     internal CharacterModuleVisuals? ModuleVisuals { get; init; }
 
     private NativeFace.Eyes Eyes => new(_rightEye.Observation, _rightEye.Iris, _leftEye.Observation, _leftEye.Iris);
 
-    internal bool TracksGaze => _gazeEnabled && _gaze is not null;
+    internal bool TracksGaze => _gazeEnabled && Gaze?.Controller is not null;
 
     private void RefreshBindings()
     {
@@ -117,8 +109,8 @@ internal sealed class CharacterConversationFace
 
         _expressionState = expressionState;
 
-        if (_gaze is not null && _routing is not null)
-            _route = _gaze.SelectSelection(_routing, expressionState.Gaze, expressionState.EyeOpenness);
+        if (Gaze is { Controller: { } gaze, Routing: { } routing })
+            _route = gaze.SelectSelection(routing, expressionState.Gaze, expressionState.EyeOpenness);
 
         RefreshVisuals();
     }
@@ -145,8 +137,8 @@ internal sealed class CharacterConversationFace
         _route = default;
         RefreshBindings();
 
-        if (_gaze is not null)
-            BindEyes(_gaze);
+        if (Gaze?.Controller is { } gaze)
+            BindEyes(gaze);
 
         ApplyEditorGaze();
     }
@@ -166,7 +158,7 @@ internal sealed class CharacterConversationFace
     internal void SelectCardEyes(CharacterFaceExpression expression)
     {
         _expressionState = expression;
-        _gaze?.SelectCardEyes();
+        Gaze?.Controller?.SelectCardEyes();
     }
 
     internal void SampleShimmer(bool enabled, double seconds)
@@ -198,14 +190,14 @@ internal sealed class CharacterConversationFace
 
     internal bool ConstrainNeck(CharacterModel.ConversationPose pose, in NativeAnimation.View view, ref NativePlayback.ConversationState presentation)
     {
-        if (!_gazeEnabled || _gaze is null)
+        if (!_gazeEnabled || Gaze?.Controller is not { } gaze)
             return false;
 
         ulong version = _body.GetVersion();
 
         if (_neckRigVersion != version)
         {
-            _neckBone = _body.FindBone(_gaze.NeckName);
+            _neckBone = _body.FindBone(gaze.NeckName);
             _neckParent = _neckBone < 0 ? NoBone : _body.GetBoneParent(_neckBone);
 
             if (_neckParent >= 0)
@@ -214,7 +206,7 @@ internal sealed class CharacterConversationFace
             _neckRigVersion = version;
         }
 
-        int neck = pose.Index(_gaze.NeckName);
+        int neck = pose.Index(gaze.NeckName);
 
         if (_neckBone < 0 || neck < 0)
             return false;
@@ -228,11 +220,11 @@ internal sealed class CharacterConversationFace
             Parent = parent,
             ParentBone = _neckParent,
             Anchor = anchor,
-            WriteNeck = pose.CanOverride(_gaze.NeckName) ? 1 : 0
+            WriteNeck = pose.CanOverride(gaze.NeckName) ? 1 : 0
         };
 
-        var aim = new CharacterConversationGaze.Aim(_route.NeckTarget, _neckTargets, _resolveOtherFrame);
-        _gaze.UpdateNeck(pose, view, ref presentation, new CharacterConversationGaze.NeckBinding(binding, aim));
+        var aim = new CharacterConversationGaze.Aim(_route.NeckTarget, Gaze.NeckTargets, _resolveOtherFrame);
+        gaze.UpdateNeck(pose, view, ref presentation, new CharacterConversationGaze.NeckBinding(binding, aim));
 
         return true;
     }
@@ -268,15 +260,15 @@ internal sealed class CharacterConversationFace
     {
         RefreshBindings();
 
-        if (_gazeEnabled && _gaze is not null)
+        if (_gazeEnabled && Gaze?.Controller is { } gaze)
         {
-            BindEyes(_gaze);
+            BindEyes(gaze);
 
             if (_rightEye.Observation < 0 || _leftEye.Observation < 0)
                 return;
 
-            var aim = new CharacterConversationGaze.Aim(_route.EyeTarget, _eyeTargets, _resolveOtherFrame);
-            _gaze.UpdateEyes(new NativeFace.EyeRig(_rig.Handle, _modelId, Eyes, _gazeCenter), aim, delta, _expressionState.EyeOpenness);
+            var aim = new CharacterConversationGaze.Aim(_route.EyeTarget, Gaze.EyeTargets, _resolveOtherFrame);
+            gaze.UpdateEyes(new NativeFace.EyeRig(_rig.Handle, _modelId, Eyes, _gazeCenter), aim, delta, _expressionState.EyeOpenness);
         }
     }
 

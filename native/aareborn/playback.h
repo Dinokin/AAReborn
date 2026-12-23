@@ -4,22 +4,29 @@
 
 namespace aa
 {
+    struct keyframe
+    {
+        int32_t frame;
+        Quaternion rotation;
+        Vector3 position, scale;
+    };
+
+    struct key_block
+    {
+        int32_t source_bytes, destination, count;
+    };
+
+    void decode_keys(const uint8_t* bytes, keyframe* keys, const key_block* blocks, int count);
+
     struct AppearanceMotion
     {
-        struct Key
-        {
-            int32_t frame;
-            Quaternion rotation;
-            Vector3 position, scale;
-        };
-
         struct Track
         {
             int32_t first, count;
         };
 
         const Track* tracks;
-        const Key* keys;
+        const keyframe* keys;
         Transform3D* output;
         int32_t count;
         float coordinate;
@@ -53,7 +60,8 @@ namespace aa
     struct loop_clock
     {
         double absolute, elapsed;
-        int32_t boundary, finished;
+        int32_t boundary;
+        float overrun;
     };
 
     void advance_loop(loop_clock& clock, float duration, int32_t cycles, double elapsed);
@@ -77,7 +85,16 @@ namespace aa
     };
 
     static_assert(sizeof(campus_request) == 56);
-    campus_frame advance_campus(const campus_request& input, uint32_t milliseconds);
+    campus_frame campus_pose(const campus_request& input);
+    void advance_campus(const campus_request& input, uint32_t milliseconds);
+
+    struct campus_progress
+    {
+        int slot;
+        float current, incoming, weight;
+    };
+
+    campus_progress detail_progress(const void* playback, const void* clips);
     void register_mosaic();
     const void* playback_api();
 }

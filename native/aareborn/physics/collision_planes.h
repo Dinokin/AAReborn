@@ -196,8 +196,7 @@ namespace
                 JPH::RMat44 inverse;
                 size_t count = 0;
 
-                collector(JPH::SoftBodyMotionProperties& body, const JPH::SoftBodyUpdateContext& context, const JPH::PhysicsSystem& system) :
-                    motion(body), owner(*context.mBody), world(system), bounds(body.GetLocalBounds()), inverse(context.mCenterOfMassTransform.InversedRotationTranslation())
+                collector(JPH::SoftBodyMotionProperties& body, const JPH::SoftBodyUpdateContext& context, const JPH::PhysicsSystem& system) : motion(body), owner(*context.mBody), world(system), bounds(body.GetLocalBounds()), inverse(context.mCenterOfMassTransform.InversedRotationTranslation())
                 {
                     bounds.Encapsulate(body.*Predicted);
                     bounds.ExpandBy(JPH::Vec3::sReplicate(body.GetVertexRadius()));
@@ -286,8 +285,10 @@ namespace
                     }
                 }
 
-                if (contacts.count)
-                    contacts.apply(targets, body.GetVertices().data());
+                if (!contacts.count)
+                    return false;
+
+                contacts.apply(targets, body.GetVertices().data());
                 (body.*Start)(context);
                 return true;
             }

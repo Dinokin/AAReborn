@@ -58,6 +58,8 @@ struct aa_local_pose
 namespace aa
 {
     struct campus_binding;
+    struct campus_detail;
+    struct campus_garment;
     struct sequence_poses;
 }
 
@@ -87,15 +89,36 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
         struct rig_mount
         {
             uint64_t instance;
-            int index;
+            int index, simulation_only;
         };
 
-        const Transform3D& get_bone_global_rest(int index) { return world<true>(index); }
+        const Transform3D& get_bone_global_rest(int index)
+        {
+            return world<true>(index);
+        }
+
         std::shared_ptr<aa::campus_binding> campus;
+        std::shared_ptr<aa::campus_detail> detail;
+        std::shared_ptr<aa::campus_garment> pending_garment;
+
+        void set_motion(int index, const Vector3& position, const Quaternion& rotation)
+        {
+            const auto& current = poses[index];
+            if (current.local.origin == position && current.rotation == rotation)
+                return;
+
+            auto& pose = modify(index);
+            pose.local.origin = position;
+            pose.rotation = rotation;
+            pose.dirty = true;
+        }
+
         std::shared_ptr<aa::sequence_poses> sequence;
         std::vector<aa_expression_joint> expression;
         std::vector<rig_mount> mounts;
-        void place_mounts();
+        uint64_t head_frame = UINT64_MAX;
+        Transform3D head_offset;
+        void place_mounts(bool display = false);
         void publish();
 
         const std::vector<Transform3D>& palette(Skin& skin, std::vector<Transform3D>& fallback);
@@ -197,7 +220,11 @@ namespace aa
         campus_frames = 72,
         matches_layout = 73,
         parent_indices = 74,
-        head_roots = 75
+        head_roots = 75,
+        bind_campus_detail = 76,
+        campus_detail_batch = 77,
+        campus_clocks = 78,
+        campus_poses = 79
     };
 
     struct joint_request
@@ -209,5 +236,7 @@ namespace aa
         void* fields;
     };
 
+    int bind_campus_detail(AACharacterRig& rig, const joint_request& request);
+    bool campus_detail_batch(void* frames, int count);
     int64_t joint_command(const joint_request& request);
 }

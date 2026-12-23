@@ -1,13 +1,16 @@
+using Godot;
+
 namespace AAReborn.AssetLoading;
 
 internal sealed class CampusAssetWorker : IDisposable
 {
+    private const int ShutdownJoinMilliseconds = 1;
     private readonly object _gate = new();
     private readonly Assets _source;
     private readonly Thread _worker;
-    private bool _busy;
+    private volatile bool _busy;
     private bool _closed;
-    private PreparedAsset? _prepared;
+    private volatile PreparedAsset? _prepared;
     private Action? _request;
 
     internal CampusAssetWorker(Assets assets)
@@ -15,7 +18,7 @@ internal sealed class CampusAssetWorker : IDisposable
         _source = assets;
         assets.Closing += Dispose;
 
-        _worker = new Thread(() => Run(assets))
+        _worker = new Thread(Run)
         {
             IsBackground = true,
             Name = "Campus asset preparation",
@@ -25,23 +28,16 @@ internal sealed class CampusAssetWorker : IDisposable
         _worker.Start();
     }
 
-    internal bool Busy
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _busy;
-            }
-        }
-    }
+    internal bool Busy => _busy;
 
     public void Dispose()
     {
         _source.Closing -= Dispose;
         Close()?.Dispose();
-        // CPU preparation can finish without waiting on rendering.
-        _worker.Join();
+
+        // Detached model construction can wait for the render thread during shutdown.
+        while (!_worker.Join(ShutdownJoinMilliseconds))
+            RenderingServer.ForceSync();
     }
 
     internal bool TryPrepare<T>(Func<T?> prepare, Action<T?> install) where T : class, IDisposable
@@ -59,14 +55,17 @@ internal sealed class CampusAssetWorker : IDisposable
         }
     }
 
-    internal void InstallPrepared()
+    internal bool InstallPrepared()
     {
+        if (_prepared is null)
+            return false;
+
         PreparedAsset? prepared;
 
         lock (_gate)
         {
             if (_prepared is null)
-                return;
+                return false;
 
             prepared = _prepared;
             _prepared = null;
@@ -74,6 +73,8 @@ internal sealed class CampusAssetWorker : IDisposable
         }
 
         prepared.Install();
+
+        return true;
     }
 
     private IDisposable? Close()
@@ -91,11 +92,11 @@ internal sealed class CampusAssetWorker : IDisposable
         }
     }
 
-    private void Run(Assets source)
+    private void Run()
     {
         try
         {
-            using var assets = new Assets.BackgroundReadScope(source);
+            using var assets = new Assets.BackgroundReadScope(_source);
 
             while (true)
             {

@@ -9,6 +9,9 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 public partial class CampusAvatar
 {
+    private const int BindingBatchSize = 32;
+    private const string BagFrame = "LP_O_bag00";
+
     private static FootwearVisibility SelectFootwear(string frame, BodyVisibility[] modes)
     {
         var roomModes = 0;
@@ -26,6 +29,8 @@ public partial class CampusAvatar
         return new FootwearVisibility(roomModes, shoeModes);
     }
 
+    private static bool IsProp(string frame) => frame == BagFrame || Ring(frame) != CampusRing.None;
+
     private static CampusRing Ring(string frame)
     {
         return frame switch
@@ -38,27 +43,54 @@ public partial class CampusAvatar
         };
     }
 
-    private void AddBody(CharacterSkeleton rig, Prepared prepared)
+    private static void AddBones(CharacterSkeleton rig, Prepared prepared)
     {
         string heightRoot = prepared.RigPrefix + "_N_zentai";
-        PreparedBody body = prepared.Body;
-        _outfitFootwear = new OutfitFootwear(body.Source.SupportedShoeModes);
-        const int batchSize = 32;
-        Span<CharacterSkeleton.CampusFrame> frames = stackalloc CharacterSkeleton.CampusFrame[batchSize];
+        Span<CharacterSkeleton.CampusFrame> frames = stackalloc CharacterSkeleton.CampusFrame[BindingBatchSize];
         var pending = 0;
-        AddBones(body.Source.Model.Root, -1, true, frames);
+        AddFrame(prepared.Body.Source.Model.Root, -1, true, frames);
 
         if (pending != 0)
             rig.AddCampusFrames(frames[..pending]);
 
-        Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[batchSize];
+        void AddFrame(XxFrame frame, int parent, bool modelRoot, Span<CharacterSkeleton.CampusFrame> batch)
+        {
+            int bone = rig.GetBoneCount();
+            rig.RegisterName(frame.Name);
+
+            batch[pending++] = new CharacterSkeleton.CampusFrame
+            {
+                Local = frame.Transform,
+                Parent = parent,
+                Identity = modelRoot && !frame.AauTransformParent ? 1 : 0,
+                ScaleHeight = frame.Name == heightRoot ? 1 : 0,
+                Height = prepared.HeightScale
+            };
+
+            if (pending == batch.Length)
+            {
+                rig.AddCampusFrames(batch);
+                pending = 0;
+            }
+
+            foreach (XxFrame child in frame.Children)
+                AddFrame(child, bone, modelRoot && frame.AauTransformParent, batch);
+        }
+    }
+
+    private void AddBody(CharacterSkeleton rig, PreparedBody body)
+    {
+        if (UsesOriginal)
+            _outfitFootwear = new OutfitFootwear(body.Source.SupportedShoeModes);
+
+        Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[BindingBatchSize];
         MeshInstance3D? outdoorFoot = null;
 
         foreach (BodyMesh mesh in body.Source.Meshes)
         {
             XxFrame frame = mesh.Frame;
             FootwearVisibility visibility = mesh.Visibility;
-            CampusAvatarMaterials palette = visibility.OutdoorShoePalette == true ? body.OutdoorPalette : body.Palette;
+            CampusAvatarMaterials palette = visibility.OutdoorShoePalette == true ? body.OutdoorPalette! : body.Palette;
             string suffix = visibility.OutdoorShoePalette == true ? "Outdoor" : "";
             int frameBone = rig.FindBone(frame.Name);
             Node3D instance;
@@ -104,7 +136,7 @@ public partial class CampusAvatar
                     slots[bone.VertexBoneIndex] = fallback++;
                     bindings[count++] = new NativeAnimation.RestBind(bone.Bind, skeletonBone);
 
-                    if (count == batchSize)
+                    if (count == BindingBatchSize)
                     {
                         NativeAnimation.BindRest(skin, bindings);
                         count = 0;
@@ -124,7 +156,7 @@ public partial class CampusAvatar
 
             CampusRing ring = Ring(frame.Name);
 
-            if (frame.Name == "LP_O_bag00")
+            if (frame.Name == BagFrame)
             {
                 _bagMeshes.Add(instance);
                 instance.Visible = false;
@@ -133,9 +165,12 @@ public partial class CampusAvatar
             {
                 _rings[ring] = instance;
             }
-            else if (visibility.RoomModes != AllFootwearModesMask || visibility.ShoeModes != AllFootwearModesMask || visibility.OutdoorShoePalette is not null)
+            else
             {
-                _outfitFootwear.Meshes.Add(new FootwearMesh(instance, visibility));
+                _originalMeshes.Add(instance);
+
+                if (visibility.RoomModes != AllFootwearModesMask || visibility.ShoeModes != AllFootwearModesMask || visibility.OutdoorShoePalette is not null)
+                    _outfitFootwear.Meshes.Add(new FootwearMesh(instance, visibility));
             }
         }
 
@@ -160,30 +195,6 @@ public partial class CampusAvatar
 
             return indoor;
         }
-
-        void AddBones(XxFrame frame, int parent, bool modelRoot, Span<CharacterSkeleton.CampusFrame> batch)
-        {
-            int bone = rig.GetBoneCount();
-            rig.RegisterName(frame.Name);
-
-            batch[pending++] = new CharacterSkeleton.CampusFrame
-            {
-                Local = frame.Transform,
-                Parent = parent,
-                Identity = modelRoot && !frame.AauTransformParent ? 1 : 0,
-                ScaleHeight = frame.Name == heightRoot ? 1 : 0,
-                Height = prepared.HeightScale
-            };
-
-            if (pending == batch.Length)
-            {
-                rig.AddCampusFrames(batch);
-                pending = 0;
-            }
-
-            foreach (XxFrame child in frame.Children)
-                AddBones(child, bone, modelRoot && frame.AauTransformParent, batch);
-        }
     }
 
     private sealed class OutfitSelection
@@ -192,7 +203,7 @@ public partial class CampusAvatar
         private readonly RosterMember _member;
         private readonly CharacterAppearanceState _state;
 
-        internal OutfitSelection(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style)
+        internal OutfitSelection(RosterMember member, CharacterAppearanceState state, AauMemberAppearance? style, Preparation preparation)
         {
             _member = member;
 
@@ -208,7 +219,7 @@ public partial class CampusAvatar
             Gender = style is null ? member.Gender : RosterCard.CardGender(card);
             Height = RosterCard.ReadCampusBodyVariantField(Fields, Gender != 0);
             Variant = Gender == 0 ? Height : Fields[OriginalCardFields.Figure];
-            Parts = OriginalCampusAvatarTables.ReadParts(Gender, Overrides);
+            Parts = OriginalCampusAvatarTables.ReadParts(Gender, Overrides, preparation != Preparation.Detailed);
         }
 
         internal ReadOnlySpan<byte> Fields => _fields.Span;
@@ -220,7 +231,7 @@ public partial class CampusAvatar
         internal string MeshPrefix => Gender == 0 ? "LS00" : "LA00";
         internal string RigPrefix => Gender == 0 ? "LPS" : "LPA";
 
-        internal OutfitBody ReadBody()
+        internal OutfitBody ReadBody(Preparation preparation)
         {
             WardrobeOutfit outfit = _state.ReadOutfit(_member);
             bool undressed = _state.Clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear;
@@ -236,10 +247,30 @@ public partial class CampusAvatar
                     throw new InvalidDataException($"Missing character model '{name}'.");
             }
 
+            if (preparation == Preparation.Detailed)
+            {
+                // DEVIATION: AA2 renders the whole low-detail model. High-detail mode only needs its source rig, bag and selection rings.
+                var props = new List<BodyMesh>();
+                var boneNames = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (XxFrame frame in CharacterModel.Frames(model.Root))
+                {
+                    boneNames.Add(frame.Name);
+
+                    if (frame.Surfaces.Length != 0 && IsProp(frame.Name))
+                        props.Add(new BodyMesh(frame, default));
+                }
+
+                return new OutfitBody(model, outfit, props, 0)
+                {
+                    FrameNames = boneNames
+                };
+            }
+
             XxFrame[] frames = CharacterModel.Frames(model.Root).ToArray();
             var names = frames.Select(static frame => frame.Name).ToHashSet(StringComparer.Ordinal);
 
-            var selection = new BodyFrameSelection(names, Parts.FrameGroups, RigPrefix + "_O_", Gender)
+            var selection = new BodyFrameSelection(names, Parts.FrameGroups!, RigPrefix + "_O_", Gender)
             {
                 SkirtLength = !undressed && Gender != 0 && _state.Skirt != -1 ? _state.Skirt ?? outfit.SkirtLength : null,
                 Detail = Fields[OriginalCardFields.TanType]
@@ -264,7 +295,7 @@ public partial class CampusAvatar
 
             foreach (XxFrame frame in frames)
             {
-                if (frame.Surfaces.Length > 0)
+                if (frame.Surfaces.Length > 0 && (preparation != Preparation.RestoreOriginal || !IsProp(frame.Name)))
                     AddFrame(frame);
             }
 

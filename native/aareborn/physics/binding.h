@@ -61,7 +61,7 @@ struct simulation_frame
     Transform3D world;
     double seconds;
     uint64_t frame;
-    Vector3 stage_point, stage_normal, wind;
+    Vector3 wind;
 };
 
 struct joint_offset
@@ -77,12 +77,18 @@ struct pose_output
     int32_t capacity;
 };
 
-static_assert(sizeof(simulation_frame) == 120 && offsetof(simulation_frame, seconds) == 64);
+static_assert(sizeof(simulation_frame) == 96 && offsetof(simulation_frame, seconds) == 64);
 static_assert(sizeof(joint_offset) == 16 && sizeof(pose_output) == 24 && offsetof(pose_output, capacity) == 16);
 
-Vector3 vector3(const Float3& point) { return {point.x, point.y, point.z}; }
+Vector3 vector3(const Float3& point)
+{
+    return {point.x, point.y, point.z};
+}
 
-Float3 float3(const Vector3& point) { return {point.x, point.y, point.z}; }
+Float3 float3(const Vector3& point)
+{
+    return {point.x, point.y, point.z};
+}
 
 struct fit_surface
 {

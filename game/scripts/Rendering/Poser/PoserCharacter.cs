@@ -69,7 +69,6 @@ internal sealed partial class PoserCharacter : Node3D
             actor._animation.ProcessMode = ProcessModeEnum.Disabled;
             actor.Rig = built.Model.GetNode<CharacterSkeleton>("BodyRig");
             actor._physics = built.Model.GetNode<CharacterPhysics>("CharacterPhysics");
-            actor._physics.Cloth?.EnableStage(PoserObjectPhysics.ObjectLayer);
 
             foreach (MeshInstance3D mesh in CharacterModel.Meshes(built.Model))
             {

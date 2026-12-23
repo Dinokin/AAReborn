@@ -15,7 +15,6 @@ internal sealed partial class TtyBody : Node
     private const int SideCount = 2;
     private const int MaximumChains = SideCount * (ChestChains + GluteChains);
     private const int HelperOffset = 2;
-    private const int PhysicsPriority = 10;
 
     // AA2Play 0x54AFD0 orders each figure's small, middle and large animation frames together.
     private static readonly string[] ChestSuffixes = ["_hosoS", "_hoso", "_hosoD", "_syou", "", "_dai", "_debuS", "_debu", "_debuD"];
@@ -23,7 +22,6 @@ internal sealed partial class TtyBody : Node
     private readonly List<Chain> _chains = [];
     private Parameters _animated;
     private ChestRange? _chestRange;
-    private ulong _driver;
     private CharacterSkeleton _rig = null!;
     private bool _running = true;
 
@@ -90,21 +88,10 @@ internal sealed partial class TtyBody : Node
             UpdateRunning();
     }
 
-    private Schedule CurrentSchedule()
-    {
-        bool enabled = _running && _chains.Count != 0 && _rig.IsVisibleInTree();
-
-        return new Schedule(GetInstanceId(), _driver, PhysicsPriority, enabled ? 1 : 0);
-    }
-
     private void UpdateRunning()
     {
-        if (Runtime is null)
-            return;
-
-        Schedule schedule = CurrentSchedule();
-        Runtime.Bind(Part.Body, _rig.Handle, (int)Operation.Schedule, ref schedule);
-        _driver = schedule.Driver;
+        bool enabled = _running && _chains.Count != 0 && _rig.IsVisibleInTree();
+        Runtime?.Change(Part.Body, enabled ? ActionKind.Run : ActionKind.Suspend);
     }
 
     internal void AdoptFit(TtyBody source)
@@ -172,19 +159,17 @@ internal sealed partial class TtyBody : Node
         if (_rig is null)
             return;
 
-        bool ready = IsNodeReady();
         bool animate = AnimatedSides.Chest != AnimationSides.None && _chestRange.HasValue;
         ChestBinding animation = animate ? ChestAnimation(_chestRange.GetValueOrDefault()) : default;
-        Schedule schedule = ready ? CurrentSchedule() : default;
 
         fixed (Chain* chains = CollectionsMarshal.AsSpan(_chains))
         {
-            var input = new Binding((nint)chains, _chains.Count, AnimatedSides.Glutes, _animated, animate ? (nint)(&animation) : 0, ready ? (nint)(&schedule) : 0);
+            var input = new Binding((nint)chains, _chains.Count, AnimatedSides.Glutes, _animated, animate ? (nint)(&animation) : 0);
             Runtime!.Bind(Part.Body, _rig.Handle, (int)Operation.Fit, ref input);
         }
 
-        if (ready)
-            _driver = schedule.Driver;
+        if (IsNodeReady())
+            UpdateRunning();
     }
 
     private void AddGlutes(TtyPreset preset, Dictionary<string, Transform3D> rest, Span<ChainFit> helpers)
@@ -387,7 +372,6 @@ internal sealed partial class TtyBody : Node
     private enum Operation
     {
         Fit = 0,
-        Schedule = 1,
         Mask = 2,
         ChestAnimation = 3
     }
@@ -399,10 +383,7 @@ internal sealed partial class TtyBody : Node
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Binding(nint Chains, int Count, AnimationSides Mask, Parameters Animated, nint Animation, nint Schedule);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private record struct Schedule(ulong Owner, ulong Driver, int Priority, int Enabled);
+    private readonly record struct Binding(nint Chains, int Count, AnimationSides Mask, Parameters Animated, nint Animation);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Chain

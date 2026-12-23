@@ -49,13 +49,8 @@ public partial class CampusRoomView
             return false;
         }
 
-        var actorRoot = new Node3D
-        {
-            Name = "Actors",
-            Visible = false
-        };
-
-        layers.AddChild(actorRoot);
+        PrepareActorViewport(OriginalFrame);
+        ActorRoot!.Hide();
         _layers?.Hide();
         _layers?.QueueFree();
         AddChild(layers);
@@ -72,7 +67,6 @@ public partial class CampusRoomView
 
         PresentedEvening = evening;
         _artChanged = true;
-        ActorRoot = actorRoot;
         ArrivalPath = [];
 
         return true;

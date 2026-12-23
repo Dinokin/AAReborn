@@ -117,7 +117,6 @@ public partial class BedroomScreen : Control
         _depart.SetAnchorsPreset(LayoutPreset.BottomRight);
         _saved.SetAnchorsPreset(LayoutPreset.Center);
         _hud.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        LoadRoom();
         RefreshAppearance();
     }
 
@@ -219,6 +218,7 @@ public partial class BedroomScreen : Control
 
     internal void RefreshAppearance()
     {
+        LoadRoom();
         UiAppearance appearance = Assets.Instance.Appearance;
         StyleBoxFlat plate = Box(appearance.Header.Lightened(.06f), 20, appearance.Primary.Lightened(.66f));
         plate.ShadowSize = 6;
@@ -274,7 +274,6 @@ public partial class BedroomScreen : Control
         _period.Texture = GD.Load<Texture2D>(morning ? "res://game/textures/svgs/sun.svg" : "res://game/textures/svgs/moon.svg");
         _save.Visible = _load.Visible = _sleep.Visible = !morning;
         _depart.Visible = morning;
-        _quit.Visible = OS.HasFeature("pc");
         _sleep.Disabled = !saves.CanSleep;
         _depart.Disabled = !saves.CanLeaveBedroom;
         Button primary = morning ? _depart : _sleep;

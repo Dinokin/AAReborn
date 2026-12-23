@@ -8,6 +8,22 @@ internal static unsafe class PoserObjectPhysics
     // AA2 body groups occupy the low 16 bits in the Poser world.
     internal const uint ObjectLayer = 1u << 16;
 
+    // The editor displays the mesh directly. Playback supplies a separate collider
+    // that can follow deformation and the sequence's collision visibility.
+    internal static void UseVisual(Node node, bool enabled)
+    {
+        if (node is MeshInstance3D)
+        {
+            if (enabled)
+                node.AddToGroup(JoltGarment.CollisionGroup);
+            else
+                node.RemoveFromGroup(JoltGarment.CollisionGroup);
+        }
+
+        for (var i = 0; i < node.GetChildCount(); i++)
+            UseVisual(node.GetChild(i), enabled);
+    }
+
     internal static StaticBody3D? Create(Node3D pivot, Node3D visual, Deformation? deformation)
     {
         var shape = new ConcavePolygonShape3D
@@ -45,10 +61,13 @@ internal static unsafe class PoserObjectPhysics
             CollisionMask = ObjectLayer
         };
 
-        body.AddChild(new CollisionShape3D
+        var collider = new CollisionShape3D
         {
             Shape = shape
-        });
+        };
+
+        collider.AddToGroup(JoltGarment.CollisionGroup);
+        body.AddChild(collider);
 
         pivot.AddChild(body);
         body.GlobalTransform = request.Placement;

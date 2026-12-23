@@ -36,10 +36,13 @@ public partial class CampusScreen : Control
     private const int MinimumBefriendGroupSize = 3;
     private const float VolumePercentScale = 100f;
     private const float OverheardVoiceGain = 0.95f;
-
     private readonly CampusUi _controls = new();
+
+    // Hold Godot's script registrations across collections between conversations.
+    private readonly CSharpScript _conversationScript = GD.Load<CSharpScript>("res://game/scripts/Ui/Campus/Dialogue/CampusConversation.cs");
     private readonly Dictionary<int, NpcVoice> _npcVoices = [];
     private readonly Dictionary<int, WeakReference<CampusVoicePlayback>> _pendingNpcVoices = [];
+    private readonly CSharpScript _previewScript = GD.Load<CSharpScript>("res://game/scripts/Characters/Rendering/HighDetail/CharacterPreview.cs");
     private CampusPlayerActivities _activities = null!;
 
     private Node3D _actor = null!;
@@ -132,7 +135,10 @@ public partial class CampusScreen : Control
         _room.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         if (_initialPregnancyExpulsion is null && Assets.Instance is { InstallationPath: not null } assets)
+        {
+            _ = CampusRoomGeometry.AdditiveShader;
             _assetWorker = new CampusAssetWorker(assets);
+        }
 
         if (_preparingDeparture)
         {
@@ -170,7 +176,9 @@ public partial class CampusScreen : Control
         _population = new CampusPopulation
         {
             Name = "Classmates",
+            Room = _room,
             Visible = false,
+            HasAssetWorker = _assetWorker is not null,
             DeferVisibleAvatarAssembly = _preparingDeparture
         };
 
@@ -313,6 +321,26 @@ public partial class CampusScreen : Control
     {
         if (group == "additional" && key is "period_minutes" or "period_length_enabled" or "npc_speed_enabled" or "npc_speed")
             RefreshSimulationSettings();
+
+        if ((group, key) is ("additional", GameSettings.BuiltInBackgroundsKey) && RoomAvailable)
+        {
+            _preparingRoom = null;
+            _roomRequests.Clear();
+            _room.ClearRoomArt();
+            _room.ShowRoom(_room.PresentedRoom, _room.PresentedEvening);
+        }
+
+        if ((group, key) is ("additional", GameSettings.CampusModelsKey))
+        {
+            _population.ParkPlayer(null);
+            _room.ApplyCampusModels();
+        }
+
+        if ((group, key) is ("additional", GameSettings.CampusPhysicsKey))
+            _population.SetCampusPhysics(_avatar, GameSettings.Instance.CampusPhysics);
+
+        if (GameSettings.IsShadowSetting(group, key))
+            _room.ApplyCampusShadows();
 
         if ((group, key) is ("additional", GameSettings.AutoPlayerKey) && RoomAvailable)
             RefreshHud();
@@ -1410,6 +1438,9 @@ public partial class CampusScreen : Control
             return false;
         }
 
+        if (_assetWorker is { Busy: false } worker)
+            PrepareRoom(worker, DestinationArt(destination));
+
         SetWaypoints(path.Points);
 
         return true;
@@ -1439,6 +1470,10 @@ public partial class CampusScreen : Control
         _clothesArrival = null;
         _clubDeskArrival = null;
         Travel.Stop();
+
+        if (_population.AlternatePlayer is { Appearance.Clothing: not ClothingPreviewState.Dressed })
+            _population.ParkPlayer(null);
+
         _statueArrival = null;
         _hud.SetTarget("");
         StopPlayerRunning();
@@ -1473,8 +1508,8 @@ public partial class CampusScreen : Control
             if (step.RemainingDistance is not { } remaining)
                 return;
 
-            // DEVIATION: original AAReborn loaded missing avatars on the crossing frame; now the player waits at the door. Reason: the campus keeps ticking during cold reads.
-            if (Travel.FinalDoorwaySegment && Travel.NextRoom is { } destination && _assetWorker is { } worker && PreparingDestinationAvatars(worker, destination))
+            // DEVIATION: original AAReborn loaded missing room art and avatars on the crossing frame. Wait at the door so the campus keeps ticking during cold reads.
+            if (Travel.FinalDoorwaySegment && Travel.NextRoom is { } destination && _assetWorker is { } worker && (PreparingDestination(worker, destination) || _population.WaitingForModels(destination)))
                 return;
 
             distance = remaining;
@@ -1629,14 +1664,15 @@ public partial class CampusScreen : Control
             StopNpcVoice();
 
         Transform3D transform = projectingPlayerLocation || (crossing is null && roomId == _currentRoom && _actor.GetParent() is not null) ? PlayerTransform : _room.SpawnTransform;
-        _actor.GetParent()?.RemoveChild(_actor);
 
         if (projectingPlayerLocation)
             _actor.Transform = transform;
         else
             PlayerTransform = transform;
 
-        _room.ActorRoot!.AddChild(_actor);
+        if (_actor.GetParent() is null)
+            _room.ActorRoot!.AddChild(_actor);
+
         _actor.Show();
         _currentRoom = roomId;
         _avatar?.SetRoomFootwear(roomId);

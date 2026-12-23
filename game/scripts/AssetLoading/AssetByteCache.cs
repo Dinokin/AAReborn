@@ -14,7 +14,6 @@ internal sealed class AssetByteCache
     private readonly Dictionary<Key, long> _recentReads = [];
     private readonly SortedSet<Entry> _resident = [];
     private readonly List<Entry> _touched = [];
-    private bool _automatic;
     private long _capacity;
     private bool _closed;
     private long _nextGrowth;
@@ -23,13 +22,15 @@ internal sealed class AssetByteCache
     private long _retainedBytes;
     private long _sequence;
 
+    internal bool Automatic { get; private set; }
+
     internal void Configure(bool automatic, int sizeMiB)
     {
         int initial = automatic ? Math.Min(DefaultSizeMiB, AssetCacheMemory.BudgetMiB()) : sizeMiB;
 
         lock (_gate)
         {
-            _automatic = automatic;
+            Automatic = automatic;
             _repeatMisses = 0;
             _nextGrowth = Environment.TickCount64 + GrowthIntervalMs;
             SetCapacity(initial);
@@ -40,7 +41,7 @@ internal sealed class AssetByteCache
     {
         lock (_gate)
         {
-            if (!_automatic || _closed)
+            if (!Automatic || _closed)
                 return;
 
             var current = (int)(_capacity / BytesPerMiB);
@@ -215,7 +216,7 @@ internal sealed class AssetByteCache
 
             if (length > _capacity)
             {
-                if (_automatic)
+                if (Automatic)
                 {
                     if (_recentReads.ContainsKey(key))
                         _repeatMisses++;
@@ -228,7 +229,7 @@ internal sealed class AssetByteCache
 
             if (entry is null)
             {
-                if (_recentReads.Remove(key, out long previousReads) && _automatic)
+                if (_recentReads.Remove(key, out long previousReads) && Automatic)
                     _repeatMisses++;
 
                 entry = new Entry(key, length, version)
