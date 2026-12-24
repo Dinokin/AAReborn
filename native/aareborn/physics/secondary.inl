@@ -7,6 +7,7 @@ namespace tty
     enum class operation : int32_t
     {
         fit = 0,
+        outfit = 1,
         mask = 2,
         chest_animation = 3
     };
@@ -40,7 +41,7 @@ namespace tty
         int32_t bone, parent, source, reference, has_anchor, has_output, mirrored, animated_root, side;
         pose_mode mode;
         response axes;
-        uint8_t suppress_positive;
+        uint8_t suppress_positive, slot;
         float translation, upward, rotation, correction, tip_depth;
         int32_t limb_start, limb_end, contact_tip;
     };
@@ -80,7 +81,7 @@ namespace tty
     };
 
     static_assert(sizeof(parameters) == 144 && offsetof(parameters, mass) == 124);
-    static_assert(sizeof(chain) == 312 && offsetof(chain, translation) == 280);
+    static_assert(sizeof(chain) == 312 && offsetof(chain, slot) == 279 && offsetof(chain, translation) == 280);
     static_assert(sizeof(binding) == 168);
 
     struct spring_state
@@ -101,8 +102,13 @@ namespace tty
             displacement = {};
             previous = {};
             rendered = {};
-            sampled = false;
             velocity = {};
+            reset_tracking();
+        }
+
+        void reset_tracking()
+        {
+            sampled = false;
             contact_direction = {};
             pressure = 0;
             seeded = false;
@@ -193,7 +199,7 @@ namespace tty
 
                 if (p.stiffness > 0)
                 {
-                    JPH::SpringPart spring;
+                    SpringPart spring;
                     float effective_mass;
                     spring.CalculateSpringPropertiesWithStiffnessAndDamping(dt, 1 / mass, 0, displacement[axis], p.stiffness * gain, drag * gain, effective_mass);
                     velocity[axis] -= (velocity[axis] + spring.GetBias(0)) * (effective_mass / mass);
@@ -297,9 +303,63 @@ namespace tty
                 spring.reset();
         }
 
-        bool fit(const binding& input, const AACharacterRig& rig)
+        static constexpr auto max_chains = 12;
+
+        void transfer_springs(const binding& input)
         {
-            constexpr auto max_chains = 12;
+            // Preset slots stay ordered even when the outfit omits entire groups.
+            struct motion
+            {
+                Vector3 displacement, previous, rendered, velocity;
+            };
+
+            std::array<motion, max_chains> incoming;
+            size_t j = 0;
+            for (auto i = 0; i < input.count; ++i)
+            {
+                const auto& next = input.chains[i];
+                if (next.source != i)
+                    continue;
+
+                while (j < chains.size() && chains[j].slot < next.slot)
+                    ++j;
+
+                if (j == chains.size())
+                    break;
+
+                const auto& prior = chains[j];
+                if (prior.slot != next.slot || prior.source != static_cast<int>(j) || prior.bone != next.bone || prior.parent != next.parent || prior.has_anchor != next.has_anchor || prior.anchor.basis != next.anchor.basis)
+                    continue;
+
+                const auto& source = springs[j];
+                const auto& limits = (input.mask & next.side) ? input.animated : next.spring;
+                auto& target = incoming[i];
+                target.displacement = source.displacement.clamp(limits.lower, limits.upper);
+                target.previous = source.previous.clamp(limits.lower, limits.upper);
+                target.rendered = source.rendered.clamp(limits.lower, limits.upper);
+
+                for (auto axis = 0; axis < 3; ++axis)
+                {
+                    if (target.displacement[axis] == source.displacement[axis] && limits.lower[axis] != limits.upper[axis])
+                        target.velocity[axis] = source.velocity[axis];
+                }
+            }
+
+            // Re-sample world anchors and contacts to avoid a false impulse.
+            springs.resize(input.count);
+            for (size_t i = 0; i < springs.size(); ++i)
+            {
+                auto& spring = springs[i];
+                spring.reset_tracking();
+                spring.displacement = incoming[i].displacement;
+                spring.previous = incoming[i].previous;
+                spring.rendered = incoming[i].rendered;
+                spring.velocity = incoming[i].velocity;
+            }
+        }
+
+        bool fit(const binding& input, const AACharacterRig& rig, operation mode)
+        {
             if (input.count < 0 || input.count > max_chains || (input.count && !input.chains))
                 return false;
 
@@ -315,15 +375,23 @@ namespace tty
                     return false;
             }
 
+            if (mode == operation::outfit)
+            {
+                transfer_springs(input);
+            }
+            else
+            {
+                springs.resize(input.count);
+                reset();
+            }
+
             chains.clear();
             if (input.count)
                 chains.assign(input.chains, input.chains + input.count);
 
-            springs.resize(chains.size());
             animated = input.animated;
             mask = input.mask;
             chest.sides = 0;
-            reset();
             for (size_t index = 0; index < chains.size(); ++index)
             {
                 auto& c = chains[index];

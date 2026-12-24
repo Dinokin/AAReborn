@@ -554,6 +554,8 @@ internal sealed partial class EncounterMotion
         if (!IsWardrobeControlVisible(wardrobeControl))
             return;
 
+        PrepareWardrobeFrame();
+
         if (wardrobeControl == EncounterWardrobeControl.MaleDisplay)
         {
             Role bodyRole = BodyRole;
@@ -727,11 +729,23 @@ internal sealed partial class EncounterMotion
 
         if (outfit != role.Outfit)
         {
+            PrepareWardrobeFrame();
             role.ChangeOutfit(outfit);
 
             if (role == BodyRole)
                 ApplyBodyRoleDisplay();
         }
+    }
+
+    private void PrepareWardrobeFrame()
+    {
+        ulong frame = Engine.GetProcessFrames() + 1;
+
+        if (_initiator.Simulation is { } initiator)
+            initiator.WardrobeFrame = frame;
+
+        if (_recipient.Simulation is { } recipient)
+            recipient.WardrobeFrame = frame;
     }
 
     private void ApplyPositionAccessories()
@@ -1004,6 +1018,7 @@ internal sealed partial class EncounterMotion
 
         internal CharacterModel.PreparedEncounterModels? DialogueModels => _visual.DialogueModels;
         internal CharacterModel.EncounterOutfit Outfit => _visual.Outfit;
+        internal NativeCharacter? Simulation => _visual.Physics.Secondary.Runtime;
         internal LoopSequence? ActiveLoop { get; private set; }
 
         internal bool HasSkirt => _visual.Model.GetMeta("encounter_skirt_available", false).AsBool();
@@ -1250,7 +1265,13 @@ internal sealed partial class EncounterMotion
 
             Motion? outgoing = _motions?.Main;
             _motions = prepared.Motions;
-            _visual.SetTracks(prepared.Tracks, prepared.FirstVariationTracks, prepared.SecondVariationTracks, new TrackTransition(outgoing, _elapsed, fadeSeconds, changingClothing && reset == PhysicsReset.Keep ? PhysicsReset.Rebuild : reset));
+
+            if (prepared.Clothing is { PreservePhysics: true })
+                reset = PhysicsReset.Keep;
+            else if (changingClothing && reset == PhysicsReset.Keep)
+                reset = PhysicsReset.Rebuild;
+
+            _visual.SetTracks(prepared.Tracks, prepared.FirstVariationTracks, prepared.SecondVariationTracks, new TrackTransition(outgoing, _elapsed, fadeSeconds, reset));
             Model.SetMeta("native_encounter_member", _motions.Main.Member);
             Model.SetMeta("native_encounter_slot", _motions.Main.Slot);
             Model.SetMeta("native_encounter_body_variant", Outfit.BodyVariant);
@@ -1466,6 +1487,7 @@ internal sealed partial class EncounterMotion
     {
         internal CharacterModel.EncounterBinding? Binding { get; init; }
         internal Motion? Fitting { get; init; }
+        internal bool PreservePhysics { get; init; }
         internal CharacterRig? StagedRig => Body?.Clothing?.Rig ?? Parts?.Staging?.Rig;
 
         internal void Discard()
@@ -1663,7 +1685,8 @@ internal sealed partial class EncounterMotion
                 return new ClothingChange(outfit, body, null)
                 {
                     Binding = binding,
-                    Fitting = refit ? fit.Motion : _fittingMotion
+                    Fitting = refit ? fit.Motion : _fittingMotion,
+                    PreservePhysics = fit.SameMotion && !refit
                 };
 
             body.Model.Free();
@@ -1711,8 +1734,8 @@ internal sealed partial class EncounterMotion
 
                 _binding = change.Binding!;
                 _fittingMotion = change.Fitting!;
-                _clothing.ReplaceBody(next, Physics);
-                Physics.Secondary.AdoptFit(body.Model.GetNode<CharacterPhysics>("CharacterPhysics").Secondary);
+                _clothing.ReplaceBody(next, Physics, change.PreservePhysics);
+                Physics.Secondary.AdoptFit(body.Model.GetNode<CharacterPhysics>("CharacterPhysics").Secondary, change.PreservePhysics);
                 DialogueModels?.AdoptOutfit(body.Replacement!);
                 _clothing = next;
                 body.Model.Free();

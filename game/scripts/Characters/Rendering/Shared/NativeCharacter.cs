@@ -5,6 +5,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed unsafe class NativeCharacter
 {
+    private const double MaximumPhysicsDelta = 0.1;
     private readonly ulong _actor;
     private readonly ulong _bodyNode;
     private readonly CharacterPhysics _physics;
@@ -18,6 +19,8 @@ internal sealed unsafe class NativeCharacter
     }
 
     private static Api* Runtime => (Api*)NativeAnimation.Simulation;
+
+    internal ulong WardrobeFrame { private get; set; }
 
     internal bool WarmingGarment => Runtime->Warming(_actor) != 0;
 
@@ -91,6 +94,10 @@ internal sealed unsafe class NativeCharacter
 
     internal void Simulate(CharacterSkeleton rig, double seconds, bool preparing = false)
     {
+        // A blocking wardrobe swap stretches the next frame for both actors. Stay within fixed_step::maximum_delta.
+        if (seconds > MaximumPhysicsDelta && WardrobeFrame != 0 && Engine.GetProcessFrames() == WardrobeFrame)
+            seconds = MaximumPhysicsDelta;
+
         ref NativeAnimation.BoundHead head = ref _physics.Head;
         bool body = rig.Handle == head.Binding.Body;
 

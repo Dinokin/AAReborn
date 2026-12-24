@@ -80,6 +80,28 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         }
     }
 
+    internal bool MatchesOutfit(CharacterSkeleton incoming, int sharedBones)
+    {
+        if (_dirty || _bodyVersion != body.GetVersion() || body.FindBone("a01_J_Neck_03") >= sharedBones)
+            return false;
+
+        if (Colliders is not null)
+            foreach (BpsBody collider in Colliders.Bodies)
+            {
+                int bone = body.FindBone(collider.Name);
+
+                if (bone >= sharedBones || (bone < 0 && incoming.FindBone(collider.Name) >= 0))
+                    return false;
+            }
+
+        return true;
+    }
+
+    internal void AcceptBodyLayout()
+    {
+        _bodyVersion = body.GetVersion();
+    }
+
     internal void Reset()
     {
         Runtime?.Change(Part.Hair, ActionKind.Reset);

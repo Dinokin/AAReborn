@@ -87,7 +87,12 @@ internal sealed partial class EncounterClothing : Node
         bool skirtChanged = _active.Skirt != change.Selection.Skirt;
 
         if (change.Staging is { } stage)
-            Rig.CopyLayout(stage.Rig, Rig.Skeleton.GetBoneCount());
+        {
+            int boneCount = Rig.Skeleton.GetBoneCount();
+
+            if (stage.Rig.Skeleton.GetBoneCount() > boneCount)
+                CopyOutfitLayout(stage.Rig, boneCount, physics.Hair);
+        }
 
         if (_active.Legs != change.Selection.Legs)
         {
@@ -102,7 +107,6 @@ internal sealed partial class EncounterClothing : Node
             Install(change.Skirt, model, GetIndex() + 1 + change.Legs.Meshes.Length);
             _skirts[change.Selection.Skirt] = change.Skirt;
 
-            physics.Secondary.Refit();
             physics.Cloth?.SetSkirt(change.Skirt.Meshes, change.Skirt.Raised);
         }
 
@@ -127,7 +131,16 @@ internal sealed partial class EncounterClothing : Node
         }
     }
 
-    internal void ReplaceBody(EncounterClothing next, CharacterPhysics physics)
+    private void CopyOutfitLayout(CharacterRig incoming, int firstBone, JoltHair hair)
+    {
+        bool keepHair = hair.MatchesOutfit(incoming.Skeleton, firstBone == 0 ? BaseBoneCount : firstBone);
+        Rig.CopyLayout(incoming, firstBone);
+
+        if (keepHair)
+            hair.AcceptBodyLayout();
+    }
+
+    internal void ReplaceBody(EncounterClothing next, CharacterPhysics physics, bool preservePhysics)
     {
         var model = (Node3D)GetParent();
         int bodyIndex = BodyNodes.Length > 0 ? BodyNodes[0].GetIndex() : GetIndex();
@@ -138,9 +151,17 @@ internal sealed partial class EncounterClothing : Node
             node.Free();
 
         // The staged skins use the staged skeleton's exact bone order.
-        Rig.CopyLayout(next.Rig, 0);
+        if (preservePhysics)
+        {
+            CopyOutfitLayout(next.Rig, 0, physics.Hair);
+        }
+        else
+        {
+            Rig.CopyLayout(next.Rig, 0);
+            physics.Refit();
+        }
+
         next.Rig = Rig;
-        physics.Refit();
         Garment skirt = next._skirts[next._active.Skirt];
         physics.Cloth?.SetSkirt(skirt.Meshes, skirt.Raised);
 

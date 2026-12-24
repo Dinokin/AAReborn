@@ -180,15 +180,17 @@ namespace tty
             return false;
 
         auto& body = character.body;
-        switch (static_cast<operation>(input.operation))
+        auto mode = static_cast<operation>(input.operation);
+        switch (mode)
         {
+            case operation::outfit:
             case operation::fit:
             {
                 if (input.size != sizeof(binding))
                     return false;
 
                 const auto& fit = *static_cast<const binding*>(input.payload);
-                return body.fit(fit, *rig) && (!fit.animation || bind_chest(body, *fit.animation, rig->get_bone_count()));
+                return body.fit(fit, *rig, mode) && (!fit.animation || bind_chest(body, *fit.animation, rig->get_bone_count()));
             }
             case operation::mask:
                 if (input.size != sizeof(int32_t))

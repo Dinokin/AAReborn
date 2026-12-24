@@ -19,8 +19,8 @@ internal sealed partial class TtyBody : Node
     // AA2Play 0x54AFD0 orders each figure's small, middle and large animation frames together.
     private static readonly string[] ChestSuffixes = ["_hosoS", "_hoso", "_hosoD", "_syou", "", "_dai", "_debuS", "_debu", "_debuD"];
     private static readonly string[] ChestBones = ["a01_J_MuneL_01", "a01_J_MuneL_02", "a01_J_ChikuL_01", "a01_J_ChikuL_02", "a01_J_MuneR_01", "a01_J_MuneR_02", "a01_J_ChikuR_01", "a01_J_ChikuR_02"];
-    private readonly List<Chain> _chains = [];
     private Parameters _animated;
+    private List<Chain> _chains = [];
     private ChestRange? _chestRange;
     private CharacterSkeleton _rig = null!;
     private bool _running = true;
@@ -94,20 +94,15 @@ internal sealed partial class TtyBody : Node
         Runtime?.Change(Part.Body, enabled ? ActionKind.Run : ActionKind.Suspend);
     }
 
-    internal void AdoptFit(TtyBody source)
+    internal void AdoptFit(TtyBody source, bool preservePhysics)
     {
-        _chains.Clear();
-        _chains.AddRange(source._chains);
+        // The staged body is freed immediately after adoption.
+        _chains = source._chains;
         _chestRange = source._chestRange;
         _animated = source._animated;
 
         if (Runtime is not null)
-            Bind();
-    }
-
-    internal void Refit()
-    {
-        Runtime?.Change(Part.Body, ActionKind.Reset);
+            Bind(preservePhysics ? Operation.Outfit : Operation.Fit);
     }
 
     internal unsafe void Configure(CharacterSkeleton rig, Chest chest, Dictionary<string, Transform3D> rest, byte[]? glutes)
@@ -154,7 +149,7 @@ internal sealed partial class TtyBody : Node
         }
     }
 
-    private unsafe void Bind()
+    private unsafe void Bind(Operation operation = Operation.Fit)
     {
         if (_rig is null)
             return;
@@ -165,7 +160,7 @@ internal sealed partial class TtyBody : Node
         fixed (Chain* chains = CollectionsMarshal.AsSpan(_chains))
         {
             var input = new Binding((nint)chains, _chains.Count, AnimatedSides.Glutes, _animated, animate ? (nint)(&animation) : 0);
-            Runtime!.Bind(Part.Body, _rig.Handle, (int)Operation.Fit, ref input);
+            Runtime!.Bind(Part.Body, _rig.Handle, (int)operation, ref input);
         }
 
         if (IsNodeReady())
@@ -207,6 +202,7 @@ internal sealed partial class TtyBody : Node
 
                 var chain = new Chain(bone, group, _chains.Count)
                 {
+                    Slot = (byte)(side * GluteChains + index),
                     Anchor = origin,
                     Output = target,
                     Translation = group.Translation,
@@ -287,6 +283,7 @@ internal sealed partial class TtyBody : Node
                     BlendOutput = output.Blend ? 1 : 0
                 };
 
+                chain.Slot = (byte)(SideCount * GluteChains + side * ChestChains + index);
                 chain.Anchor = anchor.Local;
                 chain.Output = output.Local;
                 chain.Reference = names.Length > 1 ? _rig.FindBone(names[1]) : -1;
@@ -372,6 +369,7 @@ internal sealed partial class TtyBody : Node
     private enum Operation
     {
         Fit = 0,
+        Outfit = 1,
         Mask = 2,
         ChestAnimation = 3
     }
@@ -394,7 +392,7 @@ internal sealed partial class TtyBody : Node
         internal AnimationSides Side;
         internal PoseMode Mode;
         internal SpringResponse Response;
-        internal byte SuppressPositive;
+        internal byte SuppressPositive, Slot;
         internal float Translation, Upward, Rotation, Correction, TipDepth;
         internal int LimbStart, LimbEnd, ContactTip;
 
