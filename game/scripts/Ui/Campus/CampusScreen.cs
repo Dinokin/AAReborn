@@ -1070,6 +1070,9 @@ public partial class CampusScreen : Control
 
         CampusReplyResult reply = conversation.ResolveReplyContinuation(_currentRoom);
 
+        if (reply.Continuation is not (CampusReplyContinuation.Encounter or CampusReplyContinuation.DoorEncounter))
+            StoreConversationPartner(partner);
+
         switch (reply.Continuation)
         {
             case CampusReplyContinuation.DoorEncounter:

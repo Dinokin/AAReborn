@@ -537,8 +537,8 @@ internal sealed partial class CampusConversation : Control
         else if (InterruptionPreparation is { } other && other.Seat == seat && other.Generation == Assets.Instance.ClassCacheGeneration)
             prepared = other.Preparation.ReadyModels;
 
-        if (prepared is null && GetParent() is CampusScreen campus)
-            prepared = campus.ConversationModel(seat);
+        if (GetParent() is CampusScreen campus)
+            prepared = campus.TakeConversationModel(seat, appearance, prepared);
 
         preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing, preparedModels: prepared);
 

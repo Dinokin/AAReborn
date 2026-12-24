@@ -265,6 +265,19 @@ internal static partial class CharacterModel
             return snapshot;
         }
 
+        internal void BorrowCampusOutfit(PreparedEncounterModels campus, CharacterAppearanceState appearance)
+        {
+            if (campus.Body is not { } fitted || fitted.Key == Body?.Key || fitted.Key.Variant != (int)appearance.Clothing || !campus.Matches(request.Member, request.Style))
+                return;
+
+            // Campus uses a patched dressed body for the bare state. Only borrow an exact conversation asset.
+            if (fitted.Key.Slot != appearance.ReadOutfit(request.Member).Style)
+                return;
+
+            Body = fitted;
+            Skirt = campus.Skirt;
+        }
+
         internal void AdoptOutfit(RenderedOutfit outfit)
         {
             Visibility = null;

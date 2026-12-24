@@ -6,14 +6,60 @@ using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
+using Godot;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
     private PendingConversationPartner? _conversationPartnerPreparation;
+    private CharacterModel.PreparedEncounterModels? _lastConversationPartner;
+    private Node? _parkedConversationPartner;
 
-    internal CharacterModel.PreparedEncounterModels? ConversationModel(int seat) => _population.ConversationModel(seat);
+    private void StoreConversationPartner(CharacterModel.PreparedEncounterModels? partner)
+    {
+        ReleaseConversationPartner();
+
+        if (partner is not { Rendered: { } rendered, Suspend: { } suspend })
+            return;
+
+        _parkedConversationPartner = rendered.Park();
+        suspend();
+        _lastConversationPartner = partner;
+    }
+
+    private void ReleaseConversationPartner()
+    {
+        _parkedConversationPartner?.QueueFree();
+        _parkedConversationPartner = null;
+        _lastConversationPartner = null;
+    }
+
+    private CharacterModel.PreparedEncounterModels? ConversationModel(int seat, RosterMember member)
+    {
+        if (_lastConversationPartner is { } last && last.Matches(member, member.ActiveAauAppearance))
+            return last;
+
+        CharacterModel.PreparedEncounterModels? resident = _population.ConversationModel(seat);
+
+        return resident?.Matches(member, member.ActiveAauAppearance) == true ? resident : null;
+    }
+
+    internal CharacterModel.PreparedEncounterModels? TakeConversationModel(int seat, CharacterAppearanceState appearance, CharacterModel.PreparedEncounterModels? prepared)
+    {
+        prepared ??= ConversationModel(seat, _details.Roster[seat]);
+
+        // Wait for actual contact, since an approach can be cancelled. Display moves a reused actor out before queued deletion.
+        if (_lastConversationPartner is { } last)
+        {
+            ReleaseConversationPartner();
+
+            if (ReferenceEquals(prepared, last) && _population.ConversationModel(seat) is { } resident)
+                last.BorrowCampusOutfit(resident, appearance);
+        }
+
+        return prepared;
+    }
 
     private void PrepareIncomingConversationPartner(int seat)
     {
@@ -33,9 +79,9 @@ public partial class CampusScreen
         CancellationTokenSource? stop = null;
         CharacterModel.PreparingCharacter preparation;
 
-        if (ConversationModel(seat) is { } campus && campus.Matches(member, member.ActiveAauAppearance))
+        if (ConversationModel(seat, member) is { } ready)
         {
-            preparation = new CharacterModel.PreparingCharacter(campus);
+            preparation = new CharacterModel.PreparingCharacter(ready);
         }
         else
         {

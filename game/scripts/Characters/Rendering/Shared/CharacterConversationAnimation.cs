@@ -33,6 +33,7 @@ internal partial class CharacterConversationAnimation : Node
     private NativePlayback.ConversationState _presentation;
     private CharacterSkeleton _rig = null!;
     private ulong _rigVersion = ulong.MaxValue;
+    private ulong _skirtRigVersion = ulong.MaxValue;
     private Timeline? _skirtTimeline;
     private NativeAnimation.IndexedBone[] _skirtTracks = [];
     private int _spine;
@@ -64,25 +65,54 @@ internal partial class CharacterConversationAnimation : Node
             _mode = playback.Mode
         };
 
-        if (playback.Previous is { } previous)
-            animation._presentation = previous._presentation;
-        else
-            animation._presentation.Initialize(playback.Mode);
-
-        animation._presentation.Configure(playback.Mode, animation.CurrentClip);
-
-        if (playback.Mode == PlaybackMode.Conversation && rig.Physics.Cloth is { } cloth)
-            cloth.HoldFront = animation._presentation.HoldFront;
-
+        animation.InitializePresentation(playback.Previous);
         model.AddChild(animation);
 
         return animation;
     }
 
+    private void InitializePresentation(CharacterConversationAnimation? previous)
+    {
+        if (previous is not null)
+            _presentation = previous._presentation;
+        else
+            _presentation.Initialize(_mode);
+
+        _presentation.Configure(_mode, CurrentClip);
+
+        if (_mode == PlaybackMode.Conversation && _physics.Cloth is { } cloth)
+            cloth.HoldFront = _presentation.HoldFront;
+    }
+
+    internal void RestartConversation(int clip, bool animateSkirt)
+    {
+        _timeline.Reset(clip);
+        InitializePresentation(null);
+        _rig.ResetBonePoses();
+
+        if (_skirtTimeline is not null)
+        {
+            if (animateSkirt)
+            {
+                _skirtTimeline.Reset(clip);
+                BindSkirtTracks(_rig.GetVersion());
+                ApplySkirtFrames();
+            }
+            else
+            {
+                _skirtTimeline = null;
+                _skirtTracks = [];
+            }
+        }
+
+        UpdateCondomPackage();
+    }
+
     internal void BindSkirtAnimation(byte[] xa, CharacterConversationAnimation? previous)
     {
         _skirtTimeline = previous?._skirtTimeline ?? new Timeline(xa, _timeline.CurrentClip, previous?._timeline);
-        BindSkirtTracks();
+        _skirtRigVersion = ulong.MaxValue;
+        BindSkirtTracks(_rig.GetVersion());
         ApplySkirtFrames();
     }
 
@@ -317,12 +347,12 @@ internal partial class CharacterConversationAnimation : Node
         _neckBone = _rig.FindBone("a01_J_Neck_03");
         _spine = _rig.FindBone(BreathingSpineBone);
         _rigVersion = version;
-        BindSkirtTracks();
+        BindSkirtTracks(version);
     }
 
-    private void BindSkirtTracks()
+    private void BindSkirtTracks(ulong version)
     {
-        if (_skirtTimeline is not { } timeline)
+        if (_skirtRigVersion == version || _skirtTimeline is not { } timeline)
             return;
 
         Track[] tracks = timeline.Tracks;
@@ -342,6 +372,7 @@ internal partial class CharacterConversationAnimation : Node
         }
 
         _skirtTracks = bindings.ToArray();
+        _skirtRigVersion = version;
     }
 
     private void ApplySkirtFrames()
@@ -398,10 +429,7 @@ internal partial class CharacterConversationAnimation : Node
                 throw new InvalidDataException("Invalid conversation XA animation.");
 
             _motion = BindMotion(animationBytes);
-
-            Clip clip = Clips[initialClip];
-            float frame = phaseSource is null ? clip.InitialFrame : NativePlayback.MatchPhase(clip, phaseSource.Clips[phaseSource.CurrentClip], phaseSource.Frame);
-            _clock = new NativePlayback.Clock(new NativePlayback.Cursor(initialClip, frame));
+            Reset(initialClip, phaseSource);
         }
 
         private Clip[] Clips => _motion.Clips;
@@ -413,6 +441,13 @@ internal partial class CharacterConversationAnimation : Node
         internal float Frame => _clock.Current.Frame;
 
         private NativeAnimation.Playback Playback => new(Frame, _clock.Pending.Slot < 0 ? -1 : _clock.Pending.Frame, _clock.Weight);
+
+        internal void Reset(int initialClip, Timeline? phaseSource = null)
+        {
+            Clip clip = Clips[initialClip];
+            float frame = phaseSource is null ? clip.InitialFrame : NativePlayback.MatchPhase(clip, phaseSource.Clips[phaseSource.CurrentClip], phaseSource.Frame);
+            _clock = new NativePlayback.Clock(new NativePlayback.Cursor(initialClip, frame));
+        }
 
         private static MotionSamples BindMotion(byte[] bytes)
         {

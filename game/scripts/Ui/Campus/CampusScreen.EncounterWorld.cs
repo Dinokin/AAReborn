@@ -65,6 +65,7 @@ public partial class CampusScreen
             return null;
 
         CancelConversationPartner();
+        ReleaseConversationPartner();
         var appearances = new EncounterAppearances(_world.SchoolDay.Appearance(request.InitiatorSeat), _world.SchoolDay.Appearance(request.RecipientSeat));
         _worldEncounter = request;
 

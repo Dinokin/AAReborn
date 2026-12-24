@@ -56,6 +56,7 @@ public partial class CampusScreen
     public override void _ExitTree()
     {
         CancelConversationPartner();
+        ReleaseConversationPartner();
         GameSession.Instance.DetachCampusClock(_periodClock);
         ClearAssetPreparation();
         _events.Cancel();

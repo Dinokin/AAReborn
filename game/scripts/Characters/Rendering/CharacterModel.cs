@@ -540,11 +540,11 @@ internal static partial class CharacterModel
                 springs.Configure(target.Skeleton, new TtyBody.Chest(fit, chestPreset), RestPose(), glutePreset);
             }
 
-            void MountOutfit(ReadOnlySpan<byte> fields)
+            void MountOutfit(ReadOnlySpan<byte> fields, Appearance? previous = null)
             {
                 bodyColors = BuildAppearance(fields, model, slot, displayOutfit);
-                bodyColors.PreviousSkinLiquid = encounter?.Replacing?.SkinLiquid;
-                bodyColors.Patterns = encounter?.Patterns;
+                bodyColors.PreviousSkinLiquid = previous?.SkinLiquid ?? encounter?.Replacing?.SkinLiquid;
+                bodyColors.Patterns = previous?.Patterns ?? encounter?.Patterns;
 
                 context = new OutfitBuildContext
                 {
@@ -568,7 +568,7 @@ internal static partial class CharacterModel
                     CardFields = wardrobe is not null ? fields.ToArray() : null
                 };
 
-                skirt = catalog || male || bodyVariant == 0 ? null : preparedBody is null ? ReadSkirtModel(slot, figure, overrides, encounter?.BodyOnly == true ? prepared?.Skirt : null) : prepared!.Skirt;
+                skirt = catalog || male || bodyVariant == 0 ? null : preparedBody is null ? ReadSkirtModel(slot, figure, overrides, prepared?.Skirt) : prepared!.Skirt;
 
                 if (resources is not null)
                 {
@@ -625,7 +625,6 @@ internal static partial class CharacterModel
 
                     model.AddChild(encounterClothing);
                     encounterClothing.Initialize(context.Target, encounter.Outfit, physics);
-                    bodyColors.PreviousSkinLiquid = null;
                     encounter.Replacing = null;
 
                     bool IsReplaceableBodyNode(Node node) => node != bodyRig.Skeleton && node != physics;
@@ -640,6 +639,7 @@ internal static partial class CharacterModel
                     }
                 }
 
+                bodyColors.PreviousSkinLiquid = null;
                 context.Prepared = null;
             }
 
@@ -916,18 +916,27 @@ internal static partial class CharacterModel
                 }
                 else if (dialoguePoses is not null)
                 {
-                    var playback = new CharacterConversationAnimation.Playback(dialoguePoses, initialClip, BindConversationPose())
+                    bool animateSkirt = geometry?.AnimateSkirt == true;
+
+                    if (bodyAnimation is null)
                     {
-                        Previous = conversation.PreviousAnimation
-                    };
+                        var playback = new CharacterConversationAnimation.Playback(dialoguePoses, initialClip, BindConversationPose())
+                        {
+                            Previous = conversation.PreviousAnimation
+                        };
 
-                    bodyAnimation = CharacterConversationAnimation.Create(model, new CharacterConversationAnimation.PoseRig(bodyRig, playbackAttachments, originalNeck, physics), playback, faceController);
+                        bodyAnimation = CharacterConversationAnimation.Create(model, new CharacterConversationAnimation.PoseRig(bodyRig, playbackAttachments, originalNeck, physics), playback, faceController);
 
-                    if (geometry?.AnimateSkirt == true)
+                        if (!male)
+                            AttachConversationCondomPackage(bodyAnimation, bodyRig, colors);
+                    }
+                    else
+                    {
+                        bodyAnimation.RestartConversation(initialClip, animateSkirt);
+                    }
+
+                    if (animateSkirt && !bodyAnimation.HasSkirtAnimation)
                         BindSkirtMotion(bodyAnimation, conversation.PreviousAnimation);
-
-                    if (!male)
-                        AttachConversationCondomPackage(bodyAnimation, bodyRig, colors);
                 }
 
                 CharacterFaceExpression? activeFace = null;
@@ -1558,9 +1567,6 @@ internal static partial class CharacterModel
                 conversationClip = null;
                 changeConversationPose = null;
                 faceController!.OtherCharacterFrame = null;
-                bodyAnimation?.Free();
-                bodyAnimation = null;
-                bodyRig.Skeleton.GetNodeOrNull<Node>("CondomPackageMount")?.Free();
                 model.GetNodeOrNull<Node>(CharacterLiquidState.EffectsName)?.Free();
                 model.GetNodeOrNull<Node>("ContactShadowMap")?.Free();
 
@@ -1573,8 +1579,8 @@ internal static partial class CharacterModel
 
             BuildResult Resume(SceneChange next)
             {
-                var retired = new Node();
-                var retained = new Node();
+                Node? retired = null;
+                Node? retained = null;
 
                 try
                 {
@@ -1586,6 +1592,51 @@ internal static partial class CharacterModel
                     if (encounter is not null || conversationClip.HasValue)
                         Suspend();
 
+                    prepared = next.Prepared;
+                    WardrobeOutfit nextOutfit = next.Appearance.ReadOutfit(member);
+                    EncounterOutfit? nextDisplay = next.Encounter?.Outfit ?? next.Conversation.Clothing?.Resolve(nextOutfit);
+                    bool sameWardrobe = bodyAnimation is not null && activeUseCase == next.Appearance.Outfit && outdoorShoes == next.Outdoor && displayOutfit == nextDisplay && outfit.HasSameValues(nextOutfit);
+
+                    encounter = next.Encounter;
+                    conversation = next.Conversation;
+                    conversationClip = next.Clip;
+                    conversationClothing = conversation.Clothing;
+                    outdoorShoes = next.Outdoor;
+                    activeUseCase = next.Appearance.Outfit;
+                    outfit = nextOutfit;
+                    displayOutfit = nextDisplay;
+                    skinLiquidState = encounter is not null ? member.Liquid.Skin : conversation.Liquid?.Skin ?? member.ModuleVisuals.Decals;
+                    colors.SkinLiquid?.Rebind(skinLiquidState);
+
+                    if (conversationClip.HasValue)
+                        dialoguePoses ??= ReadDialoguePoses();
+
+                    int openingPose = dialoguePoses is not null && conversationClip is { } selected ? CharacterPose.IsClipIndex(selected) ? selected : PreviewClip(personality, conversation: true) : openingClip;
+
+                    model.SetMeta("preview_clip", openingPose);
+
+                    bool reusePose = bodyAnimation is not null && conversationClothing.HasValue && initialClip == openingPose;
+
+                    if (reusePose && sameWardrobe)
+                    {
+                        bodyColors.SkinLiquid?.Rebind(skinLiquidState);
+                        geometry!.SelectAccessory?.Invoke(initialClip);
+
+                        return ResumePlayback(next);
+                    }
+
+                    if (!reusePose)
+                    {
+                        initialClip = openingPose;
+                        bodyAnimation?.Free();
+                        bodyAnimation = null;
+                        bodyRig.Skeleton.GetNodeOrNull<Node>("CondomPackageMount")?.Free();
+                        rig = ReadPreviewRig(initialClip);
+                    }
+
+                    retired = new Node();
+                    retained = new Node();
+
                     // Keep the head rigs intact while the outfit installs its own bones and meshes.
                     int headStart = colors.MosaicAnimation!.GetIndex();
 
@@ -1595,22 +1646,12 @@ internal static partial class CharacterModel
                     while (model.GetChildCount() > firstBodyNode)
                         model.GetChild(firstBodyNode).Reparent(retired, false);
 
-                    prepared = next.Prepared;
-
                     sharedTextures!.Building = new RenderedMeshes
                     {
                         Model = model,
                         Previous = partner.Rendered
                     };
 
-                    encounter = next.Encounter;
-                    conversation = next.Conversation;
-                    conversationClip = next.Clip;
-                    conversationClothing = conversation.Clothing;
-                    outdoorShoes = next.Outdoor;
-                    activeUseCase = next.Appearance.Outfit;
-                    outfit = next.Appearance.ReadOutfit(member);
-                    displayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(outfit);
                     bodyVariant = displayOutfit?.BodyVariant ?? 1;
                     bodyKey = SelectBody(bodyVariant, false);
                     ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
@@ -1620,19 +1661,6 @@ internal static partial class CharacterModel
                     bodyModel = selectedBody.Model;
                     slot = bodyAsset.Slot;
                     legs = partner.Legs;
-                    skinLiquidState = encounter is not null ? member.Liquid.Skin : conversation.Liquid?.Skin ?? member.ModuleVisuals.Decals;
-                    colors.SkinLiquid?.Rebind(skinLiquidState);
-
-                    if (conversationClip.HasValue)
-                        dialoguePoses ??= ReadDialoguePoses();
-
-                    initialClip = openingClip;
-
-                    if (dialoguePoses is not null && conversationClip is { } selected)
-                        initialClip = CharacterPose.IsClipIndex(selected) ? selected : PreviewClip(personality, conversation: true);
-
-                    model.SetMeta("preview_clip", initialClip);
-                    rig = ReadPreviewRig(initialClip);
                     bodyRig.Skeleton.ClearBones();
                     bodyRig.AddFrames(skeleton.Root, rig);
                     physics.Secondary.AnimatedSides = default;
@@ -1643,7 +1671,7 @@ internal static partial class CharacterModel
                         physics.SetLiquidTarget(encounter is null ? null : physics.Hair.Colliders);
                     }
 
-                    MountOutfit(fields);
+                    MountOutfit(fields, reusePose ? bodyColors : null);
                     partner.Rendered = sharedTextures.Building;
                     partner.Body = selectedBody;
                     partner.Skirt = skirt;
@@ -1654,19 +1682,8 @@ internal static partial class CharacterModel
                         node.Reparent(model, false);
 
                     physics.Head = BindMotionHead(bodyRig, model, firstAttachment, originalNeck);
-                    NativeAnimation.PlaceHead(BindHead(playbackAttachments), rig["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(originalNeck));
-                    SetMouthLiquidVisible(model, conversation.Liquid is { MouthVisible: true });
-                    tongue?.ResetExpression();
-                    faceController!.OtherCharacterFrame = null;
-                    next.BindGaze?.Invoke(provider => faceController.OtherCharacterFrame = provider);
-                    BindPlayback(next.BindFace);
-                    AttachScene(next.Lighting);
 
-                    return new BuildResult(model, null, changeConversationPose)
-                    {
-                        Partner = partner,
-                        Clothing = encounterClothing
-                    };
+                    return ResumePlayback(next);
                 }
                 catch
                 {
@@ -1676,10 +1693,27 @@ internal static partial class CharacterModel
                 }
                 finally
                 {
-                    retained.Free();
-                    retired.Free();
+                    retained?.Free();
+                    retired?.Free();
                     ReleasePreparation();
                 }
+            }
+
+            BuildResult ResumePlayback(SceneChange next)
+            {
+                NativeAnimation.PlaceHead(BindHead(playbackAttachments), rig["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(originalNeck));
+                SetMouthLiquidVisible(model, conversation.Liquid is { MouthVisible: true });
+                tongue?.ResetExpression();
+                faceController!.OtherCharacterFrame = null;
+                next.BindGaze?.Invoke(provider => faceController.OtherCharacterFrame = provider);
+                BindPlayback(next.BindFace);
+                AttachScene(next.Lighting);
+
+                return new BuildResult(model, null, changeConversationPose)
+                {
+                    Partner = partner,
+                    Clothing = encounterClothing
+                };
             }
 
             void AttachScene(CharacterLightingBinding? sceneLighting)
