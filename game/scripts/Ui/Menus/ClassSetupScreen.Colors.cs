@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Godot;
 
 namespace AAReborn.Ui.Menus;
@@ -52,7 +52,7 @@ public partial class ClassSetupScreen
         }
     }
 
-    protected void BindColorPicker(Panel panel, Color original, Action<Color> change)
+    protected void BindColorPicker(Panel panel, Color original, Action<Color> change, bool inline = false)
     {
         var picker = new ColorPicker
         {
@@ -66,28 +66,30 @@ public partial class ClassSetupScreen
             HexVisible = false
         };
 
-        picker.AddThemeConstantOverride("h_width", 48);
-        picker.AddThemeConstantOverride("sv_height", 258);
+        picker.AddThemeConstantOverride("h_width", inline ? 24 : 48);
+        picker.AddThemeConstantOverride("sv_height", inline ? 204 : 258);
         picker.AddThemeConstantOverride("h_separation", 14);
-        Place(panel, picker, new Rect2(24, 74, panel.Size.X - 48, 258));
+        Place(panel, picker, inline ? new Rect2(0, 0, 395, 218) : new Rect2(24, 74, panel.Size.X - 48, 258));
         float sampleWidth = (panel.Size.X - 260) / 2;
-        Button before = Command(panel, "Original", "", new Rect2(24, 348, sampleWidth, 50));
+        Button before = Command(panel, "Original", "", inline ? new Rect2(0, 222, 45, 40) : new Rect2(24, 348, sampleWidth, 50));
         before.AccessibilityName = TextFor("wardrobe.original", "Original color");
         StyleBoxFlat old = Box(original, 7, Edge);
         StyleBoxFlat chosen = Box(original, 7, Edge);
         var current = new Panel();
         current.AddThemeStyleboxOverride("panel", chosen);
-        Place(panel, current, new Rect2(58 + sampleWidth, 348, sampleWidth, 50));
+        Place(panel, current, inline ? new Rect2(54, 222, 45, 40) : new Rect2(58 + sampleWidth, 348, sampleWidth, 50));
 
-        foreach (string state in new[]
-        {
-            "normal", "hover", "pressed"
-        })
-            before.AddThemeStyleboxOverride(state, old);
+        before.AddThemeStyleboxOverride("normal", old);
+        before.AddThemeStyleboxOverride("hover", inline ? Box(original, 7, Gold) : old);
+        StyleBoxFlat pressed = inline ? Box(original, 7, Primary) : old;
+        before.AddThemeStyleboxOverride("pressed", pressed);
+        before.AddThemeStyleboxOverride("hover_pressed", pressed);
 
-        Caption(panel, "›", new Rect2(34 + sampleWidth, 347, 24, 50), 26);
-        LineEdit hex = Field(panel, TextFor("wardrobe.hex", "Hex color"), new Rect2(panel.Size.X - 188, 348, 164, 50), 7);
-        Button done = panel.GetNode<Button>("Done");
+        if (!inline)
+            Caption(panel, "›", new Rect2(34 + sampleWidth, 347, 24, 50), 26);
+
+        LineEdit hex = Field(panel, TextFor("wardrobe.hex", "Hex color"), inline ? new Rect2(246, 222, 140, 40) : new Rect2(panel.Size.X - 188, 348, 164, 50), 7);
+        Button? done = inline ? null : panel.GetNode<Button>("Done");
         hex.Name = "Hex";
         hex.Text = "#" + original.ToHtml(false).ToUpperInvariant();
         hex.Alignment = HorizontalAlignment.Center;
@@ -95,11 +97,19 @@ public partial class ClassSetupScreen
         picker.ColorChanged += Pick;
         hex.TextChanged += EnterHex;
 
+        if (inline)
+            hex.FocusExited += ShowHex;
+
+        void ShowHex()
+        {
+            hex.Text = "#" + picker.Color.ToHtml(false).ToUpperInvariant();
+        }
+
         void Pick(Color color)
         {
             SetColor(color);
-            done.Disabled = false;
-            hex.Text = "#" + color.ToHtml(false).ToUpperInvariant();
+            done?.Disabled = false;
+            ShowHex();
         }
 
         void EnterHex(string text)
@@ -108,12 +118,12 @@ public partial class ClassSetupScreen
 
             if (digits.Length != 6 || !uint.TryParse(digits, NumberStyles.AllowHexSpecifier, null, out uint rgb))
             {
-                done.Disabled = true;
+                done?.Disabled = true;
 
                 return;
             }
 
-            done.Disabled = false;
+            done?.Disabled = false;
             picker.Color = new Color((rgb << 8) | byte.MaxValue);
             SetColor(picker.Color);
         }

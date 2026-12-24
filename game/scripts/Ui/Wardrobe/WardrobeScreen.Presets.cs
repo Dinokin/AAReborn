@@ -16,22 +16,16 @@ public partial class WardrobeScreen
     private ColorRect? _modal;
     private Control? _previousFocus;
 
-    private Action? _revert;
-
-    private void BeginModal(bool inEditor, Color shade)
+    private void BeginModal(Color shade)
     {
         if (_modal is not null)
             Dismiss();
 
         _previousFocus = GetViewport().GuiGetFocusOwner();
         _previousFocus?.ReleaseFocus();
-        Node? activeStage = inEditor ? _preview.GetParent() : null;
 
         foreach (Node node in GetChildren())
-        {
-            if (node != activeStage)
-                node.ProcessMode = ProcessModeEnum.Disabled;
-        }
+            node.ProcessMode = ProcessModeEnum.Disabled;
 
         _modal = new ColorRect
         {
@@ -45,31 +39,18 @@ public partial class WardrobeScreen
         PresetCue?.Invoke(MenuSound.List);
     }
 
-    private Panel Dialog(string title, int height, bool inEditor = false, int width = 500)
+    private Panel Dialog(string title, int height, int width = 500)
     {
-        BeginModal(inEditor, inEditor ? Colors.Transparent : new Color("041433ab"));
-        Rect2 bounds = inEditor ? new Rect2(PanelLeft, PanelTop, PanelWidth, PanelHeight) : new Rect2((1280 - width) / 2, (720 - height) / 2, width, height);
-        Panel panel = Card(_modal!, title, bounds);
-        UiLayout.Anchor(panel, inEditor ? LayoutPreset.CenterRight : LayoutPreset.Center);
-        panel.Name = "Dialog";
+        BeginModal(new Color("10284470"));
+        Panel panel = Section(_modal!, "Dialog", new Rect2((1280 - width) / 2, (720 - height) / 2, width, height));
+        UiLayout.Anchor(panel, LayoutPreset.Center);
         panel.MouseFilter = MouseFilterEnum.Stop;
+        Caption(panel, title, new Rect2(20, 10, width - 40, 44), 21);
         Button cancel = Command(panel, "Cancel", TextFor("common.cancel", "Cancel"), width <= CompactWidth ? new Rect2(16, height - 54, 106, ChoiceHeight) : new Rect2(24, height - 64, 168, 46));
         cancel.Pressed += Dismiss;
         cancel.GrabFocus(true);
 
-        if (inEditor)
-        {
-            _editor.Hide();
-            Command(panel, "Done", TextFor("common.done", "Done"), new Rect2(PanelWidth - 192, height - 64, 168, 46)).Pressed += Accept;
-        }
-
         return panel;
-
-        void Accept()
-        {
-            _revert = null;
-            Dismiss();
-        }
     }
 
     private void CloseOutside(InputEvent input)
@@ -83,12 +64,8 @@ public partial class WardrobeScreen
 
     private void Dismiss()
     {
-        _revert?.Invoke();
-        _revert = null;
-        _editor.Show();
-        bool patterns = _modal!.HasNode("Dialog/PatternGrid");
-        RemoveChild(_modal);
-        _modal.QueueFree();
+        RemoveChild(_modal!);
+        _modal!.QueueFree();
         _modal = null;
 
         foreach (Node node in GetChildren())
@@ -96,13 +73,6 @@ public partial class WardrobeScreen
 
         _previousFocus?.GrabFocus(true);
         _previousFocus = null;
-
-        if (patterns)
-        {
-            int offset = _scroll.ScrollVertical;
-            RefreshPage();
-            _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
-        }
     }
 
     public override void _Input(InputEvent input)
@@ -119,7 +89,7 @@ public partial class WardrobeScreen
     private VBoxContainer ChoiceList(string title, int count)
     {
         int height = ListHeight(count);
-        Panel panel = Dialog(title, height + 132, width: CompactWidth);
+        Panel panel = Dialog(title, height + 132, CompactWidth);
 
         return AddList(panel, new Rect2(16, 66, CompactWidth - 32, height));
     }
@@ -168,7 +138,7 @@ public partial class WardrobeScreen
 
     private VBoxContainer Dropdown(Button trigger, int count)
     {
-        BeginModal(false, Colors.Transparent);
+        BeginModal(Colors.Transparent);
 
         var panel = new Panel
         {
@@ -216,12 +186,14 @@ public partial class WardrobeScreen
 
     private void NameDialog(string title, int limit, Action<string, Label> submit)
     {
-        Panel panel = Dialog(title, 192, width: CompactWidth);
+        Panel panel = Dialog(title, 192, CompactWidth);
         LineEdit field = Field(panel, title, new Rect2(16, 64, CompactWidth - 32, 42), limit);
         field.Name = "Name";
         Label error = Caption(panel, "", new Rect2(16, 106, CompactWidth - 32, 30));
         error.AddThemeColorOverride("font_color", Colors.DarkRed);
-        Command(panel, "Done", title, new Rect2(200, 138, 152, ChoiceHeight)).Pressed += Accept;
+        Button save = Command(panel, "Done", title, new Rect2(200, 138, 152, ChoiceHeight));
+        Emphasize(save);
+        save.Pressed += Accept;
         field.TextSubmitted += _ => Accept();
         field.GrabFocus();
         field.Edit();
@@ -258,7 +230,9 @@ public partial class WardrobeScreen
         Label label = Caption(panel, message, new Rect2(24, 64, 452, 105), 19);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         label.HorizontalAlignment = HorizontalAlignment.Center;
-        Command(panel, "Done", TextFor("common.confirm", "Confirm"), new Rect2(294, 180, 182, 46)).Pressed += Accept;
+        Button confirm = Command(panel, "Done", TextFor("common.confirm", "Confirm"), new Rect2(294, 180, 182, 46));
+        Emphasize(confirm);
+        confirm.Pressed += Accept;
 
         void Accept()
         {
@@ -296,7 +270,7 @@ public partial class WardrobeScreen
 
     private void Message(string message)
     {
-        Panel panel = Dialog(TextFor("roster.wardrobe", "Wardrobe"), 178, width: CompactWidth);
+        Panel panel = Dialog(TextFor("roster.wardrobe", "Wardrobe"), 178, CompactWidth);
         Caption(panel, message, new Rect2(16, 56, CompactWidth - 32, 66)).AutowrapMode = TextServer.AutowrapMode.WordSmart;
         panel.GetNode<Button>("Cancel").Text = TextFor("common.close", "Close");
     }

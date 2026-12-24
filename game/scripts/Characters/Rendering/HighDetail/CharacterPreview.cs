@@ -156,8 +156,6 @@ public partial class CharacterPreview : TextureRect
 
     internal Rect2? CameraInputArea { get; init; }
 
-    internal TextureRect? CameraCenterMarker { get; init; }
-
     internal bool EditorInput { get; init; }
 
     internal bool WardrobeEditor { get; init; }
@@ -514,7 +512,7 @@ public partial class CharacterPreview : TextureRect
             DirectionalShadowLight = _lightingPass
         });
 
-        if (EditorInput && LoadCameraCenter() is { } pivotTexture)
+        if ((EditorInput || WardrobeEditor) && LoadCameraCenter() is { } pivotTexture)
         {
             _creatorPivot = new Sprite3D
             {
@@ -528,10 +526,6 @@ public partial class CharacterPreview : TextureRect
             };
 
             _viewport.AddChild(_creatorPivot);
-        }
-        else if (CameraCenterMarker != null)
-        {
-            CameraCenterMarker.Texture = LoadCameraCenter();
         }
 
         _viewport.AddChild(_lightingPass);
@@ -1203,9 +1197,6 @@ public partial class CharacterPreview : TextureRect
 
             SetCameraMarkerVisible(dragging);
 
-            if (CameraCenterMarker is { Visible: true })
-                UpdateCamera();
-
             return;
         }
 
@@ -1331,15 +1322,8 @@ public partial class CharacterPreview : TextureRect
 
     private void SetCameraMarkerVisible(bool dragging)
     {
-        if (_creatorPivot is null && CameraCenterMarker is null)
-            return;
-
-        bool visible = dragging && (GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true);
-
         if (_creatorPivot is not null)
-            _creatorPivot.Visible = visible;
-        else if (CameraCenterMarker is not null)
-            CameraCenterMarker.Visible = visible;
+            _creatorPivot.Visible = dragging && (GameSettings.Instance?.GetValue("system", "show_focus_point").AsBool() ?? true);
     }
 
     private void UpdateCamera()
@@ -1356,15 +1340,6 @@ public partial class CharacterPreview : TextureRect
 
         if (_creatorPivot is not null)
             _creatorPivot.Position = _focus;
-
-        if (CameraCenterMarker != null)
-        {
-            // The native marker is a two-unit billboard at the center of projection.
-            float halfFov = Mathf.DegToRad(_camera.Fov) * 0.5f;
-            float diameter = Size.Y / (Mathf.Tan(halfFov) * _distance);
-            CameraCenterMarker.Size = new Vector2(diameter, diameter);
-            CameraCenterMarker.Position = Position + (_editorArea.HasArea() ? _editorArea.GetCenter() : Size * 0.5f) - CameraCenterMarker.Size * 0.5f;
-        }
     }
 
     private void TranslateFocus(Vector2 delta)

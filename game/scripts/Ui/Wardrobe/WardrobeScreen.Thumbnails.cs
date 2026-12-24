@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
@@ -10,11 +10,11 @@ namespace AAReborn.Ui.Wardrobe;
 public partial class WardrobeScreen
 {
     private const int Columns = 3;
-    private const int OutfitRows = 2;
-    private const int OutfitHeight = (PanelHeight - 82) / OutfitRows;
+    private const int OutfitRows = 4;
     private const int PatternRows = 3;
-    private const int PatternHeight = 145;
-    private const int MaxTiles = Columns * (PatternRows + 1);
+    private const int TileWidth = 138;
+    private const int TileHeight = 134;
+    private const int MaxTiles = Columns * (OutfitRows + 1);
     private const int ThumbnailSize = 160;
     private const string OutfitField = "outfit";
     private const string SkirtField = "skirtPattern";
@@ -90,90 +90,149 @@ public partial class WardrobeScreen
             SetProcess(false);
     }
 
-    private void BuildTiles(ScrollContainer scroll, Control grid, IReadOnlyList<WardrobePatterns.Choice>? patterns = null, bool skirt = false)
+    private void BuildTiles(IReadOnlyList<WardrobePatterns.Choice>? patterns = null, Button? adjust = null)
     {
-        grid.MouseFilter = MouseFilterEnum.Pass;
         bool outfits = patterns is null;
-        int stride = outfits ? (ColumnWidth + 6) / Columns : 144;
-        int height = outfits ? OutfitHeight : PatternHeight;
         int visibleRows = outfits ? OutfitRows : PatternRows;
         int count = patterns?.Count ?? _catalog.Count;
         int rows = (count + Columns - 1) / Columns;
-        int firstRow = -1;
-        string field = outfits ? OutfitField : skirt ? SkirtField : LiningField;
-        grid.CustomMinimumSize = new Vector2(Columns * stride - 6, rows * height);
-        var choices = new ButtonGroup();
-        int tiles = Math.Min(count, Columns * (visibleRows + 1));
         int selected = -1;
+        bool skirt = _skirt;
+        string field = outfits ? OutfitField : skirt ? SkirtField : LiningField;
+        Label? missing = null;
 
-        if (outfits)
+        if (patterns is null)
         {
             selected = _catalog.FindIndex(style => style.Id == CurrentOutfit.Style);
         }
         else
         {
-            int pattern = CurrentOutfit.Pattern(skirt).Id;
+            int id = CurrentOutfit.Pattern(skirt).Id;
 
             for (var index = 0; index < count; index++)
             {
-                if (patterns![index].Id == pattern)
+                if (patterns[index].Id == id)
                 {
                     selected = index;
 
                     break;
                 }
             }
+
+            adjust!.Disabled = selected <= 0;
+
+            if (selected < 0)
+                missing = Caption(_content, W("missing", "Unavailable"), new Rect2(22, 490, 180, 40), 14);
         }
+
+        var scroll = new ScrollContainer
+        {
+            Name = "Scroll",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true
+        };
+
+        VScrollBar bar = scroll.GetVScrollBar();
+        bar.CustomMinimumSize = new Vector2(10, 0);
+        bar.AddThemeStyleboxOverride("scroll", Box(new Color("a8c7e6"), 5));
+        bar.AddThemeStyleboxOverride("grabber", Box(new Color("387cca"), 5));
+        Place(_content, scroll, new Rect2(14, outfits ? 11 : 68, 424, visibleRows * TileHeight));
+
+        var grid = new Control
+        {
+            Name = "Tiles",
+            MouseFilter = MouseFilterEnum.Pass,
+            CustomMinimumSize = new Vector2(Columns * TileWidth, rows * TileHeight)
+        };
+
+        scroll.AddChild(grid);
+        var choices = new ButtonGroup();
+        int tiles = Math.Min(count, Columns * (visibleRows + 1));
+        int first = -1;
+        StyleBoxFlat highlight = Box(new Color("c5e3ff"), 13, Gold);
+        const int border = 3;
+        highlight.SetBorderWidthAll(border);
+        StyleBoxFlat hover = Box(Primary.Lightened(.75f), 13);
+        StyleBoxFlat tileStyle = Box(new Color("ffffff91"), 13);
+        tileStyle.ContentMarginTop = hover.ContentMarginTop = border;
+        tileStyle.ContentMarginBottom = hover.ContentMarginBottom = border;
+        var bounds = new Rect2(0, 0, TileWidth - 8, TileHeight - 8);
+        Label? check = null;
 
         for (var index = 0; index < tiles; index++)
         {
             int tile = index;
-            Button button = Command(grid, $"Tile{tile}", "", new Rect2(index % Columns * stride, 0, stride - 8, height - 8));
+            Button button = Command(grid, $"Tile{tile}", "", bounds);
             button.MouseFilter = MouseFilterEnum.Pass;
             button.ExpandIcon = true;
             button.IconAlignment = HorizontalAlignment.Center;
-            button.VerticalIconAlignment = VerticalAlignment.Top;
-            button.AddThemeConstantOverride("icon_max_width", outfits ? stride - 12 : 102);
+            button.VerticalIconAlignment = outfits ? VerticalAlignment.Center : VerticalAlignment.Top;
+            button.AddThemeConstantOverride("icon_max_width", outfits ? 120 : 96);
+            button.AddThemeStyleboxOverride("normal", tileStyle);
+            button.AddThemeStyleboxOverride("hover", hover);
+            Highlight(button, highlight);
             button.ToggleMode = true;
             button.ButtonGroup = choices;
             button.Pressed += () => SelectTile(tile);
+
+            if (outfits)
+                Caption(button, "", new Rect2(10, 98, 48, 22), 13).AddThemeColorOverride("font_color", Muted);
         }
 
-        int row = Math.Clamp(selected / Columns, 0, Math.Max(0, rows - visibleRows));
-        VScrollBar bar = scroll.GetVScrollBar();
+        if (outfits)
+        {
+            check = Caption(grid, "✓", new Rect2(0, 0, 21, 21), 14);
+            check.HorizontalAlignment = HorizontalAlignment.Center;
+            check.AddThemeStyleboxOverride("normal", Box(Primary, 11));
+            check.AddThemeColorOverride("font_color", Colors.White);
+            ShowSelection();
+        }
+
+        int start = Math.Clamp(selected / Columns, 0, Math.Max(0, rows - visibleRows)) * TileHeight;
         bar.ValueChanged += Display;
         grid.TreeExiting += DisconnectScroll;
-        Display(row * height);
-        scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, row * height);
+        Display(start);
+        scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, start);
 
         void DisconnectScroll()
         {
             bar.ValueChanged -= Display;
         }
 
+        void ShowSelection()
+        {
+            check!.Visible = selected >= 0;
+            check.Position = new Vector2(selected % Columns * TileWidth + 101, selected / Columns * TileHeight + 8);
+        }
+
         void Display(double offset)
         {
-            int first = (int)offset / height;
+            int startIndex = (int)offset / TileHeight * Columns;
 
-            if (first == firstRow)
+            if (first == startIndex)
                 return;
 
-            firstRow = first;
+            first = startIndex;
             _requests.Clear();
             _pending.Clear();
 
             for (var tile = 0; tile < tiles; tile++)
             {
                 Button button = grid.GetChild<Button>(tile);
-                int index = first * Columns + tile;
+                int index = first + tile;
                 button.Visible = index < count;
 
                 if (!button.Visible)
                     continue;
 
                 int id = patterns is null ? _catalog[index].Id : patterns[index].Id;
-                button.Position = new Vector2(button.Position.X, index / Columns * height);
-                button.Text = outfits ? $"{id:D2}" : id == 0 ? W("plain", "Plain") : patterns![index].Label;
+                button.Position = new Vector2(index % Columns * TileWidth, index / Columns * TileHeight);
+
+                if (outfits)
+                    button.GetChild<Label>(0).Text = button.AccessibilityName = $"{id:D2}";
+                else
+                    button.Text = id == 0 ? W("plain", "Plain") : patterns![index].Label;
+
                 button.ButtonPressed = index == selected;
 
                 if (outfits || id != 0)
@@ -187,7 +246,7 @@ public partial class WardrobeScreen
 
         void SelectTile(int tile)
         {
-            selected = firstRow * Columns + tile;
+            selected = first + tile;
 
             if (patterns is null)
             {
@@ -197,6 +256,7 @@ public partial class WardrobeScreen
                     return;
 
                 CurrentOutfit = CurrentOutfit.SelectStyle(style);
+                ShowSelection();
                 _outdoor = false;
                 RefreshOutfit(keepGrid: true);
             }
@@ -208,7 +268,9 @@ public partial class WardrobeScreen
                 });
 
                 _preview.OutfitPartChanged((int)(skirt ? GarmentPart.Skirt : GarmentPart.Underwear));
-                Dismiss();
+                adjust!.Disabled = selected == 0;
+
+                missing?.Hide();
             }
 
             SelectionChanged?.Invoke();

@@ -1,27 +1,33 @@
 ﻿using System.Collections.Immutable;
+using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using Godot;
+using Vector2 = Godot.Vector2;
 
 namespace AAReborn.Ui.Wardrobe;
 
 public partial class WardrobeScreen
 {
-    private const int ColumnWidth = PanelWidth - 44;
-    private const int RowHeight = 60;
     private const int FullPercent = 100;
     private const int AlphaShift = 24;
     private static readonly string[] Parts = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
+    private int _colorPart;
+    private Action? _revert;
+    private bool _skirt = true;
 
     private void RefreshPage()
     {
+        _revert = null;
         ClearThumbnails();
-        _tabs[(int)_page].ButtonPressed = true;
+        Button tab = _tabs[(int)_page];
+        tab.ButtonPressed = true;
+        _underline.Position = new Vector2(tab.Position.X + 19, TabHeight - 5);
 
         if (_content is not null)
         {
-            _scroll.RemoveChild(_content);
+            _editor.RemoveChild(_content);
             _content.QueueFree();
         }
 
@@ -31,15 +37,12 @@ public partial class WardrobeScreen
             MouseFilter = MouseFilterEnum.Pass
         };
 
-        _scroll.AddChild(_content);
-
-        if (_page != Page.Outfits)
-            _scroll.ScrollVertical = 0;
+        Place(_editor, _content, new Rect2(0, TabHeight, PanelWidth, PanelHeight - TabHeight));
 
         switch (_page)
         {
             case Page.Outfits:
-                BuildTiles(_scroll, _content);
+                BuildTiles();
 
                 break;
             case Page.Pieces:
@@ -62,16 +65,16 @@ public partial class WardrobeScreen
     private void BuildPieces()
     {
         bool female = _gender == 1;
-        string[] socks = female ? ["None", "Knee socks", "Short socks", "Loose socks", "Ankle socks", "Pantyhose"] : ["None", "Socks"];
-        string[] shoes = female ? ["None", "Slippers", "Loafers", "Sneakers", "Pumps"] : ["None", "Slippers", "Loafers", "Sneakers"];
-        var top = 6;
+        ReadOnlySpan<string> socks = female ? ["None", "Knee socks", "Short socks", "Loose socks", "Ankle socks", "Pantyhose"] : ["None", "Socks"];
+        ReadOnlySpan<string> shoes = female ? ["None", "Slippers", "Loafers", "Sneakers", "Pumps"] : ["None", "Slippers", "Loafers", "Sneakers"];
+        var top = 16;
         Row(Piece.Socks, W("socks", "Socks"), socks, CurrentOutfit.Socks);
 
         if (female && CurrentOutfit.Socks == OriginalLegSelection.IntegratedSockSelection)
         {
             uint opacity = CurrentOutfit.Palette[(int)GarmentPart.Socks] >> AlphaShift;
-            SliderRow(_content, new SliderLabel(W("opacity", "Opacity"), top), new Vector3I(0, FullPercent, Mathf.RoundToInt(opacity * (float)FullPercent / byte.MaxValue)), ChangeOpacity);
-            top += RowHeight;
+            SliderRow(new SliderLabel(W("opacity", "Opacity"), new Vector2(22, top - 6)), new Vector3I(0, FullPercent, Mathf.RoundToInt(opacity * (float)FullPercent / byte.MaxValue)), ChangeOpacity);
+            top += 32;
         }
 
         Row(Piece.IndoorShoes, W("indoor", "Indoor shoes"), shoes, CurrentOutfit.IndoorShoes);
@@ -80,34 +83,31 @@ public partial class WardrobeScreen
         if (female)
             Row(Piece.Length, W("length", "Skirt length"), ["Long", "Short"], CurrentOutfit.SkirtLength);
 
-        _content.CustomMinimumSize = new Vector2(ColumnWidth, top);
-
-        void Row(Piece piece, string title, string[] options, int selected)
+        void Row(Piece piece, string title, ReadOnlySpan<string> options, int selected)
         {
-            Caption(_content, title, new Rect2(12, top, 194, 46));
-            string label = selected < options.Length ? W("piece." + options[selected].Replace(" ", ""), options[selected]) : selected.ToString();
-            Button button = Command(_content, piece.ToString(), label + "    ▾", new Rect2(208, top, ColumnWidth - 218, 46));
-            button.MouseFilter = MouseFilterEnum.Pass;
-            button.Pressed += Choose;
-            top += RowHeight;
+            int columns = Math.Min(3, options.Length);
+            int stride = (PanelWidth - 32) / columns;
+            Caption(_content, title, new Rect2(20, top, PanelWidth - 40, 32), 18);
+            var choices = new ButtonGroup();
 
-            void Choose()
+            for (var index = 0; index < options.Length; index++)
             {
-                VBoxContainer list = Dropdown(button, options.Length);
-
-                for (var index = 0; index < options.Length; index++)
-                {
-                    var id = (byte)index;
-                    string text = W("piece." + options[index].Replace(" ", ""), options[index]);
-                    ListButton(list, text, index == selected).Pressed += () => SetPiece(piece, id);
-                }
+                var id = (byte)index;
+                string text = W("piece." + options[index].Replace(" ", ""), options[index]);
+                Button choice = Command(_content, $"{piece}{index}", text, new Rect2(20 + index % columns * stride, top + 36 + index / columns * 42, stride - 8, 37));
+                choice.ToggleMode = true;
+                choice.ButtonGroup = choices;
+                choice.ButtonPressed = index == selected;
+                choice.Pressed += () => SetPiece(piece, id);
             }
+
+            top += 48 + (options.Length + columns - 1) / columns * 42;
         }
     }
 
     private void SetPiece(Piece piece, byte id)
     {
-        Dismiss();
+        bool opacityChanged = piece == Piece.Socks && CurrentOutfit.Socks == OriginalLegSelection.IntegratedSockSelection != (id == OriginalLegSelection.IntegratedSockSelection);
 
         CurrentOutfit = piece switch
         {
@@ -143,7 +143,10 @@ public partial class WardrobeScreen
         }
 
         _preview.ChangeWardrobePose();
-        RefreshPage();
+
+        if (opacityChanged)
+            RefreshPage();
+
         SelectionChanged?.Invoke();
     }
 
@@ -157,10 +160,25 @@ public partial class WardrobeScreen
 
     private void BuildColors()
     {
-        const int spacing = 63;
-        var swatches = new StyleBoxFlat?[Parts.Length];
+        const int buttonHeight = 40;
+        const int rowSpacing = 4;
+        const int swatchSize = 26;
         int mask = _catalog.Find(style => style.Id == CurrentOutfit.Style)?.EditableParts ?? 0;
         var count = 0;
+        var choices = new ButtonGroup();
+        StyleBoxFlat selected = Box(Paper, 10, Gold);
+        var clear = new StyleBoxEmpty();
+        ImmutableArray<uint>? palette = OriginalWardrobeCatalog.DefaultPalette(_gender == 0, CurrentOutfit.Style, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember);
+        Button reset = Command(_content, "Reset", W("reset", "Reset colors and patterns"), new Rect2(20, 510, PanelWidth - 40, 35));
+        reset.AddThemeStyleboxOverride("normal", clear);
+        reset.AddThemeColorOverride("font_color", Primary);
+        reset.Disabled = palette is null;
+        reset.Pressed += Reset;
+        Panel? picker = null;
+        StyleBoxFlat idle = Box(new Color("ffffffbb"), 10);
+
+        if (mask != 0 && (mask & (1 << _colorPart)) == 0)
+            _colorPart = BitOperations.TrailingZeroCount((uint)mask);
 
         for (var index = 0; index < Parts.Length; index++)
         {
@@ -168,16 +186,16 @@ public partial class WardrobeScreen
                 continue;
 
             int part = index;
-            int x = count % 2 * (ColumnWidth / 2);
-            int y = count / 2 * spacing;
             string title = W($"color.{part}", Parts[part]);
-            Button color = Command(_content, $"Color{part}", title, new Rect2(x + 5, y + 2, ColumnWidth / 2 - 10, 52));
+            Button color = Command(_content, $"Color{part}", "", new Rect2(16 + count % 2 * 203, 10 + count / 2 * (buttonHeight + rowSpacing), 194, buttonHeight));
             color.AccessibilityName = title;
-            color.Text = "";
-            Caption(color, title, new Rect2(12, 0, color.Size.X - 102, 52), 16);
-            StyleBoxFlat swatch = Box(PartColor(part), 6, Edge);
-            swatches[part] = swatch;
-            color.MouseFilter = MouseFilterEnum.Pass;
+            color.ToggleMode = true;
+            color.ButtonGroup = choices;
+            color.ButtonPressed = part == _colorPart;
+            color.AddThemeStyleboxOverride("normal", idle);
+            Highlight(color, selected);
+            Caption(color, title, new Rect2(45, 0, 146, buttonHeight), 15);
+            StyleBoxFlat swatch = Box(PartColor(part), 7, new Color("12336130"));
 
             var sample = new Panel
             {
@@ -185,17 +203,48 @@ public partial class WardrobeScreen
             };
 
             sample.AddThemeStyleboxOverride("panel", swatch);
-            Place(color, sample, new Rect2(color.Size.X - 82, 8, 72, 36));
-            color.Pressed += () => EditColor(part, title, swatch);
+            Place(color, sample, new Rect2(9, (buttonHeight - swatchSize) / 2, swatchSize, swatchSize));
+            color.Pressed += SelectPart;
             count++;
-        }
 
-        int bottom = (count + 1) / 2 * spacing + 12;
-        Button reset = Command(_content, "Reset", W("reset", "Reset colors and patterns"), new Rect2(8, bottom, ColumnWidth - 16, 48));
-        ImmutableArray<uint>? palette = OriginalWardrobeCatalog.DefaultPalette(_gender == 0, CurrentOutfit.Style, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember);
-        reset.Disabled = palette is null;
-        reset.Pressed += Reset;
-        _content.CustomMinimumSize = new Vector2(ColumnWidth, bottom + 54);
+            if (color.ButtonPressed)
+                Edit();
+
+            void SelectPart()
+            {
+                if (part != _colorPart)
+                    Edit();
+            }
+
+            void Edit()
+            {
+                if (picker is not null)
+                {
+                    _content.RemoveChild(picker);
+                    picker.QueueFree();
+                }
+
+                _colorPart = part;
+                Color original = PartColor(part);
+
+                picker = new Panel
+                {
+                    Name = "Picker"
+                };
+
+                picker.AddThemeStyleboxOverride("panel", clear);
+                Place(_content, picker, new Rect2(16, 230, 408, 280));
+                Caption(picker, W("originalNew", "Original  ›  New"), new Rect2(108, 222, 130, 40), 14).HorizontalAlignment = HorizontalAlignment.Center;
+                BindColorPicker(picker, original, SetColor, true);
+
+                void SetColor(Color chosen)
+                {
+                    swatch.BgColor = chosen;
+                    CurrentOutfit = CurrentOutfit.WithRgb(part, chosen.ToRgba32() >> 8);
+                    _preview.OutfitPartChanged(part);
+                }
+            }
+        }
 
         void Reset()
         {
@@ -212,179 +261,144 @@ public partial class WardrobeScreen
                     _ => false
                 };
 
-                if (!pattern && previous.Palette[part] == resetOutfit.Palette[part])
-                    continue;
-
-                _preview.OutfitPartChanged(part);
-
-                if (swatches[part] is { } swatch)
-                    swatch.BgColor = PartColor(part);
+                if (pattern || previous.Palette[part] != resetOutfit.Palette[part])
+                    _preview.OutfitPartChanged(part);
             }
 
+            RefreshPage();
             SelectionChanged?.Invoke();
         }
     }
 
     private Color PartColor(int part) => new((CurrentOutfit.Palette[part] << 8) | byte.MaxValue);
 
-    private void EditColor(int part, string title, StyleBoxFlat swatch)
-    {
-        Color original = PartColor(part);
-        Panel panel = Dialog(title, PanelHeight, true);
-        BindColorPicker(panel, original, SetColor);
-        _revert = () => SetColor(original);
-
-        void SetColor(Color color)
-        {
-            swatch.BgColor = color;
-            CurrentOutfit = CurrentOutfit.WithRgb(part, color.ToRgba32() >> 8);
-            _preview.OutfitPartChanged(part);
-        }
-    }
-
     private void BuildPatterns()
     {
-        var top = 0;
         OriginalWardrobeCatalog.Style? style = _catalog.Find(candidate => candidate.Id == CurrentOutfit.Style);
+        IReadOnlyList<WardrobePatterns.Choice>? skirts = style?.Skirt == true ? WardrobePatterns.List(CurrentOutfit.Style, true) : null;
+        IReadOnlyList<WardrobePatterns.Choice>? linings = style?.Underwear == true ? WardrobePatterns.List(CurrentOutfit.Style, false) : null;
+        bool hasSkirt = skirts is { Count: > 1 };
+        bool hasLining = linings is { Count: > 1 };
 
-        if (style?.Skirt == true)
-            Pattern(true, W("skirtPattern", "Skirt texture"));
-
-        if (style?.Underwear == true)
-            Pattern(false, W("lining", "Underwear texture"));
-
-        SubmitThumbnails();
-
-        if (top == 0)
-            Caption(_content, W("none", "No patterns for this outfit."), new Rect2(16, 12, ColumnWidth - 32, 54));
-
-        _content.CustomMinimumSize = new Vector2(ColumnWidth, Math.Max(top, RowHeight));
-
-        void Pattern(bool skirt, string title)
+        if (!hasSkirt && !hasLining)
         {
-            IReadOnlyList<WardrobePatterns.Choice> options = WardrobePatterns.List(CurrentOutfit.Style, skirt);
+            Caption(_content, W("none", "No patterns for this outfit."), new Rect2(28, 240, PanelWidth - 56, 54)).HorizontalAlignment = HorizontalAlignment.Center;
 
-            if (options.Count < 2)
-                return;
+            return;
+        }
 
-            WardrobePattern pattern = CurrentOutfit.Pattern(skirt);
-            string selected = pattern.Id == 0 ? W("plain", "Plain") : $"{pattern.Id:D3}";
-            string name = skirt ? "Skirt" : "Lining";
+        _skirt = hasSkirt && (_skirt || !hasLining);
+        var group = new ButtonGroup();
 
-            var frame = new Panel
+        if (hasSkirt)
+            TextureChoice(true, W("skirtPattern", "Skirt texture"), 16);
+
+        if (hasLining)
+            TextureChoice(false, W("lining", "Underwear texture"), hasSkirt ? 224 : 16);
+
+        Button adjust = Command(_content, "Adjust", W("adjust", "Adjust"), new Rect2(266, 490, 154, 43));
+        Emphasize(adjust);
+        BuildTiles(_skirt ? skirts : linings, adjust);
+        adjust.Pressed += AdjustPattern;
+
+        void TextureChoice(bool skirt, string title, int left)
+        {
+            Button button = Command(_content, skirt ? "Skirt" : "Lining", title, new Rect2(left, 12, 200, 42));
+            button.ToggleMode = true;
+            button.ButtonGroup = group;
+            button.ButtonPressed = skirt == _skirt;
+            button.Pressed += SelectTexture;
+
+            void SelectTexture()
             {
-                Name = name + "Card",
-                MouseFilter = MouseFilterEnum.Pass
-            };
+                if (_skirt == skirt)
+                    return;
 
-            frame.AddThemeStyleboxOverride("panel", Box(Colors.White, 10, Edge));
-            Place(_content, frame, new Rect2(4, top, ColumnWidth - 8, 184));
-            Button button = Command(frame, name, "", new Rect2(12, 12, 160, 160));
-            button.AccessibilityName = title;
-            button.ExpandIcon = true;
-            button.IconAlignment = HorizontalAlignment.Center;
-            button.AddThemeConstantOverride("icon_max_width", 144);
-            button.MouseFilter = MouseFilterEnum.Pass;
-            button.Pressed += Choose;
-            Caption(frame, title, new Rect2(194, 20, ColumnWidth - 214, 34), 19);
-            Caption(frame, selected, new Rect2(194, 54, ColumnWidth - 214, 32)).AddThemeColorOverride("font_color", Muted);
-            const int actionWidth = (ColumnWidth - 224) / 2;
-            Command(frame, "Choose", W("choose", "Choose"), new Rect2(194, 106, actionWidth, 48)).Pressed += Choose;
-            top += 198;
-
-            if (pattern.Id == 0)
-            {
-                button.Text = selected;
-
-                return;
-            }
-
-            if (!options.Any(choice => choice.Id == pattern.Id))
-            {
-                button.Text = W("missing", "Unavailable");
-
-                return;
-            }
-
-            RequestThumbnail(button, skirt ? SkirtField : LiningField, pattern.Id);
-            Command(frame, "Adjust", W("adjust", "Adjust"), new Rect2(204 + actionWidth, 106, actionWidth, 48)).Pressed += OpenAdjustments;
-
-            void OpenAdjustments()
-            {
-                Panel panel = Dialog(title, PanelHeight, true);
-                _revert = () => Update(pattern);
-                Adjust(panel, Adjustment.Hue, W("hue", "Hue"), pattern.Hue);
-                Adjust(panel, Adjustment.Lightness, W("light", "Lightness"), pattern.Lightness);
-                Adjust(panel, Adjustment.ShadowHue, W("shadowHue", "Shadow hue"), pattern.ShadowHue);
-                Adjust(panel, Adjustment.ShadowLightness, W("shadowLight", "Shadow lightness"), pattern.ShadowLightness);
-            }
-
-            void Choose()
-            {
-                ClearThumbnails();
-                Panel panel = Dialog(title, 582);
-
-                var scroll = new ScrollContainer
-                {
-                    Name = "PatternGrid",
-                    HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-                    FollowFocus = true
-                };
-
-                Place(panel, scroll, new Rect2(24, 68, 452, PatternRows * PatternHeight));
-
-                var grid = new Control
-                {
-                    Name = "Content"
-                };
-
-                scroll.AddChild(grid);
-                BuildTiles(scroll, grid, options, skirt);
-            }
-
-            void Adjust(Panel panel, Adjustment adjustment, string label, int amount)
-            {
-                bool hue = adjustment is Adjustment.Hue or Adjustment.ShadowHue;
-                SliderRow(panel, new SliderLabel(label, 86 + 78 * (int)adjustment), hue ? new Vector3I(WardrobePattern.MinHue, WardrobePattern.MaxHue, amount) : new Vector3I(WardrobePattern.MinLightness, WardrobePattern.MaxLightness, amount), Change);
-
-                void Change(int position)
-                {
-                    WardrobePattern current = CurrentOutfit.Pattern(skirt);
-
-                    Update(adjustment switch
-                    {
-                        Adjustment.Hue => current with
-                        {
-                            Hue = position
-                        },
-                        Adjustment.Lightness => current with
-                        {
-                            Lightness = position
-                        },
-                        Adjustment.ShadowHue => current with
-                        {
-                            ShadowHue = position
-                        },
-                        Adjustment.ShadowLightness => current with
-                        {
-                            ShadowLightness = position
-                        },
-                        _ => throw new ArgumentOutOfRangeException(nameof(adjustment))
-                    });
-                }
-            }
-
-            void Update(WardrobePattern edited)
-            {
-                CurrentOutfit = CurrentOutfit.WithPattern(skirt, edited);
-                _preview.OutfitPartChanged((int)(skirt ? GarmentPart.Skirt : GarmentPart.Underwear));
+                _skirt = skirt;
+                RefreshPage();
             }
         }
     }
 
-    private void SliderRow(Control parent, SliderLabel label, Vector3I limits, Action<int> change)
+    private void AdjustPattern()
     {
-        Caption(parent, label.Title, new Rect2(16, label.Top, 176, 46));
+        WardrobePattern pattern = CurrentOutfit.Pattern(_skirt);
+        ClearThumbnails();
+        _content.GetNode<Control>("Scroll").Hide();
+        _content.GetNode<Button>("Adjust").Hide();
+
+        var preview = new Button
+        {
+            ExpandIcon = true,
+            IconAlignment = HorizontalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore,
+            FocusMode = FocusModeEnum.None
+        };
+
+        Place(_content, preview, new Rect2(159, 66, 126, 126));
+        RequestThumbnail(preview, _skirt ? SkirtField : LiningField, pattern.Id);
+        SubmitThumbnails();
+        Caption(_content, $"{pattern.Id:D3}", new Rect2(159, 193, 126, 30)).HorizontalAlignment = HorizontalAlignment.Center;
+        _revert = CancelAdjustments;
+        Adjust(Adjustment.Hue, W("hue", "Hue"), pattern.Hue);
+        Adjust(Adjustment.Lightness, W("light", "Lightness"), pattern.Lightness);
+        Adjust(Adjustment.ShadowHue, W("shadowHue", "Shadow hue"), pattern.ShadowHue);
+        Adjust(Adjustment.ShadowLightness, W("shadowLight", "Shadow lightness"), pattern.ShadowLightness);
+        Button done = Command(_content, "Done", TextFor("common.done", "Done"), new Rect2(300, 492, 119, 43));
+        Emphasize(done);
+        done.Pressed += RefreshPage;
+        Command(_content, "Cancel", TextFor("common.cancel", "Cancel"), new Rect2(25, 492, 119, 43)).Pressed += CancelAdjustments;
+
+        void CancelAdjustments()
+        {
+            Update(pattern);
+            RefreshPage();
+        }
+
+        void Adjust(Adjustment adjustment, string label, int amount)
+        {
+            bool hue = adjustment is Adjustment.Hue or Adjustment.ShadowHue;
+            Vector2 origin = new(26, 223 + (int)adjustment * 65);
+            SliderRow(new SliderLabel(label, origin), hue ? new Vector3I(WardrobePattern.MinHue, WardrobePattern.MaxHue, amount) : new Vector3I(WardrobePattern.MinLightness, WardrobePattern.MaxLightness, amount), Change);
+
+            void Change(int position)
+            {
+                WardrobePattern current = CurrentOutfit.Pattern(_skirt);
+
+                Update(adjustment switch
+                {
+                    Adjustment.Hue => current with
+                    {
+                        Hue = position
+                    },
+                    Adjustment.Lightness => current with
+                    {
+                        Lightness = position
+                    },
+                    Adjustment.ShadowHue => current with
+                    {
+                        ShadowHue = position
+                    },
+                    Adjustment.ShadowLightness => current with
+                    {
+                        ShadowLightness = position
+                    },
+                    _ => throw new ArgumentOutOfRangeException(nameof(adjustment))
+                });
+            }
+        }
+
+        void Update(WardrobePattern edited)
+        {
+            CurrentOutfit = CurrentOutfit.WithPattern(_skirt, edited);
+            _preview.OutfitPartChanged((int)(_skirt ? GarmentPart.Skirt : GarmentPart.Underwear));
+        }
+    }
+
+    private void SliderRow(SliderLabel label, Vector3I limits, Action<int> change)
+    {
+        bool opacity = limits.X == 0;
+        Caption(_content, label.Title, new Rect2(label.Origin, new Vector2(opacity ? 78 : 232, 30)), opacity ? 14 : 17);
 
         var slider = new HSlider
         {
@@ -396,9 +410,9 @@ public partial class WardrobeScreen
             Scrollable = false
         };
 
-        Place(parent, slider, new Rect2(194, label.Top, ColumnWidth - 270, 46));
+        Place(_content, slider, opacity ? new Rect2(label.Origin + new Vector2(78, 0), new Vector2(258, 30)) : new Rect2(label.Origin + new Vector2(0, 32), new Vector2(392, 30)));
         string format = limits.X == 0 ? "0'%'" : "0";
-        Label amount = Caption(parent, limits.Z.ToString(format), new Rect2(ColumnWidth - 72, label.Top, 62, 46));
+        Label amount = Caption(_content, limits.Z.ToString(format), new Rect2(label.Origin + new Vector2(337, 0), new Vector2(55, 30)), 15);
         amount.HorizontalAlignment = HorizontalAlignment.Right;
         slider.ValueChanged += Changed;
 
@@ -425,5 +439,5 @@ public partial class WardrobeScreen
         ShadowLightness
     }
 
-    private readonly record struct SliderLabel(string Title, int Top);
+    private readonly record struct SliderLabel(string Title, Vector2 Origin);
 }
