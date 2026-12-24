@@ -19,7 +19,6 @@ public partial class CampusPopulation : Node3D
 {
     internal const int RosterAnimationPriority = 1;
     private const int MaxModelWorkers = 3;
-    private const int WorkerBudgetMiB = 512;
     private const int LogicalProcessorsPerWorker = 2;
     private readonly CampusAvatar?[] _animationSeats = new CampusAvatar?[GameSession.SeatCount];
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
@@ -262,8 +261,7 @@ public partial class CampusPopulation : Node3D
         if (highPoly && _modelWorkers.Length == 0)
         {
             _ = CharacterModel.Shaders.Toon;
-            int capacity = Math.Min(Environment.ProcessorCount / LogicalProcessorsPerWorker, AssetCacheMemory.BudgetMiB() / WorkerBudgetMiB);
-            _modelWorkers = new CampusAssetWorker?[Math.Clamp(capacity, 1, MaxModelWorkers)];
+            _modelWorkers = new CampusAssetWorker?[Math.Clamp(Environment.ProcessorCount / LogicalProcessorsPerWorker, 1, MaxModelWorkers)];
         }
 
         int available = -1;
