@@ -70,20 +70,6 @@ internal static unsafe class NativeSequence
         return selection;
     }
 
-    internal static void SampleScalars(ReadOnlySpan<ScalarRange> ranges, Span<float> result)
-    {
-        if (ranges.Length != result.Length)
-            throw new ArgumentException(nameof(result));
-
-        fixed (ScalarRange* first = ranges)
-        {
-            fixed (float* output = result)
-            {
-                Runtime->Scalars(first, output, ranges.Length);
-            }
-        }
-    }
-
     internal static PerformerFrames SampleFrames(PoserPerformerTracks tracks, double frame)
     {
         if (tracks.BodyTiming is null && tracks.LipsTiming is null && tracks.ExpressionTiming is null && tracks.GazeTiming is null)
@@ -106,7 +92,6 @@ internal static unsafe class NativeSequence
         internal delegate* unmanaged[Cdecl]<Placement*, int, void> Place;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<Key*, int, in Timeline, Interval*, void> Select;
         internal delegate* unmanaged[Cdecl]<ref CameraState, in CameraRequest, ref Sightlines, void> ClearCamera;
-        internal delegate* unmanaged[Cdecl]<ScalarRange*, float*, int, void> Scalars;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, float> SourceFrame;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, double> SourceTime;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<PerformerTracks*, double, PerformerFrames*, void> Frames;
@@ -189,13 +174,6 @@ internal static unsafe class NativeSequence
     {
         internal double Speed { get; init; }
         internal int Repeat { get; init; }
-    }
-
-    internal readonly record struct ScalarRange(float First, float Last, float Weight)
-    {
-        internal ScalarRange(float constant) : this(constant, constant, 0)
-        {
-        }
     }
 
     internal readonly record struct VectorRange(Vector3 First, Vector3 Last, float Weight);

@@ -144,7 +144,7 @@ public partial class Assets
 
             PreparedDialogueVoice? Read()
             {
-                LoadedVoice loaded = ReadClip(_reader, resource, cancellation, null);
+                LoadedVoice loaded = ReadClip(_reader, resource, new DialogueRead(cancellation, animateMouth), null);
 
                 if (loaded.Playback.Stream is not { } stream)
                     return null;
@@ -164,11 +164,11 @@ public partial class Assets
 
         internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, Assets? reportMissingTo = null) => ReadClip(reader, resource, default, reportMissingTo).Playback;
 
-        private LoadedVoice ReadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation, Assets? reportMissingTo)
+        private LoadedVoice ReadClip(Installation reader, PersonalityResource resource, DialogueRead dialogue, Assets? reportMissingTo)
         {
             var key = $"{resource.Pack}/{resource.Member}";
 
-            if (_closed || cancellation.IsCancellationRequested)
+            if (_closed || dialogue.Cancellation.IsCancellationRequested)
                 return default;
 
             AudioDecoder.DecodedAudio? decoded;
@@ -177,10 +177,10 @@ public partial class Assets
             {
                 byte[]? bytes = reader.ReadVoice(resource.Pack, resource.Member);
 
-                if (bytes is null && !_closed && !cancellation.IsCancellationRequested)
+                if (bytes is null && !_closed && !dialogue.Cancellation.IsCancellationRequested)
                     reportMissingTo?.ReportMissingAsset(resource.Member, resource.Pack);
 
-                decoded = bytes is not null && !_closed && !cancellation.IsCancellationRequested ? AudioDecoder.DecodeWithSamples(bytes, resource.Member) : null;
+                decoded = bytes is not null && !_closed && !dialogue.Cancellation.IsCancellationRequested ? AudioDecoder.DecodeClip(bytes, resource.Member, dialogue.AnimateMouth) : null;
             }
             catch (Exception error) when (IsAssetError(error))
             {
@@ -191,7 +191,7 @@ public partial class Assets
 
             lock (_gate)
             {
-                if (_closed || cancellation.IsCancellationRequested)
+                if (_closed || dialogue.Cancellation.IsCancellationRequested)
                 {
                     stream?.Dispose();
 
@@ -220,6 +220,8 @@ public partial class Assets
             await _scheduler.Completion.ConfigureAwait(false);
             _reader.Dispose();
         }
+
+        private readonly record struct DialogueRead(CancellationToken Cancellation, bool AnimateMouth);
 
         private readonly record struct LoadedVoice(PreparedCharacterVoice Playback, byte[]? Pcm);
     }

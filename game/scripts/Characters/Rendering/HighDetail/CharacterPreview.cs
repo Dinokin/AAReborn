@@ -52,6 +52,11 @@ public partial class CharacterPreview : TextureRect
 
     private const int RestingConversationClip = -1;
     private static readonly Vector2 CameraOrbitSensitivity = new(0.01f, 0.05f);
+    private static readonly string[] TorsoBones = ["a01_J_Neck_01", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Kosi_020"];
+    private static readonly string[] KneeBones = ["a01_J_LegL_01", "a01_J_LegR_01"];
+    private static readonly string[] LowerBodyBones = ["a01_J_Hip_010", "a01_J_UplegL_010", "a01_J_UplegR_010", .. KneeBones];
+    private static readonly string[] LegBones = [.. KneeBones, "a01_J_FootL_03", "a01_J_FootR_03", "a01_J_ToesL_01", "a01_J_ToesR_01"];
+    private static readonly string[] FullBodyBones = [.. TorsoBones, .. LegBones, "a01_J_UdeL_01", "a01_J_UdeR_01", "a01_J_NakaL_03", "a01_J_NakaR_03"];
     private readonly Camera3D _camera;
     private readonly CameraTouchGestures _cameraTouch = new();
     private readonly CharacterPreview? _conversationView;
@@ -257,49 +262,81 @@ public partial class CharacterPreview : TextureRect
         CharacterSkeleton? rig = PhotoSkeleton;
         Transform3D bodyTransform = rig?.GlobalTransform ?? Transform3D.Identity;
         Aabb? bounds = null;
+        ReadOnlySpan<string> bones;
         float padding;
 
         switch (view)
         {
             case OutfitView.Full:
-                IncludeHead();
-                IncludeTorso();
-                IncludeKnees();
-                IncludeFeet();
-                Include("a01_J_UdeL_01");
-                Include("a01_J_UdeR_01");
-                Include("a01_J_NakaL_03");
-                Include("a01_J_NakaR_03");
+                bones = FullBodyBones;
                 padding = fullPadding;
 
                 break;
             case OutfitView.Face:
-                IncludeHead();
+                bones = [];
                 padding = facePadding;
 
                 break;
             case OutfitView.Upper:
-                IncludeTorso();
+                bones = TorsoBones;
                 padding = torsoPadding;
 
                 break;
             case OutfitView.Lower:
-                Include("a01_J_Hip_010");
-                Include("a01_J_UplegL_010");
-                Include("a01_J_UplegR_010");
-                IncludeKnees();
+                bones = LowerBodyBones;
                 padding = lowerPadding;
 
                 break;
             case OutfitView.Legs:
-                IncludeKnees();
-                IncludeFeet();
+                bones = LegBones;
                 padding = legsPadding;
 
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(view));
         }
+
+        const int headCapacity = 2;
+        bool includeHead = view is OutfitView.Full or OutfitView.Face;
+        Span<CharacterSkeleton.JointPose> joints = stackalloc CharacterSkeleton.JointPose[bones.Length + (includeHead ? headCapacity : 0)];
+        var count = 0;
+        var headCount = 0;
+
+        if (rig is not null)
+        {
+            if (includeHead && rig.FindBone("Null_kao") is >= 0 and var face)
+            {
+                joints[count++] = new CharacterSkeleton.JointPose(face, default);
+
+                if (rig.FindBone("a01_J_Neck_02") is >= 0 and var neck)
+                    joints[count++] = new CharacterSkeleton.JointPose(neck, default);
+
+                headCount = count;
+            }
+
+            foreach (string name in bones)
+            {
+                if (rig.FindBone(name) is >= 0 and var index)
+                    joints[count++] = new CharacterSkeleton.JointPose(index, default);
+            }
+
+            if (count > 0)
+                rig.ReadGlobals(joints[..count]);
+        }
+
+        if (includeHead)
+        {
+            // Wardrobe can omit the glasses anchor. Null_kao follows the face on the body rig.
+            const float defaultHeadRadius = 1.3f;
+            Vector3 center = headCount > 0 ? bodyTransform * joints[0].Local.Origin : Vector3.Up * HeadFocusHeight;
+            Vector3 eyes = ConversationTarget(EyeTargetFrame) ?? center;
+            float radius = headCount == headCapacity ? center.DistanceTo(bodyTransform * joints[1].Local.Origin) : defaultHeadRadius;
+            Expand(eyes + Vector3.Up * radius);
+            Expand(eyes - Vector3.Up * radius);
+        }
+
+        for (int index = headCount; index < count; index++)
+            Expand(bodyTransform * joints[index].Local.Origin);
 
         if (bounds is { } section && section.Size != Vector3.Zero)
         {
@@ -317,53 +354,6 @@ public partial class CharacterPreview : TextureRect
 
         UpdateCamera();
         _framedView = view;
-
-        void IncludeHead()
-        {
-            // Wardrobe can omit the glasses anchor. Null_kao follows the face on the body rig.
-            const float defaultHeadRadius = 1.3f;
-            Vector3? face = BonePosition("Null_kao");
-            Vector3 eyes = ConversationTarget(EyeTargetFrame) ?? face ?? Vector3.Up * HeadFocusHeight;
-            float radius = face is { } center && BonePosition("a01_J_Neck_02") is { } neck ? center.DistanceTo(neck) : defaultHeadRadius;
-            Expand(eyes + Vector3.Up * radius);
-            Expand(eyes - Vector3.Up * radius);
-        }
-
-        void IncludeTorso()
-        {
-            Include("a01_J_Neck_01");
-            Include("a01_J_ArmL_01");
-            Include("a01_J_ArmR_01");
-            Include("a01_J_Kosi_020");
-        }
-
-        void IncludeKnees()
-        {
-            Include("a01_J_LegL_01");
-            Include("a01_J_LegR_01");
-        }
-
-        void IncludeFeet()
-        {
-            Include("a01_J_FootL_03");
-            Include("a01_J_FootR_03");
-            Include("a01_J_ToesL_01");
-            Include("a01_J_ToesR_01");
-        }
-
-        Vector3? BonePosition(string name)
-        {
-            if (rig is null || rig.FindBone(name) is not (>= 0 and var index))
-                return null;
-
-            return bodyTransform * rig.GetBoneGlobalPose(index).Origin;
-        }
-
-        void Include(string name)
-        {
-            if (BonePosition(name) is { } position)
-                Expand(position);
-        }
 
         void Expand(Vector3 position)
         {

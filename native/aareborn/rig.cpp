@@ -1097,17 +1097,6 @@ namespace aa
 
                 break;
             }
-            case command::encounter_focus:
-            {
-                struct FocusPoint
-                {
-                    Transform3D world;
-                    Vector3 point;
-                };
-                auto& focus = *static_cast<FocusPoint*>(request.fields);
-                focus.point = focus.world.xform(rig->get_bone_global_pose(index).xform(focus.point));
-                break;
-            }
             case command::slider_slots:
                 return -1;
             case command::read_globals:

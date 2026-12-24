@@ -40,11 +40,15 @@ public partial class EncounterScreen
         Vector2 renderSize = _camera.GetViewport().GetVisibleRect().Size;
         Vector2 logicalScale = Size / renderSize;
 
+        Span<Vector3?> positions = stackalloc Vector3?[FocusPoints.Length];
+
         foreach (bool initiator in (ReadOnlySpan<bool>)[true, false])
         {
-            foreach (CameraFocusPoint point in FocusPoints)
+            _motion.ParticipantFocusPoints(initiator, FocusPoints, positions);
+
+            foreach (Vector3? candidate in positions)
             {
-                if (_motion.ParticipantFocusPoint(point, initiator) is not { } position || _camera.IsPositionBehind(position))
+                if (candidate is not { } position || _camera.IsPositionBehind(position))
                     continue;
 
                 Vector2 projected = _camera.UnprojectPosition(position) * logicalScale;

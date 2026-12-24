@@ -2866,6 +2866,8 @@ internal static partial class CharacterModel
 
                 System.Collections.Generic.Dictionary<int, int>? skinBindSlots = skin is null ? null : slots;
                 int fallbackBindSlot = skin is null ? 0 : bindIndex;
+                bool retainChannels = skin is not null && faceAnimation?.NeedsChannels(frame) == true;
+                Material? surfaceMaterial = campus is null ? material : null;
 
                 if (preparedSurfaces?.TryGetValue(sourceSurface.Vertices, out SurfaceArrays arrays) == true)
                 {
@@ -2875,12 +2877,21 @@ internal static partial class CharacterModel
                 else
                 {
                     SurfacePose? blinkPose = animateBlink ? new SurfacePose(closedBones, closedFrame, closed) : null;
-                    scratch = PrepareSurface(sourceSurface, new SurfacePose(bones, openFrame), new SkinPalette(skinBindSlots, fallbackBindSlot), blinkPose, scratch);
+                    var poseForSurface = new SurfacePose(bones, openFrame);
+                    var palette = new SkinPalette(skinBindSlots, fallbackBindSlot);
+
+                    if (!retainChannels)
+                    {
+                        PrepareVertices(sourceSurface, poseForSurface, palette, new SurfaceOutput(default, blinkPose, mesh, surfaceMaterial));
+
+                        continue;
+                    }
+
+                    scratch = PrepareSurface(sourceSurface, poseForSurface, palette, blinkPose, scratch);
                     arrays = scratch;
                 }
 
-                bool retainChannels = skin is not null && faceAnimation?.NeedsChannels(frame) == true;
-                faceChannels = InstallSurface(mesh, sourceSurface, campus is null ? material : null, arrays, retainChannels);
+                faceChannels = InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays, retainChannels);
             }
 
             if (mesh.GetSurfaceCount() > 0)

@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "scene/resources/audio/audio_stream_wav.h"
 
 #include <ogg/ogg.h>
 #include <opus.h>
@@ -9,29 +10,29 @@
 
 namespace
 {
-    constexpr int sample_rate = 48000;
-    constexpr int max_channels = 2;
-    constexpr int max_packet_frames = 5760;
-    constexpr int max_packet_parts = 48;
-    constexpr int page_header = 27;
-    constexpr int flags_offset = 5;
-    constexpr int full_segment = 255;
-    constexpr int head_size = 19;
-    constexpr int signature_size = 8;
-    constexpr int version_offset = 8;
-    constexpr int channels_offset = 9;
-    constexpr int preskip_offset = 10;
-    constexpr int gain_offset = 16;
-    constexpr int mapping_offset = 18;
+    constexpr auto sample_rate = 48000;
+    constexpr auto max_channels = 2;
+    constexpr auto max_packet_frames = 5760;
+    constexpr auto max_packet_parts = 48;
+    constexpr auto page_header = 27;
+    constexpr auto flags_offset = 5;
+    constexpr auto full_segment = 255;
+    constexpr auto head_size = 19;
+    constexpr auto signature_size = 8;
+    constexpr auto version_offset = 8;
+    constexpr auto channels_offset = 9;
+    constexpr auto preskip_offset = 10;
+    constexpr auto gain_offset = 16;
+    constexpr auto mapping_offset = 18;
     constexpr int vendor_offset = signature_size + sizeof(uint32_t);
     constexpr char mini_vendor[] = "PPeX ";
     constexpr int vendor_prefix_size = sizeof(mini_vendor) - 1;
-    constexpr int begin_page = 2;
-    constexpr int end_page = 4;
+    constexpr auto begin_page = 2;
+    constexpr auto end_page = 4;
 
     struct Stream
     {
-        ogg_stream_state ogg{};
+        ogg_stream_state ogg {};
 
         ~Stream()
         {
@@ -55,7 +56,7 @@ namespace
         if (end - cursor < header)
             return {};
 
-        int length = 0;
+        auto length = 0;
 
         for (int index = page_header; index < header; ++index)
             length += cursor[index];
@@ -65,7 +66,7 @@ namespace
 
         auto* bytes = const_cast<uint8_t*>(cursor);
 
-        return { bytes, header, bytes + header, length };
+        return {bytes, header, bytes + header, length};
     }
 
     bool single_packet(ogg_page& page)
@@ -85,7 +86,7 @@ namespace
     }
 }
 
-aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t capacity)
+static aa::OpusLength read_opus_packets(const aa::OpusSource& source, int16_t* pcm, int32_t capacity)
 {
     const uint8_t* cursor = source.bytes;
     const uint8_t* end = cursor + source.length;
@@ -105,8 +106,8 @@ aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t cap
     const int gain = static_cast<int16_t>(little_word(page.body + gain_offset));
     const bool exact_header = page.body_len == head_size;
     bool mini = !source.soundtrack;
-    bool tags = false;
-    bool ended = false;
+    auto tags = false;
+    auto ended = false;
     Stream stream;
 
     if (ogg_stream_init(&stream.ogg, serial) != 0)
@@ -128,7 +129,7 @@ aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t cap
     int64_t encoded = 0;
     int64_t origin = -1;
     int64_t granule = -1;
-    int written = 0;
+    auto written = 0;
     int preskip = skip;
 
     for (long sequence = 1; cursor < end; ++sequence)
@@ -147,7 +148,7 @@ aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t cap
         if (mini && (page.header[flags_offset] != (ended ? end_page : 0) || !single_packet(page)))
             return {};
 
-        ogg_packet packet{};
+        ogg_packet packet {};
         int status;
         const int64_t before = encoded;
 
@@ -213,5 +214,35 @@ aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t cap
     if (finish > encoded || frames <= 0 || frames > INT32_MAX / channels / static_cast<int>(sizeof(int16_t)) || (pcm && (written != capacity || frames * channels != capacity)))
         return {};
 
-    return { static_cast<int32_t>(frames), channels };
+    return {static_cast<int32_t>(frames), channels};
+}
+
+aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t capacity, uint64_t stream_id)
+{
+    if (!stream_id)
+        return read_opus_packets(source, pcm, capacity);
+
+    const OpusLength audio = read_opus_packets(source, nullptr, 0);
+    if (!audio.frames)
+        return {};
+
+    const int sample_count = audio.frames * audio.channels;
+    Vector<uint8_t> samples;
+    if (samples.resize(sample_count * sizeof(int16_t)) != OK)
+        return {};
+
+    const OpusLength decoded = read_opus_packets(source, reinterpret_cast<int16_t*>(samples.ptrw()), sample_count);
+    if (decoded.frames != audio.frames || decoded.channels != audio.channels)
+        return {};
+
+    auto* stream = ObjectDB::get_instance<AudioStreamWAV>(ObjectID(stream_id));
+    if (!stream)
+        return {};
+
+    stream->set_format(AudioStreamWAV::FORMAT_16_BITS);
+    stream->set_mix_rate(sample_rate);
+    stream->set_stereo(audio.channels == max_channels);
+    stream->set_data(samples);
+
+    return audio;
 }

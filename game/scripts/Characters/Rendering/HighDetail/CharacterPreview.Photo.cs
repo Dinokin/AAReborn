@@ -6,6 +6,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
+    private static readonly NodePath BodyRigPath = new("BodyRig");
     private bool _photoActive;
     private Vector3 _photoDragStart;
     private CharacterFaceExpression _photoExpression = NeutralPhotoFace();
@@ -14,7 +15,7 @@ public partial class CharacterPreview
     private float? _photoTongue;
     private Action<CharacterFaceExpression, float?>? _setPhotoFace;
     internal Dictionary<string, Transform3D> PhotoJoints { get; } = new(StringComparer.Ordinal);
-    internal CharacterSkeleton? PhotoSkeleton => _model?.GetNodeOrNull<CharacterSkeleton>("BodyRig");
+    internal CharacterSkeleton? PhotoSkeleton => _model?.GetNodeOrNull<CharacterSkeleton>(BodyRigPath);
     internal string? PhotoBone { get; private set; }
 
     internal GameCameraPose PhotoCamera

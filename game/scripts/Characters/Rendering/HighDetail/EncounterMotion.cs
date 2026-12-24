@@ -690,48 +690,77 @@ internal sealed partial class EncounterMotion
         if (role.Member.Gender != 1)
             role = role == _initiator ? _recipient : _initiator;
 
-        return ReadFocusPoint(role, point);
+        Span<Vector3?> position = stackalloc Vector3?[1];
+        ReadFocusPoints(role, [point], position);
+
+        return position[0];
     }
 
-    internal Vector3? ParticipantFocusPoint(CameraFocusPoint point, bool initiator)
+    internal void ParticipantFocusPoints(bool initiator, ReadOnlySpan<CameraFocusPoint> points, Span<Vector3?> positions)
     {
         Role role = initiator ? _initiator : _recipient;
 
-        if (!role.DisplayVisible)
-            return null;
-
-        return ReadFocusPoint(role, point);
+        if (role.DisplayVisible)
+            ReadFocusPoints(role, points, positions);
+        else
+            positions.Clear();
     }
 
-    private static unsafe Vector3? ReadFocusPoint(Role role, CameraFocusPoint point)
+    private static void ReadFocusPoints(Role role, ReadOnlySpan<CameraFocusPoint> points, Span<Vector3?> positions)
     {
+        positions.Clear();
+
         if (OriginalEncounterMotion.FocusFrames(role.Member.Gender) is not { } frames)
-            return null;
+            return;
 
-        string frame = frames[(int)point];
+        Span<CharacterSkeleton.JointPose> joints = stackalloc CharacterSkeleton.JointPose[points.Length];
+        Span<int> slots = stackalloc int[points.Length];
+        int remaining = points.Length;
 
-        foreach (CharacterSkeleton rig in role.Model.FindChildren("*", "Node3D", true, false).OfType<CharacterSkeleton>())
+        foreach (Node node in role.Model.FindChildren("*", "Node3D", true, false))
         {
-            int bone = rig.FindBone(frame);
+            if (node is not CharacterSkeleton rig)
+                continue;
 
-            if (bone >= 0)
+            var count = 0;
+
+            for (var slot = 0; slot < points.Length; slot++)
             {
-                Vector3 offset = point switch
-                {
-                    CameraFocusPoint.Head => Vector3.Up,
-                    CameraFocusPoint.Chest => new Vector3(0, .5f, .5f),
-                    CameraFocusPoint.Pelvis => new Vector3(0, -.5f, 0),
-                    _ => throw new ArgumentOutOfRangeException(nameof(point))
-                };
+                if (positions[slot].HasValue || rig.FindBone(frames[(int)points[slot]]) is not (>= 0 and var bone))
+                    continue;
 
-                var request = new FocusRequest(rig.GlobalTransform, offset);
-                rig.Send(CharacterSkeleton.Command.EncounterFocus, bone, &request);
-
-                return request.Point;
+                slots[count] = slot;
+                joints[count++] = new CharacterSkeleton.JointPose(bone, default);
             }
+
+            if (count == 0)
+                continue;
+
+            Transform3D world = rig.GlobalTransform;
+            rig.ReadGlobals(joints[..count]);
+
+            for (var index = 0; index < count; index++)
+            {
+                int slot = slots[index];
+                positions[slot] = world * (joints[index].Local * FocusOffset(points[slot]));
+            }
+
+            remaining -= count;
+
+            if (remaining == 0)
+                break;
         }
 
-        return null;
+        static Vector3 FocusOffset(CameraFocusPoint point)
+        {
+            return point switch
+            {
+                CameraFocusPoint.Head => Vector3.Up,
+                CameraFocusPoint.Chest => new Vector3(0, .5f, .5f),
+                CameraFocusPoint.Pelvis => new Vector3(0, -.5f, 0),
+                _ => throw new ArgumentOutOfRangeException(nameof(point))
+            };
+        }
     }
 
     internal void ApplyDisplaySettings()
@@ -894,8 +923,6 @@ internal sealed partial class EncounterMotion
     internal readonly record struct WardrobeRequest(bool Initiator, EncounterWardrobeControl? Control, WardrobeChange Module = default);
 
     private readonly record struct FitRequest(int Index, Transform3D Unscaled, Transform3D Baseline, int Bone = -1);
-
-    private readonly record struct FocusRequest(Transform3D World, Vector3 Point);
 
     internal sealed record ParticipantModel(RosterMember Member, CharacterAppearanceState Appearance, CampusFootwearMode Footwear, CharacterLightingBinding? Lighting)
     {

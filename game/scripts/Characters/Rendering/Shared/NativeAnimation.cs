@@ -8,7 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 47;
+    private const int ApiVersion = 48;
 
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
@@ -34,13 +34,14 @@ internal static unsafe class NativeAnimation
         return api;
     }
 
-    internal static OpusLength ReadOpus(ReadOnlySpan<byte> bytes, bool soundtrack, Span<byte> pcm = default)
+    internal static OpusLength ReadOpus(ReadOnlySpan<byte> bytes, bool soundtrack, Span<byte> pcm = default, AudioStreamWav? stream = null)
     {
         fixed (byte* source = bytes)
         {
             fixed (byte* destination = pcm)
             {
-                OpusLength audio = Runtime->ReadOpus(new OpusSource(source, bytes.Length, soundtrack), (short*)destination, pcm.Length / sizeof(short));
+                OpusLength audio = Runtime->ReadOpus(new OpusSource(source, bytes.Length, soundtrack), (short*)destination, pcm.Length / sizeof(short), stream?.GetInstanceId() ?? 0);
+                GC.KeepAlive(stream);
 
                 if (audio.Frames <= 0)
                     throw new InvalidDataException("Invalid or unsupported Ogg Opus audio.");
@@ -440,7 +441,7 @@ internal static unsafe class NativeAnimation
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<AauSrt*, in AauSrt, AauSliderOperation, int> AdjustSlider;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in AauSrt, int, Transform3D*, void> ComposeSlider;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in SliderPreview, SliderResult*, void> PreviewSlider;
-        internal delegate* unmanaged[Cdecl]<in OpusSource, short*, int, OpusLength> ReadOpus;
+        internal delegate* unmanaged[Cdecl]<in OpusSource, short*, int, ulong, OpusLength> ReadOpus;
         internal delegate* unmanaged[Cdecl]<SliderChange*, int, SliderTarget*, SliderLayout, int> SliderModifiers;
     }
 

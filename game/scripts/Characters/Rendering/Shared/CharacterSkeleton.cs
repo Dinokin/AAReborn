@@ -602,7 +602,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         ReadGlobals = 66,
         CameraFocus = 69,
         Mount = 70,
-        EncounterFocus = 71,
         CampusFrames = 72,
         MatchesLayout = 73,
         ParentIndices = 74,

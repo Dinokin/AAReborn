@@ -237,15 +237,13 @@ internal static partial class CharacterModel
             return;
 
         SurfacePose? blink = mesh.GetBlendShapeCount() != 0 ? new SurfacePose(closedBones, closedFrame, closed) : null;
-        SurfaceArrays arrays = PrepareSurface(surface, new SurfacePose(bones, frame), new SkinPalette(slots, fallback), blink);
-        InstallSurface(mesh, surface, material, arrays);
+        PrepareVertices(surface, new SurfacePose(bones, frame), new SkinPalette(slots, fallback), new SurfaceOutput(default, blink, mesh, material));
     }
 
     private static SurfaceArrays PrepareSurface(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfacePose? blink = null, SurfaceArrays scratch = default)
     {
         System.Collections.Generic.Dictionary<int, int>? slots = palette.Slots;
         bool animateBlink = blink.HasValue;
-        SurfacePose closed = blink.GetValueOrDefault();
         int count = surface.Vertices.Length;
         SurfaceArrays arrays;
 
@@ -277,15 +275,16 @@ internal static partial class CharacterModel
             arrays = new SurfaceArrays(new Vector3[count], new Vector3[count], new Vector2[count], influences == 0 ? [] : new int[influences], influences == 0 ? [] : new float[influences], animateBlink ? new Vector3[count] : [], animateBlink ? new Vector3[count] : []);
         }
 
-        PrepareVertices(surface.Vertices, pose, palette, new SurfaceOutput(arrays, closed));
+        PrepareVertices(surface, pose, palette, new SurfaceOutput(arrays, blink));
 
         return arrays;
     }
 
-    internal static unsafe void PrepareVertices(ReadOnlySpan<XxVertex> vertices, SurfacePose pose, SkinPalette palette, SurfaceOutput output)
+    private static unsafe void PrepareVertices(XxSurface surface, SurfacePose pose, SkinPalette palette, SurfaceOutput output)
     {
+        XxVertex[] vertices = surface.Vertices;
         SurfaceArrays arrays = output.Arrays;
-        SurfacePose closed = output.Closed;
+        SurfacePose closed = output.Closed.GetValueOrDefault();
 
         if (closed.Vertices is not null && closed.Vertices.Length < vertices.Length)
             throw new InvalidDataException("Missing blink vertices.");
@@ -347,7 +346,7 @@ internal static partial class CharacterModel
                                     },
                                     Closed = new NativeFace.Geometry
                                     {
-                                        Vertices = alternate == null ? source : alternate,
+                                        Vertices = alternate != null ? alternate : output.Closed.HasValue ? source : null,
                                         Positions = closedPositions,
                                         Normals = closedNormals,
                                         Frame = closed.Frame
@@ -362,13 +361,30 @@ internal static partial class CharacterModel
                                     Fallback = palette.Fallback
                                 };
 
-                                NativeFace.Runtime->PrepareSurface(request);
+                                if (output.Mesh is { } mesh)
+                                    fixed (int* triangles = surface.Indices)
+                                    {
+                                        NativeFace.Runtime->AddSurface(request, new NativeFace.MeshTarget(mesh.GetInstanceId(), (nint)triangles, surface.Indices.Length, palette.Slots is null ? 0 : 1));
+                                    }
+                                else
+                                    NativeFace.Runtime->PrepareSurface(request);
                             }
                         }
                     }
                 }
             }
         }
+
+        if (output.Mesh is { } target)
+            BindSurfaceMaterial(target, output.Material);
+    }
+
+    private static void BindSurfaceMaterial(ArrayMesh mesh, Material? material)
+    {
+        if (material is not null)
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+
+        GC.KeepAlive(mesh);
     }
 
     private static Array? InstallSurface(ArrayMesh mesh, XxSurface source, Material? material, SurfaceArrays surface, bool retainChannels = false)
@@ -403,8 +419,7 @@ internal static partial class CharacterModel
             shapes.Clear();
         }
 
-        if (material is not null)
-            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+        BindSurfaceMaterial(mesh, material);
 
         return retainChannels ? arrays.Duplicate() : null;
 
@@ -439,7 +454,7 @@ internal static partial class CharacterModel
         };
     }
 
-    internal readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose Closed);
+    private readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose? Closed, ArrayMesh? Mesh = null, Material? Material = null);
 
     // AA2Play 0x52DBC0: adjust only this global frame, leaving descendant globals intact.
 

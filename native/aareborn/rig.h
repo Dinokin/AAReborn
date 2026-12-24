@@ -216,7 +216,6 @@ namespace aa
         read_globals = 66,
         camera_focus = 69,
         mount = 70,
-        encounter_focus = 71,
         campus_frames = 72,
         matches_layout = 73,
         parent_indices = 74,

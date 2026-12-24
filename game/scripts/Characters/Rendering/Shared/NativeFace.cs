@@ -241,6 +241,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<DrawBatch*, DrawCursor, DrawCursor> SubmitDraws;
         internal delegate* unmanaged[Cdecl]<DrawTransform*, int, DrawBounds*, in DrawView, int> UpdateTransforms;
         internal delegate* unmanaged[Cdecl]<ulong, ulong, ImageBuffer> GetImageBuffer;
+        internal delegate* unmanaged[Cdecl]<in SurfaceInput, in MeshTarget, void> AddSurface;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -321,6 +322,8 @@ internal static unsafe class NativeFace
         internal int Count, Fallback;
         internal MorphVertex* Sampled;
     }
+
+    internal readonly record struct MeshTarget(ulong Mesh, nint Indices, int Count, int Skinned);
 
     internal readonly record struct FigureSection(nint Indices, nint Normals, nint Uvs);
 

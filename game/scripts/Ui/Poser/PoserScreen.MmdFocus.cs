@@ -289,7 +289,7 @@ public partial class PoserScreen
         }
     }
 
-    private void PresentCameraFocusPoints()
+    private void PresentCameraFocusPoints(bool refreshGizmo = false)
     {
         bool visible = _inspectorPanel == InspectorPanel.MmdPlayer && !_watchCamera && _focusMarkersByActor.Count != 0;
 
@@ -297,7 +297,12 @@ public partial class PoserScreen
             _focusMarkers.Visible = visible;
 
         if (!visible)
+        {
+            if (refreshGizmo)
+                PresentGizmo();
+
             return;
+        }
 
         Performer? solo = FindSoloFocusPerformer();
         CameraFocus? selectedFocus = null;
@@ -318,7 +323,7 @@ public partial class PoserScreen
             }
         }
 
-        if (_focusSelection != Guid.Empty)
+        if (refreshGizmo || _focusSelection != Guid.Empty)
             PresentGizmo(selectedFocus);
     }
 

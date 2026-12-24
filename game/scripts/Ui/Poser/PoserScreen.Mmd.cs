@@ -866,8 +866,7 @@ public partial class PoserScreen
         }
 
         _cameraView.SetPressedNoSignal(_watchCamera);
-        PresentCameraFocusPoints();
-        PresentGizmo();
+        PresentCameraFocusPoints(true);
     }
 
     private sealed record PerformanceEdit(PoserPerformance? Previous, PoserPerformance? Next) : SceneEdit(-1, null, null);

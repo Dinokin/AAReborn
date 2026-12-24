@@ -40,14 +40,14 @@ internal static class AudioDecoder
         wave.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
     }
 
-    public static AudioStream Decode(byte[] bytes, string name, bool externalSoundtrack = false) => DecodeWithSamples(bytes, name, externalSoundtrack).Stream;
+    public static AudioStream Decode(byte[] bytes, string name, bool externalSoundtrack = false) => DecodeClip(bytes, name, false, externalSoundtrack).Stream;
 
-    internal static DecodedAudio DecodeWithSamples(byte[] bytes, string name, bool externalSoundtrack = false)
+    internal static DecodedAudio DecodeClip(byte[] bytes, string name, bool keepSamples, bool externalSoundtrack = false)
     {
         try
         {
             AudioEncoding encoding = ReadEncoding(bytes);
-            DecodedAudio decoded = encoding == AudioEncoding.Opus ? DecodeOpus(bytes, externalSoundtrack) : new DecodedAudio(LoadStream(bytes, encoding));
+            DecodedAudio decoded = encoding == AudioEncoding.Opus ? DecodeOpus(bytes, externalSoundtrack, keepSamples) : new DecodedAudio(LoadStream(bytes, encoding));
             decoded.Stream.ResourceName = name;
 
             return decoded;
@@ -203,7 +203,28 @@ internal static class AudioDecoder
         return normalized;
     }
 
-    private static DecodedAudio DecodeOpus(ReadOnlySpan<byte> bytes, bool soundtrack)
+    private static DecodedAudio DecodeOpus(ReadOnlySpan<byte> bytes, bool soundtrack, bool keepSamples)
+    {
+        if (keepSamples)
+            return DecodeOpusWithSamples(bytes, soundtrack);
+
+        var stream = new AudioStreamWav();
+
+        try
+        {
+            NativeAnimation.ReadOpus(bytes, soundtrack, stream: stream);
+
+            return new DecodedAudio(stream);
+        }
+        catch
+        {
+            stream.Dispose();
+
+            throw;
+        }
+    }
+
+    private static DecodedAudio DecodeOpusWithSamples(ReadOnlySpan<byte> bytes, bool soundtrack)
     {
         NativeAnimation.OpusLength audio = NativeAnimation.ReadOpus(bytes, soundtrack);
         byte[] pcm = GC.AllocateUninitializedArray<byte>(checked(audio.Frames * audio.Channels * sizeof(short)));

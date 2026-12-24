@@ -2,7 +2,6 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Settings;
 using Godot;
-using ScalarRange = AAReborn.Characters.Rendering.Shared.NativeSequence.ScalarRange;
 
 namespace AAReborn.Ui.Poser;
 
@@ -70,7 +69,7 @@ public partial class PoserScreen
         var current = SampledOptics.From(entry.Item);
         KeySpan? fov = optics.At(SequenceChannel.Fov);
 
-        ScalarRange angle = fov is { } lens ? new ScalarRange(lens.First.Item!.Fov, lens.Last.Item!.Fov, lens.Weight) : new ScalarRange(current.Fov);
+        float angle = fov is { } lens ? Mathf.Lerp(lens.First.Item!.Fov, lens.Last.Item!.Fov, lens.Weight) : current.Fov;
 
         if (light)
         {
@@ -81,30 +80,17 @@ public partial class PoserScreen
 
             if (color.HasValue || intensity.HasValue || range.HasValue || shadows.HasValue || fov.HasValue)
             {
-                Color first = color?.First.Item!.LightColor ?? current.LightColor;
-                Color last = color?.Last.Item!.LightColor ?? first;
-                float weight = color?.Weight ?? 0;
-                Span<float> sampled = stackalloc float[7];
-
-                bool cast = shadows?.First.Item!.CastShadows ?? current.CastShadows;
-
-                NativeSequence.SampleScalars(
-                    [new ScalarRange(first.R, last.R, weight), new ScalarRange(first.G, last.G, weight), new ScalarRange(first.B, last.B, weight), new ScalarRange(first.A, last.A, weight), intensity is { } energy ? new ScalarRange(energy.First.Item!.Intensity, energy.Last.Item!.Intensity, energy.Weight) : new ScalarRange(current.Intensity), range is { } radius ? new ScalarRange(radius.First.Item!.LightRange, radius.Last.Item!.LightRange, radius.Weight) : new ScalarRange(current.LightRange), angle],
-                    sampled);
-
-                var tint = new Color(sampled[0], sampled[1], sampled[2], sampled[3]);
-
-                if (sameSource && entry.PreviewOptics is { } prior && prior.LightColor == tint && prior.CastShadows == cast && prior.Intensity == sampled[4] && prior.LightRange == sampled[5] && prior.Fov == sampled[6])
-                    return;
-
                 current = current with
                 {
-                    LightColor = tint,
-                    CastShadows = cast,
-                    Intensity = sampled[4],
-                    LightRange = sampled[5],
-                    Fov = sampled[6]
+                    LightColor = color is { } tint ? tint.First.Item!.LightColor.Lerp(tint.Last.Item!.LightColor, tint.Weight) : current.LightColor,
+                    CastShadows = shadows?.First.Item!.CastShadows ?? current.CastShadows,
+                    Intensity = intensity is { } energy ? Mathf.Lerp(energy.First.Item!.Intensity, energy.Last.Item!.Intensity, energy.Weight) : current.Intensity,
+                    LightRange = range is { } radius ? Mathf.Lerp(radius.First.Item!.LightRange, radius.Last.Item!.LightRange, radius.Weight) : current.LightRange,
+                    Fov = angle
                 };
+
+                if (sameSource && entry.PreviewOptics == current)
+                    return;
             }
         }
         else
@@ -114,18 +100,15 @@ public partial class PoserScreen
 
             if (focus.HasValue || blur.HasValue || fov.HasValue)
             {
-                Span<float> sampled = stackalloc float[3];
-                NativeSequence.SampleScalars([angle, focus is { } distance ? new ScalarRange(distance.First.Item!.FocusDistance, distance.Last.Item!.FocusDistance, distance.Weight) : new ScalarRange(current.FocusDistance), blur is { } strength ? new ScalarRange(strength.First.Item!.BlurStrength, strength.Last.Item!.BlurStrength, strength.Weight) : new ScalarRange(current.BlurStrength)], sampled);
-
-                if (sameSource && entry.PreviewOptics is { } prior && prior.Fov == sampled[0] && prior.FocusDistance == sampled[1] && prior.BlurStrength == sampled[2])
-                    return;
-
                 current = current with
                 {
-                    Fov = sampled[0],
-                    FocusDistance = sampled[1],
-                    BlurStrength = sampled[2]
+                    Fov = angle,
+                    FocusDistance = focus is { } distance ? Mathf.Lerp(distance.First.Item!.FocusDistance, distance.Last.Item!.FocusDistance, distance.Weight) : current.FocusDistance,
+                    BlurStrength = blur is { } strength ? Mathf.Lerp(strength.First.Item!.BlurStrength, strength.Last.Item!.BlurStrength, strength.Weight) : current.BlurStrength
                 };
+
+                if (sameSource && entry.PreviewOptics == current)
+                    return;
             }
         }
 
@@ -163,55 +146,34 @@ public partial class PoserScreen
         PoserEnvironment baseline = _skyBaseline ?? _environment;
         PoserEnvironment backdrop = skyCurves.At(SequenceChannel.Backdrop)?.First.Sky ?? baseline;
 
-        Span<float> sampled = stackalloc float[15];
-
-        NativeSequence.SampleScalars(
-        [
-            SkyRange(SequenceChannel.SkyRotation, static sky => sky.RotationDegrees),
-            SkyRange(SequenceChannel.SkyBrightness, static sky => sky.Brightness),
-            SkyRange(SequenceChannel.StarTwinkle, static sky => sky.StarTwinkle),
-            SkyRange(SequenceChannel.Bloom, static sky => sky.Bloom),
-            SkyRange(SequenceChannel.LensFlare, static sky => sky.LensFlare),
-            SkyRange(SequenceChannel.SunAzimuth, static sky => sky.Sun.Azimuth),
-            SkyRange(SequenceChannel.SunElevation, static sky => sky.Sun.Elevation),
-            SkyRange(SequenceChannel.SunDiameter, static sky => sky.Sun.Diameter),
-            SkyRange(SequenceChannel.SunCover, static sky => sky.Sun.Cover),
-            SkyRange(SequenceChannel.SunStrength, static sky => sky.Sun.Strength),
-            SkyRange(SequenceChannel.MoonAzimuth, static sky => sky.Moon.Azimuth),
-            SkyRange(SequenceChannel.MoonElevation, static sky => sky.Moon.Elevation),
-            SkyRange(SequenceChannel.MoonDiameter, static sky => sky.Moon.Diameter),
-            SkyRange(SequenceChannel.MoonCover, static sky => sky.Moon.Cover),
-            SkyRange(SequenceChannel.MoonStrength, static sky => sky.Moon.Strength)
-        ], sampled);
-
         skyCurves.Sky = backdrop with
         {
-            RotationDegrees = sampled[0],
-            Brightness = sampled[1],
-            StarTwinkle = sampled[2],
-            Bloom = sampled[3],
-            LensFlare = sampled[4],
+            RotationDegrees = Sample(SequenceChannel.SkyRotation, static sky => sky.RotationDegrees),
+            Brightness = Sample(SequenceChannel.SkyBrightness, static sky => sky.Brightness),
+            StarTwinkle = Sample(SequenceChannel.StarTwinkle, static sky => sky.StarTwinkle),
+            Bloom = Sample(SequenceChannel.Bloom, static sky => sky.Bloom),
+            LensFlare = Sample(SequenceChannel.LensFlare, static sky => sky.LensFlare),
             Sun = baseline.Sun with
             {
-                Azimuth = sampled[5],
-                Elevation = sampled[6],
-                Diameter = sampled[7],
-                Cover = sampled[8],
-                Strength = sampled[9]
+                Azimuth = Sample(SequenceChannel.SunAzimuth, static sky => sky.Sun.Azimuth),
+                Elevation = Sample(SequenceChannel.SunElevation, static sky => sky.Sun.Elevation),
+                Diameter = Sample(SequenceChannel.SunDiameter, static sky => sky.Sun.Diameter),
+                Cover = Sample(SequenceChannel.SunCover, static sky => sky.Sun.Cover),
+                Strength = Sample(SequenceChannel.SunStrength, static sky => sky.Sun.Strength)
             },
             Moon = baseline.Moon with
             {
-                Azimuth = sampled[10],
-                Elevation = sampled[11],
-                Diameter = sampled[12],
-                Cover = sampled[13],
-                Strength = sampled[14]
+                Azimuth = Sample(SequenceChannel.MoonAzimuth, static sky => sky.Moon.Azimuth),
+                Elevation = Sample(SequenceChannel.MoonElevation, static sky => sky.Moon.Elevation),
+                Diameter = Sample(SequenceChannel.MoonDiameter, static sky => sky.Moon.Diameter),
+                Cover = Sample(SequenceChannel.MoonCover, static sky => sky.Moon.Cover),
+                Strength = Sample(SequenceChannel.MoonStrength, static sky => sky.Moon.Strength)
             }
         };
 
         return skyCurves.Sky;
 
-        ScalarRange SkyRange(SequenceChannel channel, Func<PoserEnvironment, float> select) => skyCurves.At(channel) is { } span ? new ScalarRange(select(span.First.Sky!), select(span.Last.Sky!), span.Weight) : new ScalarRange(select(baseline));
+        float Sample(SequenceChannel channel, Func<PoserEnvironment, float> select) => skyCurves.At(channel) is { } span ? Mathf.Lerp(select(span.First.Sky!), select(span.Last.Sky!), span.Weight) : select(baseline);
     }
 
     private readonly record struct SampledOptics(Color LightColor, bool CastShadows, float Intensity, float LightRange, float Fov, float FocusDistance, float BlurStrength)

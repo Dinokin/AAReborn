@@ -218,15 +218,18 @@ internal sealed partial class CharacterFaceAnimation
             {
                 Frame = openFrame
             },
-            Slots = slots,
+            Slots = next == 0 ? null : slots,
             Bones = transforms,
             Count = count
         };
 
         NativeFace.MorphVertex[] vertices = ArrayPool<NativeFace.MorphVertex>.Shared.Rent(checked(count * capacity));
+        Vector3[] geometry = ArrayPool<Vector3>.Shared.Rent(checked(count * 2));
 
         try
         {
+            Span<Vector3> baked = geometry.AsSpan(0, count * 2);
+
             for (var first = 0; first < ChannelBlendShapeCount; first += capacity)
             {
                 int batch = Math.Min(capacity, ChannelBlendShapeCount - first);
@@ -241,17 +244,18 @@ internal sealed partial class CharacterFaceAnimation
 
                 for (var i = 0; i < batch; i++)
                 {
-                    BakedVertices baked = Bake(source.Vertices, vertices.AsSpan(i * count, count), ref input);
+                    Bake(source.Vertices, vertices.AsSpan(i * count, count), ref input, baked);
                     using var shape = new Godot.Collections.Array();
                     shape.Resize((int)Mesh.ArrayType.Max);
-                    shape[(int)Mesh.ArrayType.Vertex] = baked.Positions;
-                    shape[(int)Mesh.ArrayType.Normal] = baked.Normals;
+                    shape[(int)Mesh.ArrayType.Vertex] = baked[..count];
+                    shape[(int)Mesh.ArrayType.Normal] = baked[count..];
                     shapes.Add(shape);
                 }
             }
         }
         finally
         {
+            ArrayPool<Vector3>.Shared.Return(geometry);
             ArrayPool<NativeFace.MorphVertex>.Shared.Return(vertices);
         }
 
@@ -766,27 +770,26 @@ internal sealed partial class CharacterFaceAnimation
         };
     }
 
-    private static unsafe BakedVertices Bake(XxVertex[] source, ReadOnlySpan<NativeFace.MorphVertex> vertices, ref NativeFace.SurfaceInput input)
+    private static unsafe void Bake(XxVertex[] source, ReadOnlySpan<NativeFace.MorphVertex> vertices, ref NativeFace.SurfaceInput input, Span<Vector3> geometry)
     {
-        var positions = new Vector3[vertices.Length];
-        var normals = new Vector3[vertices.Length];
+        // Weighted transforms accumulate into both channels. Rigid transforms overwrite them.
+        if (input.Slots != null)
+            geometry.Clear();
 
         fixed (XxVertex* attributes = source)
         {
             fixed (NativeFace.MorphVertex* sampled = vertices)
             {
-                fixed (Vector3* points = positions, directions = normals)
+                fixed (Vector3* points = geometry)
                 {
                     input.Open.Vertices = attributes;
                     input.Open.Positions = points;
-                    input.Open.Normals = directions;
+                    input.Open.Normals = points + vertices.Length;
                     input.Sampled = sampled;
                     NativeFace.Runtime->PrepareSurface(input);
                 }
             }
         }
-
-        return new BakedVertices(positions, normals);
     }
 
     private readonly record struct ShapeSeries(SkinnedSurface Surface, MorphLayout Layout, Array<Godot.Collections.Array> Shapes, PhotoSide Side);

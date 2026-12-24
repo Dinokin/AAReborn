@@ -29,7 +29,7 @@ namespace
             return 0;
 
         double elapsed = seconds * milliseconds_per_second + fraction;
-        auto milliseconds = static_cast<uint32_t>(std::min(elapsed, double(UINT32_MAX)));
+        auto milliseconds = static_cast<uint32_t>(std::min(elapsed, static_cast<double>(UINT32_MAX)));
         fraction = elapsed >= UINT32_MAX ? 0 : elapsed - milliseconds;
 
         return milliseconds;
@@ -533,7 +533,7 @@ namespace
     {
         constexpr auto repeat_divisor = 0x2aaa;
         state->duration = blink_duration();
-        state->due = static_cast<int>(uint32_t(now) + state->duration);
+        state->due = static_cast<int>(static_cast<uint32_t>(now) + state->duration);
         state->repeat = aa::runtime_random::draw() / repeat_divisor + 1;
         state->phase = Phase::closing;
     }
@@ -543,8 +543,8 @@ namespace
         constexpr auto scale = 30;
         constexpr auto wait_multiplier = 200;
         state->clock += std::max(0., delta) * milliseconds_per_second;
-        auto now = static_cast<int>(std::min(state->clock, double(INT32_MAX)));
-        auto remaining = static_cast<int>(uint32_t(state->due) - now);
+        auto now = static_cast<int>(std::min(state->clock, static_cast<double>(INT32_MAX)));
+        auto remaining = static_cast<int>(static_cast<uint32_t>(state->due) - now);
         float fraction = std::max(remaining, 0) / static_cast<float>(state->duration);
         float openness = maximum_openness;
         switch (state->phase)
@@ -559,7 +559,7 @@ namespace
                 if (now > state->due)
                 {
                     float bucket = (aa::runtime_random::draw() / (aa::runtime_random::maximum / scale)) / static_cast<float>(scale);
-                    state->due = static_cast<int>(uint32_t(now) + int((2 - bucket) * bucket * scale) * wait_multiplier);
+                    state->due = static_cast<int>(static_cast<uint32_t>(now) + static_cast<int>((2 - bucket) * bucket * scale) * wait_multiplier);
                     state->phase = Phase::waiting;
                 }
 
@@ -569,7 +569,7 @@ namespace
                 if (now > state->due && --state->repeat < 1)
                 {
                     state->duration = blink_duration();
-                    state->due = static_cast<int>(uint32_t(now) + state->duration);
+                    state->due = static_cast<int>(static_cast<uint32_t>(now) + state->duration);
                     state->phase = Phase::opening;
                 }
 
@@ -1954,10 +1954,11 @@ namespace
         mesh.normals[index] = (total > 0 ? mesh.normals[index] : mesh.frame.basis.xform(vertex.normal)).normalized();
     }
 
+    constexpr auto influences = 4;
+
     template <bool skinned>
     void prepare_vertices(const SurfaceInput& input)
     {
-        constexpr auto influences = 4;
         for (auto i = 0; i < input.count; ++i)
         {
             const auto& vertex = input.open.vertices[i];
@@ -2058,6 +2059,76 @@ namespace
             prepare_vertices<true>(input);
         else
             prepare_vertices<false>(input);
+    }
+
+    struct MeshTarget
+    {
+        uint64_t mesh;
+        const int* indices;
+        int count, skinned;
+    };
+
+    void add_surface(const SurfaceInput& source, const MeshTarget& target)
+    {
+        auto* mesh = ObjectDB::get_instance<ArrayMesh>(ObjectID(target.mesh));
+        ERR_FAIL_NULL(mesh);
+
+        SurfaceInput input = source;
+        PackedVector3Array positions, normals, closed_positions, closed_normals;
+        PackedVector2Array uvs;
+        PackedInt32Array joints, indices;
+        PackedFloat32Array weights;
+        positions.resize(input.count);
+        normals.resize(input.count);
+        uvs.resize_uninitialized(input.count);
+        input.open.positions = positions.ptrw();
+        input.open.normals = normals.ptrw();
+        input.uvs = uvs.ptrw();
+
+        if (target.skinned)
+        {
+            // Unused influences are skipped by prepare_vertices.
+            joints.resize_initialized(input.count * influences);
+            weights.resize_initialized(input.count * influences);
+            input.joints = joints.ptrw();
+            input.weights = weights.ptrw();
+        }
+
+        if (input.closed.vertices)
+        {
+            closed_positions.resize(input.count);
+            closed_normals.resize(input.count);
+            input.closed.positions = closed_positions.ptrw();
+            input.closed.normals = closed_normals.ptrw();
+        }
+
+        prepare_surface(input);
+        indices.resize_uninitialized(target.count);
+        std::copy_n(target.indices, target.count, indices.ptrw());
+        Array arrays;
+        arrays.resize(Mesh::ARRAY_MAX);
+        arrays[Mesh::ARRAY_VERTEX] = positions;
+        arrays[Mesh::ARRAY_NORMAL] = normals;
+        arrays[Mesh::ARRAY_TEX_UV] = uvs;
+        arrays[Mesh::ARRAY_INDEX] = indices;
+
+        if (target.skinned)
+        {
+            arrays[Mesh::ARRAY_BONES] = joints;
+            arrays[Mesh::ARRAY_WEIGHTS] = weights;
+        }
+
+        TypedArray<Array> shapes;
+        if (input.closed.vertices)
+        {
+            Array blink;
+            blink.resize(Mesh::ARRAY_MAX);
+            blink[Mesh::ARRAY_VERTEX] = closed_positions;
+            blink[Mesh::ARRAY_NORMAL] = closed_normals;
+            shapes.push_back(blink);
+        }
+
+        mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, shapes);
     }
 
     struct FigureSection
@@ -2728,9 +2799,10 @@ const void* aa::face_api()
         decltype(&submit_draws) submit_draws_fn;
         decltype(&update_transforms) update_transforms_fn;
         decltype(&image_buffer) image_buffer_fn;
+        decltype(&add_surface) add_surface_fn;
     } api = {
         track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, photo_palette, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws,
-        update_transforms, image_buffer
+        update_transforms, image_buffer, add_surface
     };
 
     return &api;

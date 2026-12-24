@@ -1493,20 +1493,6 @@ namespace
         clearance.clear_floor(authored, std::max(clearance.clip * 2, shot.scale * .3f));
     }
 
-    struct ScalarRange
-    {
-        float first, last, weight;
-    };
-
-    void sample_scalars(const ScalarRange* ranges, float* output, int count)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& range = ranges[i];
-            output[i] = range.first + (range.last - range.first) * range.weight;
-        }
-    }
-
     constexpr double time_tolerance = 1e-9;
     constexpr double frame_rate = 30;
 
@@ -1672,7 +1658,6 @@ namespace
         decltype(&place) placements = place;
         decltype(&select_keys) select = select_keys;
         decltype(&clear_camera) clear = clear_camera;
-        decltype(&sample_scalars) scalars = sample_scalars;
         decltype(&source_frame) source = source_frame;
         decltype(&source_time) time = source_time;
         decltype(&sample_frames) frames = sample_frames;

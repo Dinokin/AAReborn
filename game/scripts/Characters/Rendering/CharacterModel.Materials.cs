@@ -1450,6 +1450,10 @@ internal static partial class CharacterModel
 
         internal void UpdateHairGlossProjections()
         {
+            CharacterSkeleton? previousRig = null;
+            int previousBone = -1;
+            Transform3D frame = default;
+
             for (int index = _hairGlossProjections.Count - 1; index >= 0; index--)
             {
                 HairGlossProjection projection = _hairGlossProjections[index];
@@ -1461,7 +1465,14 @@ internal static partial class CharacterModel
                     continue;
                 }
 
-                SetHairGlossProjection(material, projection.Settings, skeleton.GetBoneGlobalPose(projection.Bone));
+                if (skeleton != previousRig || projection.Bone != previousBone)
+                {
+                    previousRig = skeleton;
+                    previousBone = projection.Bone;
+                    frame = skeleton.GetBoneGlobalPose(projection.Bone);
+                }
+
+                SetHairGlossProjection(material, projection.Settings, frame);
             }
         }
 

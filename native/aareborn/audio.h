@@ -17,5 +17,5 @@ namespace aa
         int32_t channels;
     };
 
-    OpusLength read_opus(const OpusSource& source, int16_t* pcm, int32_t capacity);
+    OpusLength read_opus(const OpusSource& source, int16_t* pcm, int32_t capacity, uint64_t stream_id);
 }
