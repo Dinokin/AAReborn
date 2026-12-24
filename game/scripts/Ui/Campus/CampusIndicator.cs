@@ -74,6 +74,7 @@ internal partial class CampusIndicator : Panel
         MouseFilter = MouseFilterEnum.Ignore
     };
 
+    private StyleBoxFlat _body = null!;
     private ShaderMaterial _gloss = null!;
     private TextureButton? _target;
 
@@ -99,13 +100,12 @@ internal partial class CampusIndicator : Panel
         Hide();
         AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
 
-        Color primary = Assets.Instance.Appearance.Primary;
-        StyleBoxFlat body = Box(primary.Darkened(.14f), Radius, primary.Lightened(.7f));
-        body.SetBorderWidthAll(1);
-        body.ShadowColor = new Color("071942ab");
-        body.ShadowOffset = new Vector2(0, 2);
-        body.ShadowSize = 4;
-        _pill.AddThemeStyleboxOverride("panel", body);
+        _body = Box(Colors.Transparent, Radius);
+        _body.SetBorderWidthAll(1);
+        _body.ShadowColor = new Color("071942ab");
+        _body.ShadowOffset = new Vector2(0, 2);
+        _body.ShadowSize = 4;
+        _pill.AddThemeStyleboxOverride("panel", _body);
         AddChild(_pill);
         _gloss = CampusHud.Gloss(Vector2.One, Radius);
 
@@ -140,7 +140,7 @@ internal partial class CampusIndicator : Panel
         _pill.AddChild(_caption);
     }
 
-    internal void Bind(TextureButton button, string name, Func<bool>? available = null)
+    internal void Bind(TextureButton button, string name, Func<bool>? available = null, bool requiresFollower = false)
     {
         button.AccessibilityName = name;
         button.FocusMode = FocusModeEnum.All;
@@ -156,7 +156,7 @@ internal partial class CampusIndicator : Panel
                 return;
 
             _target = button;
-            ShowCaption(name);
+            ShowCaption(name, requiresFollower);
             PlaceCaption();
         }
 
@@ -167,8 +167,13 @@ internal partial class CampusIndicator : Panel
         }
     }
 
-    internal Vector2 ShowCaption(string name)
+    internal Vector2 ShowCaption(string name, bool requiresFollower)
     {
+        UiAppearance appearance = Assets.Instance.Appearance;
+        Color color = requiresFollower ? appearance.Selection : appearance.Primary;
+        _body.BgColor = color.Darkened(.14f);
+        _body.BorderColor = color.Lightened(.7f);
+
         _caption.Text = name;
         float textWidth = _caption.GetThemeFont("font").GetStringSize(name, fontSize: CaptionSize).X;
         float width = Mathf.Clamp(Mathf.Ceil(textWidth) + 2 * Padding + ArrowWidth, MinimumWidth, MaximumWidth);

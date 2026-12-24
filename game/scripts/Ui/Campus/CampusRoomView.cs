@@ -1188,13 +1188,19 @@ public partial class CampusRoomView : Control
             IgnoreTextureSize = true
         };
 
-        button.Pressed += PressDoor;
         string destination = CampusIndicator.RoomName(door.Route.Destination);
 
         if (TouchInput is null)
-            hint.Bind(button, destination);
+        {
+            button.Pressed += PressDoor;
+            hint.Bind(button, destination, requiresFollower: door.Route.RequiresFollower);
+        }
         else
+        {
+            button.MouseFilter = MouseFilterEnum.Ignore;
+            button.FocusMode = FocusModeEnum.None;
             button.AccessibilityName = destination;
+        }
 
         if (door.Route.RequiresFollower)
             specialDoors.Add(button);
@@ -1211,6 +1217,19 @@ public partial class CampusRoomView : Control
             if (!SelectClassmateUnderPointer(button))
                 EnterDoor(door);
         }
+    }
+
+    internal bool IsTouchDoorAt(Vector2 position)
+    {
+        Vector2 globalPosition = GetGlobalTransform() * position;
+
+        foreach (TouchDoor door in TouchDoors!)
+        {
+            if (door.Button.GetGlobalRect().HasPoint(globalPosition) && door.Button.IsVisibleInTree())
+                return true;
+        }
+
+        return false;
     }
 
     internal void EnterDoor(Door door)

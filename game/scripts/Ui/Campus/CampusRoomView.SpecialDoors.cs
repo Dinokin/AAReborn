@@ -8,12 +8,14 @@ public partial class CampusRoomView
     private readonly List<TextureButton> _specialDoorButtons = [];
     private bool? _doorsAvailable;
 
+    internal bool SpecialDoorsAvailable => _doorsAvailable == true;
+
     public override void _Process(double delta)
     {
         RefreshSpecialDoors();
     }
 
-    private void RefreshSpecialDoors()
+    internal void RefreshSpecialDoors()
     {
         if (_specialDoorButtons.Count == 0)
             return;

@@ -16,6 +16,7 @@ public partial class CampusScreen
     private int _finger;
     private ulong _holdAt;
     private ulong _hideDoorsAt;
+    private bool _showingSpecialDoors;
     private Control? _touchChoices;
     private List<CampusRoomView.TouchDoor>? _touchRoom;
 
@@ -57,7 +58,7 @@ public partial class CampusScreen
             {
                 ClearRoomTouch();
 
-                if (!TrySelectClassmate(tap) && !TryTouchNearby(tap))
+                if (!TrySelectClassmate(tap) && !TryTouchNearby(tap) && !_room.IsTouchDoorAt(tap))
                     WalkToFloor(tap);
             }
         }
@@ -74,8 +75,14 @@ public partial class CampusScreen
 
         if (_floorPress.HasValue && Time.GetTicksMsec() >= _holdAt)
             ShowTouchDoors();
-        else if (_hideDoorsAt != 0 && Time.GetTicksMsec() >= _hideDoorsAt)
+
+        if (_hideDoorsAt == 0)
+            return;
+
+        if (Time.GetTicksMsec() >= _hideDoorsAt)
             ClearRoomTouch();
+        else if (_showingSpecialDoors != _room.SpecialDoorsAvailable)
+            ShowTouchDoors();
     }
 
     private void ClearRoomTouch()
@@ -175,6 +182,10 @@ public partial class CampusScreen
 
     private void ShowTouchDoors()
     {
+        _room.RefreshSpecialDoors();
+        _showingSpecialDoors = _room.SpecialDoorsAvailable;
+        _touchChoices?.Hide();
+        _touchChoices?.QueueFree();
         Rect2 bounds = TouchBounds();
         Control overlay = OpenTouchChoices();
         List<CampusRoomView.TouchDoor> doors = _room.TouchDoors!;
@@ -190,7 +201,7 @@ public partial class CampusScreen
             overlay.AddChild(button);
             var indicator = new CampusIndicator();
             button.AddChild(indicator);
-            Vector2 bubble = indicator.ShowCaption(button.AccessibilityName);
+            Vector2 bubble = indicator.ShowCaption(button.AccessibilityName, door.Exit.Route.RequiresFollower);
             button.Size = new Vector2(bubble.X, DoorTapHeight);
             indicator.Position = (button.Size - bubble) / 2;
             Vector2 center = door.Button.GetGlobalRect().GetCenter() - overlay.GlobalPosition;
@@ -201,7 +212,7 @@ public partial class CampusScreen
 
         if (count == 0)
             ClearRoomTouch();
-        else
+        else if (_hideDoorsAt == 0)
             _hideDoorsAt = Time.GetTicksMsec() + DoorDisplayMs;
     }
 
