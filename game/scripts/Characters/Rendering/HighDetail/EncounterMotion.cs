@@ -1763,14 +1763,7 @@ internal sealed partial class EncounterMotion
             }
 
             Outfit = change.Outfit;
-            Model.GetNodeOrNull<CharacterShadows>("CharacterShadows")?.RefreshClothing();
-            CharacterLighting.ForModel(Model)?.Refresh();
-
-            foreach (Node child in Model.GetChildren())
-            {
-                if (child is CharacterDisplaySettings display)
-                    display.RefreshMeshes();
-            }
+            EncounterClothing.RefreshMeshes(Model);
         }
 
         internal void UpdatePartTracks(Prepared prepared)

@@ -6,7 +6,7 @@ namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed partial class EncounterClothing : Node
 {
-    private const int HiddenSkirt = -1;
+    internal const int HiddenSkirt = -1;
     private const int DefaultSkirtLength = -2;
 
     private readonly Dictionary<Footwear, Garment> _legs = [];
@@ -91,7 +91,7 @@ internal sealed partial class EncounterClothing : Node
             int boneCount = Rig.Skeleton.GetBoneCount();
 
             if (stage.Rig.Skeleton.GetBoneCount() > boneCount)
-                CopyOutfitLayout(stage.Rig, boneCount, physics.Hair);
+                CopyOutfitLayout(Rig, stage.Rig, boneCount, physics.Hair);
         }
 
         if (_active.Legs != change.Selection.Legs)
@@ -116,6 +116,18 @@ internal sealed partial class EncounterClothing : Node
         return skirtChanged;
     }
 
+    internal static void RefreshMeshes(Node3D model)
+    {
+        model.GetNodeOrNull<CharacterShadows>("CharacterShadows")?.RefreshClothing();
+        CharacterLighting.ForModel(model)?.Refresh();
+
+        foreach (Node child in model.GetChildren())
+        {
+            if (child is CharacterDisplaySettings display)
+                display.RefreshMeshes();
+        }
+    }
+
     private void Store(Garment garment)
     {
         foreach (MeshInstance3D mesh in garment.Meshes)
@@ -131,10 +143,10 @@ internal sealed partial class EncounterClothing : Node
         }
     }
 
-    private void CopyOutfitLayout(CharacterRig incoming, int firstBone, JoltHair hair)
+    internal static void CopyOutfitLayout(CharacterRig current, CharacterRig incoming, int firstBone, JoltHair hair)
     {
-        bool keepHair = hair.MatchesOutfit(incoming.Skeleton, firstBone == 0 ? BaseBoneCount : firstBone);
-        Rig.CopyLayout(incoming, firstBone);
+        bool keepHair = hair.MatchesOutfit(incoming.Skeleton, firstBone == 0 ? current.SharedBoneCount : firstBone);
+        current.CopyLayout(incoming, firstBone);
 
         if (keepHair)
             hair.AcceptBodyLayout();
@@ -153,7 +165,7 @@ internal sealed partial class EncounterClothing : Node
         // The staged skins use the staged skeleton's exact bone order.
         if (preservePhysics)
         {
-            CopyOutfitLayout(next.Rig, 0, physics.Hair);
+            CopyOutfitLayout(Rig, next.Rig, 0, physics.Hair);
         }
         else
         {

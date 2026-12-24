@@ -12,10 +12,10 @@ public partial class CampusScreen
     private const int DoorTapHeight = 50;
     private const int PortraitDiameter = 72;
     private const int PortraitGap = 12;
-    private Vector2? _floorPress;
     private int _finger;
-    private ulong _holdAt;
+    private Vector2? _floorPress;
     private ulong _hideDoorsAt;
+    private ulong _holdAt;
     private bool _showingSpecialDoors;
     private Control? _touchChoices;
     private List<CampusRoomView.TouchDoor>? _touchRoom;
@@ -99,7 +99,12 @@ public partial class CampusScreen
     {
         _floorPress = null;
         _touchRoom = _room.TouchDoors;
-        _touchChoices = new Control { Name = "TouchChoices" };
+
+        _touchChoices = new Control
+        {
+            Name = "TouchChoices"
+        };
+
         _room.AddChild(_touchChoices);
         _touchChoices.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _touchChoices.GuiInput += Dismiss;
@@ -152,10 +157,11 @@ public partial class CampusScreen
 
         Vector2 origin = new Vector2(tap.X - size.X / 2, top).Clamp(bounds.Position, bounds.End - size);
 
-        for (int index = 0; index < count; index++)
+        for (var index = 0; index < count; index++)
         {
             int seat = targets[index].Seat;
             RosterMember member = _details.Roster[seat];
+
             var button = new TextureButton
             {
                 Position = origin + new Vector2(index % columns, index / columns) * stride,
@@ -190,14 +196,18 @@ public partial class CampusScreen
         Control overlay = OpenTouchChoices();
         List<CampusRoomView.TouchDoor> doors = _room.TouchDoors!;
         Span<Rect2> placed = stackalloc Rect2[doors.Count];
-        int count = 0;
+        var count = 0;
 
         foreach (CampusRoomView.TouchDoor door in doors)
         {
             if (door.Button.Disabled || !door.Button.IsVisibleInTree())
                 continue;
 
-            var button = new TextureButton { AccessibilityName = door.Button.AccessibilityName };
+            var button = new TextureButton
+            {
+                AccessibilityName = door.Button.AccessibilityName
+            };
+
             overlay.AddChild(button);
             var indicator = new CampusIndicator();
             button.AddChild(indicator);
@@ -221,7 +231,7 @@ public partial class CampusScreen
         const int gap = 6;
         Vector2 origin = (center - size / 2).Clamp(bounds.Position, bounds.End - size);
 
-        for (int step = 0; step <= placed.Length * 2; step++)
+        for (var step = 0; step <= placed.Length * 2; step++)
         {
             int row = step % 2 == 0 ? -step / 2 : (step + 1) / 2;
             var candidate = new Rect2(origin + Vector2.Down * row * (size.Y + gap), size);
@@ -229,7 +239,7 @@ public partial class CampusScreen
             if (!bounds.Encloses(candidate))
                 continue;
 
-            bool free = true;
+            var free = true;
 
             foreach (Rect2 other in placed)
             {
@@ -237,6 +247,7 @@ public partial class CampusScreen
                     continue;
 
                 free = false;
+
                 break;
             }
 

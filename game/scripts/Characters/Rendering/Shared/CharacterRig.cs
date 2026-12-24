@@ -23,7 +23,7 @@ internal sealed class CharacterRig
         _catalogBoneStart = Skeleton.GetBoneCount();
     }
 
-    internal int SharedBoneCount { private get; set; }
+    internal int SharedBoneCount { get; set; }
     public CharacterSkeleton Skeleton { get; }
 
     internal CharacterRig CreateCatalogOutfitRig() => new(this);

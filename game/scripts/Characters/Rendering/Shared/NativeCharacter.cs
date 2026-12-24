@@ -5,7 +5,6 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal sealed unsafe class NativeCharacter
 {
-    private const double MaximumPhysicsDelta = 0.1;
     private readonly ulong _actor;
     private readonly ulong _bodyNode;
     private readonly CharacterPhysics _physics;
@@ -94,17 +93,13 @@ internal sealed unsafe class NativeCharacter
 
     internal void Simulate(CharacterSkeleton rig, double seconds, bool preparing = false)
     {
-        // A blocking wardrobe swap stretches the next frame for both actors. Stay within fixed_step::maximum_delta.
-        if (seconds > MaximumPhysicsDelta && WardrobeFrame != 0 && Engine.GetProcessFrames() == WardrobeFrame)
-            seconds = MaximumPhysicsDelta;
-
         ref NativeAnimation.BoundHead head = ref _physics.Head;
         bool body = rig.Handle == head.Binding.Body;
 
         fixed (NativeAnimation.HeadPiece* pieces = body ? head.Pieces : null)
         {
             NativeAnimation.HeadBinding binding = body ? head.Binding : default;
-            var input = new SimulationFrame(_actor, rig.Handle, _bodyNode, seconds, preparing ? 1 : 0, body ? head.Pieces.Length : 0, body ? (nint)(&binding) : 0, (nint)pieces);
+            var input = new SimulationFrame(_actor, rig.Handle, _bodyNode, seconds, WardrobeFrame, preparing ? 1 : 0, body ? head.Pieces.Length : 0, body ? (nint)(&binding) : 0, (nint)pieces);
 
             if (Runtime->Run(input) < 0)
                 throw new InvalidOperationException("Character simulation failed.");
@@ -175,5 +170,5 @@ internal sealed unsafe class NativeCharacter
     internal readonly record struct JointOffset(int Index, Vector3 Offset);
 
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct SimulationFrame(ulong Actor, ulong Rig, ulong Body, double Seconds, int Preparing, int PieceCount, nint Head, nint Pieces);
+    internal readonly record struct SimulationFrame(ulong Actor, ulong Rig, ulong Body, double Seconds, ulong WardrobeFrame, int Preparing, int PieceCount, nint Head, nint Pieces);
 }

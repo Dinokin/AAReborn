@@ -119,62 +119,14 @@ internal static partial class CharacterModel
 
         if (!context.Encounter && layer.Skirt is { } skirt && bodyColors.DisplayOutfit?.HideSkirt != true)
         {
-            SkirtFrames skirtFrames = GetSkirtFrames(skirt.Root);
-            HashSet<string>[] branches = skirtFrames.ByLength;
             int skirtLengthIndex = bodyColors.DisplayOutfit?.LiftSkirt == true ? MaximumSkirtLength : Math.Clamp(bodyColors.DisplayOutfit?.SkirtBranch ?? result.Outfit.SkirtLength, 0, MaximumSkirtLength);
-            HashSet<string> selectedBranch = branches[skirtLengthIndex];
-            Func<string, bool> skirtVisibility = ModelVisibility(skirt, SelectedSkirtFrame, SelectedReplacement);
-            bool conversationSkirt = !context.EditWardrobe && context.Conversation && branches[MaximumSkirtLength].Count > 0;
-            Func<string, bool> buildVisibility = skirtVisibility;
 
-            if (context.EditWardrobe)
-                buildVisibility = ModelVisibility(skirt, EditableSkirtFrame);
-            else if (conversationSkirt)
-                buildVisibility = ModelVisibility(skirt, ConversationSkirtFrame);
-
-            var meshes = new List<MeshInstance3D>();
-            AddMeshes(garmentTarget.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, buildVisibility, context.Rig, skinRig: garmentTarget.Rig, created: meshes, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(skirt));
-
-            if (meshes.Count > 0)
-            {
-                result.SkirtMeshes = meshes;
-                result.AnimateSkirt = context.Conversation;
-
-                if (context.EditWardrobe)
+            BuildSkirtGeometry(bodyColors.KeepHiddenMeshes
+                ? context with
                 {
-                    result.SelectSkirt = SelectWardrobeSkirt;
-                    SelectWardrobeSkirt();
+                    Target = garmentTarget
                 }
-                else if (conversationSkirt)
-                {
-                    SelectSkirtBranch(skirtLengthIndex);
-                    result.LiftSkirt = () => SelectSkirtBranch(MaximumSkirtLength);
-                }
-            }
-
-            bool SelectedSkirtFrame(string name) => skirtFrames.VisibleAtLength(name, selectedBranch);
-
-            bool EditableSkirtFrame(string name) => skirtFrames.LengthControlled.Contains(name) || skirtFrames.Shared.Contains(name);
-
-            bool ConversationSkirtFrame(string name) => SelectedSkirtFrame(name) || branches[MaximumSkirtLength].Contains(name);
-
-            bool SelectedReplacement(string name) => !skirtFrames.LengthControlled.Contains(name) || selectedBranch.Contains(name);
-
-            void SelectWardrobeSkirt()
-            {
-                SelectSkirtBranch(Math.Min(result.Outfit.SkirtLength, (byte)MaximumSkirtLength));
-            }
-
-            void SelectSkirtBranch(int branch)
-            {
-                selectedBranch = (uint)branch < branches.Length ? branches[branch] : [];
-
-                foreach (MeshInstance3D mesh in meshes)
-                {
-                    bool original = skirtVisibility(mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
-                    mesh.Visible = original;
-                }
-            }
+                : context, skirt, result, skirtLengthIndex);
         }
 
         return result;
@@ -339,6 +291,74 @@ internal static partial class CharacterModel
         bool IsBodyFrameEnabled(string name) => !hiddenPreviewFrames.Contains(name) && !bloodFramesInBody.Contains(name);
     }
 
+    private static void BuildSkirtGeometry(OutfitBuildContext context, XxModel skirt, OutfitGeometry result, int skirtLengthIndex)
+    {
+        EncounterClothing.Target garmentTarget = context.Target;
+        Appearance bodyColors = result.Colors;
+        SkirtFrames skirtFrames = GetSkirtFrames(skirt.Root);
+        HashSet<string>[] branches = skirtFrames.ByLength;
+        HashSet<string> selectedBranch = branches[skirtLengthIndex];
+        Func<string, bool> skirtVisibility = ModelVisibility(skirt, SelectedSkirtFrame, SelectedReplacement);
+        bool conversationSkirt = !context.EditWardrobe && context.Conversation && branches[MaximumSkirtLength].Count > 0;
+        Func<string, bool> buildVisibility = skirtVisibility;
+
+        if (context.EditWardrobe)
+            buildVisibility = ModelVisibility(skirt, EditableSkirtFrame);
+        else if (conversationSkirt)
+            buildVisibility = ModelVisibility(skirt, ConversationSkirtFrame);
+
+        var meshes = new List<MeshInstance3D>();
+        AddMeshes(garmentTarget.Model, skirt, skirt.Root, Transform3D.Identity, bodyColors, buildVisibility, context.Rig, skinRig: garmentTarget.Rig, created: meshes, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(skirt));
+
+        if (meshes.Count > 0)
+        {
+            result.SkirtMeshes = meshes;
+            result.AnimateSkirt = context.Conversation;
+            result.SkirtLength = skirtLengthIndex;
+
+            if (context.EditWardrobe)
+            {
+                result.SelectSkirt = SelectWardrobeSkirt;
+                SelectWardrobeSkirt();
+            }
+            else if (context.Conversation)
+            {
+                result.SelectConversationSkirt = SelectSkirtBranch;
+
+                if (conversationSkirt)
+                {
+                    SelectSkirtBranch(skirtLengthIndex);
+                    result.HasLiftedSkirt = true;
+                }
+            }
+        }
+
+        bool SelectedSkirtFrame(string name) => skirtFrames.VisibleAtLength(name, selectedBranch);
+
+        bool EditableSkirtFrame(string name) => skirtFrames.LengthControlled.Contains(name) || skirtFrames.Shared.Contains(name);
+
+        bool ConversationSkirtFrame(string name) => SelectedSkirtFrame(name) || branches[MaximumSkirtLength].Contains(name);
+
+        bool SelectedReplacement(string name) => !skirtFrames.LengthControlled.Contains(name) || selectedBranch.Contains(name);
+
+        void SelectWardrobeSkirt()
+        {
+            SelectSkirtBranch(Math.Min(result.Outfit.SkirtLength, (byte)MaximumSkirtLength));
+        }
+
+        void SelectSkirtBranch(int branch)
+        {
+            if (branch >= 0)
+                selectedBranch = branches[branch];
+
+            foreach (MeshInstance3D mesh in meshes)
+            {
+                bool original = branch >= 0 && skirtVisibility(mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
+                mesh.Visible = original;
+            }
+        }
+    }
+
     internal sealed record PreviewVisibility(XxModel Body, HashSet<string> Hidden, HashSet<string>? Accessories, HashSet<string> Transparent)
     {
         internal static PreviewVisibility Read(XxModel body, bool male, int style, int bodyVariant)
@@ -363,7 +383,7 @@ internal static partial class CharacterModel
 
     private sealed record OutfitBuildContext
     {
-        public required EncounterClothing.Target Target { get; init; }
+        public required EncounterClothing.Target Target { get; set; }
         public bool Poser { get; init; }
         public required Dictionary<string, Transform3D> Rig { get; init; }
         public required XxModel Legs { get; init; }
@@ -393,7 +413,9 @@ internal static partial class CharacterModel
         public Action<bool>? SelectLegs { get; set; }
         public CampusLegs? Footwear { get; set; }
         public Action? SelectSkirt { get; set; }
-        public Action? LiftSkirt { get; set; }
+        public bool HasLiftedSkirt { get; set; }
+        public int SkirtLength { get; set; }
+        public Action<int>? SelectConversationSkirt { get; set; }
         public Action<int>? SelectAccessory { get; set; }
         public List<MeshInstance3D>? SkirtMeshes { get; set; }
         public bool AnimateSkirt { get; set; }

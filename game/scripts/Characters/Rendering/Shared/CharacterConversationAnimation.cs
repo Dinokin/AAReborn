@@ -39,6 +39,7 @@ internal partial class CharacterConversationAnimation : Node
     private Timeline _timeline = null!;
 
     internal int CurrentClip => _timeline.CurrentClip;
+    internal bool HasSkirtAnimation => _skirtTimeline is not null;
 
     internal IReadOnlyDictionary<string, Transform3D>? PhotoJoints { get; set; }
 

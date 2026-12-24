@@ -215,6 +215,7 @@ internal static partial class CharacterModel
         internal XxModel Face { get; } = face;
         internal BpsModel? Colliders { get; init; }
         internal byte[]? ChestPreset { get; private set; }
+        internal Func<ConversationClothing, bool>? ChangeConversationClothing { get; set; }
         internal Action? Suspend { get; set; }
         internal Func<SceneChange, BuildResult>? Resume { get; set; }
         internal RenderedMeshes? Rendered { get; set; }

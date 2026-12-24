@@ -518,12 +518,13 @@ namespace aa
             handle actor;
             uint64_t rig, body;
             double seconds;
+            uint64_t wardrobe_frame;
             int32_t preparing, piece_count;
             const HeadBinding* head;
             const HeadPiece* pieces;
         };
 
-        static_assert(sizeof(FrameInput) == 56 && offsetof(FrameInput, head) == 40);
+        static_assert(sizeof(FrameInput) == 64 && offsetof(FrameInput, head) == 48);
 
         void align_head(const FrameInput& input, const Transform3D* live, const Transform3D& displayed, uint64_t frame)
         {
@@ -633,6 +634,11 @@ namespace aa
 
             auto* engine = Engine::get_singleton();
             simulation_frame frame {input.actor, input.rig, node->get_global_transform(), input.seconds, engine->get_process_frames(), {}};
+
+            // A blocking wardrobe swap can stretch the next frame enough to reset otherwise continuous motion.
+            if (input.wardrobe_frame != 0 && input.wardrobe_frame == frame.frame && frame.seconds > fixed_step::maximum_delta)
+                frame.seconds = fixed_step::maximum_delta;
+
             if (actor->wind_tick == engine->get_physics_frames())
                 frame.wind = actor->wind;
 

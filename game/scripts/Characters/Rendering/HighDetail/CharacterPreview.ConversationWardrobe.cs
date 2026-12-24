@@ -32,29 +32,42 @@ public partial class CharacterPreview
         if (clothing == currentClothing)
             return;
 
-        CharacterConversationAnimation? animation = previousModel.GetNodeOrNull<CharacterConversationAnimation>("ConversationAnimation");
-        int clip = animation?.CurrentClip ?? previousModel.GetMeta("preview_clip").AsInt32();
-
         CharacterModel.ConversationPresentation presentation = wardrobe.Presentation with
         {
             Clothing = clothing
         };
 
-        Action<float, float, double>? animateFace = null;
-        Action<Func<int, Vector3?>?>? setGazeTarget = null;
-        CharacterModel.BuildResult rebuilt;
+        ConversationWardrobe updated = wardrobe with
+        {
+            Presentation = presentation
+        };
 
         try
         {
-            rebuilt = CharacterModel.Build(wardrobe.Member, wardrobe.UseCase, clothing.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, clip, bindFaceAnimation: animate => animateFace = animate, bindGazeTarget: setter => setGazeTarget = setter, lighting: (_conversationView ?? this).PrepareLighting(false), conversation: presentation with
-            {
-                PreviousAnimation = animation
-            });
+            if (PartnerModels is not { ChangeConversationClothing: { } apply } partner || !partner.Matches(wardrobe.Member, wardrobe.Member.ActiveAauAppearance) || !apply(clothing))
+                RebuildConversationWardrobe(previousModel, updated, clothing);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             return;
         }
+
+        _conversationWardrobe = updated;
+        UpdateConversationViewport();
+    }
+
+    private void RebuildConversationWardrobe(Node3D previousModel, ConversationWardrobe wardrobe, CharacterModel.ConversationClothing clothing)
+    {
+        Action<float, float, double>? animateFace = null;
+        Action<Func<int, Vector3?>?>? setGazeTarget = null;
+
+        CharacterConversationAnimation? animation = previousModel.GetNodeOrNull<CharacterConversationAnimation>("ConversationAnimation");
+        int clip = animation?.CurrentClip ?? previousModel.GetMeta("preview_clip").AsInt32();
+
+        CharacterModel.BuildResult rebuilt = CharacterModel.Build(wardrobe.Member, wardrobe.UseCase, clothing.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, clip, bindFaceAnimation: animate => animateFace = animate, bindGazeTarget: setter => setGazeTarget = setter, lighting: (_conversationView ?? this).PrepareLighting(false), conversation: wardrobe.Presentation with
+        {
+            PreviousAnimation = animation
+        });
 
         // Outfit topology can change with the clothing state. Keep the conversation camera, voice, and playback when replacing the rig.
         rebuilt.Model.Transform = previousModel.Transform;
@@ -64,11 +77,6 @@ public partial class CharacterPreview
         _setGazeTarget = setGazeTarget;
         _updatePalette = null;
 
-        _conversationWardrobe = wardrobe with
-        {
-            Presentation = presentation
-        };
-
         PartnerModels = rebuilt.Partner;
         AttachModel(rebuilt);
 
@@ -76,7 +84,6 @@ public partial class CharacterPreview
             _changeConversationPose?.Invoke(-1, face);
 
         SampleConversationOpeningPose();
-        UpdateConversationViewport();
     }
 
     private sealed record ConversationWardrobe(RosterMember Member, int UseCase, CharacterModel.ConversationPresentation Presentation);
