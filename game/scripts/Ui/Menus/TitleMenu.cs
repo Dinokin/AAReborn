@@ -34,6 +34,12 @@ public partial class TitleMenu : Control
     private const float PageTravel = 32;
     private const float HighlightScale = 1.045f;
     private const double HighlightDuration = .12;
+    private static readonly StringName Cancel = "ui_cancel";
+    private static readonly StringName NavigateNext = "ui_focus_next";
+    private static readonly StringName NavigateUp = "ui_up";
+    private static readonly StringName NavigateDown = "ui_down";
+    private static readonly StringName NavigateLeft = "ui_left";
+    private static readonly StringName NavigateRight = "ui_right";
 
     private static readonly Entry Back = new("common.back", "Back", Destination: Page.Root);
 
@@ -360,19 +366,19 @@ public partial class TitleMenu : Control
     internal void ReleasePointerFocus(InputEventMouse mouse)
     {
         // A focus exit cancels Godot's pending button press.
-        if (mouse is InputEventMouseMotion motion && !motion.ButtonMask.HasFlag(MouseButtonMask.Left) && GetViewport().GuiGetFocusOwner() is Button button && IsAncestorOf(button))
+        if (mouse is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Left) == 0 && IsVisibleInTree() && CanProcess() && GetViewport().GuiGetFocusOwner() is Button button && IsAncestorOf(button))
             button.ReleaseFocus();
     }
 
     internal bool TryFocusNavigation(InputEvent input)
     {
-        if (!IsVisibleInTree() || !CanProcess())
+        if (input is InputEventMouseMotion || !IsVisibleInTree() || !CanProcess())
             return false;
 
-        if (input.IsActionPressed("ui_cancel"))
+        if (input.IsActionPressed(Cancel))
             return TryBack();
 
-        if (GetViewport().GuiGetFocusOwner() is not null || (!input.IsActionPressed("ui_focus_next") && !input.IsActionPressed("ui_up") && !input.IsActionPressed("ui_down") && !input.IsActionPressed("ui_left") && !input.IsActionPressed("ui_right")))
+        if (GetViewport().GuiGetFocusOwner() is not null || (!input.IsActionPressed(NavigateNext) && !input.IsActionPressed(NavigateUp) && !input.IsActionPressed(NavigateDown) && !input.IsActionPressed(NavigateLeft) && !input.IsActionPressed(NavigateRight)))
             return false;
 
         _buttons[_selected].GrabFocus();

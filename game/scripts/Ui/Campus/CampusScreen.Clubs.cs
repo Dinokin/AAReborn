@@ -9,7 +9,7 @@ public partial class CampusScreen
     private Transform3D? _clubDeskArrival;
     private ClubPicker? _clubPicker;
 
-    private bool CanChangeClub() => CanNavigate && !_map.Visible && !InDoorway && _details.Clubs.Count > 0;
+    private bool CanChangeClub() => ReadControlAvailability().CanUseRoomControls && _details.Clubs.Count > 0;
 
     private void WalkToClubDesk()
     {

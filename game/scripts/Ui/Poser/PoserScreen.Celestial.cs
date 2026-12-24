@@ -200,13 +200,19 @@ public partial class PoserScreen
         float radius = 2 * Mathf.Sin(Mathf.DegToRad(body.Diameter) / 4);
 
         // Updating a sky material invalidates its radiance map, even for a camera-only edit.
-        if (skyChanged || body != _environment.Celestial)
-        {
+        PoserCelestialSettings previous = _environment.Celestial;
+
+        if (skyChanged || body.Azimuth != previous.Azimuth || body.Elevation != previous.Elevation)
             sky.SetShaderParameter(DiscDirection, direction);
+
+        if (skyChanged || body.Azimuth != previous.Azimuth)
             sky.SetShaderParameter(DiscRight, right);
+
+        if (skyChanged || body.Diameter != previous.Diameter)
             sky.SetShaderParameter(DiscRadius, radius);
+
+        if (skyChanged || body.Cover != previous.Cover)
             sky.SetShaderParameter(CloudCover, body.Cover);
-        }
 
         if (skyChanged || settings.StarTwinkle != _environment.StarTwinkle)
             sky.SetShaderParameter(StarTwinkle, settings.StarTwinkle);

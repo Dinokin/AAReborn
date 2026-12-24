@@ -1,9 +1,11 @@
+using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
 using Godot;
+using Array = Godot.Collections.Array;
 using Environment = Godot.Environment;
 
 namespace AAReborn.Ui.Poser;
@@ -14,6 +16,12 @@ public partial class PoserScreen
     private const double AnimatedPreviewInterval = 1.0 / 12;
     private const float DefaultAmbientEnergy = 0.8f;
     private const float MaximumIntensitySlider = 1000;
+
+    private const float GuideLength = 2.5f;
+    private const int GuideSides = 4;
+    private const int GuideSegments = 32;
+    private const int ArrowVertices = (1 + GuideSides) * 2;
+    private const int ConeVertices = (GuideSegments + GuideSides) * 2;
     private static readonly StringName PoserAmbientLight = "poser_ambient_light";
 
     private readonly Camera3D _shotCamera = new()
@@ -36,8 +44,10 @@ public partial class PoserScreen
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
     private Control? _lightPopover;
+    private SampledOptics? _performanceLens;
     private double _previewElapsed;
     private TextureRect? _previewImage;
+    private SampledOptics? _previewLens;
     private bool _previewPending;
     private FocusBehaviorRecursiveEnum _previousColorFocus;
     private bool _swatchHadVisibleFocus;
@@ -145,7 +155,7 @@ public partial class PoserScreen
             UpdateAmbientLight();
 
         // AA2 alpha sorting changes mesh offsets in the shared world. Draw each view with its own ordering.
-        _drawingPreview = _editorUi.Visible && !_drawingPreview && _previewPending && _previewImage is not null && _captureCamera is null;
+        _drawingPreview = _editorUi.Visible && !_drawingPreview && _previewPending && _previewImage is not null && _selected?.Item.Kind == PoserItemKind.Camera && _captureCamera is null;
         bool suspend = _captureCamera is not null || _drawingPreview;
 
         if (suspend != _editorDrawSuspended)
@@ -156,7 +166,8 @@ public partial class PoserScreen
 
         if (_drawingPreview)
         {
-            UpdatePreview();
+            _shotCamera.Transform = _selected!.Pivot.GlobalTransform.Orthonormalized();
+            ApplyCameraLens(_shotCamera, _selected.Optics, ref _previewLens);
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _previewPending = false;
         }
@@ -282,14 +293,22 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCameraLens(Camera3D camera, SampledOptics item, Node3D? pivot = null)
+    private static void ApplyCameraLens(Camera3D camera, SampledOptics item, ref SampledOptics? applied)
     {
-        if (pivot is not null)
-            camera.GlobalTransform = pivot.GlobalTransform.Orthonormalized();
+        SampledOptics? previous = applied;
+        applied = item;
 
-        camera.Projection = Camera3D.ProjectionType.Perspective;
-        camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
-        camera.Fov = item.Fov;
+        if (previous is null)
+        {
+            camera.Projection = Camera3D.ProjectionType.Perspective;
+            camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
+        }
+
+        if (previous?.Fov != item.Fov)
+            camera.Fov = item.Fov;
+
+        if (previous?.BlurStrength == item.BlurStrength && (item.BlurStrength == 0 || previous.Value.FocusDistance == item.FocusDistance))
+            return;
 
         if (item.BlurStrength == 0)
         {
@@ -344,8 +363,6 @@ public partial class PoserScreen
         var size = new Vector2I(Mathf.RoundToInt(item.Output.X * scale), Mathf.RoundToInt(item.Output.Y * scale));
         _shotView.Size = size;
         _previewImage.CustomMinimumSize = new Vector2(0, Mathf.Max(1, Mathf.RoundToInt(item.Output.Y * fitScale)));
-        _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
-        ApplyCameraLens(_shotCamera, _selected.Optics);
         _previewPending = true;
     }
 
@@ -378,7 +395,8 @@ public partial class PoserScreen
             Current = true
         };
 
-        ApplyCameraLens(_captureCamera, _selected.Optics);
+        SampledOptics? captureLens = null;
+        ApplyCameraLens(_captureCamera, _selected.Optics, ref captureLens);
         capture.AddChild(_captureCamera);
 
         try
@@ -483,50 +501,59 @@ public partial class PoserScreen
         return visual;
     }
 
-    private static ImmediateMesh BeamGuide(PoserLightKind kind, float fov, ImmediateMesh? existing = null)
+    private static ArrayMesh BeamGuide(PoserLightKind kind, float fov)
     {
-        const float length = 2.5f;
-        const int segments = 32;
-        ImmediateMesh mesh = existing ?? new ImmediateMesh();
-        existing?.ClearSurfaces();
-        mesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
-        Vector3 tip = Vector3.Forward * length;
-        Line(Vector3.Zero, tip);
+        bool spot = kind == PoserLightKind.Spot;
+        var vertices = new Vector3[ArrowVertices + (spot ? ConeVertices : 0)];
+        Vector3 tip = Vector3.Forward * GuideLength;
+        vertices[1] = tip;
 
-        for (var side = 0; side < 4; side++)
+        for (var side = 0; side < GuideSides; side++)
         {
             var radial = new Vector3(Mathf.Cos(side * Mathf.Pi / 2), Mathf.Sin(side * Mathf.Pi / 2), 0);
-            Line(tip, tip * 0.74f + radial * 0.27f);
+            vertices[2 + side * 2] = tip;
+            vertices[3 + side * 2] = tip * 0.74f + radial * 0.27f;
         }
 
-        if (kind == PoserLightKind.Spot)
+        var mesh = new ArrayMesh();
+
+        if (spot)
         {
-            float angle = Mathf.DegToRad(fov / 2);
-            Vector3 center = tip * Mathf.Cos(angle);
-            float radius = length * Mathf.Sin(angle);
-            Vector3 previous = center + Vector3.Right * radius;
-
-            for (var index = 1; index <= segments; index++)
-            {
-                float phase = Mathf.Tau * index / segments;
-                Vector3 point = center + radius * new Vector3(Mathf.Cos(phase), Mathf.Sin(phase), 0);
-                Line(previous, point);
-
-                if (index % (segments / 4) == 0)
-                    Line(Vector3.Zero, point);
-
-                previous = point;
-            }
+            FillCone(vertices.AsSpan(ArrowVertices), fov);
+            // Region uploads leave the original bounds unchanged. Include all cone angles.
+            mesh.CustomAabb = new Aabb(new Vector3(-GuideLength, -GuideLength, -GuideLength), new Vector3(2 * GuideLength, 2 * GuideLength, GuideLength));
         }
 
-        mesh.SurfaceEnd();
+        using var arrays = new Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays, flags: spot ? Mesh.ArrayFormat.FlagUseDynamicUpdate : 0);
 
         return mesh;
+    }
 
-        void Line(Vector3 start, Vector3 end)
+    private static void FillCone(Span<Vector3> vertices, float fov)
+    {
+        float angle = Mathf.DegToRad(fov / 2);
+        Vector3 center = Vector3.Forward * GuideLength * Mathf.Cos(angle);
+        float radius = GuideLength * Mathf.Sin(angle);
+        Vector3 previous = center + Vector3.Right * radius;
+        var vertex = 0;
+
+        for (var index = 1; index <= GuideSegments; index++)
         {
-            mesh.SurfaceAddVertex(start);
-            mesh.SurfaceAddVertex(end);
+            float phase = Mathf.Tau * index / GuideSegments;
+            Vector3 point = center + radius * new Vector3(Mathf.Cos(phase), Mathf.Sin(phase), 0);
+            vertices[vertex++] = previous;
+            vertices[vertex++] = point;
+
+            if (index % (GuideSegments / GuideSides) == 0)
+            {
+                vertices[vertex++] = Vector3.Zero;
+                vertices[vertex++] = point;
+            }
+
+            previous = point;
         }
     }
 
@@ -534,8 +561,13 @@ public partial class PoserScreen
     {
         spot.SpotAngle = fov / 2;
 
-        if (updateGuide)
-            BeamGuide(PoserLightKind.Spot, fov, (ImmediateMesh)spot.GetChild<MeshInstance3D>(0).Mesh);
+        if (!updateGuide)
+            return;
+
+        Span<Vector3> vertices = stackalloc Vector3[ConeVertices];
+        FillCone(vertices, fov);
+        var mesh = (ArrayMesh)spot.GetChild<MeshInstance3D>(0).Mesh;
+        mesh.SurfaceUpdateVertexRegion(0, ArrowVertices * 3 * sizeof(float), MemoryMarshal.AsBytes(vertices));
     }
 
     private static void ApplyLight(Light3D light, SampledOptics item)

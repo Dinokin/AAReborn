@@ -51,7 +51,6 @@ public partial class CampusScreen
             actorRoot.ProcessMode = ProcessModeEnum.Inherit;
 
         _population.SetManualInteractionActors(seats);
-        _actor.ProcessMode = ProcessModeEnum.Inherit;
     }
 
     public override void _ExitTree()

@@ -17,7 +17,7 @@ public partial class CampusScreen
 
     private void PrepareIncomingConversationPartner(int seat)
     {
-        if (CanNavigate && !_map.Visible && !InDoorway && Travel.PursuitSeat is null && (_conversationPartnerPreparation is null || _conversationPartnerPreparation.Seat == seat || _conversationPartnerPreparation.Preparation.Completion.IsCompleted))
+        if (ReadControlAvailability().CanUseRoomControls && Travel.PursuitSeat is null && (_conversationPartnerPreparation is null || _conversationPartnerPreparation.Seat == seat || _conversationPartnerPreparation.Preparation.Completion.IsCompleted))
             PrepareConversationPartner(seat, true);
     }
 

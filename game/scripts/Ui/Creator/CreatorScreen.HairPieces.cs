@@ -11,7 +11,7 @@ public partial class CreatorScreen
 
     private void RefreshHairOptions(VBoxContainer panel, bool revealExpanded = false)
     {
-        _continuousControls.RemoveAll(panel.IsAncestorOf);
+        _continuousControls.RemoveWhere(panel.IsAncestorOf);
 
         foreach (Node child in panel.GetChildren())
         {

@@ -36,7 +36,7 @@ internal sealed partial class CharacterShadows : Node
 
     [ThreadStatic] private static ImageTexture3D? _jitter;
 
-    private static readonly StringName[] AppearanceParameters = ["toon_ramp", "base_color", "sharp_decal", "decal", "use_sharp_decal", "alpha_cutoff"];
+    private static readonly StringName[] AppearanceParameters = [CharacterModel.Uniforms.ToonRamp, CharacterModel.Uniforms.BaseColor, CharacterModel.Uniforms.SharpDecal, CharacterModel.Uniforms.Decal, CharacterModel.Uniforms.UseSharpDecal, CharacterModel.Uniforms.AlphaCutoff];
     private readonly List<(ShaderMaterial SourceMaterial, ShaderMaterial Receiver)> _appearanceCopies = [];
     private readonly System.Collections.Generic.Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
     private readonly System.Collections.Generic.Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
@@ -84,22 +84,27 @@ internal sealed partial class CharacterShadows : Node
 
         foreach (ShaderMaterial material in _receivers)
         {
-            material.SetShaderParameter("use_character_contact_shadow", enabled);
+            material.SetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow, enabled);
             CharacterLighting.RefreshToonLighting(material);
         }
     }
 
-    internal void RefreshAppearance()
+    internal void RefreshAppearance(Material changed)
     {
         // Torso receivers need per-mesh shadow uniforms, but their palette still
         // belongs to the source material updated by the creator/wardrobe.
         foreach ((ShaderMaterial sourceMaterial, ShaderMaterial receiver) in _appearanceCopies)
         {
+            if (sourceMaterial != changed)
+                continue;
+
             foreach (StringName parameter in AppearanceParameters)
             {
                 using Variant appearance = sourceMaterial.GetShaderParameter(parameter);
                 receiver.SetShaderParameter(parameter, appearance);
             }
+
+            OrderedCharacterMesh.InvalidatePasses(receiver);
         }
     }
 
@@ -216,7 +221,7 @@ internal sealed partial class CharacterShadows : Node
                 if (ToonMaterial(mesh, surface) is not { } sourceMaterial)
                     continue;
 
-                bool filteredReceiver = sourceMaterial.GetShaderParameter("receive_filtered_shadow").AsBool();
+                bool filteredReceiver = sourceMaterial.GetShaderParameter(CharacterModel.Uniforms.ReceiveFilteredShadow).AsBool();
                 bool torso = rig is not null && IsTorsoSkin(sourceMaterial);
 
                 if (!torso)
@@ -308,16 +313,16 @@ internal sealed partial class CharacterShadows : Node
         foreach ((ShaderMaterial material, Texture2D? joints) in receivers)
         {
             _receivers.Add(material);
-            material.SetShaderParameter("use_character_contact_shadow", shadowsEnabled);
-            material.SetShaderParameter("character_shadow_map", shadowMapTexture);
-            material.SetShaderParameter("character_shadow_jitter", _jitter);
+            material.SetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow, shadowsEnabled);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowMap, shadowMapTexture);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowJitter, _jitter);
 
             if (joints is not null)
-                material.SetShaderParameter("character_shadow_joints", joints);
+                material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowJoints, joints);
 
-            material.SetShaderParameter("character_shadow_direction", lightDirection);
-            material.SetShaderParameter("character_shadow_up", lightBasis.Y);
-            material.SetShaderParameter("character_shadow_right", lightBasis.X);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowDirection, lightDirection);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowUp, lightBasis.Y);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowRight, lightBasis.X);
             CharacterLighting.RefreshToonLighting(material);
         }
     }
@@ -390,7 +395,7 @@ internal sealed partial class CharacterShadows : Node
                 Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader")
             };
 
-            _skipSurface.SetShaderParameter("skip_surface", true);
+            _skipSurface.SetShaderParameter(CharacterModel.Uniforms.SkipSurface, true);
         }
 
         foreach (MeshInstance3D sourceMesh in meshes)
@@ -444,26 +449,18 @@ internal sealed partial class CharacterShadows : Node
                         Shader = _skipSurface.Shader
                     };
 
-                    ShaderMaterial twoSidedDepthMaterial = depth;
-                    StringName twoSidedUniformName = "two_sided";
-                    Variant twoSidedUniformValue = material.GetShaderParameter("two_sided");
-                    twoSidedDepthMaterial.SetShaderParameter(twoSidedUniformName, twoSidedUniformValue);
-                    ShaderMaterial regionDepthMaterial = depth;
-                    StringName casterRegionUniformName = "caster_region";
-                    Variant casterRegionUniformValue = (int)region;
-                    regionDepthMaterial.SetShaderParameter(casterRegionUniformName, casterRegionUniformValue);
-                    float cutoff = material.GetShaderParameter("alpha_cutoff").AsSingle();
-                    depth.SetShaderParameter("alpha_cutoff", cutoff);
+                    depth.SetShaderParameter(CharacterModel.Uniforms.TwoSided, material.GetShaderParameter(CharacterModel.Uniforms.TwoSided));
+                    depth.SetShaderParameter(CharacterModel.Uniforms.CasterRegion, (int)region);
+                    float cutoff = material.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle();
+                    depth.SetShaderParameter(CharacterModel.Uniforms.AlphaCutoff, cutoff);
 
                     if (cutoff > 0)
                     {
-                        string decal = material.GetShaderParameter("use_sharp_decal").AsBool() ? "sharp_decal" : "decal";
-                        StringName sharpDecalUniformName = "use_sharp_decal";
-                        Variant useSharpDecal = decal == "sharp_decal";
-                        depth.SetShaderParameter(sharpDecalUniformName, useSharpDecal);
-                        StringName decalTextureUniformName = decal;
-                        Variant decalTextureUniformValue = material.GetShaderParameter(decal);
-                        depth.SetShaderParameter(decalTextureUniformName, decalTextureUniformValue);
+                        bool sharp = material.GetShaderParameter(CharacterModel.Uniforms.UseSharpDecal).AsBool();
+                        depth.SetShaderParameter(CharacterModel.Uniforms.UseSharpDecal, sharp);
+                        StringName decal = sharp ? CharacterModel.Uniforms.SharpDecal : CharacterModel.Uniforms.Decal;
+                        using Variant texture = material.GetShaderParameter(decal);
+                        depth.SetShaderParameter(decal, texture);
                     }
 
                     _depthMaterials.Add(depthMaterialKey, depth);
@@ -518,9 +515,9 @@ internal sealed partial class CharacterShadows : Node
 
         foreach (ShaderMaterial material in _receivers)
         {
-            material.SetShaderParameter("character_shadow_direction", direction);
-            material.SetShaderParameter("character_shadow_up", lightBasis.Y);
-            material.SetShaderParameter("character_shadow_right", lightBasis.X);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowDirection, direction);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowUp, lightBasis.Y);
+            material.SetShaderParameter(CharacterModel.Uniforms.CharacterShadowRight, lightBasis.X);
         }
     }
 

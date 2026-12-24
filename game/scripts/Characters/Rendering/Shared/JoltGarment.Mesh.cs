@@ -76,7 +76,8 @@ internal sealed partial class JoltGarment
         var garments = new List<Replacement>();
         var sources = new List<Source>();
 
-        Collect(_rig.GetParent());
+        Node model = _rig.GetParent();
+        Collect(model);
 
         void Collect(Node parent)
         {
@@ -95,6 +96,7 @@ internal sealed partial class JoltGarment
         }
 
         Joint[] joints = InspectSkins(skins);
+        Node? visibilityRoot = CheckTreeVisibility ? null : model;
 
         for (var index = 0; index < candidates.Count; ++index)
         {
@@ -113,7 +115,7 @@ internal sealed partial class JoltGarment
             }
 
             node.VisibilityChanged += SourceVisibilityChanged;
-            bool visible = SourceVisible(node);
+            bool visible = SourceVisible(node, visibilityRoot);
             _sources.Add(new SourceMesh(node, visible));
 
             if (!visible || node.Mesh is not ArrayMesh original)
@@ -162,7 +164,7 @@ internal sealed partial class JoltGarment
                 Skin = skins[index].Skin,
                 Group = (int)SkinRole.Body,
                 // Fit both shoe choices once so a doorway does not rebuild and resettle the whole garment.
-                Visible = node is OrderedCharacterMesh { CampusFootwear: true } || SourceVisible(node) ? 1 : 0
+                Visible = node is OrderedCharacterMesh { CampusFootwear: true } || SourceVisible(node, visibilityRoot) ? 1 : 0
             });
         }
 

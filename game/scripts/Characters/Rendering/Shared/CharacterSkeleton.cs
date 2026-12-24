@@ -505,7 +505,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
 
         _garment?.Prepare();
-        _hair?.Prepare(delta > 0);
+        _hair?.PrepareRig(this, delta > 0);
         runtime.Simulate(this, delta);
     }
 

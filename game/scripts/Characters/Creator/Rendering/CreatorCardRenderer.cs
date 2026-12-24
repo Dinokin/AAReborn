@@ -97,9 +97,8 @@ internal static class CreatorCardRenderer
 
             preview.RenderOnce();
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            using Image image = preview.Capture();
 
-            return await Compose(owner, image, backdrop, portrait);
+            return await Compose(owner, preview.Texture, backdrop, portrait);
         }
     }
 
@@ -138,7 +137,7 @@ internal static class CreatorCardRenderer
         }
     }
 
-    private static async Task<byte[]> Compose(Node owner, Image model, int background, bool portrait)
+    private static async Task<byte[]> Compose(Node owner, Texture2D model, int background, bool portrait)
     {
         Vector2I renderSize = portrait ? PortraitRenderSize : CreatorCoverOverlay.RenderSize;
 
@@ -155,7 +154,7 @@ internal static class CreatorCardRenderer
         try
         {
             AddArt($"sp_04_{(portrait ? "03" : "01")}_{background:00}.bmp", renderSize);
-            AddTexture(ImageTexture.CreateFromImage(model), renderSize, CharacterPreview.CreateCompositeMaterial());
+            AddTexture(model, renderSize, CharacterPreview.CreateCompositeMaterial());
 
             if (!portrait)
                 AddArt($"sp_04_02_{background:00}.tga", renderSize);

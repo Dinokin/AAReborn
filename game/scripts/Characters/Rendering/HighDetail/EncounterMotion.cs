@@ -165,7 +165,7 @@ internal sealed partial class EncounterMotion
         {
             Role secondaryRole = BuildRole(secondary, intro.SecondaryMotion, true);
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
-            encounter.ApplyDisplaySettings(true);
+            encounter.ApplyDisplaySettings();
 
             return encounter;
         }
@@ -734,12 +734,16 @@ internal sealed partial class EncounterMotion
         return null;
     }
 
-    internal void ApplyDisplaySettings(bool resetMode)
+    internal void ApplyDisplaySettings()
     {
-        if (resetMode)
-            _bodyRoleDisplayMode = GameSettings.Instance?.GetValue("system", "boy_transparency_enabled").AsBool() == true ? BodyRoleDisplayMode.Translucent : BodyRoleDisplayMode.Dressed;
-
+        _bodyRoleDisplayMode = GameSettings.Instance?.GetValue("system", "boy_transparency_enabled").AsBool() == true ? BodyRoleDisplayMode.Translucent : BodyRoleDisplayMode.Dressed;
         ApplyBodyRoleDisplay();
+    }
+
+    internal void ApplyBodyTint()
+    {
+        if (_bodyRoleDisplayMode == BodyRoleDisplayMode.Translucent)
+            BodyRole.ApplyDisplay(true, GameSettings.BoyTransparencyColor());
     }
 
     private void ApplyBodyRoleDisplay()

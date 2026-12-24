@@ -32,7 +32,7 @@ public partial class PoserScreen
             KeySpan? turn = At(player.Channels[(int)SequenceChannel.Rotation]) ?? group;
             KeySpan? resize = At(player.Channels[(int)SequenceChannel.Scale]) ?? group;
             ref NativeSequence.Placement placement = ref _placements[slot++];
-            placement.Node = entry.Pivot.GetInstanceId();
+            placement.Node = entry.PivotId;
             player.Enabled = At(player.Channels[(int)SequenceChannel.Enabled])?.First.Amount != 0;
             bool visible = At(player.Channels[(int)SequenceChannel.Visible]) is { } visibility ? visibility.First.Amount != 0 : !entry.Item.Hidden;
             bool shown = player.Enabled && visible;

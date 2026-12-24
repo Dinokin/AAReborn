@@ -372,12 +372,13 @@ public partial class CreatorScreen
         }
 
         Button? selectedButton = null;
-        var tiles = new Dictionary<int, Button>();
+        var tiles = new Dictionary<int, CatalogTile>();
         var matches = new List<int>(options.Count);
         string[] numbers = searchable && catalogField != CreatorCatalog.HairHighlightField ? new string[options.Count] : [];
         Label? empty = null;
         int columns = grid.Columns;
         int rowHeight = (largePreview ? LargeTileHeight : CatalogTileHeight) + CatalogGridSeparation;
+        var layout = new CatalogGrid(grid, rowHeight);
         int pageRows = Mathf.CeilToInt(popupSize.Y / rowHeight) + 1;
         bool fullGrid = _popoverTriggerHadVisibleFocus || GetTree().IsAccessibilityEnabled();
         int previousRow = -1;
@@ -396,20 +397,32 @@ public partial class CreatorScreen
             int first = top * columns;
             int end = Math.Min(matches.Count, bottom * columns);
 
+            var removedThumbnails = false;
+
             // Keep overlapping rows and their focus, captions and thumbnail requests.
-            foreach ((int index, Button tile) in tiles)
+            foreach ((int index, CatalogTile tile) in tiles)
             {
                 if (matches.BinarySearch(first, end - first, index, null) >= 0)
                     continue;
 
-                if (tile == selectedButton)
+                if (tile.Button == selectedButton)
                     selectedButton = null;
 
+                if (tile.Thumbnail is { } thumbnail)
+                {
+                    thumbnail.GridRow = -1;
+                    removedThumbnails = true;
+                }
+
                 tiles.Remove(index);
-                grid.RemoveChild(tile);
-                tile.QueueFree();
+                grid.RemoveChild(tile.Button);
+                tile.Button.QueueFree();
             }
 
+            if (removedThumbnails)
+                _catalogThumbnails.RemoveAll(static thumbnail => thumbnail.GridRow < 0);
+
+            layout.Rows = bottom - top;
             rows.AddThemeConstantOverride("margin_top", top * rowHeight);
             rows.AddThemeConstantOverride("margin_bottom", (rowCount - bottom) * rowHeight);
 
@@ -417,16 +430,19 @@ public partial class CreatorScreen
             {
                 int index = matches[position];
 
-                if (tiles.ContainsKey(index))
-                    continue;
+                int child = position - first;
 
-                AddTile(index, position - first);
+                if (!tiles.TryGetValue(index, out CatalogTile tile))
+                    tile = AddTile(index, child);
+
+                if (tile.Thumbnail is { } thumbnail)
+                    thumbnail.GridRow = child / columns;
             }
 
             ScheduleCatalogThumbnails();
         }
 
-        void AddTile(int index, int child)
+        CatalogTile AddTile(int index, int child)
         {
             CreatorCatalog.Choice choice = options[index];
             bool hasThumbnail = CatalogHasThumbnail(catalogField, choice);
@@ -437,19 +453,28 @@ public partial class CreatorScreen
 
             grid.AddChild(button);
             grid.MoveChild(button, child);
-            tiles.Add(index, button);
+            CatalogThumbnail? thumbnail = null;
 
             if (hasThumbnail && choice.Name is not null)
-                RegisterCatalogThumbnail(new CatalogThumbnail(button, catalogField, choice, Document.Gender, scroll)
+            {
+                thumbnail = new CatalogThumbnail(button, catalogField, choice, Document.Gender, scroll)
                 {
+                    Grid = layout,
                     PatternSlot = patternSlot,
                     PendingCaption = largePreview ? TileCaption.Large : TileCaption.Small
-                });
+                };
+
+                RegisterCatalogThumbnail(thumbnail);
+            }
 
             if (choice.Id == selected)
                 selectedButton = button;
 
             button.Pressed += Select;
+            var tile = new CatalogTile(button, thumbnail);
+            tiles.Add(index, tile);
+
+            return tile;
 
             void Select()
             {
@@ -537,7 +562,7 @@ public partial class CreatorScreen
                     return;
             }
 
-            Button reveal = tiles[matches[selection]];
+            Button reveal = tiles[matches[selection]].Button;
             scroll.EnsureControlVisible(reveal);
 
             if (focusSelection)
@@ -614,6 +639,13 @@ public partial class CreatorScreen
         text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         thumbnail.PendingCaption = TileCaption.None;
+    }
+
+    private readonly record struct CatalogTile(Button Button, CatalogThumbnail? Thumbnail);
+
+    private sealed record CatalogGrid(GridContainer Container, int RowHeight)
+    {
+        internal int Rows { get; set; }
     }
 
     private enum TileCaption

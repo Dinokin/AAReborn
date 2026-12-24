@@ -111,7 +111,7 @@ public partial class PoserScreen
         if (_selectedKey.HasValue && (_inspectorPanel != InspectorPanel.MmdPlayer || _sequencePage != SequencePage.Keys || Sequence.Keys.IsEmpty))
         {
             _selectedKey = null;
-            _lanes.QueueRedraw();
+            _keyHighlight.QueueRedraw();
         }
 
         _timeInput = null;

@@ -13,6 +13,7 @@ internal sealed unsafe partial class MmdBodyMotion
     private readonly Body _body;
     private readonly Channel[] _channels;
     private readonly CharacterSkeleton _rig;
+    private readonly ulong _rigId;
     private readonly SampledChannel[] _samples;
     private readonly List<VmdMotion.IkTrack> _switches = [];
     private readonly Channel _waist;
@@ -20,6 +21,7 @@ internal sealed unsafe partial class MmdBodyMotion
     internal MmdBodyMotion(CharacterSkeleton skeleton, MmdTrackLookup lookup)
     {
         _rig = skeleton;
+        _rigId = skeleton.GetInstanceId();
         var channels = new Dictionary<VmdMotion.Track, Channel>();
 
         var core = new CoreJoints
@@ -265,7 +267,7 @@ internal sealed unsafe partial class MmdBodyMotion
         return scale < 0 ? throw new InvalidOperationException("Missing MMD rig joint.") : scale;
     }
 
-    internal void Apply(float frame, RayCast3D? stageSupport, in NativeAnimation.BoundHead head = default, bool reset = false)
+    internal void Apply(float frame, ulong stageSupportId, in NativeAnimation.BoundHead head = default, bool reset = false)
     {
         fixed (Body* body = &_body)
         {
@@ -280,8 +282,8 @@ internal sealed unsafe partial class MmdBodyMotion
                             var playback = new Playback
                             {
                                 Rig = _rig.Handle,
-                                Support = stageSupport?.GetInstanceId() ?? 0,
-                                Skeleton = stageSupport is null ? 0 : _rig.GetInstanceId(),
+                                Support = stageSupportId,
+                                Skeleton = stageSupportId == 0 ? 0 : _rigId,
                                 Body = body,
                                 Channels = samples,
                                 Bindings = bindings,

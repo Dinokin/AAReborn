@@ -16,17 +16,9 @@ internal static partial class CharacterModel
         var rig = new CharacterRig(root, "LiquidRig");
         rig.AddFrames(liquidModel.Root, transforms);
 
-        var geometry = new CampusRoomGeometry(liquidModel, null, (frame, surface, native, texture) =>
-        {
-            if (texture is not null && (surface.Flags & LiquidNoMipmapsFlag) != 0)
-            {
-                using Image image = texture.GetImage();
-                image.ClearMipmaps();
-                texture = ImageTexture.CreateFromImage(image);
-            }
+        var geometry = new CampusRoomGeometry(liquidModel, null, CreateMaterial);
 
-            return lighting is null ? EncounterPropMaterial.Create(surface, native, texture, null) : EncounterPropMaterial.Create(frame, surface, native, texture, lighting);
-        });
+        Material CreateMaterial(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture) => lighting is null ? EncounterPropMaterial.Create(surface, native, texture, null) : EncounterPropMaterial.Create(frame, surface, native, texture, lighting);
 
         const int batchSize = 32;
         Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[batchSize];
@@ -66,7 +58,7 @@ internal static partial class CharacterModel
                 if (surface.Vertices.Length == 0 || surface.Indices.Length == 0 || surface.MaterialIndex < 0)
                     continue;
 
-                Material material = geometry.ReadMaterial(frame, surface);
+                Material material = geometry.ReadMaterial(frame, surface, (surface.Flags & LiquidNoMipmapsFlag) != 0);
                 Transform3D pose = transforms[frame.Name];
                 AddSurface(mesh, surface, bones, pose, material, slots, fallback, null, null, pose);
             }

@@ -10,7 +10,6 @@ internal static class CharacterStencil
     private const string SpatialDeclaration = "shader_type spatial;";
     private const string DirectToonSource = "direct_toon_source";
     private static readonly StringName SourcePathMetadata = "stencil_source_path";
-    private static readonly StringName TwoSided = "two_sided";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
     private static readonly Dictionary<Shader, StencilShaderKey> VariantKeys = [];
     private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];
@@ -46,7 +45,7 @@ internal static class CharacterStencil
         if (material is ShaderMaterial custom)
         {
             Shader source = custom.Shader;
-            bool cullFront = UseHardwareToonCulling && CharacterLighting.IsToonShader(source.ResourcePath) && !custom.GetShaderParameter(TwoSided).AsBool();
+            bool cullFront = UseHardwareToonCulling && CharacterLighting.IsToonShader(source.ResourcePath) && !custom.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool();
 
             custom.Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass)
             {

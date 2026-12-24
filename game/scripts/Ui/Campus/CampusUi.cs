@@ -16,7 +16,7 @@ internal readonly record struct CampusControlAvailability(bool RoomReady, bool M
     internal bool CanAdvance => RoomReady && (Locks & (CampusControlLock.Event | CampusControlLock.Modal)) == CampusControlLock.None;
     internal bool CanNavigate => RoomReady && ManualPlayer && (Locks & CampusControlLock.Event) == CampusControlLock.None;
     internal bool CanUseNavigationButtons => CanNavigate && (Locks & CampusControlLock.Modal) == CampusControlLock.None;
-    internal bool CanOpenMap => CanUseNavigationButtons && (Locks & CampusControlLock.PlayerAction) == CampusControlLock.None;
+    internal bool CanUseRoomControls => CanUseNavigationButtons && (Locks & CampusControlLock.PlayerAction) == CampusControlLock.None;
 }
 
 internal sealed class CampusUi

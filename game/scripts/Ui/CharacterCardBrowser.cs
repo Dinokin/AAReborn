@@ -335,6 +335,7 @@ internal static class CharacterCardBrowser
         Label count = Text(actions, "");
         count.Modulate = Muted;
         var portraits = new Dictionary<int, ImageTexture?>();
+        var previousPortraits = new Dictionary<BrowserCard, ImageTexture?>(ReferenceEqualityComparer.Instance);
         using var transparent = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
         transparent.Fill(Colors.Transparent);
         var placeholder = ImageTexture.CreateFromImage(transparent);
@@ -437,8 +438,7 @@ internal static class CharacterCardBrowser
         void Populate()
         {
             refreshing = true;
-            portraits.Clear();
-            results.Clear();
+            var matchCount = 0;
             var selection = 0;
             string query = search.Text.Trim();
 
@@ -450,30 +450,72 @@ internal static class CharacterCardBrowser
                 if (!card.Name.Contains(query, StringComparison.OrdinalIgnoreCase) && !card.Filename.Contains(query, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                int index = results.Count;
+                int index = matchCount++;
                 string label = card.Name.Length == 0 ? card.Filename : card.Name;
 
-                if (index < gallery.ItemCount)
-                {
-                    gallery.SetItemText(index, label);
-                    gallery.SetItemIcon(index, placeholder);
-                }
-                else
+                if (index == results.Count)
                 {
                     gallery.AddItem(label, placeholder);
                     gallery.SetItemTooltipEnabled(index, false);
+                    results.Add(card);
                 }
+                else if (!ReferenceEquals(results[index], card))
+                {
+                    if (portraits.Remove(index, out ImageTexture? portrait))
+                    {
+                        previousPortraits.Add(results[index], portrait);
 
-                results.Add(card);
+                        if (portrait is not null)
+                            gallery.SetItemIcon(index, placeholder);
+                    }
+
+                    results[index] = card;
+                    gallery.SetItemText(index, label);
+                }
 
                 if (ReferenceEquals(selected, card))
                     selection = index;
             }
 
-            gallery.ItemCount = results.Count;
+            if (matchCount < results.Count)
+            {
+                foreach ((int index, ImageTexture? portrait) in portraits)
+                {
+                    if (index < matchCount)
+                        continue;
+
+                    previousPortraits.Add(results[index], portrait);
+                    portraits.Remove(index);
+                }
+
+                results.RemoveRange(matchCount, results.Count - matchCount);
+                gallery.ItemCount = matchCount;
+            }
+
             gallery.ForceUpdateListSize();
+
+            if (matchCount > 0)
+            {
+                if (!gallery.IsSelected(selection))
+                    gallery.Select(selection);
+
+                // ItemList defers EnsureCurrentIsVisible until draw. Resolve the vertical scroll before decoding portraits.
+                Rect2 item = gallery.GetItemRect(selection);
+                float top = selection == 0 ? 0 : item.Position.Y - gallery.GetItemRect(0).Position.Y;
+                var start = (int)scrollbar.Value;
+                var page = (int)scrollbar.Page;
+
+                if (top < start)
+                    scrollbar.Value = top;
+                else if (top + item.Size.Y > start + page)
+                    scrollbar.Value = top + item.Size.Y - page;
+
+                gallery.EnsureCurrentIsVisible();
+            }
+
             refreshing = false;
             RefreshPortraits();
+            previousPortraits.Clear();
             count.Text = results.Count == 1 ? "1 card" : $"{results.Count} cards";
             empty.Visible = results.Count == 0;
             details.Visible = results.Count > 0;
@@ -487,8 +529,6 @@ internal static class CharacterCardBrowser
                 return;
             }
 
-            gallery.Select(selection);
-            gallery.EnsureCurrentIsVisible();
             SelectCard(selection);
         }
 
@@ -498,8 +538,9 @@ internal static class CharacterCardBrowser
                 return;
 
             refreshing = true;
-            float top = (float)scrollbar.Value - GalleryPortraitSize.Y;
-            float bottom = (float)scrollbar.Value + gallery.Size.Y + GalleryPortraitSize.Y;
+            var offset = (float)scrollbar.Value;
+            float top = offset - GalleryPortraitSize.Y;
+            float bottom = offset + gallery.Size.Y + GalleryPortraitSize.Y;
             var first = 0;
             int end = results.Count;
 
@@ -524,12 +565,14 @@ internal static class CharacterCardBrowser
                 end++;
             }
 
-            foreach (int index in portraits.Keys)
+            foreach ((int index, ImageTexture? portrait) in portraits)
             {
                 if (index >= first && index < end)
                     continue;
 
-                gallery.SetItemIcon(index, placeholder);
+                if (portrait is not null)
+                    gallery.SetItemIcon(index, placeholder);
+
                 portraits.Remove(index);
             }
 
@@ -540,7 +583,11 @@ internal static class CharacterCardBrowser
         {
             if (!portraits.TryGetValue(index, out ImageTexture? texture))
             {
-                texture = CharacterCardImages.PngTexture(results[index].Card.Portrait);
+                BrowserCard card = results[index];
+
+                if (!previousPortraits.TryGetValue(card, out texture))
+                    texture = CharacterCardImages.PngTexture(card.Card.Portrait);
+
                 portraits.Add(index, texture);
 
                 if (texture is not null)

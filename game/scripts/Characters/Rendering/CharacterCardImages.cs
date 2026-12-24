@@ -20,7 +20,7 @@ internal static class CharacterCardImages
         return PngTexture(portraitBytes);
     }
 
-    internal static ImageTexture? PngTexture(byte[] bytes)
+    internal static ImageTexture? PngTexture(ReadOnlySpan<byte> bytes)
     {
         if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
             return null;

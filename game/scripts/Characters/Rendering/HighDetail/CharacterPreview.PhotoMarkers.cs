@@ -25,16 +25,18 @@ public partial class CharacterPreview
         }
 
         _photoMarkers.Show();
-        _photoMarkers.QueueRedraw();
+    }
+
+    private void UpdatePhotoMarkers()
+    {
+        if (PhotoBone is { } selected && PhotoSkeleton is { } rig && JointMarkers.Update(_photoMarkers!, rig, _camera, selected))
+            _photoMarkers!.QueueRedraw();
     }
 
     private void DrawPhotoMarkers()
     {
-        if (PhotoBone is { } selected && PhotoSkeleton is { } rig)
-        {
-            JointMarkers.Draw(_photoMarkers!, rig, _camera, selected);
-            HoverRuleGizmo(JointMarkers.GizmoPointer);
-        }
+        JointMarkers.Draw(_photoMarkers!);
+        HoverRuleGizmo(JointMarkers.GizmoPointer);
     }
 
     private bool PickPhotoBone(InputEvent input)

@@ -157,7 +157,6 @@ public partial class CreatorScreen
 
         AddChild(_voicePreview);
         _sectionTabs.Visible = true;
-        _propertyScroll.GetVScrollBar().ValueChanged += _ => ScheduleCatalogThumbnails();
         _properties = _inspectorPanel.Properties;
 
         AddChild(_previewTools);

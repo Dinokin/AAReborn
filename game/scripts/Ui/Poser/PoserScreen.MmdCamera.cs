@@ -43,7 +43,7 @@ public partial class PoserScreen
         {
             Rig = rig.Handle,
             Node = rig.GetInstanceId(),
-            Pivot = entry.Pivot.GetInstanceId()
+            Pivot = entry.PivotId
         };
 
         for (var index = 0; index < NativeSequence.Performer.SightlineCount; index++)
@@ -59,6 +59,7 @@ public partial class PoserScreen
         if (CameraTrack is not { } track || _performance is not { } performance)
             return;
 
+        _performanceLens = null;
         Camera3D camera = _performanceCamera;
         float frame = SourceFrame(performance.CameraTiming);
 

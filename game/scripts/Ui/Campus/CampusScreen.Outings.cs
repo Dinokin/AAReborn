@@ -321,7 +321,7 @@ public partial class CampusScreen
         bool playerSeated = _world.PlaceKaraokeParty(outing, _room.CampusRooms.KaraokeSeat);
         _actor.Transform = _world.PlayerLocation.Pose;
         _hideKaraokePlayer = !playerSeated;
-        _actor.Visible = playerSeated;
+        _actor.Visible = playerSeated && !_playerVisibilityBeforeEncounter.HasValue;
         ShowClassmates();
 
         if (playerSeated)

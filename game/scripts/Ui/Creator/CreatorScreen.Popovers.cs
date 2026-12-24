@@ -94,12 +94,14 @@ public partial class CreatorScreen
         _thumbnailWorker?.ReplaceRequests([]);
         _catalogThumbnails.RemoveAll(thumbnail => overlay.IsAncestorOf(thumbnail.Button));
         _catalogScrolls.RemoveWhere(scroll => overlay.IsAncestorOf(scroll));
-        _continuousControls.RemoveAll(control => !IsInstanceValid(control) || overlay.IsAncestorOf(control));
+        _continuousControls.RemoveWhere(IsPopoverControl);
         overlay.Hide();
         RemoveChild(overlay);
         overlay.QueueFree();
         EndContinuousEdit();
         ScheduleCatalogThumbnails();
+
+        bool IsPopoverControl(Control control) => !IsInstanceValid(control) || overlay.IsAncestorOf(control);
 
         Button? trigger = _popoverTrigger;
         _popoverTrigger = null;

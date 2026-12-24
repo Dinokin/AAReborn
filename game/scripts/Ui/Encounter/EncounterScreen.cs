@@ -387,14 +387,14 @@ public partial class EncounterScreen : Control
 
                 break;
             case "boy_transparency_enabled":
-                _motion.ApplyDisplaySettings(true);
+                _motion.ApplyDisplaySettings();
 
                 break;
             case "boy_opacity":
             case "boy_red":
             case "boy_green":
             case "boy_blue":
-                _motion.ApplyDisplaySettings(false);
+                _motion.ApplyBodyTint();
 
                 break;
             case "show_outlines":

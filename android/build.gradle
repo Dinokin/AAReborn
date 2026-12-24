@@ -12,6 +12,9 @@ gradle.projectsEvaluated {
         from(new File(integration, "hardlinker/src")) {
             into "src/mono/kotlin"
         }
+        from(new File(integration, "storage/DocumentRows.kt")) {
+            into "src/mono/kotlin/net/areab7r/aareborn/storage"
+        }
 
         from(rootProject.file("../../../bin/libAAReborn.so")) {
             into "src/mono/jniLibs/arm64-v8a"

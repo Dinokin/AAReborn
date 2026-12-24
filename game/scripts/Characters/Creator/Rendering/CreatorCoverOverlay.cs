@@ -32,7 +32,10 @@ internal sealed class CreatorCoverOverlay
     };
 
     private readonly Label _given;
+    private CoverStyle? _applied;
+    private float _familyFit;
     private string? _fontFamily;
+    private float _givenFit;
 
     internal CreatorCoverOverlay(Node parent, CreatorDocument document)
     {
@@ -63,9 +66,16 @@ internal sealed class CreatorCoverOverlay
 
     internal bool Visible
     {
-        get => _canvas.Visible;
-        set => _canvas.Visible = value;
-    }
+        get;
+        set
+        {
+            if (field == value)
+                return;
+
+            field = value;
+            _canvas.Visible = value;
+        }
+    } = true;
 
     internal void Remove()
     {
@@ -81,44 +91,82 @@ internal sealed class CreatorCoverOverlay
 
     internal void Apply(CoverStyle style)
     {
-        _badge.Visible = style.Badge != CoverBadgeCorner.None;
-        Vector2 far = RenderSize - _badge.Size - _badgeInset;
+        CoverStyle? previous = _applied;
+        _applied = style;
 
-        _badge.Position = style.Badge switch
+        if (previous?.Badge != style.Badge)
         {
-            CoverBadgeCorner.None or CoverBadgeCorner.TopLeft => _badgeInset,
-            CoverBadgeCorner.TopRight => new Vector2(far.X, _badgeInset.Y),
-            CoverBadgeCorner.BottomLeft => new Vector2(_badgeInset.X, far.Y),
-            CoverBadgeCorner.BottomRight => far,
-            _ => throw new ArgumentOutOfRangeException(nameof(style))
-        };
+            _badge.Visible = style.Badge != CoverBadgeCorner.None;
+            Vector2 far = RenderSize - _badge.Size - _badgeInset;
 
-        _family.Visible = _given.Visible = style.CharacterName;
+            _badge.Position = style.Badge switch
+            {
+                CoverBadgeCorner.None or CoverBadgeCorner.TopLeft => _badgeInset,
+                CoverBadgeCorner.TopRight => new Vector2(far.X, _badgeInset.Y),
+                CoverBadgeCorner.BottomLeft => new Vector2(_badgeInset.X, far.Y),
+                CoverBadgeCorner.BottomRight => far,
+                _ => throw new ArgumentOutOfRangeException(nameof(style))
+            };
+        }
+
+        if (previous?.CharacterName != style.CharacterName)
+            _family.Visible = _given.Visible = style.CharacterName;
 
         if (!style.CharacterName)
             return;
 
-        if (_fontFamily != style.Font)
+        if (previous?.CharacterName != true)
+            previous = null;
+
+        bool refit = _fontFamily != style.Font;
+
+        if (refit)
         {
             _fontFamily = style.Font;
             _font.FontNames = string.IsNullOrEmpty(style.Font) ? ["MS PGothic", "Noto Sans CJK JP", "Noto Sans", "Segoe UI"] : [style.Font, "Noto Sans CJK JP", "Noto Sans", "Segoe UI"];
+            _familyFit = FitName(_family, 716);
+            _givenFit = FitName(_given, 592);
         }
 
-        Vector2 origin = style.Position * RenderScale;
-        // The original two lines start 31 card pixels apart horizontally and 30 vertically.
-        Vector2 indent = new Vector2(31, 30) * (RenderScale * style.NameSize / (float)CoverStyle.DefaultSize);
-        SetName(_family, origin, 716);
-        SetName(_given, origin + indent.Rotated(Mathf.DegToRad(style.Rotation - CoverStyle.DefaultRotation)), 592);
+        bool resized = previous?.NameSize != style.NameSize;
+        bool rotated = previous?.Rotation != style.Rotation;
 
-        void SetName(Label label, Vector2 position, float nativeWidth)
+        if (resized || refit)
         {
-            label.Position = position;
-            label.RotationDegrees = style.Rotation;
-            float defaultWidth = _font.GetStringSize(label.Text, fontSize: CoverStyle.DefaultSize * RenderScale).X;
-            float fit = Math.Min(1, nativeWidth / Math.Max(1, defaultWidth));
-            label.AddThemeFontSizeOverride("font_size", Math.Max(1, (int)(style.NameSize * RenderScale * fit)));
-            label.AddThemeColorOverride("font_color", CharacterModel.ReadAppearanceColor(style.NameColor));
+            _family.AddThemeFontSizeOverride("font_size", Math.Max(1, (int)(style.NameSize * RenderScale * _familyFit)));
+            _given.AddThemeFontSizeOverride("font_size", Math.Max(1, (int)(style.NameSize * RenderScale * _givenFit)));
         }
+
+        if (previous?.NameColor != style.NameColor)
+        {
+            Color color = CharacterModel.ReadAppearanceColor(style.NameColor);
+            _family.AddThemeColorOverride("font_color", color);
+            _given.AddThemeColorOverride("font_color", color);
+        }
+
+        if (rotated)
+            _family.RotationDegrees = _given.RotationDegrees = style.Rotation;
+
+        bool moved = previous?.Position != style.Position;
+
+        if (moved || resized || rotated)
+        {
+            Vector2 origin = style.Position * RenderScale;
+
+            if (moved)
+                _family.Position = origin;
+
+            // The original two lines start 31 card pixels apart horizontally and 30 vertically.
+            Vector2 indent = new Vector2(31, 30) * (RenderScale * style.NameSize / (float)CoverStyle.DefaultSize);
+            _given.Position = origin + indent.Rotated(Mathf.DegToRad(style.Rotation - CoverStyle.DefaultRotation));
+        }
+    }
+
+    private float FitName(Label label, float nativeWidth)
+    {
+        float defaultWidth = _font.GetStringSize(label.Text, fontSize: CoverStyle.DefaultSize * RenderScale).X;
+
+        return Math.Min(1, nativeWidth / Math.Max(1, defaultWidth));
     }
 
     private Label AddName(string text)

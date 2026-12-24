@@ -454,19 +454,25 @@ internal static partial class CharacterModel
 
             preparation.Publish(result);
 
-            if (prepareGarments && previous is null)
-            {
-                var source = new SkinSource(ReadAppearanceColor(fields, OriginalCardFields.SkinColor), fields[OriginalCardFields.TanType], fields[OriginalCardFields.TanOpacity] * PercentReciprocal, OriginalSkinTextures.Read(male, overrides), overrides);
-                result.Textures.PrepareSkin(result, source, fields[CardFaceSlotOffset], cancellation);
-            }
-
-            if (prepareGarments && outfit is not null)
-                result.Textures.PrepareGarments(result, outfit, overrides, cancellation);
-
             try
             {
+                if (prepareGarments && previous is null)
+                {
+                    var source = new SkinSource(ReadAppearanceColor(fields, OriginalCardFields.SkinColor), fields[OriginalCardFields.TanType], fields[OriginalCardFields.TanOpacity] * PercentReciprocal, OriginalSkinTextures.Read(male, overrides), overrides);
+                    result.Textures.PrepareSkin(result, source, fields[CardFaceSlotOffset], cancellation);
+                }
+
+                if (prepareGarments && outfit is not null)
+                    result.Textures.PrepareGarments(result, outfit, overrides, cancellation);
+
                 foreach (XxModel model in result._textureSources)
                     result.Textures.Prepare(model, cancellation);
+            }
+            catch
+            {
+                result.Textures.Clear();
+
+                throw;
             }
             finally
             {
@@ -638,7 +644,7 @@ internal static partial class CharacterModel
         private bool _closed;
         private Dictionary<ArchiveTextureKey, TextureData>? _garments;
         private Dictionary<PatternKey, TextureData>? _patterns;
-        private Dictionary<string, TextureData>? _skin;
+        private Dictionary<string, PreparedSkin>? _skin;
 
         internal void PrepareSkin(PreparedEncounterModels models, SkinSource source, int faceSlot, CancellationToken cancellation)
         {
@@ -665,20 +671,25 @@ internal static partial class CharacterModel
                     if (source.Table.Texture(part, part == "kao" ? faceSlot : height, 0, 0) is not { } name)
                         continue;
 
-                    using Image? image = Appearance.ComposeSkinTexture(name, part, source);
-
-                    if (image is null || image.GetDataSize() > MaximumBytes - _bytes)
+                    if (Appearance.ComposeSkinTexture(name, part, source) is not { } image)
                         continue;
 
-                    var texture = new TextureData(name, image.GetSize(), image.GetFormat(), image.HasMipmaps(), image.GetData());
+                    long size = image.GetDataSize();
 
                     lock (_gate)
                     {
-                        if (_closed)
-                            return;
+                        if (_closed || size > MaximumBytes - _bytes)
+                        {
+                            image.Dispose();
 
-                        (_skin ??= new Dictionary<string, TextureData>(StringComparer.OrdinalIgnoreCase)).Add(part, texture);
-                        _bytes += texture.Pixels.Length;
+                            if (_closed)
+                                return;
+
+                            continue;
+                        }
+
+                        (_skin ??= new Dictionary<string, PreparedSkin>(StringComparer.OrdinalIgnoreCase)).Add(part, new PreparedSkin(name, image));
+                        _bytes += (int)size;
                     }
                 }
             }
@@ -686,14 +697,11 @@ internal static partial class CharacterModel
 
         internal Image? OpenSkin(string part, string name)
         {
-            TextureData? texture;
-
             lock (_gate)
             {
-                texture = _skin?.GetValueOrDefault(part);
+                // The cache can close while the caller uploads. Duplicate retains the same copy-on-write buffer.
+                return _skin?.TryGetValue(part, out PreparedSkin skin) == true && skin.Name == name ? (Image)skin.Pixels.Duplicate() : null;
             }
-
-            return texture?.Name == name ? texture.Open() : null;
         }
 
         internal void PrepareGarments(PreparedEncounterModels models, WardrobeOutfit outfit, CardModelOverrides? overrides, CancellationToken cancellation)
@@ -965,12 +973,22 @@ internal static partial class CharacterModel
             {
                 _closed = true;
                 _bodyTextures = null;
-                _skin = null;
+
+                if (_skin is not null)
+                {
+                    foreach (PreparedSkin skin in _skin.Values)
+                        skin.Pixels.Dispose();
+
+                    _skin = null;
+                }
+
                 _garments = null;
                 _patterns = null;
                 _textures.Clear();
             }
         }
+
+        private readonly record struct PreparedSkin(string Name, Image Pixels);
 
         private sealed record TextureData(string Name, Vector2I Size, Image.Format Format, bool Mipmaps, byte[] Pixels)
         {

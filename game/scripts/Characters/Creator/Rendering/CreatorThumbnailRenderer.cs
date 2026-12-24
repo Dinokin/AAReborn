@@ -19,6 +19,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private const float FaceFrameScale = 0.51f;
     private const float LipFrameScale = 0.44f;
     private readonly Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> _baseSkeletons = [];
+    private readonly CharacterDrawOrder.DrawQueue _drawQueue = new();
     private readonly Rid _scenario = RenderingServer.ScenarioCreate();
     private readonly List<Rid> _shadowViewports = [];
     private readonly Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> _skeletons = [];
@@ -86,7 +87,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
             RenderingServer.ViewportSetSize(_viewport, request.RenderSize.X, request.RenderSize.Y);
             AttachCamera(_viewport, camera);
-            CharacterDrawOrder.PrepareThumbnail(model, camera);
+            CharacterDrawOrder.PrepareThumbnail(model, camera, _drawQueue);
 
             Transform3D modelTransform = model.Transform;
 
@@ -405,7 +406,8 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         // The game uses only the red channel to blend between skin and tan.
         var skin = new Color("efd3bc");
         Color tan = CharacterModel.ReadAppearanceColor(CardModelOverrides.DefaultTanColor);
-        byte[] pixels = image.GetData();
+        using var mapped = new NativeFace.ImagePixels(image);
+        Span<byte> pixels = mapped.Pixels;
         int minimum = byte.MaxValue;
         var maximum = 0;
         Vector2I origin = (image.GetSize() - maskSize) / 2;
@@ -428,8 +430,6 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
                 pixels[offset + 3] = byte.MaxValue;
             }
         }
-
-        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, pixels);
 
         return maximum > minimum;
     }
@@ -460,28 +460,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     {
         Rid cameraRid = camera.GetCameraRid();
 
-        switch (camera.Projection)
-        {
-            case Camera3D.ProjectionType.Perspective:
-                RenderingServer.CameraSetPerspective(cameraRid, camera.Fov, camera.Near, camera.Far);
-
-                break;
-            case Camera3D.ProjectionType.Orthogonal:
-                RenderingServer.CameraSetOrthogonal(cameraRid, camera.Size, camera.Near, camera.Far);
-
-                break;
-            case Camera3D.ProjectionType.Frustum:
-                throw new InvalidOperationException("Catalog thumbnails do not use frustum cameras.");
-            default:
-                throw new InvalidOperationException("Unknown catalog camera projection.");
-        }
-
         RenderingServer.CameraSetTransform(cameraRid, camera.Transform);
-        RenderingServer.CameraSetCullMask(cameraRid, camera.CullMask);
-
-        if (camera.Environment is { } environment)
-            RenderingServer.CameraSetEnvironment(cameraRid, environment.GetRid());
-
         RenderingServer.ViewportAttachCamera(viewport, cameraRid);
     }
 

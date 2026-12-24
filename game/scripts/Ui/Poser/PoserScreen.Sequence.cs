@@ -327,6 +327,7 @@ public partial class PoserScreen
             player.Tracks = new NativeSequence.MotionTrack[player.Clips.Count];
 
         Dictionary<VmdMotion, MmdBodyMotion>? boundBodies = null;
+        Dictionary<PoserMotion, PoserMotion.Binding>? boundMotions = null;
 
         for (var i = 0; i < player.Clips.Count; i++)
         {
@@ -349,7 +350,22 @@ public partial class PoserScreen
                 }
                 else if (motion is not null)
                 {
-                    player.Bindings[clip] = motion.Bind(entry.Visual);
+                    if (player.Clips.Count == 1)
+                    {
+                        player.Bindings[clip] = motion.Bind(entry.Visual);
+                    }
+                    else
+                    {
+                        boundMotions ??= [];
+
+                        if (!boundMotions.TryGetValue(motion, out PoserMotion.Binding? binding))
+                        {
+                            binding = motion.Bind(entry.Visual);
+                            boundMotions.Add(motion, binding);
+                        }
+
+                        player.Bindings[clip] = binding;
+                    }
                 }
             }
             catch (InvalidDataException error)
@@ -575,9 +591,15 @@ public partial class PoserScreen
             RefreshPerformanceCamera();
 
         if (_watchCamera && shot is not null)
-            ApplyCameraLens(_performanceCamera, shot.Optics, shot.Pivot);
+        {
+            _performanceCamera.GlobalTransform = shot.Pivot.GlobalTransform.Orthonormalized();
+            ApplyCameraLens(_performanceCamera, shot.Optics, ref _performanceLens);
+        }
         else if (_watchCamera)
+        {
+            _performanceLens = null;
             RestoreCamera(_performanceCamera, CameraTrack is null ? _editor : null);
+        }
 
         if (SampleSky() is { } sky)
         {
@@ -673,7 +695,7 @@ public partial class PoserScreen
         if (active is not null)
         {
             if (player.Bodies.TryGetValue(active, out MmdBodyMotion? body))
-                body.Apply(selected.Body.Time * VmdMotion.FramesPerSecond, _propsActive ? _pelvisSupport : null);
+                body.Apply(selected.Body.Time * VmdMotion.FramesPerSecond, _propsActive ? _pelvisSupportId : 0);
             else if (player.Bindings.TryGetValue(active, out PoserMotion.Binding? binding))
                 binding.Sample(selected.Body.Time);
         }

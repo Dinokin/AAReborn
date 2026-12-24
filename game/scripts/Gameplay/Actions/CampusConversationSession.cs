@@ -498,9 +498,9 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         _gustDelay = null;
     }
 
-    internal bool AdvancePendingGust(double delta, bool incomingQuestion, bool lineFinished)
+    internal bool AdvancePendingGust(double delta, bool lineFinished)
     {
-        if (!_gustDelay.HasValue || !incomingQuestion)
+        if (!_gustDelay.HasValue)
             return false;
 
         _gustElapsed += delta;

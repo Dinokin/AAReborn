@@ -144,10 +144,12 @@ public partial class Assets
 
             PreparedDialogueVoice? Read()
             {
-                if (LoadClip(_reader, resource, cancellation).Stream is not { } stream)
+                LoadedVoice loaded = ReadClip(_reader, resource, cancellation, null);
+
+                if (loaded.Playback.Stream is not { } stream)
                     return null;
 
-                VoiceMouth? mouth = animateMouth ? new VoiceMouth(stream) : null;
+                VoiceMouth? mouth = animateMouth ? new VoiceMouth(stream, loaded.Pcm) : null;
 
                 if (_closed || cancellation.IsCancellationRequested)
                 {
@@ -160,14 +162,16 @@ public partial class Assets
             }
         }
 
-        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation = default, Assets? reportMissingTo = null)
+        internal PreparedCharacterVoice LoadClip(Installation reader, PersonalityResource resource, Assets? reportMissingTo = null) => ReadClip(reader, resource, default, reportMissingTo).Playback;
+
+        private LoadedVoice ReadClip(Installation reader, PersonalityResource resource, CancellationToken cancellation, Assets? reportMissingTo)
         {
             var key = $"{resource.Pack}/{resource.Member}";
 
             if (_closed || cancellation.IsCancellationRequested)
                 return default;
 
-            AudioStream? stream;
+            AudioDecoder.DecodedAudio? decoded;
 
             try
             {
@@ -176,12 +180,14 @@ public partial class Assets
                 if (bytes is null && !_closed && !cancellation.IsCancellationRequested)
                     reportMissingTo?.ReportMissingAsset(resource.Member, resource.Pack);
 
-                stream = bytes is not null && !_closed && !cancellation.IsCancellationRequested ? AudioDecoder.Decode(bytes, resource.Member) : null;
+                decoded = bytes is not null && !_closed && !cancellation.IsCancellationRequested ? AudioDecoder.DecodeWithSamples(bytes, resource.Member) : null;
             }
             catch (Exception error) when (IsAssetError(error))
             {
-                stream = null;
+                decoded = null;
             }
+
+            AudioStream? stream = decoded?.Stream;
 
             lock (_gate)
             {
@@ -197,7 +203,7 @@ public partial class Assets
                 if (!_durations.TryGetValue(key, out Task<PreparedCharacterVoice>? existing) || (prepared.Duration.HasValue && (!existing.IsCompletedSuccessfully || existing.Result.Duration != prepared.Duration)))
                     _durations[key] = Task.FromResult(new PreparedCharacterVoice(prepared.Duration));
 
-                return prepared;
+                return new LoadedVoice(prepared, decoded?.Pcm);
             }
         }
 
@@ -214,6 +220,8 @@ public partial class Assets
             await _scheduler.Completion.ConfigureAwait(false);
             _reader.Dispose();
         }
+
+        private readonly record struct LoadedVoice(PreparedCharacterVoice Playback, byte[]? Pcm);
     }
 
     private sealed partial class Installation

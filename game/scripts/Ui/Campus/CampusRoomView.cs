@@ -166,46 +166,42 @@ public partial class CampusRoomView : Control
         return navigation.FloorAt(ray.Origin, ray.Direction) is { } point ? navigation.PathTo(start, point) : [];
     }
 
-    internal Vector2? ProjectSubtitleAnchor(Vector3 worldPoint, Vector2 displaySize)
+    internal ProjectionPass BeginProjection(Vector2 displaySize) => new(_camera, displaySize, _artworkFrame.ProjectionScale);
+
+    internal CampusPointerRay? PointerRay(Vector2 position, bool requireInside = false)
     {
-        if (_camera is not { } camera || !camera.IsPositionInFrustum(worldPoint))
+        if (_camera is null)
             return null;
 
-        Rect2 renderRect = camera.GetViewport().GetVisibleRect();
-        Vector2 projected = camera.UnprojectPosition(worldPoint);
+        Vector2 canvas = Size;
 
-        Vector2 centered = (projected - renderRect.GetCenter()) / renderRect.Size;
-        Vector2 anchor = displaySize / 2 + centered * _artworkFrame.ProjectionScale * displaySize;
-
-        return new Rect2(Vector2.Zero, displaySize).HasPoint(anchor) ? anchor : null;
-    }
-
-    internal CampusPointerRay? PointerRay(Vector2 position)
-    {
-        if (_camera is null || Size.X <= 0 || Size.Y <= 0)
+        if (canvas.X <= 0 || canvas.Y <= 0 || (requireInside && !new Rect2(Vector2.Zero, canvas).HasPoint(position)))
             return null;
 
-        Rect2 frame = _artworkFrame.Fit(Size);
-        Vector2 normalized = (position * 2 - Size - frame.GetCenter() * 2) / frame.Size.Y;
+        Rect2 frame = _artworkFrame.Fit(canvas);
+        Vector2 normalized = (position * 2 - canvas - frame.GetCenter() * 2) / frame.Size.Y;
         float halfVerticalFovRadians = Mathf.DegToRad(_roomFov) * 0.5f;
         float tangent = Mathf.Tan(halfVerticalFovRadians);
         float cameraRayX = normalized.X * tangent * _artworkFrame.ViewportWidthFactor;
         float cameraRayY = -normalized.Y * tangent;
         var direction = new Vector3(cameraRayX, cameraRayY, -1);
-        Vector3 origin = _camera.Transform.Origin;
-        Vector3 ray = (_camera.Transform.Basis * direction).Normalized();
+        Transform3D camera = _camera.Transform;
 
-        return new CampusPointerRay(origin, ray);
+        return new CampusPointerRay(camera.Origin, (camera.Basis * direction).Normalized());
     }
 
     internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination) => Routes.PathToClassmate(PresentedRoom, start, destination);
 
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
     {
+        if (_camera is null)
+            return [];
+
+        Transform3D camera = _camera.Transform;
         Vector2 canvas = Size;
         Rect2 frame = _artworkFrame.Fit(canvas);
 
-        if (_camera is not { } camera || IsInView(start) || CampusRooms.Navigation(PresentedRoom) is not { } navigation)
+        if (IsInView(start) || CampusRooms.Navigation(PresentedRoom) is not { } navigation)
             return [];
 
         // Some reciprocal doors enter from beyond the fixed camera. Continue to a native URO anchor.
@@ -223,7 +219,7 @@ public partial class CampusRoomView : Control
 
         bool IsInView(Vector3 position)
         {
-            Vector2 screen = RoomCameraFrame.Project(camera.Transform, _roomFov, position);
+            Vector2 screen = RoomCameraFrame.Project(camera, _roomFov, position);
 
             screen = Vector2.One / 2 + (frame.Position + screen * frame.Size) / canvas;
 
@@ -677,6 +673,7 @@ public partial class CampusRoomView : Control
                 _specialDoorButtons.Clear();
                 TouchDoors = touchDoors;
                 _specialDoorButtons.AddRange(specialDoors);
+                SetProcess(_specialDoorButtons.Count != 0);
                 _doorsAvailable = null;
                 _clothesButton = clothesButton;
                 RefreshSpecialDoors();
@@ -1157,23 +1154,34 @@ public partial class CampusRoomView : Control
 
         int count = hotspots.GetChildCount();
 
+        if (count == 0)
+            return;
+
+        var buttons = new HotspotBounds[count];
+
         for (var index = 0; index < count; index++)
         {
             TextureButton button = hotspots.GetChild<TextureButton>(index);
-            Rect2 bounds = button.GetRect();
-            hotspots.Resized += Place;
-            Place();
+            buttons[index] = new HotspotBounds(button, button.GetRect());
+        }
 
-            void Place()
+        hotspots.Resized += Place;
+        Place();
+
+        void Place()
+        {
+            // Keep cropped exits reachable on narrower displays without changing the artwork.
+            Vector2 canvas = hotspots.Size;
+            Rect2 fitted = frame.Fit(canvas);
+            Vector2 stretch = fitted.Size / UiLayout.Frame;
+
+            foreach (HotspotBounds hotspot in buttons)
             {
-                // Keep cropped exits reachable on narrower displays without changing the artwork.
-                Vector2 canvas = hotspots.Size;
-                Rect2 fitted = frame.Fit(canvas);
-                Vector2 stretch = fitted.Size / UiLayout.Frame;
+                Rect2 bounds = hotspot.Bounds;
                 Vector2 position = fitted.Position + bounds.Position * stretch;
                 Vector2 visibleSize = (bounds.Size * stretch).Min(canvas);
-                button.Size = visibleSize;
-                button.Position = (canvas / 2 + position).Clamp(Vector2.Zero, canvas - visibleSize);
+                hotspot.Button.Size = visibleSize;
+                hotspot.Button.Position = (canvas / 2 + position).Clamp(Vector2.Zero, canvas - visibleSize);
             }
         }
     }
@@ -1324,6 +1332,25 @@ public partial class CampusRoomView : Control
         }
     }
 
+    internal struct ProjectionPass(Camera3D? camera, Vector2 displaySize, Vector2 scale)
+    {
+        private Rect2? _renderRect;
+
+        internal Vector2? Project(Vector3 worldPoint)
+        {
+            if (camera is null || !camera.IsPositionInFrustum(worldPoint))
+                return null;
+
+            Rect2 renderRect = _renderRect ??= camera.GetViewport().GetVisibleRect();
+            Vector2 projected = camera.UnprojectPosition(worldPoint);
+            Vector2 centered = (projected - renderRect.GetCenter()) / renderRect.Size;
+            Vector2 anchor = displaySize / 2 + centered * scale * displaySize;
+
+            return new Rect2(Vector2.Zero, displaySize).HasPoint(anchor) ? anchor : null;
+        }
+    }
+
+    private readonly record struct HotspotBounds(TextureButton Button, Rect2 Bounds);
     internal readonly record struct TouchDoor(TextureButton Button, Door Exit);
 
     private readonly record struct RoomRead(Backdrop[] Layers, Room? Geometry, bool Navigation, bool PrepareCollisions = false);

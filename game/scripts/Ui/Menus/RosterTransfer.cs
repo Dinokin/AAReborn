@@ -334,6 +334,7 @@ public partial class RosterTransfer : ClassSetupScreen
         var button = new Button
         {
             Name = $"CardRow{index}",
+            Visible = false,
             MouseFilter = MouseFilterEnum.Pass,
             ToggleMode = true
         };
@@ -373,7 +374,11 @@ public partial class RosterTransfer : ClassSetupScreen
         for (var index = 0; index < _rows.Length; index++)
         {
             Row row = _rows[index];
-            row.Button.Position = new Vector2(12 + index % columns * pitch, RowInset);
+            row.Left = 12 + index % columns * pitch;
+
+            if (row.Top >= 0)
+                row.Button.Position = new Vector2(row.Left, row.Top);
+
             row.Button.Size = new Vector2(pitch - 8, RowPitch - RowInset * 2);
             row.Name.Size = new Vector2(pitch - RowTextInset, 32);
         }
@@ -596,7 +601,8 @@ public partial class RosterTransfer : ClassSetupScreen
             HidePreview();
 
         UpdateScroll(selected);
-        SetSelection(_empty.Visible ? null : _matches[selected], typing);
+        RefreshRows();
+        SetSelection(_matches.Count == 0 ? null : _matches[selected], typing);
     }
 
     private void UpdateScroll(int index)
@@ -642,14 +648,32 @@ public partial class RosterTransfer : ClassSetupScreen
         {
             int slot = index < capacity ? (first + index) % capacity : index;
             Row row = _rows[slot];
-            row.Button.Visible = index < visible;
 
             if (index >= visible)
+            {
+                if (row.Top >= 0)
+                {
+                    row.Button.Hide();
+                    row.Top = -1;
+                }
+
                 continue;
+            }
 
             Entry item = _matches[first + index];
-            row.Button.Position = new Vector2(row.Button.Position.X, RowInset + (first + index) / columns * RowPitch);
-            row.Button.SetPressedNoSignal(ReferenceEquals(item, _selected));
+            int top = RowInset + (first + index) / columns * RowPitch;
+
+            if (row.Top < 0 || !ReferenceEquals(row.Item, item))
+                row.Button.SetPressedNoSignal(ReferenceEquals(item, _selected));
+
+            if (row.Top < 0)
+                row.Button.Show();
+
+            if (row.Top != top)
+            {
+                row.Top = top;
+                row.Button.Position = new Vector2(row.Left, top);
+            }
 
             if (ReferenceEquals(row.Item, item))
                 continue;
@@ -684,10 +708,19 @@ public partial class RosterTransfer : ClassSetupScreen
 
     private void SetSelection(Entry? item, bool typing = false)
     {
+        foreach (Row row in _rows)
+        {
+            if (row.Top < 0)
+                continue;
+
+            if (ReferenceEquals(row.Item, item))
+                row.Button.SetPressedNoSignal(true);
+            else if (ReferenceEquals(row.Item, _selected))
+                row.Button.SetPressedNoSignal(false);
+        }
+
         if (ReferenceEquals(item, _selected) && item is not null)
         {
-            RefreshRows();
-
             if (!typing && !_searchDelay.IsStopped())
                 DisplayModel();
 
@@ -704,7 +737,6 @@ public partial class RosterTransfer : ClassSetupScreen
         _name.Text = item?.Name ?? "";
         _trait.Text = item?.Personality ?? "";
         _cover.ShowPng(_loadedCard?.Member.NativeCard);
-        RefreshRows();
 
         if (item is not null && _cover.Texture is null)
             _cover.Texture = PortraitFor(item);
@@ -947,5 +979,7 @@ public partial class RosterTransfer : ClassSetupScreen
     private sealed record Row(Button Button, TextureRect Portrait, Label Name, Label Badge)
     {
         internal Entry? Item { get; set; }
+        internal int Left { get; set; }
+        internal int Top { get; set; } = -1;
     }
 }

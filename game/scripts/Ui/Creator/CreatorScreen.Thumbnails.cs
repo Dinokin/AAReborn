@@ -52,36 +52,45 @@ public partial class CreatorScreen
 
     private void RegisterCatalogThumbnail(CatalogThumbnail registration)
     {
-        Button button = registration.Button;
-        ScrollContainer scroll = registration.Scroll;
         _catalogThumbnails.Add(registration);
 
-        if (_thumbnailButtons.Add(button))
-            button.TreeExiting += () =>
-            {
-                _thumbnailButtons.Remove(button);
-                _catalogThumbnails.RemoveAll(thumbnail => thumbnail.Button == button);
-            };
+        if (registration.Grid is null && _thumbnailButtons.Add(registration.Button))
+            WatchThumbnailButton(registration.Button);
 
-        _catalogScrolls.Add(scroll);
+        _catalogScrolls.Add(registration.Scroll);
 
-        if (_thumbnailScrolls.Add(scroll))
-        {
-            VScrollBar scrollbar = scroll.GetVScrollBar();
-            scrollbar.ValueChanged += _ => ScheduleCatalogThumbnails();
-            scrollbar.Changed += ScheduleCatalogThumbnails;
-            scroll.Resized += ScheduleCatalogThumbnails;
-            scroll.VisibilityChanged += ScheduleCatalogThumbnails;
-
-            scroll.TreeExiting += () =>
-            {
-                _thumbnailScrolls.Remove(scroll);
-                _catalogScrolls.Remove(scroll);
-                _catalogThumbnails.RemoveAll(thumbnail => ReferenceEquals(thumbnail.Scroll, scroll));
-            };
-        }
+        if (_thumbnailScrolls.Add(registration.Scroll))
+            WatchThumbnailScroll(registration.Scroll);
 
         ScheduleCatalogThumbnails();
+    }
+
+    private void WatchThumbnailButton(Button button)
+    {
+        button.TreeExiting += RemoveThumbnail;
+
+        void RemoveThumbnail()
+        {
+            _thumbnailButtons.Remove(button);
+            _catalogThumbnails.RemoveAll(thumbnail => thumbnail.Button == button);
+        }
+    }
+
+    private void WatchThumbnailScroll(ScrollContainer scroll)
+    {
+        VScrollBar scrollbar = scroll.GetVScrollBar();
+        scrollbar.ValueChanged += _ => ScheduleCatalogThumbnails();
+        scrollbar.Changed += ScheduleCatalogThumbnails;
+        scroll.Resized += ScheduleCatalogThumbnails;
+        scroll.VisibilityChanged += ScheduleCatalogThumbnails;
+        scroll.TreeExiting += RemoveScroll;
+
+        void RemoveScroll()
+        {
+            _thumbnailScrolls.Remove(scroll);
+            _catalogScrolls.Remove(scroll);
+            _catalogThumbnails.RemoveAll(thumbnail => ReferenceEquals(thumbnail.Scroll, scroll));
+        }
     }
 
     private static bool ThumbnailAlive(CatalogThumbnail thumbnail) => IsInstanceValid(thumbnail.Button) && !thumbnail.Button.IsQueuedForDeletion() && IsInstanceValid(thumbnail.Scroll) && !thumbnail.Scroll.IsQueuedForDeletion();
@@ -103,30 +112,13 @@ public partial class CreatorScreen
             if (!ThumbnailAlive(thumbnail))
                 continue;
 
-            if (!thumbnail.Button.Visible)
+            ScrollBounds scroll = Bounds(thumbnail);
+            bool shown = thumbnail.Grid is null ? thumbnail.Button.IsVisibleInTree() : scroll.GridVisible;
+            Rect2 buttonBounds = scroll.GridArea is { } area && thumbnail.Grid is { } grid ? new Rect2(area.Position.X, area.Position.Y + thumbnail.GridRow * grid.RowHeight, area.Size.X, grid.RowHeight - CatalogGridSeparation) : thumbnail.Button.GetGlobalRect();
+
+            if (!shown || !scroll.Nearby.Intersects(buttonBounds))
             {
-                if (thumbnail.Button.Icon is not null)
-                    thumbnail.Button.Icon = null;
-
-                continue;
-            }
-
-            ScrollBounds scroll = Bounds(thumbnail.Scroll);
-            Rect2 buttonBounds = thumbnail.Button.GetGlobalRect();
-            bool nearby = thumbnail.Button.IsVisibleInTree() && scroll.Nearby.Intersects(buttonBounds);
-            bool visible = scroll.Visible.Intersects(buttonBounds);
-
-            if (nearby && thumbnail.Scroll != _propertyScroll && (_creatorPopover is null || !_creatorPopover.IsAncestorOf(thumbnail.Button)))
-            {
-                ScrollBounds property = Bounds(_propertyScroll);
-                visible &= property.Visible.Intersects(buttonBounds);
-                nearby = property.Nearby.Intersects(buttonBounds);
-            }
-
-            if (!nearby)
-            {
-                if (thumbnail.Button.Icon is not null)
-                    thumbnail.Button.Icon = null;
+                thumbnail.ClearIcon();
 
                 continue;
             }
@@ -134,13 +126,13 @@ public partial class CreatorScreen
             if (thumbnail.PendingCaption != TileCaption.None)
                 AddTileCaption(thumbnail);
 
-            if (thumbnail.Button.Icon is not null)
+            if (thumbnail.HasIcon)
                 continue;
 
             if (_thumbnailCache.ReadMemory(thumbnail.CacheKey) is { } resident)
                 thumbnail.Display(resident);
             else
-                _pendingThumbnails.Add(new ThumbnailPriority(thumbnail, visible, Math.Abs(buttonBounds.GetCenter().Y - scroll.CenterY), _pendingThumbnails.Count));
+                _pendingThumbnails.Add(new ThumbnailPriority(thumbnail, scroll.Visible.Intersects(buttonBounds), Math.Abs(buttonBounds.GetCenter().Y - scroll.CenterY), _pendingThumbnails.Count));
         }
 
         _pendingThumbnails.Sort(ComparePriority);
@@ -211,14 +203,27 @@ public partial class CreatorScreen
             return distance != 0 ? distance : left.Order.CompareTo(right.Order);
         }
 
-        ScrollBounds Bounds(ScrollContainer container)
+        ScrollBounds Bounds(CatalogThumbnail thumbnail)
         {
+            ScrollContainer container = thumbnail.Scroll;
+
             if (_thumbnailBounds.TryGetValue(container, out ScrollBounds bounds))
                 return bounds;
 
             Rect2 rect = container.GetGlobalRect();
             float margin = container.Size.Y * NearbyThumbnailScreens;
             bounds = new ScrollBounds(rect, rect.GrowIndividual(0, margin, 0, margin), rect.GetCenter().Y);
+
+            if (thumbnail.Grid is { } grid)
+            {
+                Rect2 area = grid.Container.GetGlobalRect();
+                bounds.GridVisible = grid.Container.IsVisibleInTree();
+
+                // A theme or long label can push tiles past the regular row or column bounds.
+                if (area.Position.X >= rect.Position.X && area.End.X <= rect.End.X && grid.Container.GetCombinedMinimumSize().Y == grid.Rows * grid.RowHeight - CatalogGridSeparation)
+                    bounds.GridArea = area;
+            }
+
             _thumbnailBounds.Add(container, bounds);
 
             return bounds;
@@ -328,11 +333,24 @@ public partial class CreatorScreen
 
         internal string CacheKey => _cacheKey ??= CreatorThumbnailCache.Key(CatalogField, Choice, Gender, PatternSlot);
 
+        internal CatalogGrid? Grid { get; init; }
+        internal int GridRow { get; set; }
+        internal bool HasIcon { get; private set; }
         internal bool KeepCaption { get; init; }
         internal TileCaption PendingCaption { get; set; }
 
+        internal void ClearIcon()
+        {
+            if (!HasIcon)
+                return;
+
+            HasIcon = false;
+            Button.Icon = null;
+        }
+
         internal void Display(Texture2D texture)
         {
+            HasIcon = true;
             Button.Icon = texture;
 
             if (!KeepCaption)
@@ -340,7 +358,12 @@ public partial class CreatorScreen
         }
     }
 
-    private readonly record struct ScrollBounds(Rect2 Visible, Rect2 Nearby, float CenterY);
+    private record struct ScrollBounds(Rect2 Visible, Rect2 Nearby, float CenterY)
+    {
+        internal Rect2? GridArea;
+        internal bool GridVisible;
+    }
+
     private readonly record struct ThumbnailPriority(CatalogThumbnail Thumbnail, bool Visible, float Distance, int Order);
     private sealed record PropertyScrollState(int Outer, Dictionary<string, int> Catalogs);
 }

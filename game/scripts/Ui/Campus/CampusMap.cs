@@ -69,6 +69,7 @@ public partial class CampusMap : Control
     private TextureRect _marker = null!;
     private float _markerTime;
     private CampusRoomRoutes? _routes;
+    private int _styledRoom = -1;
 
     internal event Action<int>? RoomSelected;
     internal event Action<bool>? Closed;
@@ -84,8 +85,18 @@ public partial class CampusMap : Control
         if (_routes is null)
         {
             _routes = world.Routes;
-            Build();
+            Build(currentRoomId);
         }
+        else if (_styledRoom != currentRoomId)
+        {
+            if ((uint)_styledRoom < _rooms.Length)
+                _rooms[_styledRoom].SetCurrent(false);
+
+            if ((uint)currentRoomId < _rooms.Length)
+                _rooms[currentRoomId].SetCurrent(true);
+        }
+
+        _styledRoom = currentRoomId;
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         _markerTime = 0;
@@ -98,9 +109,6 @@ public partial class CampusMap : Control
             RoomTile tile = _rooms[room];
             bool current = room == currentRoomId;
             tile.Button.Disabled = current ? !allowCurrent : world.Routes.GetRoute(currentRoomId, room).Count == 0;
-            tile.Button.AccessibilityName = current ? $"{tile.Caption.Text} ({Assets.Instance.Strings.Get("campus.current", "current location")})" : tile.Caption.Text;
-            tile.Button.SetInstanceShaderParameter("border", current ? CurrentColor : BorderColor);
-            tile.Caption.Modulate = current ? CurrentColor : Colors.White;
 
             if (current)
             {
@@ -111,6 +119,7 @@ public partial class CampusMap : Control
 
         Show();
         SetProcess(_marker.Visible);
+        SetProcessInput(true);
     }
 
     internal void FitViewport()
@@ -124,6 +133,7 @@ public partial class CampusMap : Control
         DismissMeetings();
         Hide();
         SetProcess(false);
+        SetProcessInput(false);
     }
 
     public override void _Input(InputEvent inputEvent)
@@ -206,7 +216,7 @@ public partial class CampusMap : Control
         }
     }
 
-    private void Build()
+    private void Build(int currentRoomId)
     {
         var backdrop = new ShaderMaterial
         {
@@ -297,6 +307,7 @@ public partial class CampusMap : Control
             caption.AddThemeColorOverride("font_outline_color", new Color("071935"));
             caption.Text = CampusIndicator.RoomName(room);
             _rooms[room] = new RoomTile(button, caption);
+            _rooms[room].SetCurrent(room == currentRoomId);
             BindRoom(button, room);
         }
 
@@ -366,6 +377,13 @@ public partial class CampusMap : Control
         internal TextureButton? Badge { get; set; }
         internal uint Seats { get; set; }
         internal uint Scheduled { get; set; }
+
+        internal void SetCurrent(bool current)
+        {
+            Button.AccessibilityName = current ? $"{Caption.Text} ({Assets.Instance.Strings.Get("campus.current", "current location")})" : Caption.Text;
+            Button.SetInstanceShaderParameter("border", current ? CurrentColor : BorderColor);
+            Caption.Modulate = current ? CurrentColor : Colors.White;
+        }
 
         internal int NextSeat(uint remaining)
         {

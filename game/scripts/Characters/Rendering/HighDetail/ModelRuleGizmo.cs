@@ -185,11 +185,12 @@ internal sealed partial class ModelRuleGizmo : Node3D
             for (var index = 0; index < _axes.Length; index++)
             {
                 Vector3 axis = pose.Basis[index];
-                Node3D root = _axes[index].Root;
-                root.Visible = !axis.IsZeroApprox();
+                ref AxisHandles handles = ref _axes[index];
+                handles.Rotation = axis.IsZeroApprox() ? null : new Basis(new Quaternion(Vector3.Up, axis.Normalized()));
+                handles.Root.Visible = handles.Rotation.HasValue;
 
-                if (root.Visible)
-                    root.Basis = new Basis(new Quaternion(Vector3.Up, axis.Normalized()));
+                if (handles.Rotation is { } rotation)
+                    handles.Root.Basis = rotation;
             }
 
         _pose = pose;
@@ -232,13 +233,10 @@ internal sealed partial class ModelRuleGizmo : Node3D
 
         for (var index = 0; index < Directions.Length; index++)
         {
-            Node3D root = _axes[index].Root;
-
-            if (!root.Visible)
+            if (_axes[index].Rotation is not { } rotation)
                 continue;
 
-            Transform3D axisTransform = root.Transform;
-            Projection toClip = gizmoToClip * new Projection(axisTransform);
+            Projection toClip = gizmoToClip * new Projection(new Transform3D(rotation, Vector3.Zero));
 
             if (_tool != ModelRuleTool.Rotate)
             {
@@ -265,7 +263,7 @@ internal sealed partial class ModelRuleGizmo : Node3D
 
                 if (distance <= nearestSquared || Mathf.IsEqualApprox(distance, nearestSquared))
                 {
-                    Vector3 radius = axisTransform.Basis * RingPoints[segment - 1].Lerp(RingPoints[segment], fraction);
+                    Vector3 radius = rotation * RingPoints[segment - 1].Lerp(RingPoints[segment], fraction);
 
                     if (distance < nearestSquared || _view.Camera.Basis.Z.Dot(radius - nearest.Radius) > 0)
                     {
@@ -422,7 +420,11 @@ internal sealed partial class ModelRuleGizmo : Node3D
     }
 
     private readonly record struct Pick(int Axis, Vector3 Radius);
-    private readonly record struct AxisHandles(Node3D Root, MeshInstance3D Stem, MeshInstance3D Tip, MeshInstance3D Ring);
+
+    private record struct AxisHandles(Node3D Root, MeshInstance3D Stem, MeshInstance3D Tip, MeshInstance3D Ring)
+    {
+        internal Basis? Rotation;
+    }
 
     private readonly record struct PointerRay(Vector3 Origin, Vector3 Direction);
 }

@@ -143,7 +143,7 @@ public partial class CampusScreen : Control
         if (_preparingDeparture)
         {
             SetProcessInput(false);
-            SetProcessUnhandledInput(false);
+            SetProcessUnhandledKeyInput(false);
 
             return;
         }
@@ -458,7 +458,7 @@ public partial class CampusScreen : Control
             StopWalking();
             RefreshHud();
         }
-        else if (CanNavigate && !_map.Visible && !InDoorway && _world?.PlayerTravel is { } travel && (travel.Walking || travel.PursuitSeat.HasValue))
+        else if (ReadControlAvailability().CanUseRoomControls && _world?.PlayerTravel is { } travel && (travel.Walking || travel.PursuitSeat.HasValue))
         {
             StopWalking();
         }
@@ -470,12 +470,12 @@ public partial class CampusScreen : Control
         GetViewport().SetInputAsHandled();
     }
 
-    public override void _UnhandledInput(InputEvent input)
+    public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: true, Echo: false } key || GameCameraShortcuts.Code(key) != Key.M || !CanNavigate || _map.Visible || InDoorway)
+        if (input is not InputEventKey { Pressed: true, Echo: false } key || GameCameraShortcuts.Code(key) != Key.M || !ReadControlAvailability().CanUseRoomControls)
             return;
 
-        OpenMap();
+        ShowMap();
         GetViewport().SetInputAsHandled();
     }
 
@@ -618,9 +618,12 @@ public partial class CampusScreen : Control
 
     private void OpenMap()
     {
-        if (!ReadControlAvailability().CanOpenMap)
-            return;
+        if (ReadControlAvailability().CanUseRoomControls)
+            ShowMap();
+    }
 
+    private void ShowMap()
+    {
         _map.Open(_currentRoom, _world, new MeetingRoster(_details, GameSession.Instance.Social));
 
         if (_map.Visible)
@@ -846,7 +849,7 @@ public partial class CampusScreen : Control
 
     private bool TrySelectClassmate(Vector2 position)
     {
-        if (!CanNavigate || _map.Visible || InDoorway || ClassmateAt(position) is not { } seat)
+        if (ClassmateAt(position, []).Seat is not { } seat)
             return false;
 
         StartPursuit(seat);
@@ -854,16 +857,16 @@ public partial class CampusScreen : Control
         return true;
     }
 
-    private int? ClassmateAt(Vector2 position)
+    private CampusPopulation.ClassmatePick ClassmateAt(Vector2 position, Span<CampusPopulation.TouchPose> poses)
     {
-        var bounds = new Rect2(Vector2.Zero, _room.Size);
+        CampusPointerRay? ray = ReadControlAvailability().CanUseRoomControls ? _room.PointerRay(position, true) : null;
 
-        if (!bounds.HasPoint(position) || _room.PointerRay(position) is not { } ray)
-            return null;
+        if (ray is null && poses.IsEmpty)
+            return default;
 
-        float nearest = _avatar?.PickDistance(ray.Origin, ray.Direction) ?? float.PositiveInfinity;
+        float nearest = ray is { } pointer && _avatar is { } player ? CampusAvatar.PickDistance(pointer.Origin, pointer.Direction, player.GlobalPosition, player.HeadPosition) : float.PositiveInfinity;
 
-        return _population.PickVisibleClassmate(ray.Origin, ray.Direction, nearest);
+        return _population.PickVisibleClassmate(ray, nearest, poses);
     }
 
     private bool OpenIncomingConversation(int seat, NpcPlan plan)
@@ -1409,7 +1412,7 @@ public partial class CampusScreen : Control
 
     private void WalkToFloor(Vector2 position)
     {
-        if (!CanNavigate || _map.Visible || InDoorway)
+        if (!ReadControlAvailability().CanUseRoomControls)
             return;
 
         IReadOnlyList<Vector3> points = _room.PathToFloor(PlayerPosition, position);
@@ -1424,7 +1427,7 @@ public partial class CampusScreen : Control
 
     private void WalkToStatue()
     {
-        if (!CanNavigate || _map.Visible || InDoorway)
+        if (!ReadControlAvailability().CanUseRoomControls)
             return;
 
         CampusAnchorPath path = _room.PathToStatue(PlayerPosition);
@@ -1512,7 +1515,7 @@ public partial class CampusScreen : Control
         while (Travel.Step(ReadPlayerLocation(), distance) is { } step)
         {
             if (step.Yaw is { } yaw)
-                FacePlayer(yaw);
+                _world.FacePlayer(yaw);
 
             if (TryFinishPursuitOnStep(step.Position))
                 return;
@@ -1687,7 +1690,9 @@ public partial class CampusScreen : Control
         if (_actor.GetParent() is null)
             _room.ActorRoot!.AddChild(_actor);
 
-        _actor.Show();
+        if (!_playerVisibilityBeforeEncounter.HasValue)
+            _actor.Show();
+
         _currentRoom = roomId;
         _avatar?.SetRoomFootwear(roomId);
 

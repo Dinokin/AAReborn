@@ -5,7 +5,6 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Storage.Settings;
 using Godot;
-using GodotDictionary = Godot.Collections.Dictionary;
 
 namespace AAReborn.Settings;
 
@@ -119,7 +118,7 @@ public partial class GameSettings : Node
         }
     };
 
-    private readonly Dictionary<string, GodotDictionary> _values = new();
+    private readonly Dictionary<string, Dictionary<string, Variant>> _values = [];
 
     public static GameSettings Instance { get; private set; } = null!;
 
@@ -212,7 +211,7 @@ public partial class GameSettings : Node
     {
         lock (_values)
         {
-            return _values.TryGetValue(group, out GodotDictionary? values) && values.TryGetValue(key, out Variant storedSetting) ? storedSetting : default;
+            return _values.TryGetValue(group, out Dictionary<string, Variant>? values) && values.TryGetValue(key, out Variant storedSetting) ? storedSetting : default;
         }
     }
 
@@ -388,7 +387,7 @@ public partial class GameSettings : Node
     {
         foreach ((string group, Dictionary<string, Setting> groupSchema) in _schema)
         {
-            var groupValues = new GodotDictionary();
+            var groupValues = new Dictionary<string, Variant>(groupSchema.Count);
 
             foreach ((string key, Setting setting) in groupSchema)
             {
@@ -397,7 +396,10 @@ public partial class GameSettings : Node
                 groupValues[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;
             }
 
-            _values[group] = groupValues;
+            lock (_values)
+            {
+                _values[group] = groupValues;
+            }
         }
     }
 

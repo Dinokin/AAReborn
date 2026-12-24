@@ -78,14 +78,24 @@ internal static partial class CharacterModel
         Func<string, bool> isBodyFrameVisible = ModelVisibility(bodyModel, StockBodyVisible, ReplacementBodyVisible);
         List<MeshInstance3D>? bodyMeshes = preparedMaleConversation ? new List<MeshInstance3D>() : null;
         AddMeshes(garmentTarget.Model, bodyModel, bodyModel.Root, Transform3D.Identity, bodyColors, BodyVisible, context.Rig, skinRig: garmentTarget.Rig, created: bodyMeshes, hiddenMaterials: visibility?.Transparent, skinRigidFrames: context.Poser || bodyColors.KeepHiddenMeshes, preparedMeshes: context.Prepared?.Meshes(bodyModel));
-        MeshInstance3D[]? conversationAccessoryMeshes = bodyMeshes?.Where(mesh => IsConversationAccessory(mesh.GetMeta(CreatorSourceFrameMetadata).AsString())).ToArray();
+        List<MeshInstance3D>? conversationAccessoryMeshes = null;
 
-        if (conversationAccessoryMeshes is { Length: > 0 })
-        {
-            if (conversationAccessoryOverlay is { } overlay && !conversationAccessoryFrames!.Contains(overlay.Name))
-                foreach (MeshInstance3D mesh in conversationAccessoryMeshes.Where(mesh => mesh.GetMeta(CreatorSourceFrameMetadata).AsString() == overlay.Name))
+        if (bodyMeshes is not null)
+            foreach (MeshInstance3D mesh in bodyMeshes)
+            {
+                string frame = SourceFrame(mesh);
+
+                if (!IsConversationAccessory(frame))
+                    continue;
+
+                (conversationAccessoryMeshes ??= []).Add(mesh);
+
+                if (conversationAccessoryOverlay is { } overlay && frame == overlay.Name && !conversationAccessoryFrames!.Contains(frame))
                     mesh.Visible = !overlay.Hidden;
+            }
 
+        if (conversationAccessoryMeshes is not null)
+        {
             SelectConversationAccessory(context.InitialClip);
             result.SelectAccessory = SelectConversationAccessory;
         }
@@ -196,14 +206,14 @@ internal static partial class CharacterModel
             return choice;
         }
 
-        void SelectLegs(bool outdoor)
+        bool SelectLegs(bool outdoor)
         {
             WardrobeOutfit selectedOutfit = result.Outfit;
-            bodyColors.RefreshFootwearMaterials(selectedOutfit);
+            bool materialsChanged = bodyColors.RefreshFootwearMaterials(selectedOutfit);
             EditableLegs? choice = PrepareLegs(outdoor);
 
             if (choice is null || ReferenceEquals(choice, result.VisibleLegs))
-                return;
+                return materialsChanged;
 
             if (result.VisibleLegs is { } previousLegChoice)
                 foreach (MeshInstance3D mesh in previousLegChoice.Meshes)
@@ -211,7 +221,7 @@ internal static partial class CharacterModel
 
             if (choice.PalettePending)
             {
-                choice.Colors.RefreshPalette(context.CardFields!, choice.TanPending);
+                choice.Colors.RefreshPalette(context.CardFields!, choice.TanPending, context.Target.Model);
                 choice.PalettePending = false;
                 choice.TanPending = false;
             }
@@ -223,6 +233,8 @@ internal static partial class CharacterModel
                 mesh.Visible = true;
 
             result.VisibleLegs = choice;
+
+            return true;
         }
 
         EncounterClothing.Garment BuildEncounterLegs(EncounterClothing.Target target, EncounterClothing.Footwear selection)
@@ -275,7 +287,7 @@ internal static partial class CharacterModel
 
             foreach (MeshInstance3D mesh in conversationAccessoryMeshes)
             {
-                if (visible || conversationAccessoryFrames!.Contains(mesh.GetMeta(CreatorSourceFrameMetadata).AsString()))
+                if (visible || conversationAccessoryFrames!.Contains(SourceFrame(mesh)))
                     mesh.Visible = visible;
             }
         }
@@ -353,7 +365,7 @@ internal static partial class CharacterModel
 
             foreach (MeshInstance3D mesh in meshes)
             {
-                bool original = branch >= 0 && skirtVisibility(mesh.GetMeta(CreatorSourceFrameMetadata).AsString());
+                bool original = branch >= 0 && skirtVisibility(SourceFrame(mesh));
                 mesh.Visible = original;
             }
         }
@@ -410,7 +422,7 @@ internal static partial class CharacterModel
         internal CreatorModelTargets? BodyRuleTargets { get; set; }
         public EditableLegs? VisibleLegs { get; set; }
         public Dictionary<LegChoice, EditableLegs>? LegChoices { get; set; }
-        public Action<bool>? SelectLegs { get; set; }
+        public Func<bool, bool>? SelectLegs { get; set; }
         public CampusLegs? Footwear { get; set; }
         public Action? SelectSkirt { get; set; }
         public bool HasLiftedSkirt { get; set; }

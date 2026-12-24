@@ -24,6 +24,7 @@ internal sealed class PhotoJointMarkers
     private string? _markerSelection;
     private ulong _markerVersion;
     private Vector2? _pointer;
+    private bool _redraw;
     internal Vector2? GizmoPointer => _hoveredMarker < 0 ? _pointer : null;
     internal bool ShowAll { get; private set; }
 
@@ -62,7 +63,7 @@ internal sealed class PhotoJointMarkers
     {
         _markerRig = rig;
         _markerVersion = rig.GetVersion();
-        _markerSelection = selected;
+        _redraw = true;
         _jointMarkers.Clear();
 
         if (ShowAll)
@@ -115,18 +116,31 @@ internal sealed class PhotoJointMarkers
                 _markerPoses[i] = new CharacterSkeleton.JointPose(_jointMarkers[i].Index, default);
         }
 
+        _redraw |= selected != _markerSelection;
+        _markerSelection = selected;
         Span<PhotoMarker> markers = CollectionsMarshal.AsSpan(_jointMarkers);
         rig.ReadGlobals(_markerPoses.AsSpan(0, markers.Length));
 
         for (var i = 0; i < markers.Length; i++)
-            markers[i].Center = view.Project(_markerPoses[i].Local.Origin);
+        {
+            Vector2 center = view.Project(_markerPoses[i].Local.Origin);
+            _redraw |= markers[i].Center != center;
+            markers[i].Center = center;
+        }
     }
 
     private static MarkerView PhotoMarkerView(CharacterSkeleton rig, Camera3D camera, Vector2 size) => new(camera.GetCameraTransform().AffineInverse() * rig.GlobalTransform, camera.GetCameraProjection(), size / 2, camera.Near);
 
-    internal void Draw(Control canvas, CharacterSkeleton rig, Camera3D camera, string selected)
+    internal bool Update(Control canvas, CharacterSkeleton rig, Camera3D camera, string selected)
     {
         ProjectMarkers(rig, PhotoMarkerView(rig, camera, canvas.Size), selected);
+
+        return _redraw;
+    }
+
+    internal void Draw(Control canvas)
+    {
+        _redraw = false;
         _hoveredMarker = -1;
         float nearest = float.PositiveInfinity;
         int selectedMarker = -1;
@@ -153,7 +167,7 @@ internal sealed class PhotoJointMarkers
                 }
             }
 
-            if (marker.Bone == selected)
+            if (marker.Bone == _markerSelection)
             {
                 selectedMarker = index;
 

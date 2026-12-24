@@ -459,18 +459,22 @@ internal sealed partial class CharacterFaceAnimation
                     mesh.AddBlendShape($"NativeChannel{(int)group.Channel}_{endpoint}_{knot}");
             }
 
+            if (ExpressionMotion is null || layout.Groups.Length == 1)
+            {
+                CompileSeries(new ShapeSeries(surface, layout, shapes, PhotoSide.Playback), group.Tracks, ChannelBlendShapeCount, default);
+
+                continue;
+            }
+
             ChannelExpression pose = ChannelPose(group.Channel);
             Array<Godot.Collections.Array>? targets = group.LastShapes;
 
             if (targets is null || group.LastExpression != pose)
             {
-                targets = CompileChannel(surface, layout, group);
-
-                if (ExpressionMotion is not null && layout.Groups.Length > 1)
-                {
-                    group.LastExpression = pose;
-                    group.LastShapes = targets;
-                }
+                targets = new Array<Godot.Collections.Array>();
+                CompileSeries(new ShapeSeries(surface, layout, targets, PhotoSide.Playback), group.Tracks, ChannelBlendShapeCount, default);
+                group.LastExpression = pose;
+                group.LastShapes = targets;
             }
 
             shapes.AddRange(targets);
@@ -481,16 +485,6 @@ internal sealed partial class CharacterFaceAnimation
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
 
         return mesh;
-    }
-
-    private Array<Godot.Collections.Array> CompileChannel(SkinnedSurface surface, MorphLayout layout, ChannelTracks group, PhotoSide side = PhotoSide.Playback)
-    {
-        var shapes = new Array<Godot.Collections.Array>();
-        int length = side == PhotoSide.Playback ? ChannelBlendShapeCount : ChannelSampleCount;
-        var series = new ShapeSeries(surface, layout, shapes, side);
-        CompileSeries(series, group.Tracks, length, default);
-
-        return shapes;
     }
 
     private unsafe void CompileSeries(ShapeSeries series, ReadOnlySpan<MorphTrack> tracks, int length, ReadOnlySpan<NativeFace.MorphSource> keys)
@@ -506,6 +500,7 @@ internal sealed partial class CharacterFaceAnimation
 
         try
         {
+            using Variant fixedNormals = morphNormals ? default : surface.Arrays[(int)Mesh.ArrayType.Normal];
             var target = new MorphTarget(positions, normals, series.Layout.VertexOwners, morphNormals);
             var fitted = new SurfaceSide(surface.Positions, series.Side);
 
@@ -556,7 +551,7 @@ internal sealed partial class CharacterFaceAnimation
                     using var shape = new Godot.Collections.Array();
                     shape.Resize((int)Mesh.ArrayType.Max);
                     shape[(int)Mesh.ArrayType.Vertex] = positions.AsSpan(i * count, count);
-                    shape[(int)Mesh.ArrayType.Normal] = normals.AsSpan(morphNormals ? i * count : 0, count);
+                    shape[(int)Mesh.ArrayType.Normal] = morphNormals ? normals.AsSpan(i * count, count) : fixedNormals;
                     series.Shapes.Add(shape);
                 }
             }

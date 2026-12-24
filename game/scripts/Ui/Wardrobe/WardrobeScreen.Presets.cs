@@ -33,6 +33,7 @@ public partial class WardrobeScreen
             Color = shade
         };
 
+        SetProcessInput(true);
         _modal.GuiInput += CloseOutside;
         AddChild(_modal);
         _modal.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -64,6 +65,7 @@ public partial class WardrobeScreen
 
     private void Dismiss()
     {
+        SetProcessInput(false);
         RemoveChild(_modal!);
         _modal!.QueueFree();
         _modal = null;

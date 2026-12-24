@@ -36,6 +36,7 @@ internal sealed partial class CharacterFaceAnimation
                 };
 
                 var shapes = new Array<Array>();
+                var shapeIndex = 0;
 
                 foreach (ChannelTracks group in layout.Groups)
                 {
@@ -58,13 +59,10 @@ internal sealed partial class CharacterFaceAnimation
 
                 void Add(ChannelTracks group, PhotoSide side)
                 {
-                    Array<Array> targets = CompileChannel(surface, layout, group, side);
+                    for (var sample = 0; sample < ChannelSampleCount; sample++)
+                        mesh.AddBlendShape($"Photo{shapeIndex++}");
 
-                    foreach (Array shape in targets)
-                    {
-                        mesh.AddBlendShape($"Photo{shapes.Count}");
-                        shapes.Add(shape);
-                    }
+                    CompileSeries(new ShapeSeries(surface, layout, shapes, side), group.Tracks, ChannelSampleCount, default);
                 }
             }
 

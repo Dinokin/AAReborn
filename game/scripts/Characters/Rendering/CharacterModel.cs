@@ -60,7 +60,6 @@ internal static partial class CharacterModel
 
     // The raw XX skeleton can place the upper spine below the waist. XA's reference pose supplies the joint spacing for retargeting.
     private const int CreatorReferenceClip = 0;
-    private const string CreatorSourceFrameMetadata = "creator_source_frame";
     private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
     private const string GlassesAnchorName = "AS00_N_megane";
     private const string WornCondomFrame = "S00_O_gomu00";
@@ -174,9 +173,9 @@ internal static partial class CharacterModel
 
                 foreach (MeshInstance3D mesh in added)
                 {
-                    int order = frameOrder[mesh.GetMeta(CreatorSourceFrameMetadata).AsString()];
+                    int order = frameOrder[SourceFrame(mesh)];
 
-                    while (fixedIndex < fixedMeshes.Count && frameOrder[fixedMeshes[fixedIndex].GetMeta(CreatorSourceFrameMetadata).AsString()] < order)
+                    while (fixedIndex < fixedMeshes.Count && frameOrder[SourceFrame(fixedMeshes[fixedIndex])] < order)
                         fixedIndex++;
 
                     model.MoveChild(mesh, fixedIndex < fixedMeshes.Count ? fixedMeshes[fixedIndex].GetIndex() : light.GetIndex());
@@ -655,7 +654,7 @@ internal static partial class CharacterModel
                 using var paletteAssetContext = new Assets.CharacterAssetContext(member);
                 bool tanChanged = overrides!.TanEdits != tanEdits;
                 overrides.TanEdits = tanEdits;
-                colors.RefreshPalette(updatedCardFields, tanChanged);
+                colors.RefreshPalette(updatedCardFields, tanChanged, model);
 
                 if (context.CardFields is not null)
                     context.CardFields = SnapshotFields(context.CardFields, updatedCardFields);
@@ -665,7 +664,7 @@ internal static partial class CharacterModel
                     {
                         if (ReferenceEquals(choice, geometry.VisibleLegs))
                         {
-                            choice.Colors.RefreshPalette(updatedCardFields, tanChanged);
+                            choice.Colors.RefreshPalette(updatedCardFields, tanChanged, model);
                         }
                         else
                         {
@@ -673,9 +672,6 @@ internal static partial class CharacterModel
                             choice.TanPending |= tanChanged;
                         }
                     }
-
-                foreach (CharacterShadows shadows in model.GetChildren().OfType<CharacterShadows>())
-                    shadows.RefreshAppearance();
             });
 
             if (!catalog && wardrobe is not null)
@@ -1052,7 +1048,7 @@ internal static partial class CharacterModel
 
                         foreach (MeshInstance3D mesh in faceTargets.Values)
                         {
-                            string name = mesh.GetMeta(CreatorSourceFrameMetadata).AsString();
+                            string name = SourceFrame(mesh);
 
                             if (CreatorFaceLayer(name, prefix))
                                 mesh.Visible = faceVisibility(name);
@@ -2032,11 +2028,12 @@ internal static partial class CharacterModel
                 geometry!.SelectSkirt?.Invoke();
             }
 
-            void SelectLegs(bool outdoor)
+            bool SelectLegs(bool outdoor)
             {
                 using var legAssetContext = new Assets.CharacterAssetContext(member);
                 geometry!.Outfit = wardrobe![(int)activeUseCase];
-                geometry.SelectLegs?.Invoke(outdoor);
+
+                return geometry.SelectLegs?.Invoke(outdoor) == true;
             }
 
             EncounterClothing.FootwearState ReadEncounterFootwear(EncounterClothing.Footwear selected)
@@ -2159,7 +2156,7 @@ internal static partial class CharacterModel
                 if (bindShape is not null)
                     foreach (MeshInstance3D mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
                     {
-                        string name = mesh.GetMeta(CreatorSourceFrameMetadata).AsString();
+                        string name = SourceFrame(mesh);
 
                         if (CreatorFaceLayer(name, prefix))
                             mesh.Visible = faceVisibility(name);
@@ -2903,7 +2900,7 @@ internal static partial class CharacterModel
                     instance.Skeleton = skeletonPath!;
                 }
 
-                instance.SetMeta(CreatorSourceFrameMetadata, frame.Name);
+                instance.SourceFrame = frame.Name;
                 model.AddChild(instance);
                 created?.Add(instance);
                 faceAnimation?.Attach(instance, frame, bones ?? [], openFrame, faceChannels);
@@ -2948,6 +2945,8 @@ internal static partial class CharacterModel
         return true;
     }
 
+    private static string SourceFrame(MeshInstance3D mesh) => mesh is OrderedCharacterMesh ordered ? ordered.SourceFrame : "";
+
     internal static void SetEncounterAccessoryVisible(Node3D model, bool male, bool enabled)
     {
         string frame = male ? WornCondomFrame : StrapOnFrame;
@@ -2955,7 +2954,7 @@ internal static partial class CharacterModel
 
         foreach (Node child in model.GetChildren())
         {
-            if (child is MeshInstance3D mesh && mesh.GetMeta(CreatorSourceFrameMetadata, "").AsString() == frame)
+            if (child is OrderedCharacterMesh mesh && mesh.SourceFrame == frame)
             {
                 mesh.SetMeta(EncounterAccessoryVisibleMetadata, enabled);
                 mesh.Visible = GenitalAccessoryVisible(mesh, show);
@@ -3285,7 +3284,7 @@ internal static partial class CharacterModel
 
     private sealed record FaceBuild(System.Collections.Generic.Dictionary<string, Transform3D> Rig, CharacterFaceAnimation? Animation);
 
-    internal sealed record WardrobeActions(Action<int> UpdateMaterial, Action<bool> UpdateLegs, Action UpdateSkirt, Action<bool>? UpdatePose = null);
+    internal sealed record WardrobeActions(Action<int> UpdateMaterial, Func<bool, bool> UpdateLegs, Action UpdateSkirt, Action<bool>? UpdatePose = null);
 
     internal enum WardrobePreviewMode
     {

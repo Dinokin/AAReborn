@@ -7,13 +7,13 @@ public partial class CampusScreen
 {
     private int _roomSelectionIndex = -1;
     private int? _selectedRoomSeat;
-    private bool CanSelectRoomClassmate => ReadControlAvailability(PeriodContactLocked).CanNavigate && !_map.Visible && !InDoorway;
+    private bool CanSelectRoomClassmate => ReadControlAvailability(PeriodContactLocked).CanUseRoomControls;
 
     internal int? ModuleKeyTarget => Visible && CanSelectRoomClassmate ? _selectedRoomSeat : null;
 
     private bool HandleRoomSelectionInput(InputEvent input)
     {
-        if (!CanSelectRoomClassmate || input is not InputEventMouseButton { Pressed: true } mouse)
+        if (input is not InputEventMouseButton { Pressed: true } mouse || !CanSelectRoomClassmate)
             return false;
 
         switch (mouse.ButtonIndex)

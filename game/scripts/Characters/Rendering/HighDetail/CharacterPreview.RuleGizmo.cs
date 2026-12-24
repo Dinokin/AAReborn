@@ -149,7 +149,8 @@ public partial class CharacterPreview
             }
 
             FlushRuleDrag();
-            _photoMarkers?.QueueRedraw();
+            // Project after all rigs have published this frame's poses, as the draw callback did.
+            CallDeferred(MethodName.UpdatePhotoMarkers);
             Basis current = PhotoJoints.GetValueOrDefault(bone, Transform3D.Identity).Basis.Orthonormalized();
             Transform3D anchor = rig.GlobalTransform * rig.GetBoneGlobalPose(index);
             anchor.Basis = _gizmoTool == ModelRuleTool.Move ? Basis.Identity : anchor.Basis.Orthonormalized() * current.Inverse();

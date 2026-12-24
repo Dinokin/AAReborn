@@ -79,7 +79,7 @@ public partial class EncounterScreen
             GetViewport().SetInputAsHandled();
     }
 
-    public override void _UnhandledInput(InputEvent inputEvent)
+    public override void _UnhandledKeyInput(InputEvent inputEvent)
     {
         if (IsInterruptionActive)
             return;

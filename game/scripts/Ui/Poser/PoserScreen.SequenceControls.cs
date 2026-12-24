@@ -82,12 +82,12 @@ public partial class PoserScreen
         }
     }
 
-    private void EditSequence(PoserSequence sequence)
+    private void EditSequence(PoserSequence sequence, bool playbackEdit = false)
     {
         ChangePerformance((_performance ?? new PoserPerformance()) with
         {
             Sequence = sequence
-        });
+        }, playbackEdit: playbackEdit);
     }
 
     private void ToggleField(string title, bool enabled, Action<bool> changed)
@@ -137,15 +137,8 @@ public partial class PoserScreen
                     Duration = duration
                 }));
 
-                Number("Playback speed", Sequence.Speed, SpeedRange, speed => EditSequence(Sequence with
-                {
-                    Speed = speed
-                }));
-
-                ToggleField("Loop timeline", Sequence.Loop, loop => EditSequence(Sequence with
-                {
-                    Loop = loop
-                }));
+                Number("Playback speed", Sequence.Speed, SpeedRange, ChangeSpeed);
+                ToggleField("Loop timeline", Sequence.Loop, ChangeLoop);
 
                 SequenceFiles();
                 EncounterClips();
@@ -181,6 +174,22 @@ public partial class PoserScreen
             default:
                 throw new ArgumentOutOfRangeException();
         }
+    }
+
+    private void ChangeSpeed(double speed)
+    {
+        EditSequence(Sequence with
+        {
+            Speed = speed
+        }, true);
+    }
+
+    private void ChangeLoop(bool loop)
+    {
+        EditSequence(Sequence with
+        {
+            Loop = loop
+        }, true);
     }
 
     private void ItemSequenceControls(SceneEntry entry)
@@ -697,7 +706,7 @@ public partial class PoserScreen
     private void SelectKey(SequenceTrack track, double time)
     {
         _selectedKey = new KeySelection(track, time);
-        _lanes.QueueRedraw();
+        _keyHighlight.QueueRedraw();
     }
 
     private void KeyControls()

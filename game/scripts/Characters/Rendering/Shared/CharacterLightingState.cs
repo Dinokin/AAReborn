@@ -76,6 +76,7 @@ internal sealed class CharacterLightingState
     internal ReadOnlySpan<int> OrdinaryLights => _ordinaryLights;
 
     internal event Action? Changed;
+    internal event Action<CharacterLightingState?, CharacterLightingState?>? ShadowChanged;
 
     internal static int ConversationProfile(bool evening) => evening ? ConversationEveningLighting : ConversationDayLighting;
 
@@ -112,7 +113,7 @@ internal sealed class CharacterLightingState
         PublishDirections();
     }
 
-    internal void Rotate(int nativeRandom)
+    internal void Rotate(int nativeRandom, CharacterLightingState? pairedActor = null, CharacterLightingState? pairedProp = null)
     {
         if ((uint)nativeRandom > NativeRandomMaximum)
             throw new ArgumentOutOfRangeException(nameof(nativeRandom));
@@ -132,7 +133,7 @@ internal sealed class CharacterLightingState
             _matrices[lightIndex].Translation = light.Translation ?? System.Numerics.Vector3.Zero;
         }
 
-        PublishDirections();
+        PublishDirections(pairedActor, pairedProp);
     }
 
     internal void CopyOrientationFrom(CharacterLightingState sourceLightingState)
@@ -145,12 +146,13 @@ internal sealed class CharacterLightingState
         PublishDirections();
     }
 
-    private void PublishDirections()
+    private void PublishDirections(CharacterLightingState? pairedActor = null, CharacterLightingState? pairedProp = null)
     {
         if (_shadowLight >= 0)
             ShadowDirection = Direction(_shadowLight);
 
         Changed?.Invoke();
+        ShadowChanged?.Invoke(pairedActor, pairedProp);
     }
 
     internal Vector3 Direction(int profileLightIndex)

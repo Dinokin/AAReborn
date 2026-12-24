@@ -17,20 +17,9 @@ internal sealed class CreatorThumbnailStore(string recipe)
         if (!File.Exists(path))
             return null;
 
-        byte[] png;
-
-        try
-        {
-            png = File.ReadAllBytes(path);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
         var image = new Image();
 
-        if (image.LoadPngFromBuffer(png) == Error.Ok && !image.IsEmpty())
+        if (image.Load(path) == Error.Ok && !image.IsEmpty())
             return image;
 
         image.Dispose();
@@ -41,22 +30,19 @@ internal sealed class CreatorThumbnailStore(string recipe)
     internal static void Write(string path, Image image)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        byte[] png = image.SavePngToBuffer();
-
-        lock (Publication)
-        {
-            WriteAtomic(path, png);
-        }
-    }
-
-    private static void WriteAtomic(string path, byte[] fileBytes)
-    {
-        string temporary = path + ".tmp";
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
 
         try
         {
-            File.WriteAllBytes(temporary, fileBytes);
-            File.Move(temporary, path, true);
+            Error result = image.SavePng(temporary);
+
+            if (result != Error.Ok)
+                throw new IOException($"Unable to write thumbnail {path} ({result}).");
+
+            lock (Publication)
+            {
+                File.Move(temporary, path, true);
+            }
         }
         finally
         {

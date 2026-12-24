@@ -13,6 +13,7 @@ text_editor_themes/
 !/android/build.gradle
 !/android/coreclr/
 !/android/hardlinker/
+!/android/storage/
 *.user
 native/.venv/
 native/**/__pycache__/

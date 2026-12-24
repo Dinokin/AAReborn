@@ -30,6 +30,7 @@ public partial class CampusPopulation : Node3D
     private readonly HashSet<int> _manualIdleActors = [];
     private readonly Dictionary<int, float> _standingPhases = [];
     private double _animationTimeRemainder;
+    private bool _backgroundSuppressed;
     private int? _destinationRoom;
     private ClassData _details = null!;
     private bool _highPoly;
@@ -71,7 +72,7 @@ public partial class CampusPopulation : Node3D
         if (avatar is null)
             return;
 
-        avatar.Hide();
+        avatar.ActorVisible = false;
         avatar.ProcessMode = ProcessModeEnum.Disabled;
     }
 
@@ -82,10 +83,24 @@ public partial class CampusPopulation : Node3D
 
         AlternatePlayer = null;
         avatar.ProcessMode = ProcessModeEnum.Inherit;
-        avatar.Show();
+        avatar.ActorVisible = true;
 
         return avatar;
     }
+
+    internal void SetBackgroundSuppressed(bool suppressed)
+    {
+        _backgroundSuppressed = suppressed;
+
+        // Room membership can change while the encounter hides background actors.
+        for (var seat = 0; seat < _animationSeats.Length; seat++)
+        {
+            if (_animationSeats[seat] is { } avatar && avatar.GetParent() == _visibleActors)
+                avatar.SetRoomVisible(!suppressed && InVisibleRoom(seat, _world.Locations[seat].Room));
+        }
+    }
+
+    private bool InVisibleRoom(int seat, int room) => room == _visibleRoom && (room != (int)CampusRoom.Karaoke || _world.IsKaraokeActorVisible(seat));
 
     internal void RemoveClassmate(int actorSeat)
     {
@@ -193,13 +208,16 @@ public partial class CampusPopulation : Node3D
             if (avatar?.ConversationModel is null)
                 continue;
 
-            if (!avatar.Visible)
+            if (!avatar.ActorVisible)
             {
-                avatar.Show();
+                avatar.ActorVisible = true;
                 _warmingModels = true;
             }
 
             avatar.PrepareCampusHair();
+
+            if (_backgroundSuppressed)
+                avatar.SetRoomVisible(false);
         }
 
         if (_warmingModels)
@@ -301,7 +319,7 @@ public partial class CampusPopulation : Node3D
 
             if (requestModel && !avatar.LoadingModel && (highPoly ? avatar.NeedsCampusModel : avatar.NeedsOriginal))
             {
-                if (avatar.Visible)
+                if (avatar.ActorVisible)
                 {
                     RequestModel(available, seat, avatar, lighting);
                     requestModel = false;
@@ -407,7 +425,12 @@ public partial class CampusPopulation : Node3D
 
             // A hidden original actor can still be parked here when high detail is enabled in settings.
             if (avatar.GetParent() == this)
+            {
                 avatar.Reparent(_visibleActors!, false);
+
+                if (_backgroundSuppressed)
+                    avatar.SetRoomVisible(false);
+            }
 
             avatar.InstallCampusModel(prepared);
         }
@@ -468,16 +491,26 @@ public partial class CampusPopulation : Node3D
         _standingPhases.Clear();
     }
 
-    internal int? PickVisibleClassmate(Vector3 origin, Vector3 direction, float nearest)
+    internal ClassmatePick PickVisibleClassmate(CampusPointerRay? ray, float nearest, Span<TouchPose> poses)
     {
         int? picked = null;
+        var count = 0;
 
         foreach ((int seat, CampusAvatar? avatar) in _avatars)
         {
             if (avatar is null || avatar.GetParent() != _visibleActors || !avatar.IsVisibleInTree())
                 continue;
 
-            float distance = avatar.PickDistance(origin, direction);
+            Vector3 feet = avatar.GlobalPosition;
+            Vector3 head = avatar.HeadPosition;
+
+            if (!poses.IsEmpty)
+                poses[count++] = new TouchPose(seat, feet, head);
+
+            if (ray is not { } pointer)
+                continue;
+
+            float distance = CampusAvatar.PickDistance(pointer.Origin, pointer.Direction, feet, head);
 
             if (distance >= nearest)
                 continue;
@@ -486,24 +519,21 @@ public partial class CampusPopulation : Node3D
             picked = seat;
         }
 
-        return picked;
+        return new ClassmatePick(picked, count);
     }
 
-    internal int CollectTouchTargets(Vector2 tap, Span<TouchTarget> targets)
+    internal int CollectTouchTargets(Vector2 tap, ReadOnlySpan<TouchPose> poses, Span<TouchTarget> targets)
     {
         const float radius = 48;
         const float ambiguity = 26;
         var count = 0;
         float nearest = radius;
-        Vector2 size = Room.Size;
+        CampusRoomView.ProjectionPass projection = Room.BeginProjection(Room.Size);
 
-        foreach ((int seat, CampusAvatar? avatar) in _avatars)
+        foreach (ref readonly TouchPose pose in poses)
         {
-            if (avatar is null || avatar.GetParent() != _visibleActors || !avatar.IsVisibleInTree())
-                continue;
-
-            Vector2? head = Room.ProjectSubtitleAnchor(avatar.HeadPosition, size);
-            Vector2? feet = Room.ProjectSubtitleAnchor(avatar.GlobalPosition, size);
+            Vector2? head = projection.Project(pose.Head);
+            Vector2? feet = projection.Project(pose.Feet);
 
             if (head is null && feet is null)
                 continue;
@@ -515,7 +545,7 @@ public partial class CampusPopulation : Node3D
                 continue;
 
             nearest = Mathf.Min(nearest, distance);
-            targets[count++] = new TouchTarget(seat, closest.X, distance);
+            targets[count++] = new TouchTarget(pose.Seat, closest.X, distance);
         }
 
         var matches = 0;
@@ -715,7 +745,7 @@ public partial class CampusPopulation : Node3D
     {
         if (changedRoom)
             RefreshAppearance(actorSeat);
-        else if (_avatars.GetValueOrDefault(actorSeat) is { } avatar)
+        else if (_animationSeats[actorSeat] is { } avatar && (location.Room == _visibleRoom || avatar.ActorVisible || (_highPoly && avatar.PreparingCampusModel)))
             avatar.Transform = location.Pose;
     }
 
@@ -749,7 +779,7 @@ public partial class CampusPopulation : Node3D
         CampusActorLocation location = _world.Locations[actorSeat];
         Node3D? actorRoot = _visibleActors;
 
-        if (actorRoot is null || location.Room != _visibleRoom || (_visibleRoom == (int)CampusRoom.Karaoke && !_world.IsKaraokeActorVisible(actorSeat)))
+        if (actorRoot is null || !InVisibleRoom(actorSeat, location.Room))
         {
             if (_avatars.GetValueOrDefault(actorSeat) is not { } hidden)
                 return;
@@ -784,7 +814,7 @@ public partial class CampusPopulation : Node3D
         avatar.SetRoomFootwear(location.Room);
         avatar.SetCarryingBag(SchoolDay.CarryingBag(actorSeat));
         AttachAvatar(avatar, actorRoot, actorSeat);
-        avatar.SetRoomVisible(true);
+        avatar.SetRoomVisible(!_backgroundSuppressed);
     }
 
     private void AttachAvatar(CampusAvatar avatar, Node parent, int actorSeat)
@@ -811,7 +841,6 @@ public partial class CampusPopulation : Node3D
                 avatar.StandingPhaseDegrees = previousPhase;
 
             avatar.Name = $"Classmate{actorSeat}";
-            avatar.SetMeta("seat", actorSeat);
 
             return avatar;
         }
@@ -833,7 +862,7 @@ public partial class CampusPopulation : Node3D
         {
             bool held = reserved.Contains(seat);
 
-            if (avatar is null || !avatar.Visible || (!held && !_manualIdleActors.Contains(seat)) || avatar.GetParent() != _visibleActors)
+            if (avatar is null || (!held && !_manualIdleActors.Contains(seat)) || !avatar.ActorVisible || avatar.GetParent() != _visibleActors)
                 continue;
 
             //55BA10 still advances animations while a manual interaction holds
@@ -848,6 +877,8 @@ public partial class CampusPopulation : Node3D
         _manualIdleActors.UnionWith(reserved);
     }
 
+    internal readonly record struct ClassmatePick(int? Seat, int PoseCount);
+    internal readonly record struct TouchPose(int Seat, Vector3 Feet, Vector3 Head);
     internal readonly record struct TouchTarget(int Seat, float X, float Distance);
 
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance)

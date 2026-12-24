@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
 using Godot;
 
@@ -38,15 +39,32 @@ public partial class GameRoot
         using Image image = _cursor!.GetImage();
         float normalizedHue = hue / DegreesPerTurn;
         var tint = Color.FromHsv(normalizedHue, 1, 1);
-        int width = image.GetWidth();
-        int height = image.GetHeight();
 
-        for (var y = 0; y < height; y++)
+        if (image.GetFormat() == Image.Format.Rgba8 && !image.HasMipmaps())
         {
-            for (var x = 0; x < width; x++)
+            const int rgbaBytes = 4;
+            const int rgbChannels = 3;
+            using var mapped = new NativeFace.ImagePixels(image);
+            Span<byte> pixels = mapped.Pixels;
+
+            for (var offset = 0; offset < pixels.Length; offset += rgbaBytes)
             {
-                Color tintedPixel = image.GetPixel(x, y) * tint;
-                image.SetPixel(x, y, tintedPixel);
+                for (var channel = 0; channel < rgbChannels; channel++)
+                {
+                    float tinted = pixels[offset + channel] / (float)byte.MaxValue * tint[channel];
+                    pixels[offset + channel] = (byte)(tinted * byte.MaxValue + 0.5f);
+                }
+            }
+        }
+        else
+        {
+            int width = image.GetWidth();
+            int height = image.GetHeight();
+
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                    image.SetPixel(x, y, image.GetPixel(x, y) * tint);
             }
         }
 

@@ -38,6 +38,7 @@ public partial class RosterScreen
     // DEVIATION: original used bitmap seats and small icon-only controls. Keep the board and seating order with scalable text and larger labeled targets.
     public override void _Ready()
     {
+        SetProcessInput(_statueRoster);
         _transferIn = GetNode<TextureButton>("TransferIn");
         _transferOut = GetNode<TextureButton>("TransferOut");
         TextureButton back = GetNode<TextureButton>("Cancel");

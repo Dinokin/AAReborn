@@ -34,6 +34,7 @@ public partial class PoserScreen
     private readonly Dictionary<TrackSlot, PoserTrackAsset> _tracks = [];
     private double _frame, _lastFrame, _lastMotionFrame, _sequenceEndFrame;
     private Performer? _pausedFacePreview;
+    private ulong _pelvisSupportId;
     private PoserPerformance? _performance;
     private bool _playing, _scrubbing, _watchCamera;
     private double _soundLength;
@@ -172,13 +173,22 @@ public partial class PoserScreen
             throw new InvalidDataException($"No supported {track.ToString().ToLowerInvariant()} tracks for this face.");
     }
 
-    private void ChangePerformance(PoserPerformance? next, ImportedMotions? imported = null)
+    private void ChangePerformance(PoserPerformance? next, ImportedMotions? imported = null, bool playbackEdit = false)
     {
         if (_performance == next)
             return;
 
         Record(new PerformanceEdit(_performance, next));
-        ApplyPerformance(next, imported?.Audio, imported?.Tracks);
+
+        // Loop changes only affect the next range boundary. Keep the normal retry path for missing tracks.
+        if (playbackEdit && _performance is not null && next is not null && next.Sequence.Loop != _performance.Sequence.Loop && _trackErrors.Count == 0)
+        {
+            _performance = next;
+
+            return;
+        }
+
+        ApplyPerformance(next, imported?.Audio, imported?.Tracks, playbackEdit);
     }
 
     private bool SyncTrack(TrackSlot slot, string source, PickedTrack? picked, Dictionary<string, PoserTrackAsset> motions)
@@ -225,8 +235,9 @@ public partial class PoserScreen
         return true;
     }
 
-    private void ApplyPerformance(PoserPerformance? next, PickedTrack? picked = null, Dictionary<string, PoserTrackAsset>? imported = null)
+    private void ApplyPerformance(PoserPerformance? next, PickedTrack? picked = null, Dictionary<string, PoserTrackAsset>? imported = null, bool playbackEdit = false)
     {
+        double previousEnd = _lastFrame;
         bool resample = next is not null && (_players.Count != 0 || _skyBaseline is not null || _watchCamera || _playing);
         PoserPerformance? previous = _performance;
         bool rebuild = previous is null || next is null || previous.Sequence.Keys != next.Sequence.Keys || previous.Sequence.Clips != next.Sequence.Clips || previous.Sequence.Roles != next.Sequence.Roles || previous.Performers != next.Performers || picked is not null;
@@ -271,7 +282,7 @@ public partial class PoserScreen
         }
 
         bool audioChanged = SyncTrack(AudioSlot, next?.Audio ?? "", picked, motions);
-        SyncTrack(CameraSlot, next?.CameraMotion ?? "", picked, motions);
+        bool cameraChanged = SyncTrack(CameraSlot, next?.CameraMotion ?? "", picked, motions);
 
         if (audioChanged)
         {
@@ -342,8 +353,12 @@ public partial class PoserScreen
                 SyncMusic();
         }
 
-        RefreshTransport();
-        RefreshInspector();
+        if (!playbackEdit || rebuild || audioChanged || cameraChanged || previousEnd != _lastFrame)
+        {
+            RefreshTransport();
+            RefreshInspector();
+        }
+
         RefreshHistory();
     }
 
@@ -786,7 +801,7 @@ public partial class PoserScreen
 
             if (sampleBody && !performer.BeforeBody)
             {
-                body.Apply(sample.Body, _propsActive && !_cameraOnlyColliders ? _pelvisSupport : null, actor.MotionRig!.Head, reset);
+                body.Apply(sample.Body, _propsActive && !_cameraOnlyColliders ? _pelvisSupportId : 0, actor.MotionRig!.Head, reset);
             }
             else
             {

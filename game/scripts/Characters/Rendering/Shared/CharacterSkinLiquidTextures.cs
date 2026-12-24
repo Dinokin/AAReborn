@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
@@ -20,6 +19,15 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private CharacterSkinLiquidState _state = null!;
     private OriginalSkinTextures _table = null!;
     private uint _version;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            foreach (Binding binding in _bindings)
+                binding.Base.Dispose();
+
+        base.Dispose(disposing);
+    }
 
     internal void Configure(CharacterSkinLiquidState skinLiquidState, OriginalSkinTextures table, CardModelOverrides? overrides)
     {
@@ -67,7 +75,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         return null;
     }
 
-    internal ImageTexture Texture(string part, ImageTexture sourceTexture, Treatment treatment, CharacterSkinLiquidTextures? previous = null)
+    internal ImageTexture Texture(string part, Source source, Treatment treatment, CharacterSkinLiquidTextures? previous)
     {
         switch (part)
         {
@@ -77,33 +85,52 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             case "tikubi_00":
                 break;
             default:
-                return sourceTexture;
+                return source.Texture;
         }
 
-        if (FindBinding(part, sourceTexture, treatment) is { } existing)
+        if (FindBinding(part, source.Texture, treatment) is { } existing)
             return existing.Target;
 
         // The outgoing body stays live until commit. Only reuse a fully composed texture for the same decal state.
-        if (previous is not null && previous._state == _state && previous._version == _version && previous.FindBinding(part, sourceTexture, treatment) is { Dirty: false } ready)
+        if (previous is not null && previous._state == _state && previous._version == _version && previous.FindBinding(part, source.Texture, treatment) is { Dirty: false } ready)
         {
             _bindings.Add(ready with
             {
+                Base = (Image)ready.Base.Duplicate()
             });
 
             return ready.Target;
         }
 
-        using Image image = sourceTexture.GetImage();
-        image.ClearMipmaps();
-        image.Convert(Image.Format.Rgba8);
-        var original = new Layer(image.GetSize(), image.GetData());
-        using Image composed = Compose(original, part, treatment);
-        var composedTexture = ImageTexture.CreateFromImage(composed);
-        composedTexture.ResourceName = sourceTexture.ResourceName;
-        var binding = new Binding(part, sourceTexture, original, composedTexture, treatment);
-        _bindings.Add(binding);
+        Image original = source.Pixels is null ? source.Texture.GetImage() : (Image)source.Pixels.Duplicate();
 
-        return composedTexture;
+        try
+        {
+            original.ClearMipmaps();
+            original.Convert(Image.Format.Rgba8);
+            ImageTexture composedTexture;
+
+            if (source.Pixels is { } prepared && part != "tikubi_00" && !_state.HasDecals && prepared.HasMipmaps() && prepared.GetFormat() == Image.Format.Rgba8)
+            {
+                composedTexture = ImageTexture.CreateFromImage(prepared);
+            }
+            else
+            {
+                using Image composed = Compose(original, part, treatment);
+                composedTexture = ImageTexture.CreateFromImage(composed);
+            }
+
+            composedTexture.ResourceName = source.Texture.ResourceName;
+            _bindings.Add(new Binding(part, source.Texture, original, composedTexture, treatment));
+
+            return composedTexture;
+        }
+        catch
+        {
+            original.Dispose();
+
+            throw;
+        }
     }
 
     private void Refresh(CharacterLiquidRegion? region)
@@ -148,24 +175,31 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         }
     }
 
-    private Image Compose(Layer original, string part, Treatment treatment)
+    private Image Compose(Image original, string part, Treatment treatment)
     {
-        byte[] scratch = ArrayPool<byte>.Shared.Rent(original.Pixels.Length);
+        // Image.Duplicate shares pixels until the writable mapping detaches the destination.
+        var composed = (Image)original.Duplicate();
 
         try
         {
-            Span<byte> pixels = scratch.AsSpan(0, original.Pixels.Length);
-            original.Pixels.CopyTo(pixels);
+            using (var mapped = new NativeFace.ImagePixels(composed))
+            {
+                Compose(composed.GetSize(), mapped.Pixels, part, treatment);
+            }
 
-            return Compose(original.Size, pixels, part, treatment);
+            composed.GenerateMipmaps();
+
+            return composed;
         }
-        finally
+        catch
         {
-            ArrayPool<byte>.Shared.Return(scratch);
+            composed.Dispose();
+
+            throw;
         }
     }
 
-    private Image Compose(Vector2I size, Span<byte> pixels, string part, Treatment treatment)
+    private void Compose(Vector2I size, Span<byte> pixels, string part, Treatment treatment)
     {
         int width = size.X;
         int height = size.Y;
@@ -200,11 +234,6 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             default:
                 throw new InvalidOperationException("Unknown original skin liquid material.");
         }
-
-        var composedImage = Image.CreateFromData(width, height, false, Image.Format.Rgba8, pixels);
-        composedImage.GenerateMipmaps();
-
-        return composedImage;
     }
 
     private void Blend(Span<byte> pixels, int width, int height, TextureFamily familyIndex, byte tier, int atlasSize, Treatment treatment, bool detail)
@@ -304,11 +333,19 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         Detail = 6
     }
 
+    internal readonly record struct Source(ImageTexture Texture, Image? Pixels = null) : IDisposable
+    {
+        public void Dispose()
+        {
+            Pixels?.Dispose();
+        }
+    }
+
     internal readonly record struct Treatment(Color Skin, Color Shadow, float Opacity);
 
     private sealed record Layer(Vector2I Size, byte[] Pixels);
 
-    private sealed record Binding(string Part, ImageTexture SourceTexture, Layer Base, ImageTexture Target, Treatment Treatment)
+    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Treatment Treatment)
     {
         internal bool Dirty;
     }

@@ -58,7 +58,12 @@ public partial class CampusScreen
             {
                 ClearRoomTouch();
 
-                if (!TrySelectClassmate(tap) && !TryTouchNearby(tap) && !_room.IsTouchDoorAt(tap))
+                Span<CampusPopulation.TouchPose> poses = stackalloc CampusPopulation.TouchPose[ClassData.SeatCount];
+                CampusPopulation.ClassmatePick pick = ClassmateAt(tap, poses);
+
+                if (pick.Seat is { } seat)
+                    StartPursuit(seat);
+                else if (!TryTouchNearby(tap, poses[..pick.PoseCount]) && !_room.IsTouchDoorAt(tap))
                     WalkToFloor(tap);
             }
         }
@@ -129,10 +134,10 @@ public partial class CampusScreen
         return new Rect2(topLeft, _room.Size - topLeft - new Vector2(inset.Right + CampusHud.TileSize + hudGap, inset.Bottom + advanceHeight + hudGap));
     }
 
-    private bool TryTouchNearby(Vector2 tap)
+    private bool TryTouchNearby(Vector2 tap, ReadOnlySpan<CampusPopulation.TouchPose> poses)
     {
         Span<CampusPopulation.TouchTarget> targets = stackalloc CampusPopulation.TouchTarget[ClassData.SeatCount];
-        int count = _population.CollectTouchTargets(tap, targets);
+        int count = _population.CollectTouchTargets(tap, poses, targets);
 
         if (count == 0)
             return false;

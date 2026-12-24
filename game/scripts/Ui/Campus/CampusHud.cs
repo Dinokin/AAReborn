@@ -68,6 +68,7 @@ public partial class CampusHud : Control
 
     public override void _Ready()
     {
+        SetProcessInput(false);
         MouseFilter = MouseFilterEnum.Ignore;
         Font font = GetThemeDefaultFont();
 
@@ -336,7 +337,7 @@ public partial class CampusHud : Control
         if (MenuShortcuts.IsQuitShortcut(input))
             return;
 
-        if (_commandList is not { Visible: true } || !IsVisibleInTree())
+        if (!IsVisibleInTree())
             return;
 
         if (input.IsActionPressed("menu_back") || input.IsActionPressed("ui_cancel"))
@@ -372,6 +373,7 @@ public partial class CampusHud : Control
     {
         _commands.SetPressedNoSignal(open);
         _commandList.Visible = open;
+        SetProcessInput(open);
 
         if (!open)
             return;

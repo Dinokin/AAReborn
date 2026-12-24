@@ -8,7 +8,7 @@ public partial class CampusScreen
     private Transform3D? _clothesArrival;
     private CampusClothesSelector? _clothesSelector;
 
-    private bool CanChangeClothes() => CanNavigate && !_map.Visible && !InDoorway && _autonomy?.CanChangePlayerClothes(_currentRoom) == true;
+    private bool CanChangeClothes() => ReadControlAvailability().CanUseRoomControls && _autonomy?.CanChangePlayerClothes(_currentRoom) == true;
 
     private void WalkToClothes()
     {

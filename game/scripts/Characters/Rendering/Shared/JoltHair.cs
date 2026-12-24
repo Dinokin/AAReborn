@@ -12,6 +12,7 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
     private bool? _enabled;
     private ushort _hairGroups;
     private ushort _hairMasks;
+    private int _nextPart;
     private bool _running = true;
 
     internal NativeCharacter? Runtime
@@ -109,6 +110,7 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
 
     internal void Reset()
     {
+        _nextPart = 0;
         Runtime?.Change(Part.Hair, ActionKind.Reset);
     }
 
@@ -147,8 +149,34 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         _dirty = true;
     }
 
+    internal void PrepareRig(CharacterSkeleton rig, bool allowBinding)
+    {
+        // Hair skeletons are siblings processed in attachment order. Recheck after reordering or a refit.
+        if (_nextPart != 0 && !_dirty && _bodyVersion == body.GetVersion())
+        {
+            HairLockModifier expected = _parts[_nextPart];
+
+            if (expected.Rig == rig && expected.Version == rig.GetVersion())
+            {
+                _nextPart++;
+
+                if (_nextPart == _parts.Count)
+                    _nextPart = 0;
+
+                return;
+            }
+        }
+
+        Prepare(allowBinding);
+
+        if (!_dirty && _parts.Count > 1 && _parts[0].Rig == rig)
+            _nextPart = 1;
+    }
+
     internal void Prepare(bool allowBinding)
     {
+        _nextPart = 0;
+
         if (Runtime is null)
             return;
 

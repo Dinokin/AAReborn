@@ -64,6 +64,7 @@ public partial class CampusAvatar : Node3D
     private readonly List<CampusHairPhysics> _hairPhysics = [];
     private readonly System.Collections.Generic.Dictionary<CampusRing, Node3D> _rings = [];
     private float _animationRate = 1;
+    private bool _bagVisible;
     private CampusMotion.FrameRequest _bodyMotion;
     private bool _carryingBag;
 
@@ -81,14 +82,28 @@ public partial class CampusAvatar : Node3D
     private double _motionTimeRemainder;
     private bool _outdoorShoePalette;
     private OutfitFootwear _outfitFootwear = null!;
+    private CampusRing _ring;
     private int _roomId = -1;
     internal bool UsesRosterClock { get; set; }
     internal bool InTree { get; private set; }
 
+    internal bool ActorVisible
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+
+            field = value;
+            Visible = value;
+        }
+    } = true;
+
     internal CharacterAppearanceState Appearance { get; private set; }
 
     internal int BodyAnimationSlot => _motion.CurrentSlot;
-    internal bool SamplesOriginal => UsesOriginal && Visible;
+    internal bool SamplesOriginal => UsesOriginal && ActorVisible;
     internal ref readonly CampusMotion.FrameRequest BodyMotion => ref _bodyMotion;
 
     internal float StandingPhaseDegrees
@@ -288,6 +303,7 @@ public partial class CampusAvatar : Node3D
             {
                 Name = "CampusAvatar",
                 _gender = prepared.Gender,
+                _ring = controlled ? CampusRing.Player : CampusRing.None,
                 _member = prepared.Member,
                 _variant = prepared.Variant,
                 _height = prepared.HeightScale,
@@ -310,7 +326,6 @@ public partial class CampusAvatar : Node3D
             avatar.ApplyFootwear(outdoorShoes ? FootwearMode.Outdoor : FootwearMode.Indoor);
             avatar._motion = prepared.Motion!;
             avatar._motion.Bind(rig, prepared.RigPrefix);
-            avatar.SetRing(controlled ? CampusRing.Player : CampusRing.None);
 
             var head = new CharacterMount
             {
@@ -395,11 +410,16 @@ public partial class CampusAvatar : Node3D
 
     internal void SetRing(CampusRing ring)
     {
-        foreach ((CampusRing ringType, Node3D mesh) in _rings)
-        {
-            bool original = ringType == ring;
-            mesh.Visible = original;
-        }
+        if (_ring == ring)
+            return;
+
+        if (_rings.TryGetValue(_ring, out Node3D? previous))
+            previous.Hide();
+
+        _ring = ring;
+
+        if (_rings.TryGetValue(ring, out Node3D? selected))
+            selected.Show();
     }
 
     public override void _EnterTree()
@@ -418,7 +438,7 @@ public partial class CampusAvatar : Node3D
             ReleaseOriginal();
         else if (!UsesOriginal)
             ShowOriginal(false);
-        else if (!Visible)
+        else if (!ActorVisible)
             _head.GetParent<CharacterSkeleton>().SetProcess(false);
 
         PlayMotion(true);
@@ -444,7 +464,7 @@ public partial class CampusAvatar : Node3D
         for (var index = 0; index < _hairBindings.Length; index++)
             _hairBindings[index] = _hairPhysics[index].Binding();
 
-        if (Visible)
+        if (ActorVisible)
             InitializeHair();
 
         _bodyMotion = _motion.Request(_animationRate, _headBinding, _hairBindings);
@@ -465,10 +485,10 @@ public partial class CampusAvatar : Node3D
 
     internal void SetRoomVisible(bool visible)
     {
-        if (Visible == visible)
+        if (ActorVisible == visible)
             return;
 
-        Visible = visible;
+        ActorVisible = visible;
 
         if (!UsesOriginal || !InTree)
             return;
@@ -500,7 +520,7 @@ public partial class CampusAvatar : Node3D
         return new CampusAvatarCheckpoint(_motion.CaptureCheckpoint(), _gait, _gesture, _animationRate)
         {
             Eyes = _eyeExpression,
-            Hair = _bodyMotion.HairCount == 0 || !Visible ? [] : _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray()
+            Hair = _bodyMotion.HairCount == 0 || !ActorVisible ? [] : _hairPhysics.Select(physics => physics.CaptureCheckpoint()).ToArray()
         };
     }
 
@@ -525,10 +545,8 @@ public partial class CampusAvatar : Node3D
             _hairPhysics[index].RestoreCheckpoint(checkpoint.Hair[index]);
     }
 
-    internal float PickDistance(Vector3 origin, Vector3 direction)
+    internal static float PickDistance(Vector3 origin, Vector3 direction, Vector3 feet, Vector3 head)
     {
-        Vector3 feet = GlobalPosition;
-        Vector3 head = HeadPosition;
         float height = feet.DistanceTo(head);
 
         if (height < MinimumPickHeight)
@@ -700,6 +718,11 @@ public partial class CampusAvatar : Node3D
     {
         // 50ED60 retains carried state while suppressing the mesh in own changing/shower rooms and karaoke.
         bool bagShouldBeVisible = _carryingBag && _roomId != (int)CampusRoom.Karaoke && _roomId != (int)CampusRoom.MaleLockerRoom + _gender && _roomId != (int)CampusRoom.MaleShower + _gender;
+
+        if (_bagVisible == bagShouldBeVisible)
+            return;
+
+        _bagVisible = bagShouldBeVisible;
 
         foreach (Node3D mesh in _bagMeshes)
             mesh.Visible = bagShouldBeVisible;

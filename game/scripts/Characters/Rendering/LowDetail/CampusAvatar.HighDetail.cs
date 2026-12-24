@@ -45,12 +45,10 @@ public partial class CampusAvatar
         if (_campusModel is null)
             return false;
 
-        bool visible = Visible;
-
-        if (visible && lighting is not null && !ReferenceEquals(_campusModel.Lighting.Binding, lighting))
+        if (ActorVisible && lighting is not null && !ReferenceEquals(_campusModel.Lighting.Binding, lighting))
             _campusModel.Lighting.Configure(lighting);
 
-        if (!visible || paused || !_campusModel.UpdateVisibility(this, frustum))
+        if (!ActorVisible || paused || !_campusModel.UpdateVisibility(this, frustum))
         {
             _campusModel.Suspend();
 
@@ -241,7 +239,7 @@ public partial class CampusAvatar
             AddBody(rig, prepared.Body);
             AddHead(prepared.Head!);
 
-            if (Visible)
+            if (ActorVisible)
                 ResumeOriginal(rig);
 
             BindHair();
@@ -262,7 +260,7 @@ public partial class CampusAvatar
         UsesOriginal = visible;
         CharacterSkeleton rig = _head.GetParent<CharacterSkeleton>();
         rig.Visible = visible || _campusModel is not null;
-        rig.SetProcess(visible && Visible);
+        rig.SetProcess(visible && ActorVisible);
         _head.Visible = visible;
 
         if (visible)

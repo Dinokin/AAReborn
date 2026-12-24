@@ -37,14 +37,15 @@ public partial class WardrobeScreen
         SetProcess(false);
     }
 
-    private void RequestThumbnail(Button button, string field, int id)
+    private CreatorThumbnailRequest? RequestThumbnail(Button button, string field, int id)
     {
         int slot = field == OutfitField ? 0 : CurrentOutfit.Style;
         string key = CreatorThumbnailCache.Key(field, new CreatorCatalog.Choice(id, ""), _gender, slot);
-        button.Icon = Thumbnails.ReadMemory(key);
+        Texture2D? resident = Thumbnails.ReadMemory(key);
+        button.Icon = resident;
 
-        if (button.Icon is not null)
-            return;
+        if (resident is not null)
+            return null;
 
         if (_requests.Count == 0)
         {
@@ -55,11 +56,15 @@ public partial class WardrobeScreen
 
         _pending.Add(key, button);
 
-        _requests.Add(new CreatorThumbnailRequest(key, field, id, _gender, null, _generation, _renderSize)
+        var request = new CreatorThumbnailRequest(key, field, id, _gender, null, _generation, _renderSize)
         {
             PatternSlot = slot,
             ButtonInstanceId = button.GetInstanceId()
-        });
+        };
+
+        _requests.Add(request);
+
+        return request;
     }
 
     private void SubmitThumbnails()
@@ -148,6 +153,9 @@ public partial class WardrobeScreen
         scroll.AddChild(grid);
         var choices = new ButtonGroup();
         int tiles = Math.Min(count, Columns * (visibleRows + 1));
+        var buttons = new Button[tiles];
+        var requests = new CreatorThumbnailRequest?[tiles];
+        Label[] captions = outfits ? new Label[tiles] : [];
         int first = -1;
         StyleBoxFlat highlight = Box(new Color("c5e3ff"), 13, Gold);
         const int border = 3;
@@ -163,6 +171,7 @@ public partial class WardrobeScreen
         {
             int tile = index;
             Button button = Command(grid, $"Tile{tile}", "", bounds);
+            buttons[tile] = button;
             button.MouseFilter = MouseFilterEnum.Pass;
             button.ExpandIcon = true;
             button.IconAlignment = HorizontalAlignment.Center;
@@ -176,7 +185,10 @@ public partial class WardrobeScreen
             button.Pressed += () => SelectTile(tile);
 
             if (outfits)
-                Caption(button, "", new Rect2(10, 98, 48, 22), 13).AddThemeColorOverride("font_color", Muted);
+            {
+                captions[tile] = Caption(button, "", new Rect2(10, 98, 48, 22), 13);
+                captions[tile].AddThemeColorOverride("font_color", Muted);
+            }
         }
 
         if (outfits)
@@ -212,31 +224,56 @@ public partial class WardrobeScreen
             if (first == startIndex)
                 return;
 
+            int previous = first;
             first = startIndex;
             _requests.Clear();
-            _pending.Clear();
 
-            for (var tile = 0; tile < tiles; tile++)
+            // Keep overlapping rows on their original buttons so the worker can finish pending renders.
+            for (var offsetInGrid = 0; offsetInGrid < tiles; offsetInGrid++)
             {
-                Button button = grid.GetChild<Button>(tile);
-                int index = first + tile;
+                int index = first + offsetInGrid;
+                int tile = index % tiles;
+                CreatorThumbnailRequest? pending = requests[tile];
+
+                if (previous >= 0 && index >= previous && index < previous + tiles)
+                {
+                    if (pending is not null && _pending.ContainsKey(pending.CacheKey))
+                        _requests.Add(pending);
+
+                    continue;
+                }
+
+                if (pending is not null)
+                {
+                    _pending.Remove(pending.CacheKey);
+                    requests[tile] = null;
+                }
+
+                Button button = buttons[tile];
+
+                // Preserve keyboard and accessibility traversal order as slots wrap.
+                if (previous < 0 || first < previous)
+                    grid.MoveChild(button, offsetInGrid);
+                else
+                    grid.MoveChild(button, tiles - 1);
+
                 button.Visible = index < count;
 
-                if (!button.Visible)
+                if (index >= count)
                     continue;
 
                 int id = patterns is null ? _catalog[index].Id : patterns[index].Id;
                 button.Position = new Vector2(index % Columns * TileWidth, index / Columns * TileHeight);
 
                 if (outfits)
-                    button.GetChild<Label>(0).Text = button.AccessibilityName = $"{id:D2}";
+                    captions[tile].Text = button.AccessibilityName = $"{id:D2}";
                 else
                     button.Text = id == 0 ? W("plain", "Plain") : patterns![index].Label;
 
                 button.ButtonPressed = index == selected;
 
                 if (outfits || id != 0)
-                    RequestThumbnail(button, field, id);
+                    requests[tile] = RequestThumbnail(button, field, id);
                 else
                     button.Icon = null;
             }
@@ -246,7 +283,7 @@ public partial class WardrobeScreen
 
         void SelectTile(int tile)
         {
-            selected = first + tile;
+            selected = first + (tile + tiles - first % tiles) % tiles;
 
             if (patterns is null)
             {

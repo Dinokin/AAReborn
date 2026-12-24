@@ -13,7 +13,6 @@ internal sealed class CharacterFaceEffects
     private const int TearRenderPriority = 2;
     private const int CheekRenderPriority = 1;
     private const float AlphaByteScale = byte.MaxValue;
-    private static readonly StringName OpacityParameter = "opacity";
     private readonly Overlay[] _overlays;
     private readonly List<NativeFace.MaterialUpdate> _updates;
 
@@ -67,20 +66,19 @@ internal sealed class CharacterFaceEffects
         };
 
         if (originalTexture is not null)
-            material.SetShaderParameter("decal", originalTexture);
+            material.SetShaderParameter(CharacterModel.Uniforms.Decal, originalTexture);
 
         var diffuse = new Vector3(native.Color.R, native.Color.G, native.Color.B);
-        material.SetShaderParameter("diffuse", diffuse);
+        material.SetShaderParameter(CharacterModel.Uniforms.Diffuse, diffuse);
         Variant initialOpacity = tears ? native.Color.A : 0f;
-        material.SetShaderParameter(OpacityParameter, initialOpacity);
-        material.SetShaderParameter("two_sided", surface.TwoSided);
+        material.SetShaderParameter(CharacterModel.Uniforms.Opacity, initialOpacity);
+        material.SetShaderParameter(CharacterModel.Uniforms.TwoSided, surface.TwoSided);
 
         if (native.Name.EndsWith("_M_hoho", StringComparison.Ordinal))
             material.SetShaderParameter("coplanar_blush", true);
 
-        StringName alphaCutoffParameter = "alpha_cutoff";
         Variant alphaCutoff = surface.AlphaCutoff / AlphaByteScale;
-        material.SetShaderParameter(alphaCutoffParameter, alphaCutoff);
+        material.SetShaderParameter(CharacterModel.Uniforms.AlphaCutoff, alphaCutoff);
 
         return material;
     }
@@ -176,8 +174,6 @@ internal sealed class CharacterFaceEffects
 
     internal sealed class MotionEffects
     {
-        private static readonly StringName TintParameter = "tint";
-
         private readonly MotionOverlay[] _overlays;
         private readonly NativeFace.MaterialUpdate[] _updates;
         private Strengths? _applied;
@@ -214,7 +210,7 @@ internal sealed class CharacterFaceEffects
 
                     if (kind == Effect.Highlights && material is ShaderMaterial highlighted)
                     {
-                        Variant parameter = highlighted.GetShaderParameter(TintParameter);
+                        Variant parameter = highlighted.GetShaderParameter(CharacterModel.Uniforms.Tint);
 
                         if (parameter.VariantType == Variant.Type.Vector4)
                         {
@@ -231,7 +227,7 @@ internal sealed class CharacterFaceEffects
                         ? 1
                         : material switch
                         {
-                            ShaderMaterial shader => tint?.W ?? shader.GetShaderParameter(OpacityParameter).AsSingle(),
+                            ShaderMaterial shader => tint?.W ?? shader.GetShaderParameter(CharacterModel.Uniforms.Opacity).AsSingle(),
                             BaseMaterial3D standard => standard.AlbedoColor.A,
                             _ => 0
                         };

@@ -276,28 +276,39 @@ public partial class CreatorScreen
         };
 
         PhotoRow(shot, "Background").AddChild(background);
-        background.AddItem("Editor");
+        var backdropCount = 0;
+        AddBackdrop("Editor");
 
         for (var index = 0; index <= 5; index++)
-            background.AddItem(index == 5 ? "Rainbow card" : $"Card background {index + 1}");
+            AddBackdrop(index == 5 ? "Rainbow card" : $"Card background {index + 1}");
 
-        int noBackdropIndex = background.ItemCount;
-        background.AddItem(NoBackdrop);
-        background.AddSeparator("Campus rooms");
+        int noBackdropIndex = AddBackdrop(NoBackdrop);
+        const string roomsLabel = "Campus rooms";
+        background.AddSeparator(roomsLabel);
+        MatchBackdrop(roomsLabel);
 
         foreach (int room in _photoRooms.Rooms.Keys.Order())
         {
-            background.AddItem(CampusRoomNames.Format((CampusRoom)room));
-            background.SetItemMetadata(background.ItemCount - 1, room);
+            int roomIndex = AddBackdrop(CampusRoomNames.Format((CampusRoom)room));
+            background.SetItemMetadata(roomIndex, room);
         }
 
         if (_localPhotoName is not null)
-            background.AddItem(_localPhotoName);
+            AddBackdrop(_localPhotoName);
 
-        for (var i = 0; i < background.ItemCount; i++)
+        int AddBackdrop(string name)
         {
-            if (background.GetItemText(i) == _photoBackgroundName)
-                background.Select(i);
+            background.AddItem(name);
+
+            return MatchBackdrop(name);
+        }
+
+        int MatchBackdrop(string name)
+        {
+            if (name == _photoBackgroundName)
+                background.Select(backdropCount);
+
+            return backdropCount++;
         }
 
         background.ItemSelected += SelectBackdrop;

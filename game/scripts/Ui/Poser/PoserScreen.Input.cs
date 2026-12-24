@@ -364,7 +364,8 @@ public partial class PoserScreen
     {
         if (PosingActor is { } actor)
         {
-            _markerMap.Draw(_markers, actor.Rig, _editor, actor.SelectedJoint);
+            _markerMap.Update(_markers, actor.Rig, _editor, actor.SelectedJoint);
+            _markerMap.Draw(_markers);
             _gizmo.Hover(_markerMap.GizmoPointer);
         }
     }
@@ -459,12 +460,15 @@ public partial class PoserScreen
         return true;
     }
 
-    private void PresentGizmo()
+    private void PresentGizmo(CameraFocus? selectedFocus = null)
     {
         PoserCharacter? actor = PosingActor;
         _markers.Visible = actor is not null;
 
-        if (!_watchCamera && _inspectorPanel == InspectorPanel.MmdPlayer && _performers.TryGetValue(_focusSelection, out Performer? performer) && ResolveFocus(performer, FocusOffsetBasis(performer, FindSoloFocusPerformer())) is { } focus)
+        if (selectedFocus is null && !_watchCamera && _inspectorPanel == InspectorPanel.MmdPlayer && _performers.TryGetValue(_focusSelection, out Performer? performer))
+            selectedFocus = ResolveFocus(performer, FocusOffsetBasis(performer, FindSoloFocusPerformer()));
+
+        if (selectedFocus is { } focus)
         {
             _gizmo.Present(_editor, new Transform3D(Basis.Identity, focus.Current), ModelRuleTool.Move);
 
@@ -572,10 +576,7 @@ public partial class PoserScreen
         ApplyTransform(_selected);
 
         if (next.Kind == PoserItemKind.Camera)
-        {
-            _shotCamera.Transform = _selected.Pivot.GlobalTransform.Orthonormalized();
             _previewPending = true;
-        }
 
         PresentGizmo();
     }

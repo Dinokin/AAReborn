@@ -698,7 +698,7 @@ internal sealed partial class CampusConversation : Control
                 return true;
         }
 
-        if (!_voice.Playing && (moreVoices || !result || _replyElapsed >= ReplyAutoAdvanceSeconds))
+        if ((moreVoices || !result || _replyElapsed >= ReplyAutoAdvanceSeconds) && !_voice.Playing)
             AdvanceLine();
 
         return true;

@@ -312,10 +312,11 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         Color hosieryShade = Colors.White - CharacterModel.LowPaletteShadow(hosiery);
         Color underwear = WardrobeColor(GarmentPart.Underwear);
         Color underwearShade = usesSkin ? default : Colors.White - CharacterModel.LowPaletteShadow(underwear);
-        byte[]? skinPixels = skin?.GetData();
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        byte[] pixels = image.GetData();
+        using var mapped = new NativeFace.ImagePixels(image, skin);
+        Span<byte> pixels = mapped.Pixels;
+        ReadOnlySpan<byte> skinPixels = mapped.Mask;
 
         for (var pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
         {
@@ -326,14 +327,12 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
                 int index = pixel + channel;
                 float detail = pixels[index] / (float)byte.MaxValue;
                 float stockingColor = Mathf.Clamp(detail + hosiery[channel] - hosieryShade[channel] * shade, 0, 1);
-                float background = skinPixels is null ? Mathf.Clamp(detail + underwear[channel] - underwearShade[channel] * shade, 0, 1) : skinPixels[index] / (float)byte.MaxValue;
+                float background = !usesSkin ? Mathf.Clamp(detail + underwear[channel] - underwearShade[channel] * shade, 0, 1) : skinPixels[index] / (float)byte.MaxValue;
                 pixels[index] = (byte)Mathf.RoundToInt(Mathf.Lerp(background, stockingColor, hosiery.A) * byte.MaxValue);
             }
 
             pixels[pixel + RgbChannels] = byte.MaxValue;
         }
-
-        image.SetData(size.X, size.Y, false, Image.Format.Rgba8, pixels);
 
         return true;
     }
@@ -373,21 +372,27 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     {
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        byte[] pixels = image.GetData();
+        using var mapped = new NativeFace.ImagePixels(image);
+        Span<byte> pixels = mapped.Pixels;
 
-        for (var pixelByteOffset = 0; pixelByteOffset < pixels.Length; pixelByteOffset += 4)
+        const int channelRange = byte.MaxValue + 1;
+        Span<byte> lookup = stackalloc byte[RgbChannels * channelRange];
+
+        for (var channel = 0; channel < RgbChannels; channel++)
         {
-            for (var channel = 0; channel < 3; channel++)
-            {
-                float modulated = pixels[pixelByteOffset + channel] * palette.Tint[channel] + palette.Fill[channel];
-                int rounded = Mathf.RoundToInt(modulated);
-                pixels[pixelByteOffset + channel] = (byte)Mathf.Clamp(rounded, 0, 255);
-            }
+            float tint = palette.Tint[channel];
+            float fill = palette.Fill[channel];
+
+            for (var intensity = 0; intensity < channelRange; intensity++)
+                lookup[channel * channelRange + intensity] = (byte)Mathf.Clamp(Mathf.RoundToInt(intensity * tint + fill), 0, byte.MaxValue);
         }
 
-        int imageWidth = image.GetWidth();
-        int imageHeight = image.GetHeight();
-        image.SetData(imageWidth, imageHeight, false, Image.Format.Rgba8, pixels);
+        for (var offset = 0; offset < pixels.Length; offset += RgbaBytes)
+        {
+            pixels[offset] = lookup[pixels[offset]];
+            pixels[offset + 1] = lookup[channelRange + pixels[offset + 1]];
+            pixels[offset + 2] = lookup[2 * channelRange + pixels[offset + 2]];
+        }
     }
 
     private static Color TintWithFill(Palette palette)

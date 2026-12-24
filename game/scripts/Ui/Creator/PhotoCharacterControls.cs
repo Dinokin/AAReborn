@@ -370,11 +370,8 @@ internal static class PhotoCharacterControls
 
             names.Sort(static (left, right) => string.CompareOrdinal(left.Label, right.Label));
 
-            foreach ((string label, string bone) in names)
-            {
-                bones.AddItem(label);
-                bones.SetItemMetadata(bones.ItemCount - 1, bone);
-            }
+            foreach (JointChoice joint in names)
+                bones.AddItem(joint.Label);
         }
 
         void ToggleAllBones(bool enabled)

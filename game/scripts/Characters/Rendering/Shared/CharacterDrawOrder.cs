@@ -75,16 +75,23 @@ internal sealed partial class CharacterDrawOrder : Node
         return ImageTexture.CreateFromImage(image);
     }
 
-    internal static void PrepareThumbnail(Node3D model, Camera3D camera)
+    internal static void PrepareThumbnail(Node3D model, Camera3D camera, DrawQueue frames)
     {
-        var frames = new DrawQueue();
-        DrawView view = View(camera);
-        CollectFrames(model, Transform3D.Identity, view, frames);
+        try
+        {
+            DrawView view = View(camera);
+            CollectFrames(model, Transform3D.Identity, view, frames);
 
-        if (frames.Bounds.Count != 0)
-            NativeFace.UpdateTransforms([], CollectionsMarshal.AsSpan(frames.Bounds), 0, view.Transform.Origin);
+            if (frames.Bounds.Count != 0)
+                NativeFace.UpdateTransforms([], CollectionsMarshal.AsSpan(frames.Bounds), 0, view.Transform.Origin);
 
-        frames.Apply(detachedThumbnail: true);
+            frames.Apply(detachedThumbnail: true);
+        }
+        finally
+        {
+            frames.Clear();
+            frames.Bounds.Clear();
+        }
     }
 
     internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
@@ -131,7 +138,10 @@ internal sealed partial class CharacterDrawOrder : Node
         for (var index = 1; index < branches.Length; index++)
         {
             if (transforms[index].Visible != 0 && branches[index].Node is OrderedCharacterMesh mesh)
+            {
+                mesh.UpdateMirroring(in transforms[index].World.Basis, branches[index].SpatialChain);
                 _frames.Add(mesh, transforms[index].Depth, branches[index].Bounds);
+            }
         }
 
         _frames.Apply(DirectionalShadowLight?.ShadowEnabled ?? true);
@@ -175,7 +185,7 @@ internal sealed partial class CharacterDrawOrder : Node
         _branches.Clear();
         _transforms.Clear();
         _frames.Bounds.Clear();
-        _branches.Add(new DrawBranch(_viewport, 0, -1));
+        _branches.Add(new DrawBranch(_viewport, 0, -1, true));
 
         _transforms.Add(new NativeFace.DrawTransform
         {
@@ -206,7 +216,10 @@ internal sealed partial class CharacterDrawOrder : Node
 
         int index = _branches.Count;
         int bounds = node is OrderedCharacterMesh mesh ? _frames.IndexBounds(mesh, Transform3D.Identity, index) : -1;
-        _branches.Add(new DrawBranch(node, node.GetIndex(), bounds));
+
+        // Godot resets transform inheritance at a non-spatial parent. The sort batch carries its ancestors through.
+        bool spatialChain = _branches[parentIndex].SpatialChain && node is Node3D { TopLevel: false };
+        _branches.Add(new DrawBranch(node, node.GetIndex(), bounds, spatialChain));
 
         _transforms.Add(new NativeFace.DrawTransform
         {
@@ -244,7 +257,7 @@ internal sealed partial class CharacterDrawOrder : Node
             CollectFrames(node.GetChild(index), world, view, frames);
     }
 
-    private sealed class DrawQueue
+    internal sealed class DrawQueue
     {
         internal readonly List<NativeFace.DrawBounds> Bounds = [];
         private readonly List<NativeFace.DrawCommand> _commands = [];
@@ -358,7 +371,7 @@ internal sealed partial class CharacterDrawOrder : Node
             _commands.EnsureCapacity(count);
 
             foreach (DrawFrame frame in _frames)
-                _commands.Add(detachedThumbnail ? default : frame.Mesh.QueueDraws(_surfaces, frame.Depth, directionalShadows));
+                _commands.Add(frame.Mesh.QueueDraws(_surfaces, frame.Depth, directionalShadows, detachedThumbnail));
 
             Span<int> order = CollectionsMarshal.AsSpan(_order);
             Sort(order);
@@ -412,5 +425,5 @@ internal sealed partial class CharacterDrawOrder : Node
 
     private readonly record struct DrawView(Transform3D Transform, float? OrthographicNear);
 
-    private readonly record struct DrawBranch(Node Node, int Sibling, int Bounds);
+    private readonly record struct DrawBranch(Node Node, int Sibling, int Bounds, bool SpatialChain);
 }

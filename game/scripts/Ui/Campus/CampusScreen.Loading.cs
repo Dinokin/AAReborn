@@ -55,7 +55,7 @@ public partial class CampusScreen
         }
 
         SetProcessInput(true);
-        SetProcessUnhandledInput(true);
+        SetProcessUnhandledKeyInput(true);
         Show();
     }
 

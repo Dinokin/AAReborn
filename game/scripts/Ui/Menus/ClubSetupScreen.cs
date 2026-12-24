@@ -35,6 +35,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
 
     public override void _Ready()
     {
+        SetProcessInput(false);
         BuildFrame(TextFor("clubs.heading", "Club Setup"), TextFor("title.start_game", "Start Game"), new Vector2(640, 582), true);
         Done.Pressed += () => Confirmed?.Invoke();
         // DEVIATION: original edited names and categories inline. Stage both in a dialog so Cancel leaves the slot untouched.
@@ -167,6 +168,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
         UpdateCount(club.Name);
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
         _editor.Show();
+        SetProcessInput(true);
         _name.GrabFocus();
         _name.SelectAll();
     }
@@ -188,6 +190,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
 
     private void CloseEditor()
     {
+        SetProcessInput(false);
         _editor.Hide();
         FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Inherited;
         _slots[_editing].Card.GrabFocus();
@@ -196,7 +199,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
     public override void _Input(InputEvent input)
     {
         // LineEdit consumes Escape before it reaches the dialog.
-        if (!_editor.Visible || !input.IsActionPressed("ui_cancel"))
+        if (!input.IsActionPressed("ui_cancel"))
             return;
 
         GetViewport().SetInputAsHandled();

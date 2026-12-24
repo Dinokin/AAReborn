@@ -43,7 +43,7 @@ internal sealed class EncounterLighting
     internal void Rotate(bool propPresent, Func<int>? draw = null)
     {
         int rotation = (draw ?? CampusRandom.Draw)();
-        Source.Rotate(rotation);
+        Source.Rotate(rotation, OtherCharacter, propPresent ? Prop : null);
         OtherCharacter.CopyOrientationFrom(Source);
 
         if (propPresent)

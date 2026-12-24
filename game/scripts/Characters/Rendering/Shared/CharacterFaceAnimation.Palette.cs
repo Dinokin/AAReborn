@@ -143,17 +143,16 @@ internal sealed partial class CharacterFaceAnimation
         void AddSamples(ChannelTracks group, PhotoSide side, int offset)
         {
             // AttachPalette has already fitted the surface arrays to the same neutral as the MMD targets.
-            Array<Array> samples = CompileChannel(surface, layout, group, side);
-            int slot = palette.Length + offset;
+            int first = palette.Length + offset;
 
-            foreach (Array sample in samples)
+            for (int slot = first; slot < first + ChannelSampleCount; slot++)
             {
                 _boundShapes[slot] = true;
                 _paletteSlots.Add(slot);
                 mesh.AddBlendShape($"PhotoPose{slot}");
-                shapes.Add(sample);
-                slot++;
             }
+
+            CompileSeries(new ShapeSeries(surface, layout, shapes, side), group.Tracks, ChannelSampleCount, default);
         }
     }
 

@@ -218,11 +218,12 @@ public partial class CampusAvatar
             if (frame.Name == BagFrame)
             {
                 _bagMeshes.Add(instance);
-                instance.Visible = false;
+                instance.Visible = _bagVisible;
             }
             else if (ring != CampusRing.None)
             {
                 _rings[ring] = instance;
+                instance.Visible = _ring == ring;
             }
             else
             {

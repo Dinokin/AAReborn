@@ -15,7 +15,7 @@ public partial class CampusScreen
 
     private void WalkToSpecialDoor(int destination)
     {
-        if (!CanNavigate || _map.Visible || InDoorway || _autonomy?.PlayerFollower is not { } follower || !CampusPlayerActivities.IsSpecialDoor(destination))
+        if (!ReadControlAvailability().CanUseRoomControls || _autonomy?.PlayerFollower is not { } follower || !CampusPlayerActivities.IsSpecialDoor(destination))
             return;
 
         IReadOnlyList<Vector3> path = _room.PathToSpecialDoor(PlayerPosition, destination);

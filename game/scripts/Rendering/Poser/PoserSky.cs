@@ -1,8 +1,10 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Storage.Poser;
 using Godot;
 using Godot.Collections;
+using Array = System.Array;
 using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Rendering.Poser;
@@ -177,20 +179,24 @@ internal static class PoserSky
 
     private static Error LoadDocument(Image image, PoserAssetSource source)
     {
+        string extension = Path.GetExtension(source.Name).ToLowerInvariant();
+
+        if (extension == ".hdr")
+            return LoadRadiance(image, source);
+
         byte[] bytes = source.Read();
 
-        return Path.GetExtension(source.Name).ToLowerInvariant() switch
+        return extension switch
         {
             ".png" => image.LoadPngFromBuffer(bytes),
             ".jpg" or ".jpeg" => image.LoadJpgFromBuffer(bytes),
             ".webp" => image.LoadWebpFromBuffer(bytes),
             ".exr" => image.LoadExrFromBuffer(bytes),
-            ".hdr" => LoadRadiance(image, bytes),
             _ => Error.FileUnrecognized
         };
     }
 
-    private static Error LoadRadiance(Image image, byte[] encoded)
+    private static Error LoadRadiance(Image image, PoserAssetSource source)
     {
         // Godot's Radiance decoder only accepts a file path.
         using var temporary = FileAccess.CreateTemp(FileAccess.ModeFlags.Write, "sky", "hdr");
@@ -198,11 +204,36 @@ internal static class PoserSky
         if (temporary is null)
             return FileAccess.GetOpenError();
 
-        if (!temporary.StoreBuffer(encoded))
-            return Error.FileCantWrite;
-
         string path = temporary.GetPathAbsolute();
         temporary.Close();
+
+        using Stream input = source.OpenRead();
+
+        if (input.CanSeek && input.Length > Array.MaxLength)
+            throw new InvalidDataException($"'{source.Name}' is too large to read.");
+
+        const int blockSize = 64 * 1024;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(blockSize);
+
+        try
+        {
+            using var output = new FileStream(path, FileMode.Truncate, System.IO.FileAccess.Write);
+            int remaining = Array.MaxLength;
+            int read;
+
+            while ((read = input.Read(buffer)) != 0)
+            {
+                if (read > remaining)
+                    throw new InvalidDataException($"'{source.Name}' is too large to read.");
+
+                output.Write(buffer, 0, read);
+                remaining -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
 
         return image.Load(path);
     }

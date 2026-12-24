@@ -14,11 +14,10 @@ internal sealed class AndroidDocuments
 {
     private const string DirectoryMimeType = "vnd.android.document/directory";
     private const string FileMimeType = "application/octet-stream";
-    private const int DirectorySupportsCreate = 1 << 3;
-    private static readonly string[] DocumentColumns = ["document_id", "_display_name", "mime_type", "last_modified", "flags"];
 
     private readonly GodotObject _contract;
     private readonly GodotObject _resolver;
+    private readonly JavaClass _rows;
     private readonly object _sync;
     private readonly GodotObject _tree;
 
@@ -32,6 +31,7 @@ internal sealed class AndroidDocuments
         using GodotObject activity = RequireObject(runtime.Call("getActivity"));
         using JavaClass uri = JavaClassWrapper.Wrap("android.net.Uri");
         _contract = JavaClassWrapper.Wrap("android.provider.DocumentsContract");
+        _rows = JavaClassWrapper.Wrap("net.areab7r.aareborn.storage.DocumentRows");
         _resolver = RequireObject(activity.Call("getContentResolver"));
         _tree = RequireObject(uri.Call("parse", treeUri));
         RootId = _contract.Call("getTreeDocumentId", _tree).AsString();
@@ -236,43 +236,50 @@ internal sealed class AndroidDocuments
 
     private AndroidDocument ReadDocument(GodotObject uri)
     {
-        List<AndroidDocument> documents = Query(uri);
+        AndroidDocument[] documents = Query(uri);
 
-        return documents.Count == 1 ? documents[0] : throw new IOException("The Android document could not be read.");
+        return documents.Length == 1 ? documents[0] : throw new IOException("The Android document could not be read.");
     }
 
-    private List<AndroidDocument> Query(GodotObject uri)
+    private AndroidDocument[] Query(GodotObject uri)
     {
-        // Godot's Java bridge requires typed string and string array arguments for this overload.
-        using GodotObject cursor = RequireObject(_resolver.Call("query", uri, DocumentColumns, "", System.Array.Empty<string>(), ""));
+        using Variant result = _rows.Call("DocumentRows", _resolver, uri);
+        using GodotObject rows = RequireObject(result);
+        using Variant idColumn = rows.Call("getIds");
+        string[] ids = idColumn.AsStringArray();
 
-        try
+        if (ids.Length == 0)
+            return [];
+
+        using Variant nameColumn = rows.Call("getNames");
+        using Variant modifiedColumn = rows.Call("getModified");
+        using Variant kindColumn = rows.Call("getKinds");
+        string[] names = nameColumn.AsStringArray();
+        long[] modified = modifiedColumn.AsInt64Array();
+        byte[] kinds = kindColumn.AsByteArray();
+        var documents = new AndroidDocument[ids.Length];
+
+        for (var index = 0; index < documents.Length; index++)
         {
-            var documents = new List<AndroidDocument>();
+            var kind = (DocumentKind)kinds[index];
 
-            while (cursor.Call("moveToNext").AsBool())
+            documents[index] = new AndroidDocument(ids[index], names[index], kind != DocumentKind.File, DateTimeOffset.FromUnixTimeMilliseconds(modified[index]).UtcDateTime)
             {
-                string id = cursor.Call("getString", 0).AsString();
-                string name = cursor.Call("getString", 1).AsString();
-                bool directory = cursor.Call("getString", 2).AsString() == DirectoryMimeType;
-                long modified = cursor.Call("getLong", 3).AsInt64();
-                int flags = cursor.Call("getInt", 4).AsInt32();
-
-                documents.Add(new AndroidDocument(id, name, directory, DateTimeOffset.FromUnixTimeMilliseconds(modified).UtcDateTime)
-                {
-                    CanCreateChildren = directory && (flags & DirectorySupportsCreate) != 0
-                });
-            }
-
-            return documents;
+                CanCreateChildren = kind == DocumentKind.WritableDirectory
+            };
         }
-        finally
-        {
-            cursor.Call("close");
-        }
+
+        return documents;
     }
 
     private static GodotObject RequireObject(Variant result) => result.AsGodotObject() ?? throw new IOException("Android could not access the selected AA2 folder.");
+
+    private enum DocumentKind : byte
+    {
+        File = 0,
+        Directory = 1,
+        WritableDirectory = 2
+    }
 
     private sealed class DocumentWriteStream(SafeFileHandle handle, GodotObject parcel, AndroidDocuments documents) : FileStream(handle, FileAccess.Write)
     {

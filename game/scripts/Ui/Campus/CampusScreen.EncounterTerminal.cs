@@ -69,7 +69,7 @@ public partial class CampusScreen
         }
 
         _hud.Hide();
-        _map.Hide();
+        _map.Close();
         PauseRoomActors(true);
         _room.ActorRoot!.Hide();
         Show();

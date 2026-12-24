@@ -520,7 +520,7 @@ public partial class CreatorScreen
     private void RefreshClothingContent()
     {
         CloseCreatorPopover(false);
-        _continuousControls.RemoveAll(_clothingContent!.IsAncestorOf);
+        _continuousControls.RemoveWhere(_clothingContent!.IsAncestorOf);
 
         foreach (Node child in _clothingContent.GetChildren())
         {
@@ -555,7 +555,7 @@ public partial class CreatorScreen
         if (_popoverTrigger is not null && _clothingOptions.IsAncestorOf(_popoverTrigger))
             CloseCreatorPopover(false);
 
-        _continuousControls.RemoveAll(_clothingOptions.IsAncestorOf);
+        _continuousControls.RemoveWhere(_clothingOptions.IsAncestorOf);
         _clothingOptionsRevision++;
 
         foreach (Node child in _clothingOptions.GetChildren())
@@ -737,7 +737,7 @@ public partial class CreatorScreen
 
             OriginalWardrobeCatalog.Style selected = styles.First(candidate => candidate.Id == selectedId);
             Change(document => document.Wardrobe[(int)slot] = document.Wardrobe[(int)slot].SelectStyle(selected));
-            _continuousControls.RemoveAll(options.IsAncestorOf);
+            _continuousControls.RemoveWhere(options.IsAncestorOf);
             panel.RemoveChild(options);
             options.QueueFree();
             options = new VBoxContainer();
@@ -1042,17 +1042,25 @@ public partial class CreatorScreen
         row.AddChild(hex);
         Color color = field.Initial;
 
+        StyleBoxFlat normal = Box(color);
+        StyleBoxFlat pressed = Box(color, Accent);
+        swatch.AddThemeStyleboxOverride("normal", normal);
+        swatch.AddThemeStyleboxOverride("hover", pressed);
+        swatch.AddThemeStyleboxOverride("pressed", pressed);
+        swatch.AddThemeStyleboxOverride("hover_pressed", pressed);
+
         void DisplayColor(Color selected)
         {
-            color = selected;
-            hex.Text = "#" + selected.ToHtml(false).ToUpperInvariant();
-            swatch.TooltipText = hex.Text;
-            StyleBoxFlat normal = Box(selected);
-            StyleBoxFlat pressed = Box(selected, Accent);
-            swatch.AddThemeStyleboxOverride("normal", normal);
-            swatch.AddThemeStyleboxOverride("hover", pressed);
-            swatch.AddThemeStyleboxOverride("pressed", pressed);
-            swatch.AddThemeStyleboxOverride("hover_pressed", pressed);
+            if (selected != color)
+            {
+                color = selected;
+                normal.BgColor = selected;
+                pressed.BgColor = selected;
+            }
+
+            string formatted = "#" + selected.ToHtml(false).ToUpperInvariant();
+            hex.Text = formatted;
+            swatch.TooltipText = formatted;
         }
 
         void SelectColor(Color selected)

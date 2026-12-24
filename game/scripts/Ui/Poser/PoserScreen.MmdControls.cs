@@ -49,6 +49,7 @@ public partial class PoserScreen
         AddChild(_soundtrack);
         _stage.AddChild(_performanceCamera);
         _stage.AddChild(_pelvisSupport);
+        _pelvisSupportId = _pelvisSupport.GetInstanceId();
         _stage.AddChild(_cameraSightline);
         _stage.AddChild(_cameraFloorProbe);
         _stage.AddChild(_focusMarkers);

@@ -129,8 +129,11 @@ public partial class EncounterScreen
         // 4806D0 advances the phase before 49BAB0 starts queued speech.
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
         {
-            if (!speaker.Player.Playing && speaker.Queued.TryDequeue(out QueuedEncounterVoice queued))
-                PlayEncounterEntry(speaker, queued.Entry, queued.Preparation?.TakeIfReady());
+            if (speaker.Queued.Count == 0 || speaker.Player.Playing)
+                continue;
+
+            QueuedEncounterVoice queued = speaker.Queued.Dequeue();
+            PlayEncounterEntry(speaker, queued.Entry, queued.Preparation?.TakeIfReady());
         }
     }
 

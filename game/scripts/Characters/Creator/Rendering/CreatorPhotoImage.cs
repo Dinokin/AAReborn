@@ -1,3 +1,4 @@
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Characters.Creator.Rendering;
@@ -28,8 +29,10 @@ internal static class CreatorPhotoImage
     // Transparent viewport pixels are premultiplied. PNG and Image.BlendRect expect straight alpha.
     internal static void RestoreStraightAlpha(Image image)
     {
+        image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        byte[] pixels = image.GetData();
+        using var mapped = new NativeFace.ImagePixels(image);
+        Span<byte> pixels = mapped.Pixels;
 
         for (var offset = 0; offset < pixels.Length; offset += 4)
         {
@@ -41,7 +44,5 @@ internal static class CreatorPhotoImage
             for (int channel = offset; channel < offset + 3; channel++)
                 pixels[channel] = alpha == 0 ? (byte)0 : (byte)Math.Min(byte.MaxValue, (pixels[channel] * byte.MaxValue + alpha / 2) / alpha);
         }
-
-        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, pixels);
     }
 }

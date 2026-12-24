@@ -90,7 +90,7 @@ public partial class CreatorScreen : Control
     };
 
     private readonly Dictionary<CreatorCategory, Button> _categories = [];
-    private readonly List<Control> _continuousControls = [];
+    private readonly HashSet<Control> _continuousControls = [];
     private readonly List<BaseButton> _documentButtons = [];
     private readonly CreatorHistory _history = new();
     private readonly CreatorThumbnailCache _thumbnailCache = new();

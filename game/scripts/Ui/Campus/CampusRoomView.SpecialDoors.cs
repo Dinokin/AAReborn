@@ -10,6 +10,11 @@ public partial class CampusRoomView
 
     internal bool SpecialDoorsAvailable => _doorsAvailable == true;
 
+    public override void _Ready()
+    {
+        SetProcess(_specialDoorButtons.Count != 0);
+    }
+
     public override void _Process(double delta)
     {
         RefreshSpecialDoors();
@@ -63,6 +68,7 @@ public partial class CampusRoomView
         _clickedDoor = null;
         TouchDoors = null;
         _specialDoorButtons.Clear();
+        SetProcess(false);
         PresentedRoom = destination;
 
         if (PresentedEvening != evening)

@@ -897,8 +897,7 @@ public partial class CharacterPreview : TextureRect
         _blinkMeshes = OrdinaryBlinkMeshes(_model);
         CharacterLighting.ForModel(_model)?.Refresh();
 
-        foreach (CharacterShadows shadows in _model.GetChildren().OfType<CharacterShadows>())
-            shadows.RefreshMeshes();
+        _model.GetNodeOrNull<CharacterShadows>("CharacterShadows")?.RefreshMeshes();
     }
 
     internal void OutfitPartChanged(int part)
@@ -908,8 +907,8 @@ public partial class CharacterPreview : TextureRect
 
     internal void ChangeLegwear(bool outdoorShoes)
     {
-        _wardrobeActions?.UpdateLegs(outdoorShoes);
-        RefreshEditorMeshes();
+        if (_wardrobeActions?.UpdateLegs(outdoorShoes) == true)
+            RefreshEditorMeshes();
     }
 
     internal void ChangeSkirtLength()

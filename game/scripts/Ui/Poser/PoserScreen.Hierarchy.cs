@@ -669,6 +669,7 @@ public partial class PoserScreen
     private sealed class SceneEntry(PoserItem item, Node3D pivot, TreeItem row)
     {
         internal readonly Node3D Pivot = pivot;
+        internal readonly ulong PivotId = pivot.GetInstanceId();
         internal readonly TreeItem Row = row;
         internal PoserObjectPhysics.Deformation? Deformation;
         internal string Error = "";

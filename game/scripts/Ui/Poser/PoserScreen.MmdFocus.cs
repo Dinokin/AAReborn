@@ -300,11 +300,15 @@ public partial class PoserScreen
             return;
 
         Performer? solo = FindSoloFocusPerformer();
+        CameraFocus? selectedFocus = null;
 
         foreach ((Guid actor, MeshInstance3D marker) in _focusMarkersByActor)
         {
             if (_performers.TryGetValue(actor, out Performer? performer) && ResolveFocus(performer, FocusOffsetBasis(performer, solo)) is { } focus)
             {
+                if (actor == _focusSelection)
+                    selectedFocus = focus;
+
                 marker.GlobalPosition = focus.Current;
                 marker.Show();
             }
@@ -315,7 +319,7 @@ public partial class PoserScreen
         }
 
         if (_focusSelection != Guid.Empty)
-            PresentGizmo();
+            PresentGizmo(selectedFocus);
     }
 
     private readonly record struct FocusRequest(Transform3D World, Basis Basis, Vector3 Offset, CameraFocus Result)

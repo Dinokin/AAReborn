@@ -27,7 +27,7 @@ public partial class CampusScreen
     {
         bool relevantRoom = CampusGroupRules.InvitationReachesRoom(actionId, roomId, _currentRoom, _room.Routes.HasExit);
 
-        return relevantRoom && CanNavigate && !_map.Visible && !InDoorway && Travel.PursuitSeat is null && (!Travel.Walking || !CampusIntrusionReactionRules.PlayerInterruptionDisabled);
+        return relevantRoom && ReadControlAvailability().CanUseRoomControls && Travel.PursuitSeat is null && (!Travel.Walking || !CampusIntrusionReactionRules.PlayerInterruptionDisabled);
     }
 
     private void OpenIncomingGroup(CampusGroupTask group)

@@ -58,7 +58,7 @@ internal sealed partial class CharacterLighting : Node
         Binding.Actor.Changed += Refresh;
 
         if (Binding.ShadowSource != Binding.Actor)
-            Binding.ShadowSource.Changed += RefreshShadow;
+            Binding.ShadowSource.ShadowChanged += RefreshShadow;
 
         Refresh();
     }
@@ -73,11 +73,15 @@ internal sealed partial class CharacterLighting : Node
         Binding.Actor.Changed -= Refresh;
 
         if (Binding.ShadowSource != Binding.Actor)
-            Binding.ShadowSource.Changed -= RefreshShadow;
+            Binding.ShadowSource.ShadowChanged -= RefreshShadow;
     }
 
-    private void RefreshShadow()
+    private void RefreshShadow(CharacterLightingState? pairedActor, CharacterLightingState? pairedProp)
     {
+        // Paired actors receive a full refresh as soon as the source orientation is copied.
+        if (Binding.Actor == pairedActor || Binding.Actor == pairedProp)
+            return;
+
         CollectMaterials(GetParent());
         _visited.Clear();
         Vector3 direction = ShadowDirection;
@@ -87,7 +91,7 @@ internal sealed partial class CharacterLighting : Node
         {
             material.SetShaderParameter(NativeShadowDirection, direction);
             material.SetShaderParameter(NativeShadowEnabled, enabled);
-            RefreshToonLighting(material);
+            RefreshToonLighting(material, shadowsEnabled: enabled);
         }
 
         _materials.Clear();
@@ -175,18 +179,18 @@ internal sealed partial class CharacterLighting : Node
             material.SetShaderParameter(NativeGlobalAmbient, globalAmbient);
             material.SetShaderParameter(NativeShadowDirection, shadowDirection);
             material.SetShaderParameter(NativeShadowEnabled, shadowsEnabled);
-            RefreshToonLighting(material);
+            RefreshToonLighting(material, true, shadowsEnabled);
         }
     }
 
-    internal static void RefreshToonLighting(ShaderMaterial material)
+    internal static void RefreshToonLighting(ShaderMaterial material, bool? lighting = null, bool? shadowsEnabled = null)
     {
-        if (!IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)) || !material.GetShaderParameter(NativeLighting).AsBool())
+        if (!IsToonShader(CharacterStencil.SourceShaderPath(material.Shader)) || !(lighting ?? material.GetShaderParameter(NativeLighting).AsBool()))
             return;
 
-        bool filteredReceiver = material.GetShaderParameter("receive_filtered_shadow").AsBool();
+        bool filteredReceiver = material.GetShaderParameter(CharacterModel.Uniforms.ReceiveFilteredShadow).AsBool();
         // A filtered contact receiver replaces Godot's light attenuation with its own shadow map.
-        bool usesDirectionalShadows = material.GetShaderParameter(NativeShadowEnabled).AsBool() && material.GetShaderParameter("native_shadow_receiver").AsBool() && (filteredReceiver || !material.GetShaderParameter("has_card_shadow").AsBool()) && (!filteredReceiver || !material.GetShaderParameter("use_character_contact_shadow").AsBool());
+        bool usesDirectionalShadows = (shadowsEnabled ?? material.GetShaderParameter(NativeShadowEnabled).AsBool()) && material.GetShaderParameter(CharacterModel.Uniforms.NativeShadowReceiver).AsBool() && (filteredReceiver || !material.GetShaderParameter(CharacterModel.Uniforms.HasCardShadow).AsBool()) && (!filteredReceiver || !material.GetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow).AsBool());
         CharacterStencil.SetDirectToonLighting(material, !usesDirectionalShadows);
     }
 
@@ -195,11 +199,17 @@ internal sealed partial class CharacterLighting : Node
     private void CollectMaterials(Node node)
     {
         if (node is MeshInstance3D mesh)
+        {
             for (int surface = 0, count = mesh.Mesh.GetSurfaceCount(); surface < count; surface++)
             {
                 if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material && _visited.Add(material) && UsesCharacterLightingShader(material))
                     _materials.Add(material);
             }
+
+            // Ordered surfaces own the color materials. Their children are split draws, outlines and depth casters.
+            if (mesh is OrderedCharacterMesh)
+                return;
+        }
 
         for (int child = 0, count = node.GetChildCount(); child < count; child++)
             CollectMaterials(node.GetChild(child));

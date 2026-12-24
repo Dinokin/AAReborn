@@ -90,7 +90,7 @@ public partial class CreatorScreen
             return;
         }
 
-        if (_history.Document is null || GetChildren().OfType<Window>().Any(dialogWindow => dialogWindow.Visible))
+        if (input is not (InputEventKey or InputEventMouseButton) || _history.Document is null || GetChildren().OfType<Window>().Any(dialogWindow => dialogWindow.Visible))
             return;
 
         if (HandleModuleVariableInput(input))
@@ -102,16 +102,7 @@ public partial class CreatorScreen
             {
                 _history.EndGesture();
 
-                if (_continuousControls.Any(continuousControl =>
-                {
-                    if (!IsInstanceValid(continuousControl) || !continuousControl.IsVisibleInTree())
-                        return false;
-
-                    Rect2 bounds = continuousControl.GetGlobalRect();
-                    Vector2 mousePosition = continuousControl.GetGlobalMousePosition();
-
-                    return bounds.HasPoint(mousePosition);
-                }))
+                if (_continuousControls.Count != 0 && HitsContinuousControl(GetGlobalMousePosition()))
                 {
                     _commitFocusedAauSliderAmount?.Invoke();
                     _history.BeginGesture();
@@ -130,18 +121,31 @@ public partial class CreatorScreen
             GetViewport().SetInputAsHandled();
 
         // Holding an arrow on a slider/spinner is one continuous edit too.
-        if (key.Keycode is Key.Left or Key.Right or Key.Up or Key.Down or Key.Pageup or Key.Pagedown or Key.Home or Key.End)
-        {
-            Control? focus = GetViewport().GuiGetFocusOwner();
-
-            if (focus is not null && _continuousControls.Any(continuousControl => IsInstanceValid(continuousControl) && (continuousControl == focus || continuousControl.IsAncestorOf(focus))))
+        if (_continuousControls.Count != 0 && key.Keycode is Key.Left or Key.Right or Key.Up or Key.Down or Key.Pageup or Key.Pagedown or Key.Home or Key.End)
+            for (Node? focus = GetViewport().GuiGetFocusOwner(); focus is not null && focus != this; focus = focus.GetParent())
             {
+                if (focus is not Control control || !_continuousControls.Contains(control))
+                    continue;
+
                 if (key.Pressed)
                     _history.BeginGesture();
                 else
                     Callable.From(EndContinuousEdit).CallDeferred();
+
+                break;
             }
+    }
+
+    private bool HitsContinuousControl(Vector2 pointer)
+    {
+        // Inspector controls and their popovers share the Creator canvas.
+        foreach (Control control in _continuousControls)
+        {
+            if (IsInstanceValid(control) && control.IsVisibleInTree() && control.GetGlobalRect().HasPoint(pointer))
+                return true;
         }
+
+        return false;
     }
 
     private bool ApplyHistoryShortcut(InputEventKey key)

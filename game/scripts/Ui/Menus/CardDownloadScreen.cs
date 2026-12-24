@@ -534,7 +534,7 @@ public partial class CardDownloadScreen
             }
 
             _thumbnailUploads++;
-            preview.ShowWebp(bytes, _scroll, previewSize);
+            preview.ShowWebp(bytes, _scroll, _cards, previewSize);
         }
 
         int NextCover()

@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Formats.Original.Textures;
@@ -290,11 +292,23 @@ internal static class CharacterBitmap
         if (!redChannel.IsValid || !greenChannel.IsValid || !blueChannel.IsValid || (opacity != 0 && !alphaChannel.IsValid) || (red & (green | blue | opacity)) != 0 || (green & (blue | opacity)) != 0 || (blue & opacity) != 0 || (depth == PackedDepth && all > ushort.MaxValue))
             return Error.FileCorrupt;
 
-        var rgba = new byte[width * height * RgbaChannels];
+        using var destination = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        using var mapped = new NativeFace.ImagePixels(destination);
+        Span<byte> rgba = mapped.Pixels;
+
+        int rowBytes = width * RgbaChannels;
+        bool bgra = red == 0x00ff0000 && green == 0x0000ff00 && blue == 0x000000ff && opacity == 0xff000000;
 
         for (var pixelY = 0; pixelY < height; pixelY++)
         {
             int sourceRowOffset = checked(pixelDataOffset + (int)stride * (signedHeight > 0 ? height - pixelY - 1 : pixelY));
+
+            if (bgra)
+            {
+                CopyBgraRow(bitmapBytes.AsSpan(sourceRowOffset, rowBytes), rgba.Slice(pixelY * rowBytes, rowBytes));
+
+                continue;
+            }
 
             for (var pixelX = 0; pixelX < width; pixelX++)
             {
@@ -308,9 +322,33 @@ internal static class CharacterBitmap
             }
         }
 
-        image.SetData(width, height, false, Image.Format.Rgba8, rgba);
+        image.CopyFrom(destination);
 
         return Error.Ok;
+    }
+
+    private static void CopyBgraRow(ReadOnlySpan<byte> source, Span<byte> target)
+    {
+        var offset = 0;
+
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var order = Vector128.Create((byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+
+            for (; offset <= source.Length - Vector128<byte>.Count; offset += Vector128<byte>.Count)
+            {
+                var pixels = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(source), (nuint)offset);
+                Vector128.Shuffle(pixels, order).StoreUnsafe(ref target[offset]);
+            }
+        }
+
+        for (; offset < source.Length; offset += RgbaChannels)
+        {
+            target[offset] = source[offset + 2];
+            target[offset + 1] = source[offset + 1];
+            target[offset + 2] = source[offset];
+            target[offset + 3] = source[offset + 3];
+        }
     }
 
     private enum Compression

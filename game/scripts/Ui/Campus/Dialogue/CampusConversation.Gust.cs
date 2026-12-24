@@ -55,7 +55,7 @@ internal sealed partial class CampusConversation
 
     private bool AdvanceGust(double delta)
     {
-        if (_session.AdvancePendingGust(delta, _phase == Phase.IncomingQuestion, _remaining <= 0 && !_voice.Playing))
+        if (_phase == Phase.IncomingQuestion && _session.AdvancePendingGust(delta, _remaining <= 0 && !_voice.Playing))
         {
             StartGust();
 

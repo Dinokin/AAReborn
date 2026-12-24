@@ -18,7 +18,7 @@ public partial class CampusScreen
             Name = "CampusSpeechBubbles"
         };
 
-        _speechBubbles.Configure(ProjectSubtitleSpeaker);
+        _speechBubbles.Configure(_room, CanShowSpeakerHeads, SubtitleSpeakerHead);
         AddChild(_speechBubbles);
         _speechBubbles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
@@ -78,19 +78,16 @@ public partial class CampusScreen
         });
     }
 
-    private Vector2? ProjectSubtitleSpeaker(int seat)
-    {
-        if (_speechBubbles is not { } bubbles || !bubbles.IsVisibleInTree() || _room.PresentedRoom != _currentRoom || _map.Visible)
-            return null;
+    private bool CanShowSpeakerHeads() => _room.PresentedRoom == _currentRoom && !_map.Visible;
 
+    private Vector3? SubtitleSpeakerHead(int seat)
+    {
         if (_conversation is { } conversation && (conversation.EntryBackdrop is not null || seat == _details.PlayerSeat || conversation.Reservation.Includes(seat)))
             return null;
 
         if (_worldEncounter is { } encounter && (encounter.EncounterRoom != _currentRoom || encounter.Includes(seat) || _autonomy?.EncounterInterruptionObserverSeat == seat))
             return null;
 
-        Vector3? head = seat == _details.PlayerSeat && _autonomy is not null && _world.HasAutoPlayer && _avatar is { } player && player.IsVisibleInTree() ? player.SubtitleHeadPosition : _population.SubtitleHeadPosition(seat);
-
-        return head is { } position ? _room.ProjectSubtitleAnchor(position, bubbles.Size) : null;
+        return seat == _details.PlayerSeat && _autonomy is not null && _world.HasAutoPlayer && _avatar is { } player && player.IsVisibleInTree() ? player.SubtitleHeadPosition : _population.SubtitleHeadPosition(seat);
     }
 }

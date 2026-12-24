@@ -61,6 +61,7 @@ public partial class WardrobeScreen : ClassSetupScreen
 
     public override void _Ready()
     {
+        SetProcessInput(false);
         ApplyControlTheme();
         _sources = AauCardMetadata.ReadStyles(Member.ImportedCardData ?? Member.NativeCard!);
         _looks.Add(new WardrobeStyle(W("default", "Default"), 0, WardrobeFile.Read(Member)));

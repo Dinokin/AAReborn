@@ -57,12 +57,20 @@ public partial class RosterScreen : ClassMenuScreen
         _conversationSubject = eligible;
     }
 
-    private void ReloadRoster()
+    private void ReloadRoster(bool wardrobeApplied = false)
     {
+        ClassData? previous = _draft;
         _draft = GameSession.Instance.ActiveDetails();
+        int? previousPlayer = wardrobeApplied ? previous?.PlayerSeat : null;
+        int? currentPlayer = wardrobeApplied ? _draft?.PlayerSeat : null;
 
         for (var index = 0; index < _roomSeats.Count; index++)
+        {
+            if (wardrobeApplied && previous is not null && _draft is not null && previousPlayer == index == (currentPlayer == index) && SameSeat(previous, _draft, index))
+                continue;
+
             RefreshRoomSeat(index);
+        }
 
         if (!_statueRoster && _conversationSubject is null)
             RefreshPlayerLovers();
@@ -74,6 +82,20 @@ public partial class RosterScreen : ClassMenuScreen
         _random.Visible = !_random.Disabled;
 
         RefreshActions();
+    }
+
+    private static bool SameSeat(ClassData previous, ClassData current, int index)
+    {
+        RosterMember? before = previous.Roster.GetValueOrDefault(index);
+        RosterMember? after = current.Roster.GetValueOrDefault(index);
+
+        if (before is null || after is null)
+            return before is null && after is null && !previous.RemovedMembers.ContainsKey(index) && !current.RemovedMembers.ContainsKey(index);
+
+        if (previous.Clubs[before.Club].Name != current.Clubs[after.Club].Name)
+            return false;
+
+        return ReferenceEquals(before, after) || (before.CharacterId == after.CharacterId && before.Gender == after.Gender && before.Family == after.Family && before.Given == after.Given && before.PortraitImage == after.PortraitImage && before.Personality == after.Personality);
     }
 
     private void ActivateSeat(int seatIndex)
@@ -157,7 +179,7 @@ public partial class RosterScreen : ClassMenuScreen
             if (GameSession.Instance.ModuleMemberAt(seat)?.CharacterId == member.CharacterId)
                 GameSession.Instance.ApplyWardrobe(seat, clothes, all);
 
-            ReloadRoster();
+            ReloadRoster(true);
             CloseWardrobe();
         }, true);
 

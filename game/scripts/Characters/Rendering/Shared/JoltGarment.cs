@@ -73,6 +73,8 @@ internal sealed partial class JoltGarment : Node
 
     internal bool AwaitingPose => _pendingHip >= 0;
 
+    private bool CheckTreeVisibility => !_campus && Runtime is not null && !AwaitingPose;
+
     internal void SetDrape(Drape fit)
     {
         // Switching directly between seated poses must drape the cloth over the new leg positions.
@@ -197,14 +199,12 @@ internal sealed partial class JoltGarment : Node
             Refit();
     }
 
-    private bool SourceVisible(MeshInstance3D mesh)
+    private static bool SourceVisible(MeshInstance3D mesh, Node? model)
     {
-        if (!_campus && Runtime is not null && !AwaitingPose)
+        if (model is null)
             return mesh.IsVisibleInTree();
 
         // Room visibility changes must not rebuild a character's collision geometry.
-        Node model = _rig.GetParent();
-
         for (Node node = mesh; node != model; node = node.GetParent())
         {
             if (node is Node3D { Visible: false })
@@ -222,10 +222,11 @@ internal sealed partial class JoltGarment : Node
         if (_checkVisibility && !_dirty)
         {
             _checkVisibility = false;
+            Node? model = CheckTreeVisibility ? null : _rig.GetParent();
 
             foreach (SourceMesh source in _sources)
             {
-                if (source.Visible != SourceVisible(source.Mesh))
+                if (source.Visible != SourceVisible(source.Mesh, model))
                 {
                     Refit();
 

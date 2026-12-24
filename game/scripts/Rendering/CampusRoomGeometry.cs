@@ -20,6 +20,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     internal static readonly Shader AdditiveShader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader");
     private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, CampusRoomTexture>? _texturesWithoutMipmaps;
 
     internal Rect2 ArtworkFrame { get; init; }
     internal float ArtworkWidth { get; init; }
@@ -146,7 +147,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         }
     }
 
-    internal Material ReadMaterial(XxFrame frame, XxSurface surface)
+    internal Material ReadMaterial(XxFrame frame, XxSurface surface, bool omitMipmaps = false)
     {
         XxMaterial native = model.Materials[surface.MaterialIndex];
 
@@ -154,7 +155,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         // cutoff and shadow parameters). Do not alias those through the room cache.
         if (materialFactory is not null)
         {
-            Material custom = materialFactory(frame, surface, native, ReadTexture(native.Texture).Texture);
+            Material custom = materialFactory(frame, surface, native, ReadTexture(native.Texture, omitMipmaps).Texture);
             custom.ResourceName = native.Name;
 
             return custom;
@@ -210,12 +211,14 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         return material;
     }
 
-    internal CampusRoomTexture ReadTexture(string name)
+    internal CampusRoomTexture ReadTexture(string name, bool omitMipmaps = false)
     {
         if (name.Length == 0 || !model.Textures.TryGetValue(name, out byte[]? textureBytes))
             return new CampusRoomTexture(null, false);
 
-        if (_textures.TryGetValue(name, out CampusRoomTexture texture))
+        Dictionary<string, CampusRoomTexture> textures = omitMipmaps ? _texturesWithoutMipmaps ??= new Dictionary<string, CampusRoomTexture>(StringComparer.OrdinalIgnoreCase) : _textures;
+
+        if (textures.TryGetValue(name, out CampusRoomTexture texture))
             return texture;
 
         string extension = CharacterTextureFormat.Extension(name, textureBytes);
@@ -233,15 +236,17 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             throw new InvalidDataException(textureDecodeFailureMessage);
         }
 
-        bool hasAlpha = image.DetectAlpha() != Image.AlphaMode.None;
+        bool hasAlpha = materialFactory is null && image.DetectAlpha() != Image.AlphaMode.None;
 
-        if (!image.HasMipmaps() && !image.IsCompressed())
+        if (omitMipmaps)
+            image.ClearMipmaps();
+        else if (!image.HasMipmaps() && !image.IsCompressed())
             image.GenerateMipmaps();
 
         var resource = ImageTexture.CreateFromImage(image);
         texture = new CampusRoomTexture(resource, hasAlpha);
         texture.Texture!.ResourceName = name;
-        _textures.Add(name, texture);
+        textures.Add(name, texture);
 
         return texture;
     }

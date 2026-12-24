@@ -8,14 +8,8 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class OrderedCharacterMesh : CharacterSurface
 {
     private static readonly StringName OrderedOutline = "ordered_outline";
-    private static readonly StringName SkipSurface = "skip_surface";
-    private static readonly StringName AlphaBlend = "alpha_blend";
-    private static readonly StringName TwoSided = "two_sided";
-    private static readonly StringName AlphaCutoff = "alpha_cutoff";
-    private static readonly StringName UseSharpDecal = "use_sharp_decal";
-    private static readonly StringName SharpDecal = "sharp_decal";
-    private static readonly StringName Decal = "decal";
-    private static int _materialRevision;
+    private static readonly ConditionalWeakTable<Material, MaterialChange> Changes = new();
+    private static long _materialRevision;
     private static readonly ConditionalWeakTable<Viewport, ViewportMeshes> Groups = new();
     private readonly List<SurfaceDraws> _draws = [];
     private bool _directionalShadows;
@@ -28,7 +22,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private ShaderMaterial?[] _shadowMaterials = [];
     private CharacterSkeleton? _sortRig;
     private ArrayMesh? _submittedMesh;
-    private int _submittedRevision;
+    private long _submittedRevision;
     private Skin? _submittedSkin;
 
     internal XxSortedDraw? SortedDraw { get; init; }
@@ -36,6 +30,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     internal Transform3D FrameTransform { get; set; }
 
     internal int RigFrame { get; set; } = -1;
+    internal string SourceFrame { get; set; } = "";
     internal string? CreatorRuleModel { get; init; }
 
     internal CharacterDrawPass DrawPass { get; init; }
@@ -51,30 +46,53 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         return Groups.GetValue(viewport, static owner => new ViewportMeshes(owner));
     }
 
-    public override void _Notification(int what)
+    public override void _EnterTree()
     {
-        if ((long)what is NotificationEnterTree or NotificationExitTree)
-        {
-            _sortRig = null;
-            ViewportMeshes meshes = InViewport(GetViewport());
+        _sortRig = null;
+        ViewportMeshes meshes = InViewport(GetViewport());
+        AddToGroup(meshes.Group);
+        meshes.Revision++;
+        base._EnterTree();
+    }
 
-            if (what == NotificationEnterTree)
-                AddToGroup(meshes.Group);
-            else
-                RemoveFromGroup(meshes.Group);
+    public override void _ExitTree()
+    {
+        _sortRig = null;
+        ViewportMeshes meshes = InViewport(GetViewport());
+        RemoveFromGroup(meshes.Group);
+        meshes.Revision++;
+    }
 
-            meshes.Revision++;
-        }
-
-        if (_hasHardwareCullMaterials && (long)what is NotificationTransformChanged or NotificationEnterTree)
-            _mirrored = GlobalBasis.Determinant() < 0;
+    internal void UpdateMirroring(in Basis world, bool spatialChain)
+    {
+        if (_hasHardwareCullMaterials)
+            _mirrored = (spatialChain ? world : GlobalBasis).Determinant() < 0;
     }
 
     internal static ShaderMaterial? Outline(Material? material) => material?.HasMeta(OrderedOutline) == true ? material.GetMeta(OrderedOutline).As<ShaderMaterial>() : material?.NextPass as ShaderMaterial;
 
-    internal static void InvalidatePasses()
+    internal static void InvalidatePasses(Material material)
     {
-        _materialRevision++;
+        // Publish the stamp only after every user of this material can see it, including detached workers.
+        lock (Changes)
+        {
+            long revision = _materialRevision + 1;
+            Changes.GetOrCreateValue(material).Revision = revision;
+            Volatile.Write(ref _materialRevision, revision);
+        }
+    }
+
+    private bool HasChangedMaterial(long revision)
+    {
+        foreach (SurfaceDraws draws in _draws)
+        {
+            if (draws.Material is { } material && Changes.TryGetValue(material, out MaterialChange? change) && change.Revision > _submittedRevision)
+                return true;
+        }
+
+        _submittedRevision = revision;
+
+        return false;
     }
 
     internal static void SetOutline(Material material, ShaderMaterial? outline)
@@ -92,7 +110,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         Visible = true;
         Skin = skin;
         MaterialOverride = null;
-        _submittedRevision = ~_materialRevision;
+        _drawSource = default;
         _sortRig = null;
 
         for (var surface = 0; surface < _draws.Count; surface++)
@@ -105,7 +123,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             }
         }
 
-        SyncDeformation();
+        SyncDeformation(skin, false, false);
     }
 
     internal NativeFace.DrawBounds DrawBounds(in XxSortedDraw sorted, Transform3D world)
@@ -126,9 +144,14 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         };
     }
 
-    internal NativeFace.DrawCommand QueueDraws(List<NativeFace.DrawSurface> surfaces, float depth, bool directionalShadows)
+    internal NativeFace.DrawCommand QueueDraws(List<NativeFace.DrawSurface> surfaces, float depth, bool directionalShadows, bool detachedThumbnail)
     {
-        if (_submittedRevision != _materialRevision || directionalShadows != _directionalShadows || (_hasHardwareCullMaterials && _mirrored))
+        if (_drawSource.Instance == 0 || directionalShadows != _directionalShadows || (_hasHardwareCullMaterials && (detachedThumbnail || _mirrored)))
+            return default;
+
+        long revision = Volatile.Read(ref _materialRevision);
+
+        if (_submittedRevision != revision && HasChangedMaterial(revision))
             return default;
 
         if (directionalShadows && _shadowCaster is null && DrawPass == CharacterDrawPass.OrderedEarly && Stencil.Operation(false) != XxStencilOperation.Read && CastShadow != ShadowCastingSetting.Off)
@@ -165,18 +188,20 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     {
         var mesh = (ArrayMesh)Mesh;
         bool meshChanged = _submittedMesh != mesh;
+        Skin? skin = Skin;
 
         if (meshChanged)
-            SplitSurfaces(mesh);
+            SplitSurfaces(mesh, skin);
 
         bool hadCaster = _shadowCaster is not null;
-        UpdateShadowCaster(mesh, meshChanged, directionalShadows);
+        UpdateShadowCaster(mesh, meshChanged, directionalShadows, skin);
         bool newCaster = !hadCaster && _shadowCaster is not null;
-        bool refreshMaterials = meshChanged || newCaster || _submittedRevision != _materialRevision;
+        long revision = Volatile.Read(ref _materialRevision);
+        bool refreshMaterials = meshChanged || newCaster || _drawSource.Instance == 0 || _submittedRevision != revision;
         var shadowChanged = false;
-        _submittedRevision = _materialRevision;
+        _submittedRevision = revision;
         _directionalShadows = directionalShadows;
-        SyncDeformation();
+        SyncDeformation(skin, meshChanged, newCaster);
         _drawSource = new NativeFace.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
 
         // Godot flips the hardware cull mode for mirrored instances, while FRONT_FACING retains the rasterized orientation.
@@ -185,18 +210,15 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         for (var surface = 0; surface < _draws.Count; surface++)
         {
             SurfaceDraws draws = _draws[surface];
-            Material material = GetActiveMaterial(surface);
-            bool materialChanged = draws.Material != material;
+            Material? material = meshChanged ? draws.Material : GetActiveMaterial(surface);
+            bool materialChanged = meshChanged || draws.Material != material;
 
             if (materialChanged && !_hasHardwareCullMaterials && CharacterStencil.HasHardwareToonCulling(material))
             {
                 _hasHardwareCullMaterials = true;
 
                 if (!detachedThumbnail)
-                {
                     _mirrored = IsInsideTree() && GlobalBasis.Determinant() < 0;
-                    SetNotifyTransform(true);
-                }
 
                 useFragmentCulling = detachedThumbnail || _mirrored;
             }
@@ -209,7 +231,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
                 draws.Material = material;
                 draws.Color.MaterialOverride = material;
 
-                if (draws.Outline is { } outline)
+                if (!meshChanged && draws.Outline is { } outline)
                 {
                     ShaderMaterial? pass = Outline(material);
                     outline.Visible = pass is not null;
@@ -241,14 +263,14 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             _shadowCaster!.Visible = System.Array.Exists(_shadowMaterials, CastsShadow);
 
         if (useFragmentCulling)
-            ClearHardwareCullBinding();
+            _hasHardwareCullMaterials = false;
 
         return drawIndex;
 
-        static bool CastsShadow(ShaderMaterial? depth) => depth is not null && !depth.GetShaderParameter(SkipSurface).AsBool();
+        static bool CastsShadow(ShaderMaterial? depth) => depth is not null && !depth.GetShaderParameter(CharacterModel.Uniforms.SkipSurface).AsBool();
     }
 
-    private void SplitSurfaces(ArrayMesh source)
+    private void SplitSurfaces(ArrayMesh source, Skin? skin)
     {
         foreach (SurfaceDraws draws in _draws)
         {
@@ -258,8 +280,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         _draws.Clear();
 
-        if (_hasHardwareCullMaterials)
-            ClearHardwareCullBinding();
+        _hasHardwareCullMaterials = false;
 
         long[]? copies = null;
 
@@ -271,10 +292,19 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         {
             ArrayMesh geometry = packed is null ? source : DrawGeometry(source, packed, surface);
             Material material = GetActiveMaterial(surface);
-            MeshInstance3D color = CreateDraw(geometry);
-            MeshInstance3D? outline = Outline(material) is null ? null : CreateDraw(geometry);
+            MeshInstance3D color = CreateDraw(geometry, skin);
+            MeshInstance3D? outline = null;
 
-            _draws.Add(new SurfaceDraws(color, outline));
+            if (Outline(material) is { } pass)
+            {
+                outline = CreateDraw(geometry, skin);
+                outline.MaterialOverride = pass;
+            }
+
+            _draws.Add(new SurfaceDraws(color, outline)
+            {
+                Material = material
+            });
 
             if (geometry != source && (source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUseDynamicUpdate) != 0)
             {
@@ -293,12 +323,6 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         if (_drawSurfaces.Length != _draws.Count)
             _drawSurfaces = new NativeFace.DrawSurface[_draws.Count];
-    }
-
-    private void ClearHardwareCullBinding()
-    {
-        _hasHardwareCullMaterials = false;
-        SetNotifyTransform(false);
     }
 
     private static ArrayMesh DrawGeometry(ArrayMesh source, Array packed, int surface)
@@ -324,7 +348,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         return geometry;
     }
 
-    private void UpdateShadowCaster(ArrayMesh source, bool meshChanged, bool directionalShadows)
+    private void UpdateShadowCaster(ArrayMesh source, bool meshChanged, bool directionalShadows, Skin? skin)
     {
         if (directionalShadows && _shadowCaster is not null && !meshChanged)
             return;
@@ -342,7 +366,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         }
 
         // The light uses its own opaque caster alongside the ordered color draws.
-        _shadowCaster ??= CreateDraw(source);
+        _shadowCaster ??= CreateDraw(source, skin);
         _shadowCaster.Mesh = source;
         _shadowCaster.CastShadow = ShadowCastingSetting.ShadowsOnly;
         _shadowMaterials = new ShaderMaterial?[source.GetSurfaceCount()];
@@ -369,26 +393,26 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (caster.GetSurfaceOverrideMaterial(surface) != depth)
             caster.SetSurfaceOverrideMaterial(surface, depth);
 
-        if (material is not ShaderMaterial shader || CharacterStencil.SourceShaderPath(shader.Shader) is not (CharacterLighting.ToonShader or CharacterModel.OrderedUnlitShader) || shader.GetShaderParameter(AlphaBlend).AsBool())
+        if (material is not ShaderMaterial shader || CharacterStencil.SourceShaderPath(shader.Shader) is not (CharacterLighting.ToonShader or CharacterModel.OrderedUnlitShader) || shader.GetShaderParameter(CharacterModel.Uniforms.AlphaBlend).AsBool())
         {
-            SetShadowFlag(depth, SkipSurface, true);
+            SetShadowFlag(depth, CharacterModel.Uniforms.SkipSurface, true);
 
             return;
         }
 
-        SetShadowFlag(depth, SkipSurface, false);
-        SetShadowFlag(depth, TwoSided, shader.GetShaderParameter(TwoSided).AsBool());
-        float cutoff = shader.GetShaderParameter(AlphaCutoff).AsSingle();
+        SetShadowFlag(depth, CharacterModel.Uniforms.SkipSurface, false);
+        SetShadowFlag(depth, CharacterModel.Uniforms.TwoSided, shader.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool());
+        float cutoff = shader.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle();
 
-        if (depth.GetShaderParameter(AlphaCutoff).AsSingle() != cutoff)
-            depth.SetShaderParameter(AlphaCutoff, cutoff);
+        if (depth.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle() != cutoff)
+            depth.SetShaderParameter(CharacterModel.Uniforms.AlphaCutoff, cutoff);
 
         if (cutoff <= 0f)
             return;
 
-        bool sharp = shader.GetShaderParameter(UseSharpDecal).AsBool();
-        SetShadowFlag(depth, UseSharpDecal, sharp);
-        StringName decal = sharp ? SharpDecal : Decal;
+        bool sharp = shader.GetShaderParameter(CharacterModel.Uniforms.UseSharpDecal).AsBool();
+        SetShadowFlag(depth, CharacterModel.Uniforms.UseSharpDecal, sharp);
+        StringName decal = sharp ? CharacterModel.Uniforms.SharpDecal : CharacterModel.Uniforms.Decal;
         using Variant texture = shader.GetShaderParameter(decal);
         using Variant casterTexture = depth.GetShaderParameter(decal);
 
@@ -402,17 +426,17 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             material.SetShaderParameter(parameter, enabled);
     }
 
-    private MeshInstance3D CreateDraw(ArrayMesh geometry)
+    private MeshInstance3D CreateDraw(ArrayMesh geometry, Skin? skin)
     {
         var draw = new CharacterSurface
         {
             Mesh = geometry,
-            Skin = Skin,
+            Skin = skin,
             SortingUseAabbCenter = false,
             CastShadow = ShadowCastingSetting.Off
         };
 
-        if (Skin is not null)
+        if (skin is not null)
             draw.Skeleton = new NodePath($"../{Skeleton}");
 
         AddChild(draw);
@@ -424,23 +448,22 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         return draw;
     }
 
-    private void SyncDeformation()
+    private void SyncDeformation(Skin? skin, bool newDraws, bool newCaster)
     {
-        Skin? skin = Skin;
-
         if (skin != _submittedSkin)
         {
             _submittedSkin = skin;
 
-            foreach (SurfaceDraws draws in _draws)
-            {
-                Rebind(draws.Color, skin);
+            if (!newDraws)
+                foreach (SurfaceDraws draws in _draws)
+                {
+                    Rebind(draws.Color, skin);
 
-                if (draws.Outline is { } outline)
-                    Rebind(outline, skin);
-            }
+                    if (draws.Outline is { } outline)
+                        Rebind(outline, skin);
+                }
 
-            if (_shadowCaster is { } caster)
+            if (!newCaster && _shadowCaster is { } caster)
                 Rebind(caster, skin);
         }
 
@@ -463,6 +486,11 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     {
         internal readonly StringName Group = new($"_aa_ordered_meshes_{viewport.GetInstanceId()}");
         internal ulong Revision;
+    }
+
+    private sealed class MaterialChange
+    {
+        internal long Revision;
     }
 
     private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? Outline)

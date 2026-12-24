@@ -17,12 +17,12 @@ internal sealed class VoiceMouth
     private readonly int _rate;
     private float _previousLevel;
 
-    internal VoiceMouth(AudioStream stream)
+    internal VoiceMouth(AudioStream stream, byte[]? decodedSamples = null)
     {
-        if (stream is AudioStreamWav wave && wave.Format is AudioStreamWav.FormatEnum.Format16Bits or AudioStreamWav.FormatEnum.Format8Bits)
+        if (stream is AudioStreamWav { Format: var format } wave && format is AudioStreamWav.FormatEnum.Format16Bits or AudioStreamWav.FormatEnum.Format8Bits)
         {
-            _eightBit = wave.Format == AudioStreamWav.FormatEnum.Format8Bits;
-            _pcm = wave.Data;
+            _eightBit = format == AudioStreamWav.FormatEnum.Format8Bits;
+            _pcm = decodedSamples ?? wave.Data;
             _rate = wave.MixRate;
             _channels = wave.Stereo ? StereoChannels : 1;
         }

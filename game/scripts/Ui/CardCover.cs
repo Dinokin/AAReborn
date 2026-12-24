@@ -1,4 +1,5 @@
 using AAReborn.Characters.Rendering;
+using AAReborn.Formats.Original.Cards;
 using Godot;
 
 namespace AAReborn.Ui;
@@ -6,15 +7,35 @@ namespace AAReborn.Ui;
 internal partial class CardCover : TextureRect
 {
     private CoverAnimation? _animation;
+    private HFlowContainer? _cards;
     private ScrollContainer? _clip;
     private double _remaining;
     private ImageTexture? _texture;
 
-    internal bool InDetails { get; set; }
+    internal bool InDetails
+    {
+        get;
+        set
+        {
+            field = value;
+            UpdatePlayback();
+        }
+    }
 
     public override void _Ready()
     {
-        SetProcess(_animation is not null);
+        if (_animation is null)
+            SetProcess(false);
+        else
+            UpdatePlayback();
+    }
+
+    private void UpdatePlayback()
+    {
+        if (_animation is null)
+            return;
+
+        SetProcess(InDetails || (IsVisibleInTree() && (_clip is null || _clip.GetGlobalRect().Intersects(GetGlobalRect()))));
     }
 
     protected override void Dispose(bool disposing)
@@ -33,16 +54,37 @@ internal partial class CardCover : TextureRect
         if (bytes is not { Length: > 0 })
             return;
 
-        if (!Start(CoverAnimation.OpenPng(bytes)))
+        if (Start(CoverAnimation.OpenPng(bytes)))
+        {
+            UpdatePlayback();
+
+            return;
+        }
+
+        try
+        {
+            Texture = CharacterCardImages.PngTexture(bytes.AsSpan(0, RosterCard.PreviewLength(bytes)));
+        }
+        catch (InvalidDataException)
+        {
             Texture = CharacterCardImages.PngTexture(bytes);
+        }
     }
 
-    internal void ShowWebp(byte[] bytes, ScrollContainer clip, Vector2 previewSize)
+    internal void ShowWebp(byte[] bytes, ScrollContainer clip, HFlowContainer cards, Vector2 previewSize)
     {
-        _clip = clip;
-
         if (Start(CoverAnimation.OpenWebp(bytes, previewSize)))
+        {
+            _clip = clip;
+            _cards = cards;
+            clip.Resized += UpdatePlayback;
+            cards.ItemRectChanged += UpdatePlayback;
+            cards.SortChildren += UpdatePlayback;
+            ItemRectChanged += UpdatePlayback;
+            UpdatePlayback();
+
             return;
+        }
 
         using var image = new Image();
 
@@ -67,7 +109,7 @@ internal partial class CardCover : TextureRect
         _remaining = animation.Duration;
         _texture = ImageTexture.CreateFromImage(animation.Canvas);
         Texture = _texture;
-        SetProcess(true);
+        VisibilityChanged += UpdatePlayback;
 
         return true;
     }
@@ -92,6 +134,20 @@ internal partial class CardCover : TextureRect
     private void Stop()
     {
         SetProcess(false);
+
+        if (_texture is not null)
+            VisibilityChanged -= UpdatePlayback;
+
+        if (_clip is not null)
+        {
+            _clip.Resized -= UpdatePlayback;
+            _cards!.ItemRectChanged -= UpdatePlayback;
+            _cards.SortChildren -= UpdatePlayback;
+            ItemRectChanged -= UpdatePlayback;
+            _clip = null;
+            _cards = null;
+        }
+
         _animation?.Dispose();
         _animation = null;
         _texture = null;
@@ -99,9 +155,6 @@ internal partial class CardCover : TextureRect
 
     public override void _Process(double delta)
     {
-        if (!InDetails && (!IsVisibleInTree() || (_clip is not null && !_clip.GetGlobalRect().Intersects(GetGlobalRect()))))
-            return;
-
         _remaining -= delta;
 
         if (_remaining > 0 || !Advance())

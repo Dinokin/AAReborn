@@ -7,13 +7,12 @@ using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
-using Godot;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private readonly Dictionary<Node3D, bool> _encounterBackgroundActors = [];
+    private bool? _playerVisibilityBeforeEncounter;
 
     private CampusEncounterRequest? _worldEncounter;
 
@@ -103,44 +102,28 @@ public partial class CampusScreen
     private void ApplyEncounterBackgroundSettings(string group, string settingKey)
     {
         if (group == "system" && settingKey == "show_background_characters" && _worldEncounter is not null)
-        {
-            foreach ((Node3D actor, bool visible) in _encounterBackgroundActors)
-            {
-                if (IsInstanceValid(actor))
-                    actor.Visible = visible;
-            }
-
-            _encounterBackgroundActors.Clear();
             RefreshEncounterBackground();
-        }
     }
 
     private void RefreshEncounterBackground()
     {
-        if (_worldEncounter is null)
+        bool suppressed = _worldEncounter is not null && !GameSettings.Instance.GetValue("system", "show_background_characters").AsBool();
+
+        if (suppressed == _playerVisibilityBeforeEncounter.HasValue)
             return;
 
-        if (GameSettings.Instance.GetValue("system", "show_background_characters").AsBool() || _room.ActorRoot is not { } root)
-            return;
-
-        int count = root.GetChildCount();
-
-        for (var index = 0; index < count; index++)
+        if (suppressed)
         {
-            if (root.GetChild(index) is not Node3D actor)
-                continue;
-
-            if (!_encounterBackgroundActors.ContainsKey(actor))
-            {
-                if (actor != _actor && actor.GetMeta("seat", -1).AsInt32() < 0)
-                    continue;
-
-                _encounterBackgroundActors.Add(actor, actor.Visible);
-            }
-
-            if (actor.Visible)
-                actor.Hide();
+            _playerVisibilityBeforeEncounter = _actor.Visible;
+            _actor.Hide();
         }
+        else
+        {
+            _actor.Visible = _playerVisibilityBeforeEncounter!.Value;
+            _playerVisibilityBeforeEncounter = null;
+        }
+
+        _population.SetBackgroundSuppressed(suppressed);
     }
 
     internal void EndEncounterWorld(CampusEncounterRequest request)
@@ -157,13 +140,7 @@ public partial class CampusScreen
         if (_autonomy is not null)
             _autonomy.EncounterInterruptionRequested -= ForwardEncounterInterruption;
 
-        foreach ((Node3D actor, bool visible) in _encounterBackgroundActors)
-        {
-            if (IsInstanceValid(actor))
-                actor.Visible = visible;
-        }
-
-        _encounterBackgroundActors.Clear();
+        RefreshEncounterBackground();
         _autonomy?.RestoreRenderedEncounterPose();
         _actor.Transform = _world.PlayerLocation.Pose;
 
@@ -228,8 +205,6 @@ public partial class CampusScreen
         // The timed period keeps elapsed time, with its transition deferred
         // until control returns to the normal campus controller.
         _periodClock.AdvanceDuringEncounter(delta, TimedPeriod);
-
-        RefreshEncounterBackground();
     }
 
     internal sealed record EncounterAppearances(CharacterAppearanceState Initiator, CharacterAppearanceState Recipient);

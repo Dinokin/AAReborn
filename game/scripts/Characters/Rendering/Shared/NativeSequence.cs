@@ -264,6 +264,9 @@ internal static unsafe class NativeSequence
 
         internal bool Resolve(ref PhotoFaceSettings face, FaceInput input, ReadOnlySpan<FaceOverride> overrides)
         {
+            if (_active == 0 && input == default && overrides.IsEmpty)
+                return false;
+
             Pose = FaceValue.From(face);
 
             fixed (FaceState* state = &this)

@@ -13,6 +13,11 @@ public partial class PoserScreen
     private const int VisibleLanes = 4;
     private readonly List<AssignmentRow> _assignments = [];
 
+    private readonly Control _keyHighlight = new()
+    {
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
     private readonly Control _lanes = new()
     {
         SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -168,6 +173,8 @@ public partial class PoserScreen
     {
         stack.AddChild(_overview);
         _overview.AddChild(_lanes);
+        _lanes.AddChild(_keyHighlight);
+        _keyHighlight.Draw += DrawKeyHighlight;
         _lanes.AddChild(_marker);
         _lanes.TooltipText = "Click a name to select the item or click a track to seek. Double-click a key to edit it.";
         _lanes.Draw += DrawTracks;
@@ -179,6 +186,7 @@ public partial class PoserScreen
     {
         _marker.Position = new Vector2(TimelineX(Seconds, _lanes.Size.X), 0);
         _lanes.QueueRedraw();
+        _keyHighlight.QueueRedraw();
     }
 
     private void RefreshTrackOverview()
@@ -205,6 +213,7 @@ public partial class PoserScreen
         _lanes.CustomMinimumSize = new Vector2(0, count * LaneHeight);
         _marker.Size = new Vector2(MarkerWidth, count * LaneHeight);
         _lanes.QueueRedraw();
+        _keyHighlight.QueueRedraw();
     }
 
     private float TimelineX(double seconds, float width) => NameWidth + (_lastFrame <= 0 ? 0 : (float)(seconds * VmdMotion.FramesPerSecond / _lastFrame) * (width - NameWidth - MarkerWidth));
@@ -370,9 +379,12 @@ public partial class PoserScreen
 
         foreach (SequenceKey key in Sequence.Keys)
             _lanes.DrawCircle(new Vector2(TimelineX(key.Time, laneWidth), (_rows[key.Track.Role] + .5f) * LaneHeight), 3, keyColor);
+    }
 
+    private void DrawKeyHighlight()
+    {
         if (_selectedKey is { } selected && _rows.TryGetValue(selected.Track.Role, out int selectedRow))
-            _lanes.DrawCircle(new Vector2(TimelineX(selected.Time, laneWidth), (selectedRow + .5f) * LaneHeight), 5, Colors.White);
+            _keyHighlight.DrawCircle(new Vector2(TimelineX(selected.Time, _lanes.Size.X), (selectedRow + .5f) * LaneHeight), 5, Colors.White);
     }
 
     private sealed record AssignmentRow(TrackSlot Slot, string Name, string File, AssignmentTiming Timing)

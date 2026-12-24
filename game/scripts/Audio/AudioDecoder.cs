@@ -20,6 +20,8 @@ internal static class AudioDecoder
     private const int StereoChannels = 2;
     private const int OggSegmentCountOffset = 26;
     private const int OggHeaderBytes = 27;
+    private const int OpusSignatureLength = 8;
+    internal const int EncodingProbeBytes = OggHeaderBytes + byte.MaxValue + OpusSignatureLength;
 
     internal static void LoopWaveToEnd(AudioStreamWav wave, int firstFrame)
     {
@@ -38,15 +40,17 @@ internal static class AudioDecoder
         wave.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
     }
 
-    public static AudioStream Decode(byte[] bytes, string name, bool externalSoundtrack = false)
+    public static AudioStream Decode(byte[] bytes, string name, bool externalSoundtrack = false) => DecodeWithSamples(bytes, name, externalSoundtrack).Stream;
+
+    internal static DecodedAudio DecodeWithSamples(byte[] bytes, string name, bool externalSoundtrack = false)
     {
         try
         {
             AudioEncoding encoding = ReadEncoding(bytes);
-            AudioStream stream = externalSoundtrack && encoding == AudioEncoding.Opus ? DecodeOpus(bytes, true) : LoadStream(bytes, encoding);
-            stream.ResourceName = name;
+            DecodedAudio decoded = encoding == AudioEncoding.Opus ? DecodeOpus(bytes, externalSoundtrack) : new DecodedAudio(LoadStream(bytes, encoding));
+            decoded.Stream.ResourceName = name;
 
-            return stream;
+            return decoded;
         }
         catch (InvalidDataException error)
         {
@@ -81,6 +85,10 @@ internal static class AudioDecoder
         }
     }
 
+    internal static bool IsVorbis(ReadOnlySpan<byte> header) => header.StartsWith("OggS"u8) && FirstPacket(header).StartsWith("\x01vorbis"u8);
+
+    private static ReadOnlySpan<byte> FirstPacket(ReadOnlySpan<byte> bytes) => bytes.Length > OggHeaderBytes && bytes.Length >= OggHeaderBytes + bytes[OggSegmentCountOffset] ? bytes[(OggHeaderBytes + bytes[OggSegmentCountOffset])..] : [];
+
     private static AudioEncoding ReadEncoding(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length >= WaveHeaderBytes && bytes.StartsWith("RIFF"u8) && bytes[RiffPrefixBytes..].StartsWith("WAVE"u8))
@@ -89,7 +97,7 @@ internal static class AudioDecoder
         if (!bytes.StartsWith("OggS"u8))
             throw new InvalidDataException("Expected RIFF/WAVE, Ogg Vorbis, or Ogg Opus audio.");
 
-        ReadOnlySpan<byte> firstPacket = bytes.Length > OggHeaderBytes && bytes.Length >= OggHeaderBytes + bytes[OggSegmentCountOffset] ? bytes[(OggHeaderBytes + bytes[OggSegmentCountOffset])..] : ReadOnlySpan<byte>.Empty;
+        ReadOnlySpan<byte> firstPacket = FirstPacket(bytes);
 
         if (firstPacket.StartsWith("OpusHead"u8))
             return AudioEncoding.Opus;
@@ -106,7 +114,6 @@ internal static class AudioDecoder
         {
             AudioEncoding.Wave => AudioStreamWav.LoadFromBuffer(NormalizeWave(bytes)),
             AudioEncoding.Vorbis => AudioStreamOggVorbis.LoadFromBuffer(bytes),
-            AudioEncoding.Opus => DecodeOpus(bytes),
             _ => throw new ArgumentOutOfRangeException(nameof(encoding))
         };
 
@@ -196,7 +203,7 @@ internal static class AudioDecoder
         return normalized;
     }
 
-    private static AudioStreamWav DecodeOpus(ReadOnlySpan<byte> bytes, bool soundtrack = false)
+    private static DecodedAudio DecodeOpus(ReadOnlySpan<byte> bytes, bool soundtrack)
     {
         NativeAnimation.OpusLength audio = NativeAnimation.ReadOpus(bytes, soundtrack);
         byte[] pcm = GC.AllocateUninitializedArray<byte>(checked(audio.Frames * audio.Channels * sizeof(short)));
@@ -204,14 +211,18 @@ internal static class AudioDecoder
         if (NativeAnimation.ReadOpus(bytes, soundtrack, pcm) != audio)
             throw new InvalidDataException("Unexpected Ogg Opus sample count.");
 
-        return new AudioStreamWav
+        var stream = new AudioStreamWav
         {
             Format = AudioStreamWav.FormatEnum.Format16Bits,
             MixRate = OpusRate,
             Stereo = audio.Channels == StereoChannels,
             Data = pcm
         };
+
+        return new DecodedAudio(stream, pcm);
     }
+
+    internal readonly record struct DecodedAudio(AudioStream Stream, byte[]? Pcm = null);
 
     private enum AudioEncoding
     {

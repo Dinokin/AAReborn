@@ -12,11 +12,15 @@ internal partial class CampusSpeechBubbles : Control
 
     private readonly Dictionary<int, Bubble> _bubbles = [];
     private readonly List<Rect2> _occupied = [];
-    private Func<int, Vector2?> _projectSpeaker = null!;
+    private Func<bool> _canShowSpeakerHeads = null!;
+    private CampusRoomView _room = null!;
+    private Func<int, Vector3?> _speakerHead = null!;
 
-    internal void Configure(Func<int, Vector2?> projectSpeaker)
+    internal void Configure(CampusRoomView room, Func<bool> canShowSpeakerHeads, Func<int, Vector3?> speakerHead)
     {
-        _projectSpeaker = projectSpeaker;
+        _room = room;
+        _canShowSpeakerHeads = canShowSpeakerHeads;
+        _speakerHead = speakerHead;
     }
 
     public override void _Ready()
@@ -125,7 +129,10 @@ internal partial class CampusSpeechBubbles : Control
     public override void _Process(double delta)
     {
         _occupied.Clear();
-        float width = Size.X;
+        Vector2 size = Size;
+        float width = size.X;
+        bool showHeads = IsVisibleInTree() && _canShowSpeakerHeads();
+        CampusRoomView.ProjectionPass projection = showHeads ? _room.BeginProjection(size) : default;
 
         foreach ((int seat, Bubble bubble) in _bubbles)
         {
@@ -150,7 +157,7 @@ internal partial class CampusSpeechBubbles : Control
                 continue;
             }
 
-            Vector2? speakerAnchor = _projectSpeaker(seat);
+            Vector2? speakerAnchor = showHeads && _speakerHead(seat) is { } position ? projection.Project(position) : null;
 
             if (speakerAnchor is null && !bubble.Invitation)
             {
