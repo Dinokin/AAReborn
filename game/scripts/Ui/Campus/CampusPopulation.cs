@@ -468,6 +468,58 @@ public partial class CampusPopulation : Node3D
         return picked;
     }
 
+    internal int CollectTouchTargets(Vector2 tap, Span<TouchTarget> targets)
+    {
+        const float radius = 48;
+        const float ambiguity = 26;
+        var count = 0;
+        float nearest = radius;
+        Vector2 size = Room.Size;
+
+        foreach ((int seat, CampusAvatar? avatar) in _avatars)
+        {
+            if (avatar is null || avatar.GetParent() != _visibleActors || !avatar.IsVisibleInTree())
+                continue;
+
+            Vector2? head = Room.ProjectSubtitleAnchor(avatar.HeadPosition, size);
+            Vector2? feet = Room.ProjectSubtitleAnchor(avatar.GlobalPosition, size);
+
+            if (head is null && feet is null)
+                continue;
+
+            Vector2 closest = head.HasValue && feet.HasValue ? Geometry2D.GetClosestPointToSegment(tap, head.Value, feet.Value) : head ?? feet!.Value;
+            float distance = tap.DistanceTo(closest);
+
+            if (distance > radius)
+                continue;
+
+            nearest = Mathf.Min(nearest, distance);
+            targets[count++] = new TouchTarget(seat, closest.X, distance);
+        }
+
+        var matches = 0;
+
+        for (var index = 0; index < count; index++)
+        {
+            TouchTarget target = targets[index];
+
+            if (target.Distance > nearest + ambiguity)
+                continue;
+
+            int insert = matches++;
+
+            while (insert > 0 && targets[insert - 1].X > target.X)
+            {
+                targets[insert] = targets[insert - 1];
+                insert--;
+            }
+
+            targets[insert] = target;
+        }
+
+        return matches;
+    }
+
     internal bool IsVisibleClassmate(int actorSeat) => VisibleClassmate(actorSeat) is not null;
 
     internal Vector3? SubtitleHeadPosition(int actorSeat) => VisibleClassmate(actorSeat)?.SubtitleHeadPosition;
@@ -774,6 +826,8 @@ public partial class CampusPopulation : Node3D
         _manualIdleActors.Clear();
         _manualIdleActors.UnionWith(reserved);
     }
+
+    internal readonly record struct TouchTarget(int Seat, float X, float Distance);
 
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance)
     {

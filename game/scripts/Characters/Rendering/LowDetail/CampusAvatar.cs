@@ -97,7 +97,7 @@ public partial class CampusAvatar : Node3D
         set => _motion.StandingPhaseDegrees = value;
     }
 
-    private Vector3 HeadPosition => _campusModel?.HeadPosition ?? _head.GlobalPosition;
+    internal Vector3 HeadPosition => _campusModel?.HeadPosition ?? _head.GlobalPosition;
     internal Vector3 SubtitleHeadPosition => HeadPosition + Vector3.Up * SubtitleClearanceAboveFace;
 
     internal static Preparation CurrentPreparation => GameSettings.Instance.HighPolyCampus ? Preparation.Detailed : Preparation.Original;

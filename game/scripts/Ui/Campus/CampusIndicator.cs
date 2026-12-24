@@ -156,15 +156,8 @@ internal partial class CampusIndicator : Panel
                 return;
 
             _target = button;
-            _caption.Text = name;
-            float textWidth = _caption.GetThemeFont("font").GetStringSize(name, fontSize: CaptionSize).X;
-            float width = Mathf.Clamp(Mathf.Ceil(textWidth) + 2 * Padding + ArrowWidth, MinimumWidth, MaximumWidth);
-            _pill.Size = new Vector2(width, Height);
-            _caption.Position = new Vector2(Padding + ArrowWidth, 0);
-            _caption.Size = new Vector2(width - 2 * Padding - ArrowWidth, Height);
-            _gloss.SetShaderParameter("extent", _pill.Size);
+            ShowCaption(name);
             PlaceCaption();
-            Show();
         }
 
         void Clear()
@@ -172,6 +165,20 @@ internal partial class CampusIndicator : Panel
             if (_target == button && !button.IsHovered() && !button.HasFocus(true))
                 Hide();
         }
+    }
+
+    internal Vector2 ShowCaption(string name)
+    {
+        _caption.Text = name;
+        float textWidth = _caption.GetThemeFont("font").GetStringSize(name, fontSize: CaptionSize).X;
+        float width = Mathf.Clamp(Mathf.Ceil(textWidth) + 2 * Padding + ArrowWidth, MinimumWidth, MaximumWidth);
+        _pill.Size = new Vector2(width, Height);
+        _caption.Position = new Vector2(Padding + ArrowWidth, 0);
+        _caption.Size = new Vector2(width - 2 * Padding - ArrowWidth, Height);
+        _gloss.SetShaderParameter("extent", _pill.Size);
+        Show();
+
+        return _pill.Size;
     }
 
     private void PlaceCaption()

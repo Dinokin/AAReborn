@@ -171,7 +171,7 @@ public partial class CampusMap
 
     private void SetFace(TextureRect face, int seat, uint scheduled)
     {
-        face.Texture = PortraitFor(seat);
+        face.Texture = PortraitFor(seat, _class.Roster[seat].PortraitImage);
         bool meeting = (scheduled & (1u << seat)) != 0;
 
         if (face.GetChildCount() != 0)
@@ -186,10 +186,14 @@ public partial class CampusMap
         }
     }
 
-    private Texture2D PortraitFor(int seat)
+    internal void AddTouchPortrait(Control button, int seat, CardPortrait source)
     {
-        CardPortrait source = _class.Roster[seat].PortraitImage;
+        TextureRect face = AddFace(button, new Rect2(Vector2.Zero, button.Size));
+        face.Texture = PortraitFor(seat, source);
+    }
 
+    private Texture2D PortraitFor(int seat, CardPortrait source)
+    {
         if (_portraits[seat] is { } cached && cached.Source == source)
             return cached.Texture;
 

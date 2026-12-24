@@ -173,6 +173,9 @@ public partial class CampusScreen : Control
         _room.CanChangeClub = CanChangeClub;
         _room.ClassmatePressed = TrySelectClassmate;
 
+        if (OS.HasFeature("mobile"))
+            _room.TouchInput = HandleRoomTouch;
+
         _population = new CampusPopulation
         {
             Name = "Classmates",
@@ -403,6 +406,14 @@ public partial class CampusScreen : Control
 
     public override void _Input(InputEvent input)
     {
+        // Android can resend the original press after the exit labels have appeared beneath it.
+        if ((_floorPress.HasValue || _hideDoorsAt != 0) && input is InputEventScreenTouch { Pressed: true, LongPress: true } hold && hold.Index == _finger)
+        {
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
+
         if (HandleEncounterTerminalInput(input))
             return;
 
@@ -476,6 +487,9 @@ public partial class CampusScreen : Control
 
             return;
         }
+
+        if (_floorPress.HasValue || _touchChoices is not null)
+            UpdateRoomTouch();
 
         WarmCampusAssets();
 

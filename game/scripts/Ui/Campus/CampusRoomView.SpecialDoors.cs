@@ -59,6 +59,7 @@ public partial class CampusRoomView
         _camera = null;
         _clothesButton = null;
         _clickedDoor = null;
+        TouchDoors = null;
         _specialDoorButtons.Clear();
         PresentedRoom = destination;
 

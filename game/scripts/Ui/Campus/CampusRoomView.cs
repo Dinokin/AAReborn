@@ -76,6 +76,8 @@ public partial class CampusRoomView : Control
     internal Func<bool>? CanChangeClub { get; set; }
 
     internal Func<Vector2, bool>? ClassmatePressed { get; set; }
+    internal Action<InputEvent>? TouchInput { get; set; }
+    internal List<TouchDoor>? TouchDoors { get; private set; }
 
     private Dictionary<int, Room> Rooms => CampusRooms.Rooms;
     internal CampusRoomRoutes Routes => CampusRooms.Routes;
@@ -136,6 +138,17 @@ public partial class CampusRoomView : Control
 
     public override void _GuiInput(InputEvent input)
     {
+        if (TouchInput is not null && input is InputEventScreenTouch or InputEventScreenDrag)
+        {
+            TouchInput(input);
+            AcceptEvent();
+
+            return;
+        }
+
+        if (TouchInput is not null && input.Device == InputEvent.DeviceIdEmulation)
+            return;
+
         if (input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse)
             return;
 
@@ -631,11 +644,15 @@ public partial class CampusRoomView : Control
 
             layers.AddChild(hotspots);
             var specialDoors = new List<TextureButton>();
+            List<TouchDoor>? touchDoors = TouchInput is null ? null : new List<TouchDoor>(room.Doors.Length);
 
             foreach (Door door in room.Doors)
             {
-                if (door.Route.RequiresFollower || CanShowRoom(door.Route.Destination))
-                    AddDoor(hotspots, door, hint, specialDoors);
+                if (!door.Route.RequiresFollower && !CanShowRoom(door.Route.Destination))
+                    continue;
+
+                TextureButton button = AddDoor(hotspots, door, hint, specialDoors);
+                touchDoors?.Add(new TouchDoor(button, door));
             }
 
             if (room.Statue is { } statue)
@@ -658,6 +675,7 @@ public partial class CampusRoomView : Control
             void Attach()
             {
                 _specialDoorButtons.Clear();
+                TouchDoors = touchDoors;
                 _specialDoorButtons.AddRange(specialDoors);
                 _doorsAvailable = null;
                 _clothesButton = clothesButton;
@@ -1160,7 +1178,7 @@ public partial class CampusRoomView : Control
         }
     }
 
-    private void AddDoor(Control parent, Door door, CampusIndicator hint, List<TextureButton> specialDoors)
+    private TextureButton AddDoor(Control parent, Door door, CampusIndicator hint, List<TextureButton> specialDoors)
     {
         var button = new TextureButton
         {
@@ -1170,35 +1188,45 @@ public partial class CampusRoomView : Control
             IgnoreTextureSize = true
         };
 
-        button.Pressed += EnterDoor;
-        hint.Bind(button, CampusIndicator.RoomName(door.Route.Destination));
+        button.Pressed += PressDoor;
+        string destination = CampusIndicator.RoomName(door.Route.Destination);
+
+        if (TouchInput is null)
+            hint.Bind(button, destination);
+        else
+            button.AccessibilityName = destination;
 
         if (door.Route.RequiresFollower)
             specialDoors.Add(button);
 
         parent.AddChild(button);
 
-        void EnterDoor()
+        return button;
+
+        void PressDoor()
         {
             if (door.Route.RequiresFollower && HasFollower?.Invoke() != true)
                 return;
 
-            if (SelectClassmateUnderPointer(button))
-                return;
+            if (!SelectClassmateUnderPointer(button))
+                EnterDoor(door);
+        }
+    }
 
-            _clickedDoor = door;
+    internal void EnterDoor(Door door)
+    {
+        _clickedDoor = door;
 
-            try
-            {
-                if (door.Route.RequiresFollower)
-                    SpecialDoorSelected?.Invoke(door.Route.Destination);
-                else
-                    DoorSelected?.Invoke(door.Route.Destination);
-            }
-            finally
-            {
-                _clickedDoor = null;
-            }
+        try
+        {
+            if (door.Route.RequiresFollower)
+                SpecialDoorSelected?.Invoke(door.Route.Destination);
+            else
+                DoorSelected?.Invoke(door.Route.Destination);
+        }
+        finally
+        {
+            _clickedDoor = null;
         }
     }
 
@@ -1276,6 +1304,8 @@ public partial class CampusRoomView : Control
             ClubChangeSelected?.Invoke();
         }
     }
+
+    internal readonly record struct TouchDoor(TextureButton Button, Door Exit);
 
     private readonly record struct RoomRead(Backdrop[] Layers, Room? Geometry, bool Navigation, bool PrepareCollisions = false);
 

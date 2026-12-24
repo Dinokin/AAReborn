@@ -201,7 +201,7 @@ public partial class WardrobeScreen : ClassSetupScreen
             var index = (int)slot;
             var name = slot.ToString();
             Button button = Command(_editor, name, "", new Rect2(-82, 124 + index * 79, 62, 62));
-            button.AccessibilityName = button.TooltipText = SlotName(slot);
+            button.AccessibilityName = SlotName(slot);
             button.AddThemeConstantOverride("align_to_largest_stylebox", 1);
             button.AddThemeStyleboxOverride("normal", slot == WardrobeSlot.Swimsuit ? idle : shirt);
             button.AddThemeStyleboxOverride("hover", hover);
@@ -250,7 +250,7 @@ public partial class WardrobeScreen : ClassSetupScreen
     private Button ToolButton(string name, string icon, string title, int top)
     {
         Button button = Command(this, name, "", new Rect2(36, top, 46, 46));
-        button.AccessibilityName = button.TooltipText = title;
+        button.AccessibilityName = title;
         button.AddThemeStyleboxOverride("normal", Surface(23));
         button.AddThemeStyleboxOverride("hover", Box(Paper, 23, Gold));
         PressedStyle(button, Box(Primary.Darkened(.25f), 23, Colors.White));
@@ -410,7 +410,7 @@ public partial class WardrobeScreen : ClassSetupScreen
 
         _framing.Icon = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
 
-        _framing.AccessibilityName = _framing.TooltipText = view switch
+        _framing.AccessibilityName = view switch
         {
             OutfitView.Upper => W("upperBody", "Upper body"),
             OutfitView.Lower => W("lowerBody", "Lower body"),
