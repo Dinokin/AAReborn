@@ -538,7 +538,7 @@ internal sealed partial class CampusConversation : Control
             prepared = other.Preparation.ReadyModels;
 
         if (GetParent() is CampusScreen campus)
-            prepared = campus.TakeConversationModel(seat, appearance, prepared);
+            prepared = campus.TakeConversationModel(seat, prepared);
 
         preview.Display(member, (int)appearance.Outfit, outdoorShoes: footwear == CampusFootwearMode.Outdoor, conversationClip: clip, conversationLiquid: liquid, conversationClothing: clothing, preparedModels: prepared);
 

@@ -335,6 +335,16 @@ public partial class CampusScreen : Control
 
         if ((group, key) is ("additional", GameSettings.CampusModelsKey))
         {
+            if (_lastConversationPartner is { } last)
+            {
+                if (ReferenceEquals(_conversationPartnerPreparation?.Preparation.ReadyModels, last))
+                    CancelConversationPartner();
+
+                // A conversation already opening owns its prepared partner until display.
+                if (_conversation is null)
+                    ReleaseConversationPartner();
+            }
+
             _population.ParkPlayer(null);
             _room.ApplyCampusModels();
         }
@@ -1070,7 +1080,7 @@ public partial class CampusScreen : Control
 
         CampusReplyResult reply = conversation.ResolveReplyContinuation(_currentRoom);
 
-        if (reply.Continuation is not (CampusReplyContinuation.Encounter or CampusReplyContinuation.DoorEncounter))
+        if (!GameSettings.Instance.HighPolyCampus && reply.Continuation is not (CampusReplyContinuation.Encounter or CampusReplyContinuation.DoorEncounter))
             StoreConversationPartner(partner);
 
         switch (reply.Continuation)

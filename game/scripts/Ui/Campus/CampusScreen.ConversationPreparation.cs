@@ -45,18 +45,13 @@ public partial class CampusScreen
         return resident?.Matches(member, member.ActiveAauAppearance) == true ? resident : null;
     }
 
-    internal CharacterModel.PreparedEncounterModels? TakeConversationModel(int seat, CharacterAppearanceState appearance, CharacterModel.PreparedEncounterModels? prepared)
+    internal CharacterModel.PreparedEncounterModels? TakeConversationModel(int seat, CharacterModel.PreparedEncounterModels? prepared)
     {
         prepared ??= ConversationModel(seat, _details.Roster[seat]);
 
         // Wait for actual contact, since an approach can be cancelled. Display moves a reused actor out before queued deletion.
-        if (_lastConversationPartner is { } last)
-        {
+        if (_lastConversationPartner is not null)
             ReleaseConversationPartner();
-
-            if (ReferenceEquals(prepared, last) && _population.ConversationModel(seat) is { } resident)
-                last.BorrowCampusOutfit(resident, appearance);
-        }
 
         return prepared;
     }
