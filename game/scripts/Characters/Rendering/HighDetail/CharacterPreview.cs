@@ -1397,7 +1397,7 @@ public partial class CharacterPreview : TextureRect
         internal int Profile { get; } = profile;
         internal CharacterLightingState Lighting { get; private set; } = null!;
         internal Transform3D? ShadowTransform { get; private set; }
-        private bool Shadows { get; } = !OS.HasFeature("android") && GameSettings.ShadowsEnabled;
+        private bool Shadows { get; } = GameSettings.ShadowsEnabled;
         internal CharacterModel.BuildResult Built { get; private set; }
 
         public void Dispose()
