@@ -112,7 +112,7 @@ public partial class CampusAvatar
             if (bag is not CharacterMount mount)
                 continue;
 
-            var previousRig = mount.GetParent<CharacterSkeleton>();
+            CharacterSkeleton previousRig = mount.GetParent<CharacterSkeleton>();
 
             if (previousRig == rig)
                 continue;
@@ -312,9 +312,9 @@ public partial class CampusAvatar
         private readonly CharacterModel.MotionRig _rig;
         private readonly SkirtLength? _skirt;
         private readonly float _visibilityRadius;
-        private int _lastSlot = -1;
 
         private CampusFootwearMode _footwear;
+        private int _lastSlot = -1;
         private bool _onScreen = true;
         private float _openness = -1;
         private bool _suspended;

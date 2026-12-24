@@ -242,9 +242,8 @@ public partial class CampusMap : Control
         };
 
         AddChild(back);
-        _bars = new RosterBars(this);
-        _bars.SetupCornerClose(back);
-        _bars.RefreshCloseColor(Assets.Instance.Appearance.Primary);
+        _bars = new RosterBars(this, back, false);
+        _bars.Refresh(Assets.Instance.Strings.Get("campus.map", "Map"));
         back.Pressed += CancelFromButton;
 
         Dictionary<string, OriginalCampusSprite> sprites = OriginalCampusLayouts.ReadMap(Assets.Instance.ReadMember);
