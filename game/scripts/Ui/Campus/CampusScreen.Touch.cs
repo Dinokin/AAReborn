@@ -16,6 +16,7 @@ public partial class CampusScreen
     private Vector2? _floorPress;
     private ulong _hideDoorsAt;
     private ulong _holdAt;
+    private bool _movedBeyondTap;
     private bool _showingSpecialDoors;
     private Control? _touchChoices;
     private List<CampusRoomView.TouchDoor>? _touchRoom;
@@ -25,8 +26,8 @@ public partial class CampusScreen
     {
         if (input is InputEventScreenDrag drag)
         {
-            if (_floorPress is { } start && drag.Index == _finger && start.DistanceSquaredTo(drag.Position) > TouchSlop * TouchSlop)
-                ClearRoomTouch();
+            if (!_movedBeyondTap && _floorPress is { } start && drag.Index == _finger && start.DistanceSquaredTo(drag.Position) > TouchSlop * TouchSlop)
+                _movedBeyondTap = true;
 
             return;
         }
@@ -42,11 +43,12 @@ public partial class CampusScreen
             _finger = press.Index;
             _touchRoom = _room.TouchDoors;
             _floorPress = press.Position;
+            _movedBeyondTap = false;
             _holdAt = Time.GetTicksMsec() + DoorHoldMs;
         }
         else if (_floorPress is { } tap && press.Index == _finger)
         {
-            if (press.Canceled || tap.DistanceSquaredTo(press.Position) > TouchSlop * TouchSlop || _touchRoom != _room.TouchDoors)
+            if (press.Canceled || _touchRoom != _room.TouchDoors)
             {
                 ClearRoomTouch();
             }
@@ -57,6 +59,9 @@ public partial class CampusScreen
             else
             {
                 ClearRoomTouch();
+
+                if (_movedBeyondTap || tap.DistanceSquaredTo(press.Position) > TouchSlop * TouchSlop)
+                    return;
 
                 Span<CampusPopulation.TouchPose> poses = stackalloc CampusPopulation.TouchPose[ClassData.SeatCount];
                 CampusPopulation.ClassmatePick pick = ClassmateAt(tap, poses);
