@@ -56,7 +56,18 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             Flush();
     }
 
-    internal ImageTexture Texture(string part, ImageTexture sourceTexture, Treatment treatment)
+    private Binding? FindBinding(string part, ImageTexture source, Treatment treatment)
+    {
+        foreach (Binding binding in _bindings)
+        {
+            if (binding.Part == part && binding.SourceTexture == source && binding.Treatment == treatment)
+                return binding;
+        }
+
+        return null;
+    }
+
+    internal ImageTexture Texture(string part, ImageTexture sourceTexture, Treatment treatment, CharacterSkinLiquidTextures? previous = null)
     {
         switch (part)
         {
@@ -69,10 +80,18 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 return sourceTexture;
         }
 
-        Binding? existing = _bindings.Find(binding => binding.Part == part && binding.SourceTexture == sourceTexture && binding.Treatment == treatment);
-
-        if (existing is not null)
+        if (FindBinding(part, sourceTexture, treatment) is { } existing)
             return existing.Target;
+
+        // The outgoing body stays live until commit. Only reuse a fully composed texture for the same decal state.
+        if (previous is not null && previous._state == _state && previous._version == _version && previous.FindBinding(part, sourceTexture, treatment) is { Dirty: false } ready)
+        {
+            _bindings.Add(ready with
+            {
+            });
+
+            return ready.Target;
+        }
 
         using Image image = sourceTexture.GetImage();
         image.ClearMipmaps();

@@ -54,9 +54,8 @@ public partial class EncounterScreen
             ai.ApplyTransitionWardrobe(previous, TryWardrobe);
 
             if (ai.ChoosePosition(Session.CanSelectPosition) is { } style)
-                ChangePosition(style, Session.RequestedRoleSwap, true);
-
-            if (_encounterAi is not null)
+                RequestPosition(style, true);
+            else if (_encounterAi is not null)
                 ai.ScheduleStageWardrobe(Session.Finishing, TryWardrobe);
         }
 

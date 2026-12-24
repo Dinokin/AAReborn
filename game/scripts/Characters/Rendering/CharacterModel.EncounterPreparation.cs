@@ -65,6 +65,9 @@ internal static partial class CharacterModel
             if (frame.Surfaces.Length == 0 || (frame.Bones.Length == 0 && sources.Blink is null) || sources.Rendered?.Frames.ContainsKey(frame) == true)
                 continue;
 
+            if (sources.Selected is { } selected && !selected.Contains(frame.Name))
+                continue;
+
             if (sources.Visibility is { } visibility && visibility.Hidden.Contains(frame.Name) && visibility.Accessories?.Contains(frame.Name) != true && frame.Name != StrapOnFrame)
                 continue;
 
@@ -149,9 +152,16 @@ internal static partial class CharacterModel
         return true;
     }
 
+    private static BloodOverlay ReadBloodOverlay(int height, CardModelOverrides? overrides)
+    {
+        XxModel model = ReadModel(FormattableString.Invariant($"A00_00_{height:D2}_00.xx"), overrides);
+
+        return new BloodOverlay(model, CharacterBodyVisibility.BloodFrames(model.Root));
+    }
+
     internal sealed record PreparedGaze(CharacterConversationGaze? Controller, OriginalGazeRouting? Routing, CharacterGazeFormat.LookTargets EyeTargets, CharacterGazeFormat.LookTargets NeckTargets);
 
-    private readonly record struct SurfaceSources(Dictionary<string, XxVertex[]>? Blink, RenderedMeshes? Rendered, PreviewVisibility? Visibility);
+    private readonly record struct SurfaceSources(Dictionary<string, XxVertex[]>? Blink, RenderedMeshes? Rendered, PreviewVisibility? Visibility, HashSet<string>? Selected = null);
 
     internal sealed record RenderedFrame(OrderedCharacterMesh Instance, ulong Geometry, Dictionary<int, int> Slots, int BindCount)
     {
@@ -223,7 +233,7 @@ internal static partial class CharacterModel
         internal PreparedBody? Body { get; set; }
         internal XxModel? Skirt { get; set; }
         internal XxModel? Glasses { get; set; }
-        internal XxModel? Blood { get; private set; }
+        internal BloodOverlay? Blood { get; private set; }
         internal XxModel? Tongue { get; set; }
         internal PreparedGaze? Gaze { get; private set; }
         internal PreparedFace? MorphedFace { get; set; }
@@ -310,10 +320,12 @@ internal static partial class CharacterModel
                 }, fitted);
             }
 
+            cancellation.ThrowIfCancellationRequested();
+
             if (previous is null && !male && figure < FigureCount)
                 legs = FitLegs(legs, BodyFigureSuffix(figure), overrides);
 
-            // Position preparation can borrow the immutable sources, but cannot take the live actor.
+            // A replacement borrows immutable sources while the live actor still owns its textures and nodes.
             PreparedEncounterModels? transfer = request.BodyOnly ? null : previous;
             BpsModel? colliders = previous?.Colliders;
 
@@ -327,6 +339,7 @@ internal static partial class CharacterModel
             {
                 Body = body,
                 Colliders = colliders,
+                LegSelection = previous?.LegSelection,
                 SharedTextures = transfer?.SharedTextures,
                 Rendered = transfer?.Rendered,
                 Resume = transfer?.Resume
@@ -343,22 +356,38 @@ internal static partial class CharacterModel
 
             result.PrepareModel(body.Model, bodyBones, cancellation);
 
-            if (!male && bodyVariant is (int)EncounterMotion.BodyVariant.ReducedDressed or (int)EncounterMotion.BodyVariant.ReducedUnderwear)
+            // During a swap the live texture cache already owns the archive layers it has used.
+            if (!request.BodyOnly && !male && bodyVariant is (int)EncounterMotion.BodyVariant.ReducedDressed or (int)EncounterMotion.BodyVariant.ReducedUnderwear)
                 result.Textures.PrepareBody(body.Model, fields, overrides, cancellation);
 
             if (!male && !request.Conversation)
             {
-                result.Blood = ReadModel(FormattableString.Invariant($"A00_00_{height:D2}_00.xx"), overrides);
-                result.PrepareModel(result.Blood, bodyBones, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                result.Blood = request.Blood ?? ReadBloodOverlay(height, overrides);
+
+                if (request.BodyOnly)
+                    result.PrepareSelection(result.Blood.Model, bodyBones, result.Blood.Frames, cancellation);
+                else
+                    result.PrepareModel(result.Blood.Model, bodyBones, cancellation);
             }
 
-            result.PrepareModel(legs, bodyBones, cancellation);
+            if (request.Replacement is { } replacement)
+            {
+                result.LegSelection ??= new CharacterLegSelection(legs.Root, male);
+                var choice = LegChoice.Resolve(outfit ?? buildAppearance.ReadOutfit(member), request.Outdoor, replacement);
+                HashSet<string>? selected = result.LegSelection.Frames(choice.Socks, choice.Shoes) ?? result.LegSelection.Frames(0, 0);
+                result.PrepareSelection(legs, bodyBones, selected, cancellation);
+            }
+            else
+            {
+                result.PrepareModel(legs, bodyBones, cancellation);
+            }
 
             if (!male && bodyVariant != 0)
             {
-                result.Skirt = transfer is not null && ReferenceEquals(body, transfer.Body) ? transfer.Skirt : ReadSkirtModel(body.Source.Slot, figure, overrides);
+                result.Skirt = transfer is not null && ReferenceEquals(body, transfer.Body) ? transfer.Skirt : ReadSkirtModel(body.Source.Slot, figure, overrides, request.BodyOnly ? previous?.Skirt : null);
 
-                if (result.Skirt is not null)
+                if (result.Skirt is not null && request.Replacement?.HideSkirt != true)
                     result.PrepareModel(result.Skirt, bodyBones, cancellation);
             }
 
@@ -419,7 +448,7 @@ internal static partial class CharacterModel
 
             if (request.Conversation)
             {
-                result.LegSelection = new CharacterLegSelection(legs.Root, male);
+                result.LegSelection ??= new CharacterLegSelection(legs.Root, male);
                 cancellation.ThrowIfCancellationRequested();
             }
 
@@ -484,6 +513,12 @@ internal static partial class CharacterModel
             PrepareModel(hair.Model, new HashSet<string>(StringComparer.Ordinal), cancellation, Attachment(hair.Model, "AS00_N_kami"));
         }
 
+        private void PrepareSelection(XxModel model, HashSet<string> bones, HashSet<string>? selected, CancellationToken cancellation)
+        {
+            AddBoneNames(model.Root, bones);
+            _meshes.Add(model, PrepareSkinnedSurfaces(model.Root, bones, cancellation, new SurfaceSources(null, null, null, selected)));
+        }
+
         private void PrepareModel(XxModel model, HashSet<string> bones, CancellationToken cancellation, XxFrame? root = null)
         {
             root ??= model.Root;
@@ -545,7 +580,10 @@ internal static partial class CharacterModel
     internal readonly record struct EncounterModelRequest(RosterMember Member, AauMemberAppearance? Style, WardrobeSlot Wardrobe, int BodyVariant)
     {
         internal bool Conversation { get; init; }
-        internal bool BodyOnly { get; init; }
+        internal EncounterOutfit? Replacement { get; init; }
+        internal BloodOverlay? Blood { get; init; }
+        internal bool Outdoor { get; init; }
+        internal bool BodyOnly => Replacement.HasValue;
         internal PreparedEncounterModels? Partner { get; init; }
 
         internal EncounterModelRequest WithPartner(PreparedEncounterModels? partner)
@@ -580,6 +618,8 @@ internal static partial class CharacterModel
     internal readonly record struct BodyAsset(int Slot, string Name, AssetFile? File);
     private readonly record struct BodyFit(int Figure, int Chest, byte Areola);
     internal sealed record PreparedFrame(Dictionary<int, int> Slots, Dictionary<XxVertex[], SurfaceArrays> Surfaces);
+    internal sealed record BloodOverlay(XxModel Model, HashSet<string> Frames);
+
     internal sealed record PreparedBody(BodyModelKey Key, BodyAsset Source, XxModel Model);
     internal sealed record PreparedFace(XxFrame Root, CharacterAppearanceMotion.FacePose Pose, byte[]? Expression, CharacterFaceAnimation.Motion? Animation);
 

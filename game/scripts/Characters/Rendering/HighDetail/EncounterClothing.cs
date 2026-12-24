@@ -19,6 +19,9 @@ internal sealed partial class EncounterClothing : Node
 
     internal CharacterRig Rig { get; set; } = null!;
     internal int BaseBoneCount { get; init; }
+    internal required Dictionary<string, Transform3D> BasePose { get; init; }
+    internal Dictionary<string, Transform3D>? RestPose { get; init; }
+    internal CharacterSkinLiquidTextures? SkinLiquid { get; init; }
     internal Node[] BodyNodes { get; init; } = [];
     internal bool HasSkirt { get; init; }
     internal Func<Target, Footwear, Garment> BuildLegs { get; init; } = null!;
@@ -147,7 +150,7 @@ internal sealed partial class EncounterClothing : Node
             hair.AcceptBodyLayout();
     }
 
-    internal void ReplaceBody(EncounterClothing next, CharacterPhysics physics, bool preservePhysics)
+    internal void ReplaceBody(EncounterClothing next, CharacterPhysics physics, bool preservePhysics, bool reuseRig)
     {
         var model = (Node3D)GetParent();
         int bodyIndex = BodyNodes.Length > 0 ? BodyNodes[0].GetIndex() : GetIndex();
@@ -158,14 +161,17 @@ internal sealed partial class EncounterClothing : Node
             node.Free();
 
         // The staged skins use the staged skeleton's exact bone order.
-        if (preservePhysics)
+        if (!reuseRig)
         {
-            CopyOutfitLayout(Rig, next.Rig, 0, physics.Hair);
-        }
-        else
-        {
-            Rig.CopyLayout(next.Rig, 0);
-            physics.Refit();
+            if (preservePhysics)
+            {
+                CopyOutfitLayout(Rig, next.Rig, 0, physics.Hair);
+            }
+            else
+            {
+                Rig.CopyLayout(next.Rig, 0);
+                physics.Refit();
+            }
         }
 
         next.Rig = Rig;

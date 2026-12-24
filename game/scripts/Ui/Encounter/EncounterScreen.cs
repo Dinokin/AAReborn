@@ -28,7 +28,10 @@ public partial class EncounterScreen : Control
     private const int BackgroundCanvasLayer = -1;
 
     private static readonly Vector2I FrameSize = new(1280, 720);
+
+    private readonly Queue<PendingAction> _pendingActions = new();
     private CampusEncounterActors _actors = null!;
+    private Action? _afterWardrobe;
     private Control _background = null!;
     private Camera3D _camera = null!;
     private GameCameraPose _cameraPose;
@@ -38,14 +41,18 @@ public partial class EncounterScreen : Control
     private int _playerSeat;
     private Node3D? _prop;
     private string? _propMember;
+    private Action? _refreshWardrobe;
     private GameCameraPose _resetCamera;
     private Node3D _stage = null!;
     private EncounterStyle? _style;
     private IReadOnlyList<EncounterStyle> _styles = [];
+    private int? _wardrobeDraw;
 
     internal Func<double, bool>? PublicReactionStopsEncounter { get; set; }
 
     internal CampusEncounterSession Session { get; private init; } = null!;
+
+    private bool WardrobePending => _pendingActions.Count != 0 || _wardrobeDraw.HasValue;
 
     internal event Action? EndRequested;
     internal event Action? SelectCueRequested;
@@ -157,7 +164,7 @@ public partial class EncounterScreen : Control
 
         void CloseAppearance()
         {
-            motion.CancelPositionModels();
+            motion.CancelWardrobe();
             game.Modules?.EndRenderedEncounter(session);
             initiatorAppearance.Dispose();
             recipientAppearance.Dispose();
@@ -338,15 +345,7 @@ public partial class EncounterScreen : Control
     {
         _motion.Sample(0);
 
-        foreach (EncounterStyle style in _styles)
-        {
-            if (style.HalfDressRoleMask == 0)
-                continue;
-
-            _motion.PreparePositionModels();
-
-            break;
-        }
+        _motion.PreloadWardrobe();
 
         GameSettings.Instance.ValueChanged += ApplyLiveSettings;
     }
@@ -415,6 +414,12 @@ public partial class EncounterScreen : Control
 
     public override void _Process(double delta)
     {
+        if (!Session.Ending && !IsInterruptionActive)
+            CollectModuleWardrobe();
+
+        if (WardrobePending)
+            ProcessWardrobe();
+
         if (IsInterruptionActive)
         {
             HideSpeedHint();
@@ -425,7 +430,6 @@ public partial class EncounterScreen : Control
         TickPositionChoicesReveal(delta);
         SynchronizeEncounterAi();
         RefreshSpeedHint();
-        ApplyModuleWardrobe();
         TickEncounterAudio();
         TickPreferenceHearts(delta);
 
@@ -464,7 +468,7 @@ public partial class EncounterScreen : Control
         TrySwapRoles();
     }
 
-    private void ApplyModuleWardrobe()
+    private void CollectModuleWardrobe()
     {
         if (GameSession.Instance.Modules is not { } modules)
             return;
@@ -477,14 +481,7 @@ public partial class EncounterScreen : Control
             if (modules.TakeHighDetailWardrobe(seat) is not { } change)
                 return;
 
-            try
-            {
-                _motion.ApplyModuleWardrobe(initiator, change);
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
-            {
-                // Role.ChangeOutfit keeps the previous rig when the requested asset cannot be prepared.
-            }
+            _pendingActions.Enqueue(new PendingAction(ActionKind.Wardrobe, new EncounterMotion.WardrobeRequest(initiator, null, change)));
         }
     }
 
@@ -493,6 +490,18 @@ public partial class EncounterScreen : Control
         if (!Session.CanSwapRenderedRoles(_style))
             return false;
 
+        if (WardrobePending)
+        {
+            _pendingActions.Enqueue(new PendingAction(ActionKind.Swap));
+
+            return true;
+        }
+
+        return ApplyRoleSwap();
+    }
+
+    private bool ApplyRoleSwap()
+    {
         if (_style is { } style)
             return ChangePosition(style, !Session.RequestedRoleSwap, false);
 
@@ -504,6 +513,7 @@ public partial class EncounterScreen : Control
         ApplyBodyVisibility();
         RefreshPreferenceHearts();
         IntroRolesSwapped?.Invoke();
+        RefreshPreload();
 
         return true;
 
@@ -521,6 +531,26 @@ public partial class EncounterScreen : Control
 
             RefreshProp();
         }
+    }
+
+    private void RequestPosition(EncounterStyle style, bool scheduleWardrobe = false)
+    {
+        if (WardrobePending)
+        {
+            _pendingActions.Enqueue(new PendingAction(ActionKind.Position, Position: style, ScheduleWardrobe: scheduleWardrobe));
+
+            return;
+        }
+
+        ApplyPosition(style, scheduleWardrobe);
+    }
+
+    private void ApplyPosition(EncounterStyle style, bool scheduleWardrobe)
+    {
+        ChangePosition(style, Session.RequestedRoleSwap, true);
+
+        if (scheduleWardrobe)
+            _encounterAi?.ScheduleStageWardrobe(Session.Finishing, TryWardrobe);
     }
 
     private bool ChangePosition(EncounterStyle style, bool swapped, bool checkAvailability)
@@ -551,6 +581,7 @@ public partial class EncounterScreen : Control
         RefreshPreferenceHearts();
         EncounterAudioPositionChanged(previousStyle, _style!);
         PositionChanged?.Invoke(_style!);
+        RefreshPreload();
 
         return true;
 
@@ -610,25 +641,106 @@ public partial class EncounterScreen : Control
         }
     }
 
+    private void RefreshPreload()
+    {
+        if (_pendingActions.TryPeek(out PendingAction next))
+        {
+            if (next.Kind == ActionKind.Wardrobe && next.Wardrobe.Control is EncounterWardrobeControl.Outfit or EncounterWardrobeControl.PartnerOutfit)
+                _motion.PreloadOutfit(next.Wardrobe.Initiator);
+        }
+        else if (!Session.Ending && !IsInterruptionActive)
+        {
+            _motion.PreloadWardrobe();
+        }
+    }
+
     private bool TryWardrobe(EncounterWardrobeControl wardrobeCommand)
     {
-        if (!Session.CanApplyWardrobe(_motion.IsWardrobeControlVisible(wardrobeCommand)))
+        if (IsInterruptionActive || !Session.CanApplyWardrobe(_motion.IsWardrobeControlVisible(wardrobeCommand)))
             return false;
 
-        try
-        {
-            _motion.ChangeWardrobe(wardrobeCommand);
-            _motion.Sample(_clock.Elapsed);
+        _pendingActions.Enqueue(new PendingAction(ActionKind.Wardrobe, _motion.CaptureWardrobe(wardrobeCommand)));
 
-            return true;
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
-        {
-            var message = $"Could not load encounter wardrobe variation. {error.Message}";
-            GD.PushWarning(message);
+        return true;
+    }
 
-            return false;
+    private void ProcessWardrobe()
+    {
+        // A process tick can run without a draw. Keep the last change visible before a swap or fade.
+        if (_wardrobeDraw is { } frame)
+        {
+            if (Engine.GetFramesDrawn() == frame && IsVisibleInTree() && GetWindow().Mode != Window.ModeEnum.Minimized)
+                return;
+
+            _wardrobeDraw = null;
         }
+
+        while (_pendingActions.TryPeek(out PendingAction action))
+        {
+            switch (action.Kind)
+            {
+                case ActionKind.Swap:
+                    _pendingActions.Dequeue();
+
+                    if (Session.CanSwapRenderedRoles(_style))
+                        ApplyRoleSwap();
+
+                    break;
+                case ActionKind.Position:
+                    _pendingActions.Dequeue();
+                    ApplyPosition(action.Position!, action.ScheduleWardrobe);
+
+                    break;
+                case ActionKind.Wardrobe:
+                    try
+                    {
+                        if (!_motion.TryChangeWardrobe(action.Wardrobe))
+                            return;
+                    }
+                    catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+                    {
+                        _pendingActions.Dequeue();
+
+                        if (action.Wardrobe.Control.HasValue)
+                            GD.PushWarning($"Could not load encounter wardrobe variation. {error.Message}");
+
+                        RefreshPreload();
+
+                        continue;
+                    }
+
+                    _pendingActions.Dequeue();
+                    _refreshWardrobe?.Invoke();
+                    RefreshPreload();
+
+                    if (action.Wardrobe.Control == EncounterWardrobeControl.MaleDisplay || _motion.ParticipantVisible(action.Wardrobe.Initiator))
+                    {
+                        _wardrobeDraw = Engine.GetFramesDrawn();
+
+                        return;
+                    }
+
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(action));
+            }
+        }
+
+        if (_afterWardrobe is { } finish)
+        {
+            _afterWardrobe = null;
+            finish();
+        }
+    }
+
+    private void FinishAfterWardrobe(Action finish)
+    {
+        CollectModuleWardrobe();
+
+        if (WardrobePending)
+            _afterWardrobe = finish;
+        else
+            finish();
     }
 
     private void ApplyCamera(GameCameraPose pose)
@@ -715,10 +827,25 @@ public partial class EncounterScreen : Control
             return;
 
         _encounterAi = null;
+        FinishAfterWardrobe(FinishEnd);
+    }
+
+    private void FinishEnd()
+    {
+        _motion.CancelWardrobe();
         StopEncounterAudio();
         GameSession.Instance.EndRenderedEncounter(Session);
         EndRequested?.Invoke();
     }
+
+    private enum ActionKind
+    {
+        Wardrobe,
+        Position,
+        Swap
+    }
+
+    private readonly record struct PendingAction(ActionKind Kind, EncounterMotion.WardrobeRequest Wardrobe = default, EncounterStyle? Position = null, bool ScheduleWardrobe = false);
 
     internal sealed record BuildContext(CampusEncounterSession Session, IReadOnlyList<EncounterStyle> Styles, CampusPeriod Period)
     {

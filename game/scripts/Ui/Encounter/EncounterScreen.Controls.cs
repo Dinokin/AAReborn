@@ -190,10 +190,7 @@ public partial class EncounterScreen
             void ChooseWardrobe()
             {
                 if (CanUseWardrobe() && TryWardrobe(command))
-                {
                     SelectCueRequested?.Invoke();
-                    RefreshWardrobe();
-                }
             }
         }
 
@@ -218,6 +215,7 @@ public partial class EncounterScreen
         }
 
         _refreshEncounterControls = Refresh;
+        _refreshWardrobe = RefreshWardrobe;
         Resized += Refresh;
         PositionChanged += RefreshCommittedPosition;
         Refresh();
@@ -271,7 +269,7 @@ public partial class EncounterScreen
                 return;
 
             SelectCueRequested?.Invoke();
-            ChangePosition(candidate, Session.RequestedRoleSwap, true);
+            RequestPosition(candidate);
         }
 
         void RefreshPositions()

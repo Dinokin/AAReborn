@@ -4,7 +4,6 @@ using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
@@ -207,16 +206,24 @@ public partial class GameRoot
             {
                 CampusSocialState.Actor? observer = saves.Social.ActorAt(interruption.ObserverSeat);
 
-                if (closing || _fade.Visible || observer is null || !saves.CanPresentRenderedInterruption(session, observer) || !screen.PrepareForInterruption())
+                if (closing || _fade.Visible || observer is null || !saves.CanPresentRenderedInterruption(session, observer))
                 {
                     campus.Autonomy?.CompleteEncounterInterruption();
 
                     return;
                 }
 
-                // 43BEC0 leaves the detailed view under a 500ms cover;
-                // 43B7B0 reveals the interruption dialogue over 800ms.
-                FadeTo(() =>
+                if (!screen.PrepareForInterruption(BeginInterruption))
+                    campus.Autonomy?.CompleteEncounterInterruption();
+
+                void BeginInterruption()
+                {
+                    // 43BEC0 leaves the detailed view under a 500ms cover;
+                    // 43B7B0 reveals the interruption dialogue over 800ms.
+                    FadeTo(ShowInterruption, null, duration: EncounterInterruptionFadeSeconds, revealDuration: EncounterInterruptionRevealSeconds);
+                }
+
+                void ShowInterruption()
                 {
                     if (!saves.CanPresentRenderedInterruption(session, observer) || saves.ActiveDetails() is not { } activeDetails)
                     {
@@ -227,19 +234,19 @@ public partial class GameRoot
                         return;
                     }
 
-                    CampusPeriod encounterPeriod = campus.Period;
-
-                    if (!screen.PresentInterruption(interruption, activeDetails, encounterPeriod, interruptionResult =>
-                    {
-                        if (closing)
-                            return;
-
-                        closing = true;
-                        campus.EncounterInterruptionRequested -= PresentInterruption;
-                        FinishEncounterInterruption(campus, screen, new RenderedInterruption(interruptionResult, observer, presentation));
-                    }))
+                    if (!screen.PresentInterruption(interruption, activeDetails, campus.Period, FinishInterruption))
                         campus.Autonomy?.CompleteEncounterInterruption();
-                }, null, duration: EncounterInterruptionFadeSeconds, revealDuration: EncounterInterruptionRevealSeconds);
+                }
+
+                void FinishInterruption(CampusEncounterInterruptionResult result)
+                {
+                    if (closing)
+                        return;
+
+                    closing = true;
+                    campus.EncounterInterruptionRequested -= PresentInterruption;
+                    FinishEncounterInterruption(campus, screen, new RenderedInterruption(result, observer, presentation));
+                }
             }
 
             screen.EndRequested += () =>

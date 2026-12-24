@@ -16,20 +16,27 @@ public partial class EncounterScreen
     // but withhold them from the underlying scene's wheel/camera/playback handlers.
     private bool IsInterruptionActive => Session.InterruptionPending || _encounterInterruptionOverlay is not null;
 
-    internal bool PrepareForInterruption()
+    internal bool PrepareForInterruption(Action ready)
     {
         if (_encounterInterruptionOverlay is not null || !Session.TryPrepareInterruption())
             return false;
 
         _encounterAi = null;
-        StopEncounterAudio();
-        GameSession.Instance.InterruptRenderedEncounter(Session);
-        ShowInterruptionBackdrop();
-        GetNode<CanvasItem>("Models").Hide();
-        _preferenceHeartLayer?.Hide();
-        GetNode<SubViewport>("EncounterViewport").ProcessMode = ProcessModeEnum.Disabled;
+        FinishAfterWardrobe(ShowInterruption);
 
         return true;
+
+        void ShowInterruption()
+        {
+            _motion.CancelWardrobe();
+            StopEncounterAudio();
+            GameSession.Instance.InterruptRenderedEncounter(Session);
+            ShowInterruptionBackdrop();
+            GetNode<CanvasItem>("Models").Hide();
+            _preferenceHeartLayer?.Hide();
+            GetNode<SubViewport>("EncounterViewport").ProcessMode = ProcessModeEnum.Disabled;
+            ready();
+        }
     }
 
     internal bool PresentInterruption(CampusEncounterInterruption interruption, ClassData details, CampusPeriod period, Action<CampusEncounterInterruptionResult> finished)

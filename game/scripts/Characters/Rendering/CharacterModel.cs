@@ -296,7 +296,7 @@ internal static partial class CharacterModel
         FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
         string skeletonName = FormattableString.Invariant(skeletonNameFormat);
         XxModel skeleton = prepared?.Skeleton ?? (resources is not null && overrides is null ? resources.StockSkeleton(skeletonName) : ReadModel(skeletonName, overrides));
-        System.Collections.Generic.Dictionary<string, Transform3D>? restPose = null;
+        System.Collections.Generic.Dictionary<string, Transform3D>? restPose = encounter?.Replacing?.RestPose;
 
         System.Collections.Generic.Dictionary<string, Transform3D> RestPose()
         {
@@ -334,7 +334,7 @@ internal static partial class CharacterModel
         int editingClip = male ? 1 : editable ? PreviewClip(personality, true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : motionPalette is not null ? CreatorReferenceClip : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
-        System.Collections.Generic.Dictionary<string, Transform3D> rig = ReadPreviewRig(initialClip);
+        System.Collections.Generic.Dictionary<string, Transform3D> rig = encounter?.Replacing?.BasePose ?? ReadPreviewRig(initialClip);
 
         var model = new Node3D
         {
@@ -544,6 +544,8 @@ internal static partial class CharacterModel
             void MountOutfit(ReadOnlySpan<byte> fields)
             {
                 bodyColors = BuildAppearance(fields, model, slot, displayOutfit);
+                bodyColors.PreviousSkinLiquid = encounter?.Replacing?.SkinLiquid;
+                bodyColors.Patterns = encounter?.Patterns;
 
                 context = new OutfitBuildContext
                 {
@@ -567,7 +569,7 @@ internal static partial class CharacterModel
                     CardFields = wardrobe is not null ? fields.ToArray() : null
                 };
 
-                skirt = catalog || male || bodyVariant == 0 ? null : preparedBody is null ? ReadSkirtModel(slot, figure, overrides) : prepared!.Skirt;
+                skirt = catalog || male || bodyVariant == 0 ? null : preparedBody is null ? ReadSkirtModel(slot, figure, overrides, encounter?.BodyOnly == true ? prepared?.Skirt : null) : prepared!.Skirt;
 
                 if (resources is not null)
                 {
@@ -590,12 +592,9 @@ internal static partial class CharacterModel
 
                 if (encounter is not null && !male)
                 {
-                    FormattableString bloodModelName = $"A00_00_{height:D2}_00.xx";
-                    string bloodMember = FormattableString.Invariant(bloodModelName);
-                    XxModel bloodModel = prepared?.Blood ?? ReadModel(bloodMember, overrides);
-                    HashSet<string> bloodFrames = CharacterBodyVisibility.BloodFrames(bloodModel.Root);
+                    BloodOverlay overlay = encounter.Blood ??= prepared?.Blood ?? ReadBloodOverlay(height, overrides);
                     var bloodMeshes = new List<MeshInstance3D>();
-                    AddMeshes(model, bloodModel, bloodModel.Root, Transform3D.Identity, bodyColors, ModelVisibility(bloodModel, bloodFrames.Contains, bloodFrames.Contains), rig, skinRig: bodyRig, created: bloodMeshes, preparedMeshes: prepared?.Meshes(bloodModel));
+                    AddMeshes(model, overlay.Model, overlay.Model.Root, Transform3D.Identity, bodyColors, ModelVisibility(overlay.Model, overlay.Frames.Contains, overlay.Frames.Contains), rig, skinRig: bodyRig, created: bloodMeshes, preparedMeshes: prepared?.Meshes(overlay.Model));
                     CharacterBodyVisibility.InitializeBlood(bloodMeshes);
                 }
 
@@ -614,6 +613,9 @@ internal static partial class CharacterModel
                     {
                         Rig = bodyRig,
                         BaseBoneCount = baseBoneCount,
+                        BasePose = rig,
+                        RestPose = restPose,
+                        SkinLiquid = bodyColors.SkinLiquid,
                         BodyNodes = model.GetChildren().Where(IsReplaceableBodyNode).ToArray(),
                         HasSkirt = hasSkirt,
                         ReadFootwear = ReadEncounterFootwear,
@@ -624,6 +626,8 @@ internal static partial class CharacterModel
 
                     model.AddChild(encounterClothing);
                     encounterClothing.Initialize(context.Target, encounter.Outfit, physics);
+                    bodyColors.PreviousSkinLiquid = null;
+                    encounter.Replacing = null;
 
                     bool IsReplaceableBodyNode(Node node) => node != bodyRig.Skeleton && node != physics;
 
@@ -734,7 +738,7 @@ internal static partial class CharacterModel
                     SharedTextures = sharedTextures,
                     Rendered = sharedTextures!.Building,
                     Body = preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel),
-                    LegSelection = campus ? context.LegSelection : null,
+                    LegSelection = context.LegSelection,
                     Skirt = skirt,
                     Colliders = physics.Hair.Colliders,
                     Tongue = prepared?.Tongue
@@ -3349,6 +3353,9 @@ internal static partial class CharacterModel
     {
         internal required EncounterTextures Textures { get; init; }
         internal bool BodyOnly { get; init; }
+        internal EncounterClothing? Replacing { get; set; }
+        internal BloodOverlay? Blood { get; set; }
+        internal System.Collections.Generic.Dictionary<int, AppliedPattern> Patterns { get; } = [];
         internal bool IncludeStrapOn { get; init; }
     }
 

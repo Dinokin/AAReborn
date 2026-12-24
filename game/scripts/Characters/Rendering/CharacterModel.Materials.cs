@@ -181,6 +181,9 @@ internal static partial class CharacterModel
 
     internal readonly record struct SkinSource(Color Tint, byte TanSlot, float TanOpacity, OriginalSkinTextures Table, CardModelOverrides? Overrides);
 
+    internal readonly record struct Pattern(ImageTexture Decal, ImageTexture? Ramp);
+    internal readonly record struct AppliedPattern(int Generation, PatternKey Key, Pattern? Texture);
+
     private sealed class Appearance
     {
         internal const int MaximumPatternId = 999;
@@ -260,7 +263,6 @@ internal static partial class CharacterModel
         private readonly CardModelOverrides? _overrides;
         private readonly Dictionary<Material, List<Action>> _paletteMaterialUpdates = [];
         private readonly Dictionary<int, List<Action>> _paletteUpdates = [];
-        private readonly Dictionary<int, (WardrobePattern Style, Pattern? Texture)> _patterns = new();
         private readonly string _prefix;
         private float _bodyDetailOpacity;
         private string _bodyDetailTexture;
@@ -339,6 +341,8 @@ internal static partial class CharacterModel
                 _outfit[garmentPartIndex] = ReadWardrobeColor(outfit.Palette[garmentPartIndex]);
         }
 
+        internal Dictionary<int, AppliedPattern>? Patterns { get; set; }
+
         internal bool IncludeStrapOn { get; init; }
         internal HashSet<string>? CreatorTextureNames { get; init; }
         internal List<CreatorModelTargets>? RuleTargets { get; init; }
@@ -367,6 +371,7 @@ internal static partial class CharacterModel
         internal bool KeepMouthLiquid { get; init; }
 
         internal CharacterSkinLiquidTextures? SkinLiquid { get; set; }
+        internal CharacterSkinLiquidTextures? PreviousSkinLiquid { get; set; }
 
         public HashSet<string> FaceLayers { get; }
 
@@ -1075,7 +1080,7 @@ internal static partial class CharacterModel
             const float minimumShadow = MinimumShadowByte / byte.MaxValue;
             Color shadow = skin.S > ChromaticSaturationThreshold ? Color.FromHsv(skin.H, 1, skin.V) : new Color(minimumShadow, minimumShadow, minimumShadow);
 
-            return SkinLiquid.Texture(part, texture, new CharacterSkinLiquidTextures.Treatment(skin, shadow, opacity));
+            return SkinLiquid.Texture(part, texture, new CharacterSkinLiquidTextures.Treatment(skin, shadow, opacity), PreviousSkinLiquid);
         }
 
         private ShaderMaterial? ReflectionMaterial(XxMaterial native, XxSurface surface, ImageTexture? mask, Dictionary<string, byte[]> textures)
@@ -1508,18 +1513,27 @@ internal static partial class CharacterModel
             bool skirt = (GarmentPart)garment == GarmentPart.Skirt;
             WardrobePattern style = skirt ? _skirt : _underwear;
 
-            if (_patterns.TryGetValue(garment, out (WardrobePattern Style, Pattern? Texture) cachedPattern) && cachedPattern.Style == style)
-                return cachedPattern.Texture;
+            var key = new PatternKey(Style, skirt, style);
+            int generation = Assets.Instance.ClassCacheGeneration;
+            Patterns ??= [];
+
+            if (Patterns.TryGetValue(garment, out AppliedPattern cachedPattern))
+            {
+                if (cachedPattern.Generation != generation || cachedPattern.Key.Slot != Style)
+                    cachedPattern = default;
+                else if (cachedPattern.Key.Style == style)
+                    return cachedPattern.Texture;
+            }
 
             Pattern? pattern = null;
 
             if (style.Id is > 0 and <= MaximumPatternId)
             {
-                ImageTexture? decal = style.Id == cachedPattern.Style.Id && style.Hue == cachedPattern.Style.Hue && style.Lightness == cachedPattern.Style.Lightness ? cachedPattern.Texture?.Decal : null;
+                ImageTexture? decal = style.Id == cachedPattern.Key.Style.Id && style.Hue == cachedPattern.Key.Style.Hue && style.Lightness == cachedPattern.Key.Style.Lightness ? cachedPattern.Texture?.Decal : null;
 
                 if (decal is null)
                 {
-                    using Image? prepared = PredecodedTextures?.OpenPattern(new PatternKey(Style, skirt, style));
+                    using Image? prepared = PredecodedTextures?.OpenPattern(key);
 
                     if (prepared is not null)
                     {
@@ -1539,7 +1553,7 @@ internal static partial class CharacterModel
 
                 if (decal is not null)
                 {
-                    ImageTexture? ramp = style.ShadowHue == cachedPattern.Style.ShadowHue && style.ShadowLightness == cachedPattern.Style.ShadowLightness ? cachedPattern.Texture?.Ramp : null;
+                    ImageTexture? ramp = style.ShadowHue == cachedPattern.Key.Style.ShadowHue && style.ShadowLightness == cachedPattern.Key.Style.ShadowLightness ? cachedPattern.Texture?.Ramp : null;
 
                     if (ramp is null && Assets.Instance.ReadSharedMember("jg2p03_00_00", "aa01_01_01_01.tga") is { } template)
                     {
@@ -1553,7 +1567,7 @@ internal static partial class CharacterModel
                 }
             }
 
-            _patterns[garment] = (style, pattern);
+            Patterns[garment] = new AppliedPattern(generation, key, pattern);
 
             return pattern;
         }
@@ -2183,7 +2197,6 @@ internal static partial class CharacterModel
 
         private readonly record struct UnlitOptions(UnlitDrawMode DrawMode, bool SharpDecal, bool TwoSided, float AlphaCutoff);
 
-        private readonly record struct Pattern(ImageTexture Decal, ImageTexture? Ramp);
         private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
 
         private readonly record struct PaletteKey(Palette Palette, Color Color, Color Shadow);

@@ -239,16 +239,25 @@ internal sealed partial class EncounterMotion
         };
     }
 
-    internal void PreparePositionModels()
+    internal void PreloadOutfit(bool initiator)
     {
-        _initiator.PreparePositionModel();
-        _recipient.PreparePositionModel();
+        (initiator ? _initiator : _recipient).PreloadOutfit();
     }
 
-    internal void CancelPositionModels()
+    internal void PreloadWardrobe()
     {
-        _initiator.CancelPositionModel();
-        _recipient.CancelPositionModel();
+        _feminineRole.PreloadOutfit();
+
+        if (IsWardrobeControlVisible(EncounterWardrobeControl.PartnerOutfit))
+            BodyRole.PreloadOutfit();
+        else
+            BodyRole.CancelPreparation();
+    }
+
+    internal void CancelWardrobe()
+    {
+        _initiator.CancelPreparation();
+        _recipient.CancelPreparation();
     }
 
     internal void SwapIntro(bool forced, EncounterPlaybackRoles roles)
@@ -272,6 +281,8 @@ internal sealed partial class EncounterMotion
     private Role Opposite(Role role) => role == _initiator ? _recipient : _initiator;
 
     internal CharacterModel.EncounterOutfit ParticipantOutfit(bool initiator) => (initiator ? _initiator : _recipient).Outfit;
+
+    internal bool ParticipantVisible(bool initiator) => (initiator ? _initiator : _recipient).DisplayVisible;
 
     internal CharacterModel.PreparedEncounterModels? DialogueModels(bool initiator) => (initiator ? _initiator : _recipient).DialogueModels;
 
@@ -548,48 +559,63 @@ internal sealed partial class EncounterMotion
         return visible;
     }
 
-    internal void ChangeWardrobe(EncounterWardrobeControl wardrobeControl)
+    internal WardrobeRequest CaptureWardrobe(EncounterWardrobeControl control)
     {
-        if (!IsWardrobeControlVisible(wardrobeControl))
-            return;
-
-        PrepareWardrobeFrame();
-
-        if (wardrobeControl == EncounterWardrobeControl.MaleDisplay)
+        Role target = control switch
         {
-            Role bodyRole = BodyRole;
-            var nextDisplayMode = (BodyRoleDisplayMode)(((int)_bodyRoleDisplayMode + 1) % BodyRoleDisplayModeCount);
-            int nextBodyVariant = nextDisplayMode == BodyRoleDisplayMode.Dressed ? (int)BodyVariant.Dressed : (int)BodyVariant.Naked;
-            bool keepsBodyVariant = bodyRole.Outfit.BodyVariant == nextBodyVariant;
+            EncounterWardrobeControl.PartnerOutfit or EncounterWardrobeControl.MaleDisplay => BodyRole,
+            EncounterWardrobeControl.Outfit or EncounterWardrobeControl.Skirt or EncounterWardrobeControl.Shoes or EncounterWardrobeControl.Underwear => _feminineRole,
+            _ => throw new ArgumentOutOfRangeException(nameof(control))
+        };
 
-            // 0x47EB50 cycles dressed, bare, translucent and hidden.
-            if (nextDisplayMode != BodyRoleDisplayMode.Hidden)
-            {
-                CharacterModel.EncounterOutfit displayOutfit = bodyRole.Outfit with
-                {
-                    BodyVariant = nextBodyVariant,
-                    CampusBarefoot = false,
-                    Socks = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0,
-                    Shoes = nextDisplayMode == BodyRoleDisplayMode.Dressed ? null : 0
-                };
+        return new WardrobeRequest(target == _initiator, control);
+    }
 
-                bodyRole.ChangeOutfit(displayOutfit);
-            }
+    internal bool TryChangeWardrobe(WardrobeRequest request)
+    {
+        Role role = request.Initiator ? _initiator : _recipient;
 
-            if (nextDisplayMode != BodyRoleDisplayMode.Hidden && keepsBodyVariant)
-                bodyRole.ResetLighting();
+        if (role.WaitingForBody)
+            return false;
 
-            _bodyRoleDisplayMode = nextDisplayMode;
-            ApplyBodyRoleDisplay();
+        CharacterModel.EncounterOutfit outfit = role.Outfit;
+        BodyRoleDisplayMode? display = null;
+        Role.OutfitStep? step = null;
 
-            return;
-        }
-
-        Role wardrobeRole = _feminineRole;
-        CharacterModel.EncounterOutfit outfit = wardrobeRole.Outfit;
-
-        switch (wardrobeControl)
+        switch (request.Control)
         {
+            case null:
+                if (request.Module.Clothing is { } clothing)
+                    outfit = outfit with
+                    {
+                        BodyVariant = (int)clothing,
+                        HideSkirt = clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear,
+                        SkirtBranch = null
+                    };
+
+                if (request.Module.Skirt is { } skirt)
+                    outfit = outfit with
+                    {
+                        SkirtBranch = skirt,
+                        HideSkirt = skirt < 0,
+                        LiftSkirt = false
+                    };
+
+                break;
+            case EncounterWardrobeControl.MaleDisplay:
+                // 0x47EB50 cycles dressed, bare, translucent and hidden.
+                display = (BodyRoleDisplayMode)(((int)_bodyRoleDisplayMode + 1) % BodyRoleDisplayModeCount);
+
+                if (display != BodyRoleDisplayMode.Hidden)
+                    outfit = outfit with
+                    {
+                        BodyVariant = display == BodyRoleDisplayMode.Dressed ? (int)BodyVariant.Dressed : (int)BodyVariant.Naked,
+                        CampusBarefoot = false,
+                        Socks = display == BodyRoleDisplayMode.Dressed ? null : 0,
+                        Shoes = display == BodyRoleDisplayMode.Dressed ? null : 0
+                    };
+
+                break;
             case EncounterWardrobeControl.Skirt:
                 outfit = outfit with
                 {
@@ -598,9 +624,10 @@ internal sealed partial class EncounterMotion
 
                 break;
             case EncounterWardrobeControl.Shoes:
-                wardrobeRole.CycleFootwear();
+                PrepareWardrobeFrame();
+                role.CycleFootwear();
 
-                return;
+                return true;
             case EncounterWardrobeControl.Underwear:
                 outfit = outfit with
                 {
@@ -611,26 +638,49 @@ internal sealed partial class EncounterMotion
                         BodyVariant.Underwear => (int)BodyVariant.ReducedUnderwear,
                         BodyVariant.ReducedUnderwear => (int)BodyVariant.Underwear,
                         BodyVariant.Naked => (int)BodyVariant.Naked,
-                        _ => (int)BodyVariant.Naked
+                        _ => throw new ArgumentOutOfRangeException(nameof(outfit))
                     }
                 };
 
                 break;
             case EncounterWardrobeControl.Outfit:
-                wardrobeRole.CycleOutfit();
-
-                return;
             case EncounterWardrobeControl.PartnerOutfit:
-                BodyRole.CycleOutfit();
+                step = role.NextOutfit();
+                outfit = step.Value.Outfit;
 
-                return;
-            case EncounterWardrobeControl.MaleDisplay:
-                return;
+                break;
             default:
-                throw new ArgumentOutOfRangeException(nameof(wardrobeControl), wardrobeControl, null);
+                throw new ArgumentOutOfRangeException(nameof(request));
         }
 
-        wardrobeRole.ChangeOutfit(outfit);
+        if (request.Control is null && role.Outfit == outfit)
+            return true;
+
+        if (!role.PrepareBody(outfit))
+            return false;
+
+        PrepareWardrobeFrame();
+        bool keepsBodyVariant = role.Outfit.BodyVariant == outfit.BodyVariant;
+
+        if (step is { } next)
+            role.CycleOutfit(next);
+        else
+            role.ChangeOutfit(outfit);
+
+        if (display is { } nextDisplay)
+        {
+            if (nextDisplay != BodyRoleDisplayMode.Hidden && keepsBodyVariant)
+                role.ResetLighting();
+
+            _bodyRoleDisplayMode = nextDisplay;
+            ApplyBodyRoleDisplay();
+        }
+        else if (request.Control is null && role == BodyRole)
+        {
+            ApplyBodyRoleDisplay();
+        }
+
+        return true;
     }
 
     internal Vector3? FocusPoint(CameraFocusPoint point, bool initiatorFirst)
@@ -703,37 +753,6 @@ internal sealed partial class EncounterMotion
     {
         Protection = enabled;
         ApplyPositionAccessories();
-    }
-
-    internal void ApplyModuleWardrobe(bool initiator, WardrobeChange change)
-    {
-        Role role = initiator ? _initiator : _recipient;
-        CharacterModel.EncounterOutfit outfit = role.Outfit;
-
-        if (change.Clothing is { } clothing)
-            outfit = outfit with
-            {
-                BodyVariant = (int)clothing,
-                HideSkirt = clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear or ClothingPreviewState.ReducedUnderwear,
-                SkirtBranch = null
-            };
-
-        if (change.Skirt is { } skirt)
-            outfit = outfit with
-            {
-                SkirtBranch = skirt,
-                HideSkirt = skirt < 0,
-                LiftSkirt = false
-            };
-
-        if (outfit != role.Outfit)
-        {
-            PrepareWardrobeFrame();
-            role.ChangeOutfit(outfit);
-
-            if (role == BodyRole)
-                ApplyBodyRoleDisplay();
-        }
     }
 
     private void PrepareWardrobeFrame()
@@ -868,6 +887,8 @@ internal sealed partial class EncounterMotion
         return candidates[Random.Shared.Next(candidates.Count)];
     }
 
+    internal readonly record struct WardrobeRequest(bool Initiator, EncounterWardrobeControl? Control, WardrobeChange Module = default);
+
     private readonly record struct FitRequest(int Index, Transform3D Unscaled, Transform3D Baseline, int Bone = -1);
 
     private readonly record struct FocusRequest(Transform3D World, Vector3 Point);
@@ -947,15 +968,17 @@ internal sealed partial class EncounterMotion
         private readonly Dictionary<int, Prepared> _loopBindings = [];
         private readonly ParticipantModel _participant;
         private bool _bloodVisible;
+        private bool _bodyRequested;
         private LoopClock _clock;
         private double _elapsed;
         private bool _encounterAccessoryVisible;
         private int _footwearMode;
         private MotionSet _motions = null!;
-        private int _outerwearMode;
-        private int _positionGeneration;
-        private CharacterModel.PreparingCharacter? _positionModel;
-        private CancellationTokenSource? _positionStop;
+        private OuterwearMode _outerwearMode;
+        private CharacterModel.PreparingCharacter? _preparation;
+        private int _preparationGeneration;
+        private CancellationTokenSource? _preparationStop;
+        private int _preparingVariant;
         private Variation _variation;
         private Visual _visual = null!;
 
@@ -973,13 +996,13 @@ internal sealed partial class EncounterMotion
                     _ => throw new ArgumentOutOfRangeException(nameof(participant))
                 });
 
-            _outerwearMode = (int)((BodyVariant)outfit.BodyVariant switch
+            _outerwearMode = (BodyVariant)outfit.BodyVariant switch
             {
                 BodyVariant.Naked => OuterwearMode.Naked,
                 BodyVariant.Dressed or BodyVariant.ReducedDressed => OuterwearMode.Dressed,
                 BodyVariant.Underwear or BodyVariant.ReducedUnderwear => OuterwearMode.FirstUnderwear,
                 _ => throw new ArgumentOutOfRangeException(nameof(outfit))
-            });
+            };
 
             Model = new Node3D
             {
@@ -1029,6 +1052,10 @@ internal sealed partial class EncounterMotion
         internal bool HasRecoveryVariations => _motions.FirstVariation is { } firstVariation && firstVariation.EndFrame > firstVariation.StartFrame && _motions.SecondVariation is { } secondVariation && secondVariation.EndFrame > secondVariation.StartFrame;
 
         internal bool IncludesStrapOn => _participant.IncludeStrapOn;
+
+        private bool PreparationCurrent => _preparationGeneration == Assets.Instance.ClassCacheGeneration && _visual.MatchesAppearance;
+
+        internal bool WaitingForBody => _bodyRequested && _preparation is { ReadyModels: null, Completion.IsCompleted: false } && PreparationCurrent;
 
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
         {
@@ -1117,28 +1144,59 @@ internal sealed partial class EncounterMotion
             Commit(prepared, reset: PhysicsReset.Keep);
         }
 
-        internal void PreparePositionModel()
+        internal void PreloadOutfit()
         {
-            if (Member.Gender != 1 || Outfit.BodyVariant is not ((int)BodyVariant.Dressed or (int)BodyVariant.Underwear))
-                return;
+            CharacterModel.EncounterOutfit next = NextOutfit().Outfit;
 
-            // Positions can promote the current outfit by one variant, never demote it.
-            var request = new CharacterModel.EncounterModelRequest(Member, Member.ActiveAauAppearance, _participant.Appearance.Outfit, Outfit.BodyVariant + 1)
-            {
-                BodyOnly = true
-            };
-
-            _positionGeneration = Assets.Instance.ClassCacheGeneration;
-            _positionStop = new CancellationTokenSource();
-            _positionModel = new CharacterModel.PreparingCharacter(Assets.Instance, request.WithPartner(DialogueModels), _positionStop.Token);
+            if (next.BodyVariant == Outfit.BodyVariant)
+                CancelPreparation();
+            else
+                PrepareBody(next, false);
         }
 
-        internal void CancelPositionModel()
+        internal bool PrepareBody(CharacterModel.EncounterOutfit outfit, bool requested = true)
         {
-            _positionModel = null;
-            _positionStop?.Cancel();
-            _positionStop?.Dispose();
-            _positionStop = null;
+            if (Outfit.BodyVariant == outfit.BodyVariant)
+                return true;
+
+            if (_preparation is not null)
+            {
+                if (_preparingVariant == outfit.BodyVariant && PreparationCurrent)
+                {
+                    _bodyRequested = requested;
+
+                    return _preparation.ReadyModels is not null || _preparation.Completion.IsCompleted;
+                }
+
+                CancelPreparation();
+            }
+
+            if (!_visual.MatchesAppearance)
+                return true;
+
+            var request = new CharacterModel.EncounterModelRequest(Member, Member.ActiveAauAppearance, _participant.Appearance.Outfit, outfit.BodyVariant)
+            {
+                Replacement = outfit,
+                Blood = _visual.BloodOverlay,
+                Outdoor = _participant.Footwear == CampusFootwearMode.Outdoor
+            };
+
+            _preparationGeneration = Assets.Instance.ClassCacheGeneration;
+            _preparingVariant = outfit.BodyVariant;
+            _bodyRequested = requested;
+            _preparationStop = new CancellationTokenSource();
+            _preparation = new CharacterModel.PreparingCharacter(Assets.Instance, request.WithPartner(DialogueModels), _preparationStop.Token);
+
+            return false;
+        }
+
+        internal void CancelPreparation()
+        {
+            _preparation = null;
+            _bodyRequested = false;
+            _preparationStop?.Cancel();
+            _preparationStop?.Dispose();
+            _preparationStop = null;
         }
 
         internal Prepared Prepare(MotionSet motions, CharacterModel.EncounterOutfit outfit, CharacterModel.PreparedEncounterModels? prepared = null, BodyAnimation? animation = null)
@@ -1154,15 +1212,18 @@ internal sealed partial class EncounterMotion
                 if (existing.Outfit == outfit)
                     return Bind(existing, null);
 
-                if (_positionModel is not null && (!existing.MatchesAppearance || _positionGeneration != Assets.Instance.ClassCacheGeneration))
-                    CancelPositionModel();
-
-                if (_positionModel is not null && existing.Outfit.BodyVariant != outfit.BodyVariant)
+                if (_preparation is not null && existing.Outfit.BodyVariant != outfit.BodyVariant)
                 {
-                    if (_positionModel.ReadyModels is { Body: { } body } ready && body.Key.Variant == outfit.BodyVariant)
-                        prepared = ready;
+                    if (PreparationCurrent)
+                    {
+                        // Build checks the body key separately, so a position can also reuse just the matching parts.
+                        if (_preparingVariant == outfit.BodyVariant && _preparation.ReadyModels is null && !_preparation.Completion.IsCompleted)
+                            _preparation.Completion.GetAwaiter().GetResult();
 
-                    CancelPositionModel();
+                        prepared = _preparation.ReadyModels;
+                    }
+
+                    CancelPreparation();
                 }
 
                 if (existing.PrepareClothing(_participant, new OutfitFit(fitting, sameMotion), outfit, prepared) is { } clothing)
@@ -1193,7 +1254,7 @@ internal sealed partial class EncounterMotion
 
             Prepared Bind(Visual visual, ClothingChange? clothing)
             {
-                if (clothing?.Parts is not null && sameMotion && !animation.HasValue && !visual.AddsBones(clothing))
+                if (sameMotion && !animation.HasValue && clothing is not null && visual.CanKeepTracks(motions, clothing))
                     return visual.KeepTracks(motions, clothing);
 
                 BodyAnimation sides = animation ?? _visual?.Physics.Secondary.AnimatedSides ?? default;
@@ -1216,8 +1277,9 @@ internal sealed partial class EncounterMotion
             bool replacingVisual = _visual != prepared.Visual;
             bool changingClothing = replacingVisual || prepared.Clothing is not null;
             bool sameMotion = prepared.Clothing?.Parts is not null && ReferenceEquals(_motions, prepared.Motions);
+            bool reuseRig = prepared.Clothing is { ReuseRig: true } && prepared.Animation == _visual.Physics.Secondary.AnimatedSides;
 
-            if (changingClothing)
+            if (changingClothing && !reuseRig)
                 _loopBindings.Clear();
 
             if (changingClothing && RequiresNativeModelLoad(prepared.Clothing?.Outfit ?? prepared.Visual.Outfit))
@@ -1242,7 +1304,7 @@ internal sealed partial class EncounterMotion
             }
             else if (prepared.Clothing is { } change)
             {
-                _visual.ApplyClothing(change, sameMotion);
+                _visual.ApplyClothing(change, sameMotion || reuseRig);
             }
 
             _visual.Physics.Secondary.AnimatedSides = prepared.Animation;
@@ -1254,6 +1316,13 @@ internal sealed partial class EncounterMotion
 
             if (changingClothing && _encounterAccessoryVisible)
                 CharacterModel.SetEncounterAccessoryVisible(_visual.Model, Member.Gender == 0, true);
+
+            if (reuseRig)
+            {
+                Model.SetMeta("native_encounter_body_variant", Outfit.BodyVariant);
+
+                return;
+            }
 
             if (sameMotion)
             {
@@ -1352,45 +1421,48 @@ internal sealed partial class EncounterMotion
 
         private WardrobeOutfit MemberOutfit() => _participant.Appearance.ReadOutfit(Member);
 
-        internal void CycleOutfit()
+        internal OutfitStep NextOutfit()
         {
-            WardrobeOutfit wardrobeOutfit = MemberOutfit();
-
             // The male display button may have changed this actor's clothing before a role swap.
-            int currentOuterwearMode = Member.Gender == 0
+            OuterwearMode currentOuterwearMode = Member.Gender == 0
                 ? (BodyVariant)Outfit.BodyVariant switch
                 {
-                    BodyVariant.Naked => (int)OuterwearMode.Naked,
-                    BodyVariant.Dressed or BodyVariant.ReducedDressed => (int)OuterwearMode.Dressed,
+                    BodyVariant.Naked => OuterwearMode.Naked,
+                    BodyVariant.Dressed or BodyVariant.ReducedDressed => OuterwearMode.Dressed,
                     BodyVariant.Underwear or BodyVariant.ReducedUnderwear => _outerwearMode,
                     _ => throw new ArgumentOutOfRangeException(nameof(Outfit))
                 }
                 : _outerwearMode;
 
-            int nextOuterwearMode = (currentOuterwearMode + 1) % OuterwearModeCount;
+            var nextOuterwearMode = (OuterwearMode)(((int)currentOuterwearMode + 1) % OuterwearModeCount);
 
-            if (wardrobeOutfit.UnderwearFlag == 0 && nextOuterwearMode is (int)OuterwearMode.FirstUnderwear or (int)OuterwearMode.SecondUnderwear)
-                nextOuterwearMode = (nextOuterwearMode + 1) % OuterwearModeCount;
+            if (nextOuterwearMode is OuterwearMode.FirstUnderwear or OuterwearMode.SecondUnderwear && MemberOutfit().UnderwearFlag == 0)
+                nextOuterwearMode = (OuterwearMode)(((int)nextOuterwearMode + 1) % OuterwearModeCount);
 
             bool usesReducedBodyVariant = Outfit.BodyVariant is (int)BodyVariant.ReducedDressed or (int)BodyVariant.ReducedUnderwear;
 
             CharacterModel.EncounterOutfit outerwearOutfit = Outfit with
             {
-                BodyVariant = (OuterwearMode)nextOuterwearMode switch
+                BodyVariant = nextOuterwearMode switch
                 {
                     OuterwearMode.Dressed => usesReducedBodyVariant ? (int)BodyVariant.ReducedDressed : (int)BodyVariant.Dressed,
                     OuterwearMode.Naked => (int)BodyVariant.Naked,
                     OuterwearMode.FirstUnderwear or OuterwearMode.SecondUnderwear => usesReducedBodyVariant ? (int)BodyVariant.ReducedUnderwear : (int)BodyVariant.Underwear,
-                    _ => usesReducedBodyVariant ? (int)BodyVariant.ReducedUnderwear : (int)BodyVariant.Underwear
+                    _ => throw new ArgumentOutOfRangeException(nameof(nextOuterwearMode))
                 },
-                HideSkirt = nextOuterwearMode != (int)OuterwearMode.Dressed,
+                HideSkirt = nextOuterwearMode != OuterwearMode.Dressed,
                 CampusBarefoot = false,
-                Socks = nextOuterwearMode == (int)OuterwearMode.Naked ? 0 : null,
-                Shoes = nextOuterwearMode != (int)OuterwearMode.Dressed ? 0 : null
+                Socks = nextOuterwearMode == OuterwearMode.Naked ? 0 : null,
+                Shoes = nextOuterwearMode != OuterwearMode.Dressed ? 0 : null
             };
 
-            ChangeOutfit(outerwearOutfit);
-            _outerwearMode = nextOuterwearMode;
+            return new OutfitStep(outerwearOutfit, nextOuterwearMode);
+        }
+
+        internal void CycleOutfit(OutfitStep step)
+        {
+            ChangeOutfit(step.Outfit);
+            _outerwearMode = step.Mode;
         }
 
         internal void ApplyDisplay(bool visible, Color? color)
@@ -1415,6 +1487,8 @@ internal sealed partial class EncounterMotion
             var playback = new Playback(elapsed, timing.Main.Window, timing.FirstVariation?.Window ?? default, timing.SecondVariation?.Window ?? default, variation.Weight, variation.Axis, variation.Frame ?? -1);
             _visual.Sample(_motions, playback);
         }
+
+        internal readonly record struct OutfitStep(CharacterModel.EncounterOutfit Outfit, OuterwearMode Mode);
 
         private readonly record struct Variation(float Weight, float Axis, float? Frame);
     }
@@ -1487,6 +1561,7 @@ internal sealed partial class EncounterMotion
         internal CharacterModel.EncounterBinding? Binding { get; init; }
         internal Motion? Fitting { get; init; }
         internal bool PreservePhysics { get; init; }
+        internal bool ReuseRig { get; init; }
         internal CharacterRig? StagedRig => Body?.Clothing?.Rig ?? Parts?.Staging?.Rig;
 
         internal void Discard()
@@ -1505,6 +1580,7 @@ internal sealed partial class EncounterMotion
     private readonly record struct BoundLayer(BoundTrack[] Tracks, Transform3D[] Fits)
     {
         internal static readonly BoundLayer Empty = new([], []);
+        internal int RequiredBones { get; init; }
         internal bool AnimatesSkirt { get; init; }
         internal bool AnimatesAnatomy { get; init; }
     }
@@ -1632,7 +1708,8 @@ internal sealed partial class EncounterMotion
 
         internal CharacterModel.EncounterOutfit Outfit { get; private set; }
 
-        internal bool MatchesAppearance => ReferenceEquals(_card, Member.ModelCard) && ReferenceEquals(_cardStyle, Member.ActiveAauAppearance);
+        internal CharacterModel.BloodOverlay? BloodOverlay => _binding.Blood;
+        internal bool MatchesAppearance => ReferenceEquals(_card, Member.ModelCard) && ReferenceEquals(_cardStyle, Member.ActiveAauAppearance) && _binding.Textures.Matches(_card, _cardStyle);
 
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
         {
@@ -1664,28 +1741,26 @@ internal sealed partial class EncounterMotion
 
             CharacterModel.EncounterBinding binding = _binding with
             {
-                Outfit = outfit
+                Outfit = outfit,
+                Pose = refit ? fit.Motion.PreparePose() : _binding.Pose,
+                BodyOnly = true,
+                Replacing = refit ? null : _clothing
             };
 
-            if (refit)
-                binding = binding with
-                {
-                    Pose = fit.Motion.PreparePose()
-                };
-
-            CharacterModel.BuildResult body = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, binding with
-            {
-                BodyOnly = true
-            }, preparedModels: prepared ?? DialogueModels);
+            CharacterModel.BuildResult body = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, binding, preparedModels: prepared ?? DialogueModels);
 
             EncounterClothing incoming = body.Clothing!;
 
-            if (incoming.BaseBoneCount == _clothing.BaseBoneCount && _clothing.Rig.MatchesPrefix(incoming.Rig, incoming.BaseBoneCount, refit))
+            bool sameBase = incoming.BaseBoneCount == _clothing.BaseBoneCount;
+            bool reuseRig = sameBase && fit.SameMotion && !refit && incoming.Rig.Skeleton.GetBoneCount() == _baseline.Length && _clothing.Rig.MatchesPrefix(incoming.Rig, _baseline.Length, false);
+
+            if (reuseRig || (sameBase && _clothing.Rig.MatchesPrefix(incoming.Rig, incoming.BaseBoneCount, refit)))
                 return new ClothingChange(outfit, body, null)
                 {
                     Binding = binding,
                     Fitting = refit ? fit.Motion : _fittingMotion,
-                    PreservePhysics = fit.SameMotion && !refit
+                    PreservePhysics = fit.SameMotion && !refit,
+                    ReuseRig = reuseRig
                 };
 
             body.Model.Free();
@@ -1733,13 +1808,17 @@ internal sealed partial class EncounterMotion
 
                 _binding = change.Binding!;
                 _fittingMotion = change.Fitting!;
-                _clothing.ReplaceBody(next, Physics, change.PreservePhysics);
+                _clothing.ReplaceBody(next, Physics, change.PreservePhysics, change.ReuseRig);
                 Physics.Secondary.AdoptFit(body.Model.GetNode<CharacterPhysics>("CharacterPhysics").Secondary, change.PreservePhysics);
                 DialogueModels?.AdoptOutfit(body.Replacement!);
                 _clothing = next;
                 body.Model.Free();
-                _fit.Clear();
-                firstNewBone = 0;
+
+                if (!change.ReuseRig)
+                {
+                    _fit.Clear();
+                    firstNewBone = 0;
+                }
             }
             else
             {
@@ -1772,7 +1851,43 @@ internal sealed partial class EncounterMotion
             _secondVariationTracks = prepared.SecondVariationTracks;
         }
 
-        internal bool AddsBones(ClothingChange clothing) => clothing.StagedRig is { } rig && rig.Skeleton.GetBoneCount() != _baseline.Length;
+        internal bool CanKeepTracks(MotionSet motions, ClothingChange change)
+        {
+            if (change.Parts is not null)
+                return change.StagedRig is not { } staged || staged.Skeleton.GetBoneCount() == _baseline.Length;
+
+            if (change.ReuseRig)
+                return true;
+
+            if (!change.PreservePhysics)
+                return false;
+
+            // Only garment bones changed. Each active layer must still resolve entirely within the verified base rig.
+            CharacterRig incoming = change.StagedRig!;
+
+            return FitsBase(motions.Main, _tracks) && FitsBase(motions.FirstVariation, _firstVariationTracks) && FitsBase(motions.SecondVariation, _secondVariationTracks);
+
+            bool FitsBase(Motion? motion, BoundLayer layer)
+            {
+                if (motion is null || motion.MissingAsset)
+                    return true;
+
+                if (layer.RequiredBones > incoming.SharedBoneCount)
+                    return false;
+
+                if (layer.Tracks.Length == motion.Tracks.Length)
+                    return true;
+
+                // A previously missing track may have acquired a bone on the incoming garment.
+                foreach (Track track in motion.Tracks)
+                {
+                    if (incoming.Find(track.Name) >= incoming.SharedBoneCount)
+                        return false;
+                }
+
+                return true;
+            }
+        }
 
         internal Prepared KeepTracks(MotionSet motions, ClothingChange clothing) => new(this, motions, _tracks, _firstVariationTracks, _secondVariationTracks)
         {
@@ -1836,7 +1951,9 @@ internal sealed partial class EncounterMotion
 
             CharacterRig? stagedRig = clothing?.StagedRig;
             CharacterRig rig = stagedRig ?? _clothing.Rig;
-            var bound = new List<BoundTrack>(motion.Tracks.Length);
+            BoundTrack[] bound = GC.AllocateUninitializedArray<BoundTrack>(motion.Tracks.Length);
+            var boundCount = 0;
+            var requiredBones = 0;
             List<Transform3D>? corrections = null;
             Span<FitRequest> requests = stagedRig is not null && Member.Gender == 1 ? stackalloc FitRequest[FitBatchSize] : [];
             var count = 0;
@@ -1870,7 +1987,8 @@ internal sealed partial class EncounterMotion
 
                 animatesSkirt = animatesSkirt || track.Name.Contains("a01_J_SK_", StringComparison.Ordinal);
                 animatesAnatomy |= bone == _anatomyAttachment?.Bone;
-                bound.Add(new BoundTrack(track.Keys, bone, 0, fitted ? corrections!.Count : 0));
+                requiredBones = Math.Max(requiredBones, bone + 1);
+                bound[boundCount++] = new BoundTrack(track.Keys, bone, 0, fitted ? corrections!.Count : 0);
 
                 if (count == FitBatchSize)
                 {
@@ -1882,15 +2000,18 @@ internal sealed partial class EncounterMotion
             if (count > 0)
                 ApplyFits(requests[..count], corrections, stagedRig!.Skeleton.Handle);
 
-            if (_neck < 0 || bound.Count == 0)
+            if (_neck < 0 || boundCount == 0)
             {
                 var rigMismatchMessage = $"Encounter animation '{motion.Member}' does not match its character rig.";
 
                 throw new InvalidDataException(rigMismatchMessage);
             }
 
-            return new BoundLayer(bound.ToArray(), corrections?.ToArray() ?? [])
+            Array.Resize(ref bound, boundCount);
+
+            return new BoundLayer(bound, corrections?.ToArray() ?? [])
             {
+                RequiredBones = requiredBones,
                 AnimatesSkirt = animatesSkirt,
                 AnimatesAnatomy = animatesAnatomy
             };

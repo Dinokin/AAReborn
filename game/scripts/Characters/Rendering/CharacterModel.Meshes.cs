@@ -21,9 +21,12 @@ internal static partial class CharacterModel
         return ParseModelAsset(name, file, overrides);
     }
 
-    private static XxModel? ReadSkirtModel(int style, int figure, CardModelOverrides? overrides)
+    private static XxModel? ReadSkirtModel(int style, int figure, CardModelOverrides? overrides, XxModel? current = null)
     {
         string name = FormattableString.Invariant($"A02_{style:D2}_00_{figure:D2}.xx");
+
+        if (current?.Name == name)
+            return current;
 
         if (ReadModelAsset(style == 0 ? Maker : Clothing, name, "jg2p01_", overrides) is not { } file)
             return null;
