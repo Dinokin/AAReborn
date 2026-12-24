@@ -136,7 +136,7 @@ internal static partial class CharacterModel
             var choices = new Dictionary<LegChoice, List<MeshInstance3D>>(CampusFootwearModes.Length);
             Appearance? indoorColors = null;
             var clothing = (ClothingPreviewState)campus.BodyVariant;
-            var footwear = new CampusLegs(BuildBranch(LegChoice.Resolve(layer.Outfit, context.Outdoor && campus.Shoes != 0, campus), true));
+            var footwear = new CampusLegs(layer.Outfit, BuildBranch(LegChoice.Resolve(layer.Outfit, context.Outdoor && campus.Shoes != 0, campus), true));
 
             foreach (CampusFootwearMode mode in CampusFootwearModes)
             {
@@ -435,9 +435,10 @@ internal static partial class CharacterModel
         internal static LegChoice Resolve(WardrobeOutfit outfit, bool outdoor, EncounterOutfit? display) => new(display?.Socks ?? outfit.Socks, display?.Shoes ?? (outdoor ? outfit.OutdoorShoes : outfit.IndoorShoes), outdoor);
     }
 
-    internal sealed class CampusLegs(List<MeshInstance3D> visible)
+    internal sealed class CampusLegs(WardrobeOutfit outfit, List<MeshInstance3D> visible)
     {
         internal readonly List<MeshInstance3D>?[] Branches = new List<MeshInstance3D>?[CampusFootwearModes.Length];
+        internal WardrobeOutfit Outfit { get; } = outfit;
 
         internal void Select(CampusFootwearMode mode)
         {

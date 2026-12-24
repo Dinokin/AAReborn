@@ -120,12 +120,7 @@ internal sealed partial class EncounterClothing : Node
     {
         model.GetNodeOrNull<CharacterShadows>("CharacterShadows")?.RefreshClothing();
         CharacterLighting.ForModel(model)?.Refresh();
-
-        foreach (Node child in model.GetChildren())
-        {
-            if (child is CharacterDisplaySettings display)
-                display.RefreshMeshes();
-        }
+        CharacterDisplaySettings.RefreshMeshes(model);
     }
 
     private void Store(Garment garment)

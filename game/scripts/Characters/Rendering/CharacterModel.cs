@@ -40,6 +40,7 @@ internal static partial class CharacterModel
     private const int LastMaleStockOutfit = 3;
     private const int LastFemaleStockOutfit = 7;
     private const int NakedFemaleOutfitSlot = 5;
+    private const int NakedMaleOutfitSlot = 3;
     private const string StockFemaleMosaicFrame = "A00_O_Smoza00";
     private const int NoConversationClip = -1;
     private const int ShoeSelectionCount = 5;
@@ -391,21 +392,19 @@ internal static partial class CharacterModel
             int baseBoneCount = bodyRig.Skeleton.GetBoneCount();
             bodyRig.SharedBoneCount = baseBoneCount;
             EncounterOutfit? displayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(outfit) ?? previewOutfit;
-            int bodyVariant = displayOutfit?.BodyVariant ?? 1;
 
-            // Creator Naked uses the same patched outfit model as the wardrobe.
-            // The encounter base-body path intentionally remains separate.
-            if (previewOutfit is { BodyVariant: 0 })
+            BodyModelKey SelectBody(int variant, bool preview)
             {
-                slot = male ? 3 : NakedFemaleOutfitSlot;
-                bodyVariant = 1;
-            }
-            else if (bodyVariant == 0)
-            {
-                slot = 0;
+                // Campus and Creator use the patched outfit model for the naked state.
+                if (variant == (int)ClothingPreviewState.Naked && preview)
+                    return new BodyModelKey(prefix, height, male ? NakedMaleOutfitSlot : NakedFemaleOutfitSlot, (int)ClothingPreviewState.Dressed);
+
+                return new BodyModelKey(prefix, height, variant == (int)ClothingPreviewState.Naked ? 0 : outfit.Style, variant);
             }
 
-            var bodyKey = new BodyModelKey(prefix, height, slot, bodyVariant);
+            BodyModelKey bodyKey = SelectBody(displayOutfit?.BodyVariant ?? (int)ClothingPreviewState.Dressed, previewOutfit.HasValue);
+            int bodyVariant = bodyKey.Variant;
+            slot = bodyKey.Slot;
             PreparedBody? preparedBody = prepared?.Body is { } detachedBody && detachedBody.Key == bodyKey ? detachedBody : null;
             BodyAsset bodyAsset = catalog ? default : preparedBody?.Source ?? ReadBodyAsset(bodyKey, overrides);
 
@@ -531,13 +530,14 @@ internal static partial class CharacterModel
                 };
             }
 
-            void FitSprings(ReadOnlySpan<byte> fields, CharacterRig target, TtyBody springs, BodyModelKey key)
+            void FitSprings(ReadOnlySpan<byte> fields, CharacterRig target, TtyBody springs, Appearance palette)
             {
-                bool clothedChest = key.Slot != NakedFemaleOutfitSlot && (encounter is null && conversationClothing is null ? previewOutfit is not { BodyVariant: 0 } : (EncounterMotion.BodyVariant)key.Variant is EncounterMotion.BodyVariant.Dressed or EncounterMotion.BodyVariant.Underwear);
+                int variant = palette.DisplayOutfit?.BodyVariant ?? (int)ClothingPreviewState.Dressed;
+                bool clothedChest = palette.Style != NakedFemaleOutfitSlot && (encounter is null && conversationClothing is null ? variant != (int)ClothingPreviewState.Naked : (EncounterMotion.BodyVariant)variant is EncounterMotion.BodyVariant.Dressed or EncounterMotion.BodyVariant.Underwear);
                 string preset = FormattableString.Invariant($"A00_00_00_{fields[OriginalCardFields.ChestSoftness]:D2}.tty");
                 var fit = new CharacterChestFit(RestPose(), figure, clothedChest, fields);
                 byte[]? chestPreset = prepared?.ChestPreset ?? ReadModelBytes(Maker, preset, null, overrides);
-                byte[]? glutePreset = key.Variant == (int)ClothingPreviewState.Naked || previewOutfit is { BodyVariant: (int)ClothingPreviewState.Naked } ? ReadModelBytes(Maker, "A00_01_00_00.tty", null, overrides) : null;
+                byte[]? glutePreset = variant == (int)ClothingPreviewState.Naked ? ReadModelBytes(Maker, "A00_01_00_00.tty", null, overrides) : null;
                 springs.Configure(target.Skeleton, new TtyBody.Chest(fit, chestPreset), RestPose(), glutePreset);
             }
 
@@ -600,10 +600,7 @@ internal static partial class CharacterModel
                 }
 
                 if (!catalog && !male && figure < FigureCount)
-                    FitSprings(fields, bodyRig, physics.Secondary, bodyKey with
-                    {
-                        Slot = slot
-                    });
+                    FitSprings(fields, bodyRig, physics.Secondary, bodyColors);
 
                 physics.Cloth?.SetSkirt(geometry?.SkirtMeshes ?? []);
 
@@ -643,8 +640,8 @@ internal static partial class CharacterModel
                 context.Prepared = null;
             }
 
-            // An encounter can retire the entire body's animated textures while the head stays live.
-            Appearance colors = encounter is null && !transfer ? bodyColors : BuildAppearance(appearance, model, slot, displayOutfit);
+            // A wardrobe change can retire the body's animated textures while the head stays live.
+            Appearance colors = encounter is null && !transfer && !campus ? bodyColors : BuildAppearance(appearance, model, slot, displayOutfit);
 
             if (skeleton.Materials.Length != 0)
                 AddMeshes(model, skeleton, skeleton.Root, Transform3D.Identity, colors, ModelVisibility(skeleton, static _ => true), rig, skinRig: bodyRig, skinRigidFrames: true);
@@ -826,6 +823,7 @@ internal static partial class CharacterModel
             }
 
             CharacterConversationAnimation? editorAnimation = null;
+            CharacterConversationAnimation? bodyAnimation = null;
             MotionRig? motionRig = null;
             physics.Head = BindMotionHead(bodyRig, model, headAttachmentStart, rig["a01_J_Neck_03"]);
 
@@ -836,6 +834,8 @@ internal static partial class CharacterModel
                     Tongue = tongue,
                     FaceEffects = campus ? null : new CharacterFaceEffects.MotionEffects(faceMeshes!),
                     Footwear = geometry?.Footwear,
+                    ChangeCampusClothing = campus ? ChangeClothing : null,
+                    PrepareCampusBody = campus ? PrepareClothingBody : null,
                     Head = physics.Head
                 };
 
@@ -896,7 +896,6 @@ internal static partial class CharacterModel
                 }
             }
 
-            CharacterConversationAnimation? bodyAnimation = null;
             Node3D[] playbackAttachments = [];
             Transform3D originalNeck = default;
 
@@ -955,9 +954,7 @@ internal static partial class CharacterModel
                         geometry?.SelectAccessory?.Invoke(clip);
                     }
 
-                    // 472290 selects A00_null_Su_n on these poses when a skirt is attached.
-                    if (displayOutfit?.HideSkirt != true && geometry?.HasLiftedSkirt == true && IsSkirtLift(clip))
-                        geometry.SelectConversationSkirt!(MaximumSkirtLength);
+                    ApplySkirtLift(clip);
 
                     if (faceExpression is not { } expression)
                         return;
@@ -1148,10 +1145,7 @@ internal static partial class CharacterModel
                     }
 
                     if (!catalog && !male && figure < FigureCount && changes.ChestFit)
-                        FitSprings(updatedCardFields, bodyRig, physics.Secondary, bodyKey with
-                        {
-                            Slot = slot
-                        });
+                        FitSprings(updatedCardFields, bodyRig, physics.Secondary, bodyColors);
 
                     if (rigChanged || changes.Face || changes.Glasses || changes.ChestFit || changes.BodyDetailSize)
                         physics.Refit();
@@ -1258,58 +1252,102 @@ internal static partial class CharacterModel
                 }, fitted);
             }
 
-            static bool IsSkirtLift(int clip) => clip is >= FirstSkirtLiftConversationClip and <= LastSkirtLiftConversationClip or ShowThatConversationClip;
+            void ApplySkirtLift(int clip)
+            {
+                // 472290 selects A00_null_Su_n on these poses. Compare later wardrobe requests with the visible branch.
+                if (clip is not (>= FirstSkirtLiftConversationClip and <= LastSkirtLiftConversationClip or ShowThatConversationClip) || geometry?.HasLiftedSkirt != true || displayOutfit?.HideSkirt == true)
+                    return;
+
+                geometry.SelectConversationSkirt!(MaximumSkirtLength);
+
+                if (displayOutfit is { } current)
+                    displayOutfit = current with
+                    {
+                        SkirtBranch = MaximumSkirtLength
+                    };
+            }
 
             bool ChangeConversationClothing(ConversationClothing clothing)
             {
-                if (bodyAnimation is null || geometry is null || partner is null)
+                if (bodyAnimation is null || !ChangeClothing(clothing.Resolve(outfit)))
                     return false;
 
-                using var wardrobeAssets = new Assets.CharacterAssetContext(member);
-                EncounterOutfit next = clothing.Resolve(outfit);
-                int clip = bodyAnimation.CurrentClip;
-
-                if (next.BodyVariant != bodyVariant)
-                {
-                    if (!ReplaceConversationBody(next, clip))
-                        return false;
-                }
-                else if (skirt is not null)
-                {
-                    int length = Math.Clamp(next.SkirtBranch ?? outfit.SkirtLength, 0, MaximumSkirtLength);
-
-                    if (next.HideSkirt)
-                        geometry.SelectConversationSkirt?.Invoke(EncounterClothing.HiddenSkirt);
-                    else if (geometry.SkirtMeshes is null || (length != geometry.SkirtLength && !(length == MaximumSkirtLength && geometry.HasLiftedSkirt)))
-                        ReplaceConversationSkirt(skirt, length);
-                    else
-                        geometry.SelectConversationSkirt?.Invoke(length);
-                }
-
                 conversationClothing = clothing;
-                displayOutfit = next;
-
-                if (!next.HideSkirt && geometry.HasLiftedSkirt && IsSkirtLift(clip))
-                    geometry.SelectConversationSkirt!(MaximumSkirtLength);
-
-                physics.Cloth?.SetSkirt(next.HideSkirt ? [] : geometry.SkirtMeshes ?? []);
-
-                if (physics.Secondary.Runtime is { } runtime)
-                    runtime.WardrobeFrame = Engine.GetProcessFrames() + 1;
-
-                bodyAnimation.RefreshPose();
 
                 return true;
             }
 
-            void ReplaceConversationSkirt(XxModel source, int length)
+            bool ChangeClothing(EncounterOutfit next)
+            {
+                if (geometry is null || partner is null)
+                    return false;
+
+                if (displayOutfit is not { } current || next.BodyVariant != current.BodyVariant)
+                {
+                    using var wardrobeAssets = new Assets.CharacterAssetContext(member);
+                    using PreparedClothing preparedClothing = PrepareClothingBody(next);
+
+                    return preparedClothing.Install();
+                }
+
+                int length = SkirtBranch(next);
+
+                if (skirt is null || length == SkirtBranch(current))
+                {
+                    displayOutfit = next;
+
+                    return true;
+                }
+
+                if (!next.HideSkirt && (geometry.SkirtMeshes is null || (length != geometry.SkirtLength && !(length == MaximumSkirtLength && geometry.HasLiftedSkirt))))
+                {
+                    using var wardrobeAssets = new Assets.CharacterAssetContext(member);
+                    ReplaceSkirt(skirt, length);
+                }
+                else if (campus)
+                {
+                    if (geometry.SkirtMeshes is { } meshes && next.HideSkirt != current.HideSkirt)
+                        foreach (MeshInstance3D mesh in meshes)
+                            mesh.Visible = !next.HideSkirt;
+                }
+                else
+                {
+                    geometry.SelectConversationSkirt?.Invoke(length);
+                }
+
+                FinishClothing(next, bodyAnimation?.CurrentClip ?? initialClip);
+
+                return true;
+            }
+
+            int SkirtBranch(EncounterOutfit clothing) => clothing.HideSkirt ? EncounterClothing.HiddenSkirt : Math.Clamp(clothing.SkirtBranch ?? outfit.SkirtLength, 0, MaximumSkirtLength);
+
+            void FinishClothing(EncounterOutfit next, int clip)
+            {
+                displayOutfit = next;
+                ApplySkirtLift(clip);
+
+                physics.Cloth?.SetSkirt(!next.HideSkirt && geometry.SkirtMeshes is { } meshes ? meshes : Array.Empty<MeshInstance3D>());
+
+                if (physics.Secondary.Runtime is { } runtime)
+                    runtime.WardrobeFrame = Engine.GetProcessFrames() + 1;
+
+                bodyAnimation?.RefreshPose();
+            }
+
+            void ReplaceSkirt(XxModel source, int length)
             {
                 var staging = new Node3D();
 
                 try
                 {
-                    var incoming = new CharacterRig(staging, "BodyRig");
-                    incoming.CopyLayout(bodyRig, 0);
+                    // A mounted skirt already registered all its bones before branch filtering.
+                    bool needsLayout = geometry!.SkirtMeshes is null;
+                    CharacterRig incoming = needsLayout ? new CharacterRig(staging, "BodyRig") : bodyRig;
+
+                    if (needsLayout)
+                        incoming.CopyLayout(bodyRig, 0);
+
                     var target = new EncounterClothing.Target(staging, incoming);
                     var replacement = new OutfitGeometry(outfit, bodyColors);
 
@@ -1328,31 +1366,37 @@ internal static partial class CharacterModel
                     if (replacement.AnimateSkirt && !bodyAnimation!.HasSkirtAnimation)
                         BindSkirtMotion(bodyAnimation, bodyAnimation);
 
-                    int boneCount = bodyRig.Skeleton.GetBoneCount();
-
-                    if (incoming.Skeleton.GetBoneCount() > boneCount)
-                        EncounterClothing.CopyOutfitLayout(bodyRig, incoming, boneCount, physics.Hair);
-
-                    System.Collections.Generic.Dictionary<XxFrame, RenderedFrame> frames = partner!.Rendered!.Frames;
-
-                    if (geometry!.SkirtMeshes is { } oldSkirt)
+                    if (needsLayout)
                     {
-                        foreach (XxFrame frame in Frames(source.Root))
-                            frames.Remove(frame);
+                        int boneCount = bodyRig.Skeleton.GetBoneCount();
+
+                        if (incoming.Skeleton.GetBoneCount() > boneCount)
+                            EncounterClothing.CopyOutfitLayout(bodyRig, incoming, boneCount, physics.Hair);
+                    }
+
+                    RenderedMeshes current = partner!.Rendered!;
+
+                    if (geometry.SkirtMeshes is { } oldSkirt)
+                    {
+                        if (!campus)
+                            foreach (XxFrame frame in Frames(source.Root))
+                                current.Frames.Remove(frame);
 
                         foreach (MeshInstance3D mesh in oldSkirt)
                             mesh.Free();
                     }
 
-                    foreach (KeyValuePair<XxFrame, RenderedFrame> frame in rendered.Frames)
-                        frames[frame.Key] = frame.Value;
+                    if (campus)
+                        PublishCampusMeshes(rendered);
+                    else
+                        foreach (KeyValuePair<XxFrame, RenderedFrame> frame in rendered.Frames)
+                            current.Frames[frame.Key] = frame.Value;
 
-                    InstallClothingNodes(staging);
+                    InstallClothingNodes(staging, needsLayout);
                     geometry.SkirtMeshes = replacement.SkirtMeshes;
                     geometry.SkirtLength = replacement.SkirtLength;
                     geometry.SelectConversationSkirt = replacement.SelectConversationSkirt;
                     geometry.HasLiftedSkirt = replacement.HasLiftedSkirt;
-                    EncounterClothing.RefreshMeshes(model);
                 }
                 finally
                 {
@@ -1361,13 +1405,38 @@ internal static partial class CharacterModel
                 }
             }
 
-            bool ReplaceConversationBody(EncounterOutfit next, int clip)
+            void PublishCampusMeshes(RenderedMeshes rendered)
             {
-                var key = new BodyModelKey(prefix, height, next.BodyVariant == 0 ? 0 : outfit.Style, next.BodyVariant);
+                // An opening conversation may still be reading the previous snapshot on a worker.
+                System.Collections.Generic.Dictionary<XxFrame, RenderedFrame> previous = partner!.Rendered!.Frames;
+                rendered.Frames.EnsureCapacity(previous.Count);
+
+                foreach (KeyValuePair<XxFrame, RenderedFrame> frame in previous)
+                {
+                    if (GodotObject.IsInstanceValid(frame.Value.Instance))
+                        rendered.Frames.TryAdd(frame.Key, frame.Value);
+                }
+
+                partner.Rendered = rendered;
+            }
+
+            PreparedClothing PrepareClothingBody(EncounterOutfit next)
+            {
+                int clip = bodyAnimation?.CurrentClip ?? initialClip;
+                BodyModelKey key = SelectBody(next.BodyVariant, campus);
                 ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
                 PreparedBody fitted = ReadFittedBody(key, fields);
                 int styleSlot = fitted.Source.Slot;
-                XxModel? nextSkirt = male || next.BodyVariant == 0 ? null : slot == styleSlot && bodyVariant != 0 ? skirt : ReadSkirtModel(styleSlot, figure, overrides);
+                XxModel? nextSkirt = male || key.Variant == 0 ? null : slot == styleSlot && bodyVariant != 0 ? skirt : ReadSkirtModel(styleSlot, figure, overrides);
+
+                if (resources is not null)
+                {
+                    resources.Share(fitted.Model);
+
+                    if (nextSkirt is not null && !ReferenceEquals(nextSkirt, skirt))
+                        resources.Share(nextSkirt);
+                }
+
                 var staging = new Node3D();
 
                 try
@@ -1375,9 +1444,6 @@ internal static partial class CharacterModel
                     var incoming = new CharacterRig(staging, "BodyRig");
                     incoming.AddFrames(skeleton.Root, rig);
                     incoming.SharedBoneCount = incoming.Skeleton.GetBoneCount();
-
-                    if (incoming.SharedBoneCount != baseBoneCount || !bodyRig.MatchesPrefix(incoming, baseBoneCount, false))
-                        return false;
 
                     var rendered = new RenderedMeshes
                     {
@@ -1390,7 +1456,7 @@ internal static partial class CharacterModel
                     OutfitBuildContext stagedContext = context with
                     {
                         Target = new EncounterClothing.Target(staging, incoming),
-                        BodyVariant = next.BodyVariant,
+                        BodyVariant = key.Variant,
                         InitialClip = clip
                     };
 
@@ -1402,60 +1468,87 @@ internal static partial class CharacterModel
                         springs = new TtyBody();
                         incoming.Skeleton.AddChild(springs);
 
-                        FitSprings(fields, incoming, springs, key with
-                        {
-                            Slot = styleSlot
-                        });
+                        FitSprings(fields, incoming, springs, palette);
                     }
 
-                    if (replacement.AnimateSkirt && !bodyAnimation!.HasSkirtAnimation)
-                        BindSkirtMotion(bodyAnimation, bodyAnimation);
+                    return new PreparedClothing(staging, Install);
 
-                    // The head palette marks the first retained child, just as it does on scene transfer.
-                    for (int index = colors.MosaicAnimation!.GetIndex() - 1; index >= firstBodyNode; --index)
-                        model.GetChild(index).Free();
+                    bool Install()
+                    {
+                        if (incoming.SharedBoneCount != baseBoneCount || !bodyRig.MatchesPrefix(incoming, baseBoneCount, false))
+                            return false;
 
-                    EncounterClothing.CopyOutfitLayout(bodyRig, incoming, 0, physics.Hair);
+                        if (replacement.AnimateSkirt && !bodyAnimation!.HasSkirtAnimation)
+                            BindSkirtMotion(bodyAnimation, bodyAnimation);
 
-                    if (springs is not null)
-                        physics.Secondary.AdoptFit(springs, true);
+                        // The head palette marks the first retained child, just as it does on scene transfer.
+                        for (int index = colors.MosaicAnimation!.GetIndex() - 1; index >= firstBodyNode; --index)
+                            model.GetChild(index).Free();
 
-                    InstallClothingNodes(staging);
-                    stagedContext.Target = context.Target;
-                    context = stagedContext;
-                    geometry = replacement;
-                    bodyColors = palette;
-                    bodyVariant = next.BodyVariant;
-                    bodyKey = key;
-                    bodyAsset = fitted.Source;
-                    bodyModel = fitted.Model;
-                    preparedBody = fitted;
-                    slot = styleSlot;
-                    skirt = nextSkirt;
-                    partner!.AdoptOutfit(new RenderedOutfit(fitted, skirt, rendered));
-                    model.SetMeta("encounter_skirt_available", geometry.HasSkirt);
-                    EncounterClothing.RefreshMeshes(model);
-                    geometry.SelectAccessory?.Invoke(clip);
+                        EncounterClothing.CopyOutfitLayout(bodyRig, incoming, 0, physics.Hair);
 
-                    return true;
+                        if (springs is not null)
+                            physics.Secondary.AdoptFit(springs, true);
+
+                        InstallClothingNodes(staging, true);
+                        stagedContext.Target = context.Target;
+                        context = stagedContext;
+                        geometry = replacement;
+                        bodyColors = palette;
+                        bodyVariant = key.Variant;
+                        bodyKey = key;
+                        bodyAsset = fitted.Source;
+                        bodyModel = fitted.Model;
+                        preparedBody = fitted;
+                        slot = styleSlot;
+                        skirt = nextSkirt;
+
+                        if (campus)
+                        {
+                            PublishCampusMeshes(rendered);
+                            motionRig!.Footwear = replacement.Footwear;
+                        }
+
+                        partner!.AdoptOutfit(new RenderedOutfit(fitted, skirt, rendered));
+                        resources?.WardrobeSources.AddOrUpdate(member, partner.SnapshotCampus(true));
+                        model.SetMeta("encounter_skirt_available", geometry.HasSkirt);
+                        FinishClothing(next, clip);
+
+                        return true;
+                    }
+                }
+                catch
+                {
+                    staging.Free();
+
+                    throw;
                 }
                 finally
                 {
                     sharedTextures!.Building = null;
-                    staging.Free();
                 }
             }
 
-            void InstallClothingNodes(Node3D staging)
+            void InstallClothingNodes(Node3D staging, bool hasRig)
             {
-                int index = colors.MosaicAnimation!.GetIndex();
-
-                while (staging.GetChildCount() > 1)
+                if (campus)
                 {
-                    Node node = staging.GetChild(1);
+                    CharacterLighting.ForModel(model)?.Refresh(staging);
+                    CharacterDisplaySettings.RefreshMeshes(staging);
+                }
+
+                int index = colors.MosaicAnimation!.GetIndex();
+                int first = hasRig ? 1 : 0;
+
+                for (int remaining = staging.GetChildCount() - first; remaining > 0; --remaining)
+                {
+                    Node node = staging.GetChild(first);
                     node.Reparent(model, false);
                     model.MoveChild(node, index++);
                 }
+
+                if (!campus)
+                    EncounterClothing.RefreshMeshes(model);
             }
 
             void Suspend()
@@ -1519,7 +1612,7 @@ internal static partial class CharacterModel
                     outfit = next.Appearance.ReadOutfit(member);
                     displayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(outfit);
                     bodyVariant = displayOutfit?.BodyVariant ?? 1;
-                    bodyKey = new BodyModelKey(prefix, height, bodyVariant == 0 ? 0 : outfit.Style, bodyVariant);
+                    bodyKey = SelectBody(bodyVariant, false);
                     ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
                     preparedBody = prepared.Body is { } incoming && incoming.Key == bodyKey ? incoming : null;
                     PreparedBody selectedBody = preparedBody ?? ReadFittedBody(bodyKey, fields);
@@ -2954,9 +3047,17 @@ internal static partial class CharacterModel
 
         for (var index = 0; index < SkirtBranchNames.Length; index++)
         {
-            HashSet<string> branchFrames = frames.TryGetValue(SkirtBranchNames[index], out XxFrame? branch) ? Frames(branch).Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+            var branchFrames = new HashSet<string>(StringComparer.Ordinal);
             branches[index] = branchFrames;
-            controlled.UnionWith(branchFrames);
+
+            if (!frames.TryGetValue(SkirtBranchNames[index], out XxFrame? branch))
+                continue;
+
+            foreach (XxFrame frame in Frames(branch))
+            {
+                branchFrames.Add(frame.Name);
+                controlled.Add(frame.Name);
+            }
         }
 
         // 0x541780 switches the three length branches. Other skirt meshes keep their authored visibility.
@@ -3142,9 +3243,21 @@ internal static partial class CharacterModel
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
     }
 
+    internal sealed class PreparedClothing(Node3D staging, Func<bool> install) : IDisposable
+    {
+        public void Dispose()
+        {
+            staging.Free();
+        }
+
+        internal bool Install() => install();
+    }
+
     internal sealed record MotionRig(CharacterSkeleton Body, CharacterSkeleton Face, CharacterFaceAnimation? FaceAnimation, CharacterPhysics Physics)
     {
-        internal CampusLegs? Footwear { get; init; }
+        internal CampusLegs? Footwear { get; set; }
+        internal Func<EncounterOutfit, bool>? ChangeCampusClothing { get; init; }
+        internal Func<EncounterOutfit, PreparedClothing>? PrepareCampusBody { get; init; }
         internal required NativeAnimation.BoundHead Head { get; init; }
         internal CharacterConversationFace? Controller { get; init; }
         internal CharacterTongue? Tongue { get; init; }

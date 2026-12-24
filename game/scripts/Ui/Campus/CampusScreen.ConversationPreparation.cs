@@ -52,13 +52,15 @@ public partial class CampusScreen
 
         _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, preparation)
         {
-            Incoming = incoming
+            Incoming = incoming,
+            // Promised dates open with the greeting's clip instead of the resting pose.
+            PrebuildOpening = stop is not null && _autonomy?.IsPromisedDateContact(incoming ? seat : _details.PlayerSeat, incoming ? _details.PlayerSeat : seat) != true
         };
     }
 
     private bool PrepareApproachingPartner(CampusAssetWorker worker)
     {
-        if (_conversationPartnerPreparation is not { OpeningStarted: false, Cancellation: not null } pending || !pending.Preparation.Completion.IsCompletedSuccessfully || pending.Preparation.ReadyModels is not { } sources)
+        if (_conversationPartnerPreparation is not { PrebuildOpening: true, OpeningStarted: false } pending || !pending.Preparation.Completion.IsCompletedSuccessfully || pending.Preparation.ReadyModels is not { } sources)
             return false;
 
         if (pending.Generation != Assets.Instance.ClassCacheGeneration || _world.SchoolDay.Room(pending.Seat) != _currentRoom)
@@ -106,6 +108,7 @@ public partial class CampusScreen
         private CampusAssetWorker? _worker;
 
         internal bool Incoming { get; init; }
+        internal bool PrebuildOpening { get; init; }
         internal bool OpeningStarted { get; private set; }
 
         public void Dispose()

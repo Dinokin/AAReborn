@@ -1410,7 +1410,10 @@ public partial class CharacterPreview : TextureRect
         {
             var presentation = new CharacterModel.ConversationPresentation(_clothing, null)
             {
-                Appearance = appearance,
+                Appearance = appearance with
+                {
+                    Skirt = null
+                },
                 Detached = true
             };
 

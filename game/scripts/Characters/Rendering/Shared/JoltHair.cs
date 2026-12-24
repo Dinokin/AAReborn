@@ -10,6 +10,8 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
     private ulong _bodyVersion;
     private bool _dirty = true;
     private bool? _enabled;
+    private ushort _hairGroups;
+    private ushort _hairMasks;
     private bool _running = true;
 
     internal NativeCharacter? Runtime
@@ -88,6 +90,9 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         if (Colliders is not null)
             foreach (BpsBody collider in Colliders.Bodies)
             {
+                if (!UsesCollider(collider))
+                    continue;
+
                 int bone = body.FindBone(collider.Name);
 
                 if (bone >= sharedBones || (bone < 0 && incoming.FindBone(collider.Name) >= 0))

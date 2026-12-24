@@ -95,8 +95,8 @@ internal sealed partial class JoltHair
         const int stackBodyLimit = 128;
         Span<int> indices = largestPart <= stackBodyLimit ? stackalloc int[largestPart] : new int[largestPart];
         Span<Transform3D> anchors = bodyCount <= stackBodyLimit ? stackalloc Transform3D[bodyCount] : new Transform3D[bodyCount];
-        ushort groups = 0;
-        ushort masks = 0;
+        _hairGroups = 0;
+        _hairMasks = 0;
 
         foreach (HairLockModifier part in _parts)
         {
@@ -136,8 +136,8 @@ internal sealed partial class JoltHair
                         motion |= Motion.Revise;
 
                     hasDynamicHair = true;
-                    groups |= definition.Group;
-                    masks |= definition.CollidesWith;
+                    _hairGroups |= definition.Group;
+                    _hairMasks |= definition.CollidesWith;
                 }
                 else if (definition.Name == "A00_J_kamiBtop")
                 {
@@ -176,12 +176,12 @@ internal sealed partial class JoltHair
         if (Colliders is not null)
             foreach (BpsBody definition in Colliders.Bodies)
             {
-                if ((definition.Group & masks) == 0 || (definition.CollidesWith & groups) == 0)
+                if (!UsesCollider(definition))
                     continue;
 
                 int bone = body.FindBone(definition.Name);
 
-                if (bone < 0 || !SupportedShape(definition.Shape))
+                if (bone < 0)
                     continue;
 
                 Motion collider = ShapeFlags(definition);
@@ -208,6 +208,8 @@ internal sealed partial class JoltHair
             }
         }
     }
+
+    private bool UsesCollider(BpsBody collider) => (collider.Group & _hairMasks) != 0 && (collider.CollidesWith & _hairGroups) != 0 && SupportedShape(collider.Shape);
 
     private static Motion ShapeFlags(BpsBody definition)
     {

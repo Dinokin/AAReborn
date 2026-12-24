@@ -182,6 +182,12 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         RegisterName(name);
     }
 
+    internal void EnsureBoneCapacity(int count)
+    {
+        _indices.EnsureCapacity(count);
+        _names.EnsureCapacity(count);
+    }
+
     internal void RegisterName(string name)
     {
         int index = _names.Count;
@@ -245,9 +251,9 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Send(Command.Thumbnail, fields: &handle, argument: (long)skin.GetInstanceId());
     }
 
-    internal void ClearBones()
+    internal void ClearBones(bool keepCampusMotion = false)
     {
-        Send(Command.Clear);
+        Send(Command.Clear, argument: keepCampusMotion ? 1 : 0);
         _names.Clear();
         _indices.Clear();
         _version++;

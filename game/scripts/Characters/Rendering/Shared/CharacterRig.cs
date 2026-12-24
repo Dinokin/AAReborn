@@ -62,19 +62,26 @@ internal sealed class CharacterRig
 
     internal void CopyLayout(CharacterRig source, int firstBone)
     {
-        if (firstBone == 0)
-            Skeleton.ClearBones();
+        if (firstBone == 0 && Skeleton.GetBoneCount() != 0)
+            Skeleton.ClearBones(true);
 
+        int count = source.Skeleton.GetBoneCount();
+        Skeleton.EnsureBoneCapacity(count);
         Skeleton.Append(source.Skeleton, firstBone);
         SharedBoneCount = source.SharedBoneCount;
 
-        for (int bone = firstBone, count = source.Skeleton.GetBoneCount(); bone < count; bone++)
+        for (int bone = firstBone; bone < count; bone++)
             Skeleton.RegisterName(source.Skeleton.GetBoneName(bone));
     }
 
     public void AddFrames(XxFrame root, IReadOnlyDictionary<string, Transform3D> world, Transform3D? origin = null)
     {
-        var frames = new List<CharacterSkeleton.FittedJoint>();
+        int initialCount = Skeleton.GetBoneCount() == 0 ? world.Count : 0;
+
+        if (initialCount != 0)
+            Skeleton.EnsureBoneCapacity(initialCount);
+
+        var frames = new List<CharacterSkeleton.FittedJoint>(initialCount);
         List<SliderFrame>? sliders = null;
         Register(root, NoBone, origin ?? Transform3D.Identity);
 

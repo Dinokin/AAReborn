@@ -10,9 +10,9 @@
 
 namespace aa
 {
-    constexpr int source_count = 17;
-    constexpr int body_count = 63;
-    constexpr int skirt_count = 40;
+    constexpr auto source_count = 17;
+    constexpr auto body_count = 63;
+    constexpr auto skirt_count = 40;
     constexpr int joint_count = body_count + skirt_count;
 
     struct detail_source
@@ -74,7 +74,7 @@ namespace aa
     static_assert(sizeof(detail_binding) == 56 && sizeof(detail_frame) == 96 && sizeof(detail_sample) == 28);
 
     // The bank's variable-length channel maps leave the following samples unaligned.
-    template<typename T>
+    template <typename T>
     static T channel(const uint8_t* bytes, int index)
     {
         T sample;
@@ -85,11 +85,7 @@ namespace aa
     static simd::rotations packed_rotations(const uint8_t* bytes)
     {
         #if defined(__aarch64__) || defined(_M_ARM64)
-        float samples[simd::width * 4];
-        std::memcpy(samples, bytes, sizeof(samples));
-        auto components = vld4q_f32(samples);
-
-        return {components.val[0], components.val[1], components.val[2], components.val[3]};
+        float samples[simd::width * 4]; std::memcpy(samples, bytes, sizeof(samples)); auto components = vld4q_f32(samples); return {components.val[0], components.val[1], components.val[2], components.val[3]};
         #else
         // Transpose two groups of four quaternions in parallel, one per 128-bit half.
         __m128 samples[simd::width];
@@ -105,8 +101,7 @@ namespace aa
         constexpr int low_pair = _MM_SHUFFLE(1, 0, 1, 0);
         constexpr int high_pair = _MM_SHUFFLE(3, 2, 3, 2);
 
-        return {_mm256_shuffle_ps(ab_xy, cd_xy, low_pair), _mm256_shuffle_ps(ab_xy, cd_xy, high_pair),
-                _mm256_shuffle_ps(ab_zw, cd_zw, low_pair), _mm256_shuffle_ps(ab_zw, cd_zw, high_pair)};
+        return {_mm256_shuffle_ps(ab_xy, cd_xy, low_pair), _mm256_shuffle_ps(ab_xy, cd_xy, high_pair), _mm256_shuffle_ps(ab_zw, cd_zw, low_pair), _mm256_shuffle_ps(ab_zw, cd_zw, high_pair)};
         #endif
     }
 
@@ -118,15 +113,15 @@ namespace aa
         const auto* end = start + sizeof(Quaternion) * clip.turning;
         if (fraction == 0)
         {
-            for (int i = 0; i < clip.turning; ++i)
+            for (auto i = 0; i < clip.turning; ++i)
                 pose[joints[i]].rotation = channel<Quaternion>(start, i);
 
             return;
         }
 
-        int i = 0;
+        auto i = 0;
         const auto weight = simd::splat(fraction);
-        for (; i + int(simd::width) <= clip.turning; i += simd::width)
+        for (; i + static_cast<int>(simd::width) <= clip.turning; i += simd::width)
         {
             const size_t offset = sizeof(Quaternion) * i;
             auto first_keys = packed_rotations(start + offset);
@@ -150,14 +145,14 @@ namespace aa
             return;
 
         float frame = progress * (clip.frames - 1);
-        int first = int(frame);
+        auto first = static_cast<int>(frame);
         float fraction = frame - first;
         const auto* joints = clip.bytes + sizeof(detail_sample) * clip.count;
         const auto* positions = joints + clip.moving + clip.turning;
-        for (int i = 0; i < clip.moving; ++i)
+        for (auto i = 0; i < clip.moving; ++i)
         {
             int index = first * clip.moving + i;
-            Vector3 start = channel<Vector3>(positions, index);
+            auto start = channel<Vector3>(positions, index);
             pose[joints[i]].position = fraction == 0 ? start : start.lerp(channel<Vector3>(positions, index + clip.moving), fraction);
         }
 
@@ -185,16 +180,40 @@ namespace aa
         int previous_slot = -1;
         bool skirt = false;
         bool seated = false;
+        bool rebound = false;
+
+        int bind_bones(const int* indices, int count)
+        {
+            skirt = count == joint_count;
+            for (auto i = 0; i < count; ++i)
+            {
+                int index = indices[i];
+                if (static_cast<unsigned>(index) >= static_cast<unsigned>(body->get_bone_count()))
+                {
+                    if (i < body_count)
+                        return -1;
+
+                    skirt = false;
+                    break;
+                }
+
+                bones[i] = index;
+                if (i >= body_count)
+                    skirt_rest[i - body_count] = {body->poses[index].local.origin, body->poses[index].rotation};
+            }
+
+            return skirt ? joint_count : body_count;
+        }
 
         void original(AACharacterRig& rig)
         {
-            constexpr int pelvis = 1;
-            constexpr float reference_height = 12.33f;
+            constexpr auto pelvis = 1;
+            constexpr auto reference_height = 12.33f;
             Quaternion source[source_count], rotations[body_count];
-            for (int i = 0; i < source_count; ++i)
+            for (auto i = 0; i < source_count; ++i)
                 source[i] = rig.get_bone_global_pose(sources[i].index).basis.get_rotation_quaternion() * sources[i].bind;
 
-            for (int i = 0; i < body_count; ++i)
+            for (auto i = 0; i < body_count; ++i)
             {
                 const auto& joint = targets[i];
                 Quaternion parent = joint.parent < 0 ? Quaternion() : rotations[joint.parent];
@@ -234,8 +253,8 @@ namespace aa
             detail_sample incoming[joint_count];
             sample_detail(input.incoming, incoming, progress.incoming, true);
             const auto weight = simd::splat(progress.weight);
-            int i = 0;
-            for (; i + int(simd::width) <= body_count; i += simd::width)
+            auto i = 0;
+            for (; i + static_cast<int>(simd::width) <= body_count; i += simd::width)
             {
                 simd::rotation_columns a, b;
                 for (unsigned lane = 0; lane < simd::width; ++lane)
@@ -265,21 +284,22 @@ namespace aa
 
         bool apply(AACharacterRig& rig, int count, bool breathe)
         {
-            constexpr int chest = 2;
+            constexpr auto chest = 2;
             const bool sitting = skirt && count > body_count;
-            const bool reset = seated != sitting;
+            const bool reset = !rebound && seated != sitting;
+            rebound = false;
             if (seated && !sitting)
                 std::copy(skirt_rest.begin(), skirt_rest.end(), pose.begin() + body_count);
 
             const int active = seated || sitting ? joint_count : body_count;
             seated = sitting;
-            for (int i = 0; i < active; ++i)
+            for (auto i = 0; i < active; ++i)
             {
                 Vector3 position = pose[i].position;
                 if (breathe && i == chest)
                 {
-                    const Vector3 lift(0, .06f, .025f);
-                    position += pose[i].rotation.xform(lift) * float(Math::cos(Math::TAU * seconds / breath_period));
+                    constexpr Vector3 lift(0, .06f, .025f);
+                    position += pose[i].rotation.xform(lift) * static_cast<float>(Math::cos(Math::TAU * seconds / breath_period));
                 }
 
                 rig.set_motion(bones[i], position, pose[i].rotation);
@@ -292,8 +312,24 @@ namespace aa
     int bind_campus_detail(AACharacterRig& rig, const joint_request& request)
     {
         const auto& input = *static_cast<const detail_binding*>(request.fields);
-        auto* source = ObjectDB::get_instance<AACharacterRig>(ObjectID(uint64_t(request.argument)));
-        if (!source || (request.joint != body_count && request.joint != joint_count))
+        if (request.joint != body_count && request.joint != joint_count)
+            return -1;
+
+        // An outfit reuses the source, contacts and clocks. Only the target bone layout changed.
+        if (!request.argument)
+        {
+            if (!rig.detail)
+                return -1;
+
+            auto& state = *rig.detail;
+            state.previous_slot = -1;
+            state.seated = false;
+            state.rebound = true;
+            return state.bind_bones(input.bones, request.joint);
+        }
+
+        auto* source = ObjectDB::get_instance<AACharacterRig>(ObjectID(static_cast<uint64_t>(request.argument)));
+        if (!source)
             return -1;
 
         auto state = std::make_shared<campus_detail>();
@@ -303,33 +339,21 @@ namespace aa
         state->hip_offset = input.hip_offset;
         std::copy_n(input.sources, source_count, state->sources.begin());
         std::copy_n(input.targets, body_count, state->targets.begin());
-        std::copy_n(input.bones, request.joint, state->bones.begin());
         for (const auto& joint : state->sources)
-            if (unsigned(joint.index) >= unsigned(source->get_bone_count()))
-                return -1;
-
-        state->skirt = request.joint == joint_count;
-        for (int i = 0; i < request.joint; ++i)
         {
-            int index = input.bones[i];
-            if (unsigned(index) >= unsigned(rig.get_bone_count()))
-            {
-                if (i < body_count)
-                    return -1;
-
-                state->skirt = false;
-                break;
-            }
-
-            if (i >= body_count)
-                state->skirt_rest[i - body_count] = {rig.poses[index].local.origin, rig.poses[index].rotation};
+            if (static_cast<unsigned>(joint.index) >= static_cast<unsigned>(source->get_bone_count()))
+                return -1;
         }
 
+        const int bound = state->bind_bones(input.bones, request.joint);
+        if (bound < 0)
+            return -1;
+
         constexpr float radii[] = {.22f, .16f, .22f, .16f};
-        for (int i = 0; i < 4; ++i)
+        for (auto i = 0; i < 4; ++i)
         {
             auto& contact = input.contacts[i];
-            if (unsigned(contact.joint) >= unsigned(rig.get_bone_count()) || unsigned(contact.tip) >= unsigned(rig.get_bone_count()))
+            if (static_cast<unsigned>(contact.joint) >= static_cast<unsigned>(rig.get_bone_count()) || static_cast<unsigned>(contact.tip) >= static_cast<unsigned>(rig.get_bone_count()))
                 return -1;
 
             const auto& start = rig.get_bone_global_pose(contact.joint);
@@ -345,7 +369,7 @@ namespace aa
         }
 
         rig.detail = std::move(state);
-        return rig.detail->skirt ? joint_count : body_count;
+        return bound;
     }
 
     static void evaluate_detail(worker_job* job)
@@ -365,7 +389,7 @@ namespace aa
     {
         thread_local std::vector<campus_detail*> actors;
         actors.clear();
-        for (int i = 0; i < count; ++i)
+        for (auto i = 0; i < count; ++i)
         {
             auto& input = static_cast<detail_frame*>(frames)[i];
             auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig));

@@ -6,6 +6,29 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 internal static unsafe class NativeCampusDetail
 {
+    internal static int BindTargets(CharacterSkeleton body, CampusAnimationBank bank) => BindTargets(body, bank, default, 0);
+
+    private static int BindTargets(CharacterSkeleton body, CampusAnimationBank bank, Binding binding, ulong source)
+    {
+        int* bones = stackalloc int[bank.Names.Length];
+
+        for (var joint = 0; joint < bank.Names.Length; joint++)
+            bones[joint] = body.FindBone(bank.Names[joint]);
+
+        binding = binding with
+        {
+            Bones = (nint)bones
+        };
+
+        var request = new CharacterSkeleton.Request(body.Handle, CharacterSkeleton.Command.BindCampusDetail, bank.Names.Length, (long)source, (nint)(&binding));
+        var bound = (int)NativeAnimation.Joint(request);
+
+        if (bound < 0)
+            throw new InvalidDataException("Missing campus animation joints.");
+
+        return bound;
+    }
+
     internal static int Bind(CharacterSkeleton body, CharacterSkeleton original, CampusAnimationBank bank, float height)
     {
         Source* sources = stackalloc Source[CampusAnimationBank.SourceCount];
@@ -15,11 +38,6 @@ internal static unsafe class NativeCampusDetail
             ref readonly CampusAnimationBank.SourceJoint joint = ref bank.Source[i];
             sources[i] = new Source(original.FindBone(joint.Name), joint.Bind);
         }
-
-        int* bones = stackalloc int[bank.Names.Length];
-
-        for (var i = 0; i < bank.Names.Length; i++)
-            bones[i] = body.FindBone(bank.Names[i]);
 
         int leftKnee = body.FindBone("a01_J_LegL_01");
         int rightKnee = body.FindBone("a01_J_LegR_01");
@@ -35,12 +53,8 @@ internal static unsafe class NativeCampusDetail
         {
             fixed (Contact* legs = contacts)
             {
-                var binding = new Binding((nint)sources, (nint)targets, (nint)bones, (nint)legs, bank.HipOffset, bank.Size, height);
-                var request = new CharacterSkeleton.Request(body.Handle, CharacterSkeleton.Command.BindCampusDetail, bank.Names.Length, (long)original.Handle, (nint)(&binding));
-                bound = (int)NativeAnimation.Joint(request);
-
-                if (bound < 0)
-                    throw new InvalidDataException("Missing campus animation joints.");
+                var binding = new Binding((nint)sources, (nint)targets, 0, (nint)legs, bank.HipOffset, bank.Size, height);
+                bound = BindTargets(body, bank, binding, original.Handle);
             }
         }
 

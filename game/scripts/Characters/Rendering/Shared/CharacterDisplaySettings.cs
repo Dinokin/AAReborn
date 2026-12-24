@@ -22,12 +22,6 @@ internal sealed partial class CharacterDisplaySettings : Node
             settings.ValueChanged -= ApplySettings;
     }
 
-    internal void RefreshMeshes()
-    {
-        if (GameSettings.Instance is not null)
-            ApplySettings("system", "");
-    }
-
     private void ApplySettings(string group, string settingKey)
     {
         if (GameSettings.IsShadowSetting(group, settingKey))
@@ -39,7 +33,13 @@ internal sealed partial class CharacterDisplaySettings : Node
             return;
         }
 
-        if (group != "system")
+        if (group == "system")
+            RefreshMeshes(GetParent(), settingKey);
+    }
+
+    internal static void RefreshMeshes(Node root, string settingKey = "")
+    {
+        if (GameSettings.Instance is not { } settings)
             return;
 
         bool updateOutlines = settingKey is "" or "show_outlines";
@@ -48,11 +48,10 @@ internal sealed partial class CharacterDisplaySettings : Node
         if (!updateOutlines && !updateBodyDetail)
             return;
 
-        GameSettings settings = GameSettings.Instance;
         bool outlines = updateOutlines && settings.GetValue("system", "show_outlines").AsBool();
         bool showGenitalAccessory = updateBodyDetail && settings.GetValue("system", "show_body_detail").AsBool();
 
-        foreach (MeshInstance3D mesh in CharacterModel.Meshes(GetParent()))
+        foreach (MeshInstance3D mesh in CharacterModel.Meshes(root))
         {
             if (updateBodyDetail && mesh.GetMeta(GenitalAccessoryMetadata, false).AsBool())
                 mesh.Visible = CharacterModel.GenitalAccessoryVisible(mesh, showGenitalAccessory);

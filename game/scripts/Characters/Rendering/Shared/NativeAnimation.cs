@@ -8,7 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 46;
+    private const int ApiVersion = 47;
 
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();

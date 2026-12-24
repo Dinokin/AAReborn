@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
@@ -15,16 +16,21 @@ public partial class CampusAvatar
     private float _height;
     private RosterMember _member = null!;
     private bool _originalUnavailable;
+
+    private CharacterAppearanceState? _pendingWardrobe;
     private int _variant;
 
-    internal CharacterModel.PreparedEncounterModels? ConversationModel => _campusModel?.Sources;
+    internal CharacterModel.PreparedEncounterModels? ConversationModel => LoadingModel ? null : _campusModel?.Sources;
+    internal bool PreparingWardrobe => _pendingWardrobe.HasValue;
 
     internal bool LoadingModel { get; set; }
-    internal bool NeedsCampusModel => _campusModel is null && !_campusModelUnavailable;
+    internal bool NeedsCampusModel => PreparingWardrobe || (_campusModel is null && !_campusModelUnavailable);
     internal bool PreparingCampusModel => NeedsCampusModel || _campusModel?.WarmingGarment == true;
     internal bool UsesOriginal { get; private set; } = true;
 
     internal bool NeedsOriginal => !UsesOriginal && !_originalUnavailable;
+
+    internal CharacterAppearanceState RequestedAppearance => _pendingWardrobe ?? Appearance;
 
     internal bool UpdateCampusModel(CharacterLightingBinding? lighting, bool paused, ReadOnlySpan<Plane> frustum)
     {
@@ -67,7 +73,7 @@ public partial class CampusAvatar
         _campusModel?.PrepareHair();
     }
 
-    internal ModelRequest CaptureModel(CharacterModel.CampusResources? resources, CharacterLightingBinding? lighting) => new(_member, Appearance with
+    internal ModelRequest CaptureModel(CharacterModel.CampusResources? resources, CharacterLightingBinding? lighting) => new(_member, RequestedAppearance with
     {
         Style = Appearance.ResolveStyle(_member),
         UseStoredStyle = true
@@ -76,6 +82,41 @@ public partial class CampusAvatar
         Resources = resources,
         Lighting = lighting
     };
+
+    internal CharacterModel.PreparedClothing PrepareWardrobe(ModelRequest request)
+    {
+        using var assets = new Assets.CharacterAssetContext(request.Member);
+
+        return _campusModel!.PrepareBody(request);
+    }
+
+    internal void InstallWardrobe(ModelRequest request, CharacterModel.PreparedClothing? prepared)
+    {
+        using (prepared)
+        {
+            if (_pendingWardrobe is not { } appearance)
+                return;
+
+            // A newer request can return to the current body while the worker is busy.
+            if (appearance.Clothing == Appearance.Clothing)
+            {
+                TryApplyAppearance(appearance);
+
+                return;
+            }
+
+            if (appearance.Clothing != request.Appearance.Clothing || appearance.Skirt != request.Appearance.Skirt)
+                return;
+
+            _pendingWardrobe = null;
+
+            if (prepared is null || !_campusModel!.TryChangeClothing(this, appearance, prepared))
+                return;
+
+            Appearance = appearance;
+            SetMeta("clothing_state", (int)appearance.Clothing);
+        }
+    }
 
     internal void InstallCampusModel(LoadedModel? prepared)
     {
@@ -188,6 +229,14 @@ public partial class CampusAvatar
         {
             CharacterSkeleton rig = _head.GetParent<CharacterSkeleton>();
             UsesOriginal = true;
+
+            if (_pendingWardrobe is { } appearance)
+            {
+                Appearance = appearance;
+                _pendingWardrobe = null;
+                SetMeta("clothing_state", (int)appearance.Clothing);
+            }
+
             MountBag(rig);
             AddBody(rig, prepared.Body);
             AddHead(prepared.Head!);
@@ -220,6 +269,33 @@ public partial class CampusAvatar
             ApplyFootwear(_footwear);
     }
 
+    private static SkirtLength? ResolveSkirt(WardrobeOutfit outfit, CharacterModel.EncounterOutfit clothing, int gender)
+    {
+        if (gender == 0 || clothing.HideSkirt)
+            return null;
+
+        var length = (SkirtLength)(clothing.SkirtBranch ?? outfit.SkirtLength);
+
+        return length == SkirtLength.Long || outfit.HasSkirt(gender) ? length : null;
+    }
+
+    private static float VisibilityRadius(CharacterModel.PreparedEncounterModels sources)
+    {
+        // Include oversized outfits and reserve half a body length for simulation to resume before frame entry.
+        const float standingHeight = 20;
+        const float warmupDistance = standingHeight / 2;
+        float reachSquared = standingHeight * standingHeight;
+
+        foreach (KeyValuePair<XxFrame, CharacterModel.RenderedFrame> pair in sources.Rendered!.Frames)
+        {
+            Aabb bounds = pair.Value.Instance.GetAabb();
+            Vector3 extent = bounds.Position.Abs().Max(bounds.End.Abs());
+            reachSquared = Math.Max(reachSquared, extent.LengthSquared());
+        }
+
+        return MathF.Sqrt(reachSquared) + warmupDistance;
+    }
+
     internal sealed record ModelRequest(RosterMember Member, CharacterAppearanceState Appearance, CampusFootwearMode Footwear, bool Outdoor)
     {
         internal CharacterModel.CampusResources? Resources { get; init; }
@@ -230,7 +306,11 @@ public partial class CampusAvatar
 
         internal LoadedModel Load()
         {
-            WardrobeOutfit outfit = Appearance.ReadOutfit(Member);
+            WardrobeOutfit outfit = (Appearance with
+            {
+                Skirt = null
+            }).ReadOutfit(Member);
+
             var clothing = CharacterModel.EncounterOutfit.ForCampus(Appearance.Clothing, Footwear, outfit, Appearance.Skirt);
 
             CharacterModel.BuildResult built = CharacterModel.Build(Member, (int)Appearance.Outfit, Outdoor, CharacterModel.WardrobePreviewMode.Poser, null, lighting: Lighting, previewOutfit: clothing, creatorPreview: new CharacterModel.CreatorPreviewBinding(null, 0, null)
@@ -250,10 +330,7 @@ public partial class CampusAvatar
 
                 if (cloth is not null)
                 {
-                    int gender = Member.ModelGender;
-
-                    if (gender != 0 && !clothing.HideSkirt && (outfit.SkirtLength == (byte)SkirtLength.Long || outfit.HasSkirt(gender)))
-                        skirt = (SkirtLength)outfit.SkirtLength;
+                    skirt = ResolveSkirt(outfit, clothing, Member.ModelGender);
 
                     if (skirt == SkirtLength.Standard)
                         cloth.SetDrape(JoltGarment.Drape.Hanging);
@@ -263,19 +340,7 @@ public partial class CampusAvatar
 
                 OrderedCharacterMesh.PrepareDraws(built.Model, cloth, GameSettings.ShadowsEnabled);
 
-                // Include oversized outfits and reserve half a body length for simulation to resume before frame entry.
-                const float standingHeight = 20;
-                const float warmupDistance = standingHeight / 2;
-                float reachSquared = standingHeight * standingHeight;
-
-                foreach (KeyValuePair<XxFrame, CharacterModel.RenderedFrame> pair in built.Partner!.Rendered!.Frames)
-                {
-                    Aabb bounds = pair.Value.Instance.GetAabb();
-                    Vector3 extent = bounds.Position.Abs().Max(bounds.End.Abs());
-                    reachSquared = Math.Max(reachSquared, extent.LengthSquared());
-                }
-
-                return new LoadedModel(built, Footwear, skirt, MathF.Sqrt(reachSquared) + warmupDistance);
+                return new LoadedModel(built, Footwear, skirt, VisibilityRadius(built.Partner!));
             }
             catch
             {
@@ -308,16 +373,16 @@ public partial class CampusAvatar
         internal readonly Node3D Model;
         internal readonly CharacterModel.PreparedEncounterModels Sources;
         private readonly CampusAnimationBank _bank;
-        private readonly bool _canAnimateSkirt;
         private readonly CharacterModel.MotionRig _rig;
-        private readonly SkirtLength? _skirt;
-        private readonly float _visibilityRadius;
 
         private CampusFootwearMode _footwear;
+        private bool _hasSkirtTracks;
         private int _lastSlot = -1;
         private bool _onScreen = true;
         private float _openness = -1;
+        private SkirtLength? _skirt;
         private bool _suspended;
+        private float _visibilityRadius;
 
         internal CampusModel(CampusAvatar avatar, LoadedModel prepared)
         {
@@ -332,9 +397,8 @@ public partial class CampusAvatar
             try
             {
                 _bank = CampusAnimationBank.Get(avatar._gender != 0, avatar._variant);
-                int bound = NativeCampusDetail.Bind(_rig.Body, avatar._head.GetParent<CharacterSkeleton>(), _bank, avatar._height);
+                _hasSkirtTracks = NativeCampusDetail.Bind(_rig.Body, avatar._head.GetParent<CharacterSkeleton>(), _bank, avatar._height) > CampusAnimationBank.BodyCount;
                 _skirt = prepared.Skirt;
-                _canAnimateSkirt = _skirt == SkirtLength.Raised && bound > CampusAnimationBank.BodyCount;
             }
             catch
             {
@@ -347,6 +411,57 @@ public partial class CampusAvatar
         internal CharacterPhysics Physics => _rig.Physics;
         internal bool WarmingGarment => Physics.Cloth?.Runtime?.WarmingGarment == true;
         internal Vector3 HeadPosition => _rig.Body.ToGlobal(_rig.Body.GetBoneGlobalPose(_rig.Head.Binding.Neck).Origin);
+
+        internal CharacterModel.PreparedClothing PrepareBody(ModelRequest request)
+        {
+            CharacterAppearanceState appearance = request.Appearance;
+            var clothing = CharacterModel.EncounterOutfit.ForCampus(appearance.Clothing, request.Footwear, _rig.Footwear!.Outfit, appearance.Skirt);
+
+            return _rig.PrepareCampusBody!(clothing);
+        }
+
+        internal bool TryChangeClothing(CampusAvatar avatar, CharacterAppearanceState appearance, CharacterModel.PreparedClothing? prepared = null)
+        {
+            WardrobeOutfit outfit = _rig.Footwear!.Outfit;
+            var clothing = CharacterModel.EncounterOutfit.ForCampus(appearance.Clothing, avatar._footwear, outfit, appearance.Skirt);
+
+            if (prepared is null && (Sources.Skirt is null || (appearance.Skirt ?? outfit.SkirtLength) == (avatar.Appearance.Skirt ?? outfit.SkirtLength)))
+                return true;
+
+            ulong version = _rig.Body.GetVersion();
+            CharacterModel.RenderedMeshes? rendered = Sources.Rendered;
+
+            try
+            {
+                if (!(prepared?.Install() ?? _rig.ChangeCampusClothing!(clothing)))
+                    return false;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+            {
+                return false;
+            }
+
+            if (_rig.Body.GetVersion() != version)
+                _hasSkirtTracks = NativeCampusDetail.BindTargets(_rig.Body, _bank) > CampusAnimationBank.BodyCount;
+
+            if (Sources.Rendered != rendered)
+                _visibilityRadius = VisibilityRadius(Sources);
+
+            _footwear = avatar._footwear;
+            _rig.Footwear.Select(_footwear);
+            _skirt = ResolveSkirt(outfit, clothing, avatar._gender);
+            _lastSlot = -1;
+
+            if (_skirt is null && Physics.Cloth is { } cloth)
+            {
+                cloth.Authored = false;
+                cloth.SetDrape(JoltGarment.Drape.Normal);
+            }
+
+            PrepareRendering(avatar);
+
+            return true;
+        }
 
         internal void PrepareRendering(CampusAvatar avatar)
         {
@@ -466,7 +581,7 @@ public partial class CampusAvatar
         private void SelectDrape(int slot, CampusAnimationBank.Clip? clip, bool cut)
         {
             JoltGarment cloth = Physics.Cloth!;
-            bool authored = _canAnimateSkirt && clip?.Count > CampusAnimationBank.BodyCount;
+            bool authored = _skirt == SkirtLength.Raised && _hasSkirtTracks && clip?.Count > CampusAnimationBank.BodyCount;
 
             if (_lastSlot == slot && cloth.Authored == authored)
                 return;

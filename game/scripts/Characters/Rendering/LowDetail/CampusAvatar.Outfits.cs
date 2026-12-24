@@ -13,31 +13,49 @@ public partial class CampusAvatar
     private const int BindingBatchSize = 32;
     private const string BagFrame = "LP_O_bag00";
 
-    internal bool CanReuseAppearance(CharacterAppearanceState appearance)
-    {
-        if (Appearance.Skirt == appearance.Skirt)
-            return Appearance == appearance;
+    internal bool CanReuseAppearance(CharacterAppearanceState appearance) => Appearance == appearance || CanChangeWardrobe(appearance);
 
-        if (!UsesOriginal ||
-            LoadingModel ||
-            CurrentPreparation != Preparation.Original ||
-            Appearance !=
+    private bool CanChangeWardrobe(CharacterAppearanceState appearance)
+    {
+        if (Appearance !=
             appearance with
             {
-                Skirt = Appearance.Skirt
+                Skirt = Appearance.Skirt,
+                Clothing = Appearance.Clothing
             })
             return false;
 
-        return OriginalSkirt(Appearance, _gender, _member) == OriginalSkirt(appearance, _gender, _member);
+        if (CurrentPreparation == Preparation.Detailed)
+            return !UsesOriginal && _campusModel is not null && _campusModel.Sources.Matches(_member, appearance.ResolveStyle(_member));
+
+        return !LoadingModel && UsesOriginal && Appearance.Clothing == appearance.Clothing && OriginalSkirt(Appearance, _gender, _member) == OriginalSkirt(appearance, _gender, _member);
     }
 
     internal bool TryApplyAppearance(CharacterAppearanceState appearance)
     {
-        if (!CanReuseAppearance(appearance))
+        if (Appearance == appearance)
+        {
+            _pendingWardrobe = null;
+
+            return true;
+        }
+
+        if (!CanChangeWardrobe(appearance))
             return false;
 
-        if (Appearance.Skirt != appearance.Skirt)
-            Appearance = appearance;
+        if (Appearance.Clothing != appearance.Clothing || LoadingModel)
+        {
+            _pendingWardrobe = appearance;
+
+            return true;
+        }
+
+        _pendingWardrobe = null;
+
+        if (!UsesOriginal && !_campusModel!.TryChangeClothing(this, appearance))
+            return false;
+
+        Appearance = appearance;
 
         return true;
     }

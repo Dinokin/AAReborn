@@ -19,10 +19,12 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private bool _pending;
     private CharacterSkinLiquidState _state = null!;
     private OriginalSkinTextures _table = null!;
+    private uint _version;
 
     internal void Configure(CharacterSkinLiquidState skinLiquidState, OriginalSkinTextures table, CardModelOverrides? overrides)
     {
         _state = skinLiquidState;
+        _version = skinLiquidState.Version;
         _table = table;
         _overrides = overrides;
     }
@@ -40,6 +42,10 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     public override void _EnterTree()
     {
         _state.Changed += Refresh;
+
+        // Modules can change decals after a detached preview has composed its textures.
+        if (_version != _state.Version)
+            Refresh(null);
     }
 
     public override void _ExitTree()
@@ -83,6 +89,8 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
     private void Refresh(CharacterLiquidRegion? region)
     {
+        _version = _state.Version;
+
         foreach (Binding binding in _bindings)
         {
             if (region.HasValue &&

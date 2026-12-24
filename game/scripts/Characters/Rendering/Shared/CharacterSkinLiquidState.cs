@@ -8,6 +8,7 @@ internal sealed class CharacterSkinLiquidState
 
     internal byte this[CharacterLiquidRegion region] => _tiers[(int)region];
 
+    internal uint Version { get; private set; }
     internal bool HasDecals => Array.Exists(_tiers, static tier => tier != 0);
 
     internal event Action<CharacterLiquidRegion?>? Changed;
@@ -36,12 +37,17 @@ internal sealed class CharacterSkinLiquidState
             return;
 
         _tiers[regionIndex] = tier;
+        Version++;
         Changed?.Invoke(region);
     }
 
     internal void Clear()
     {
+        if (!HasDecals)
+            return;
+
         Array.Clear(_tiers);
+        Version++;
         Changed?.Invoke(null);
     }
 }

@@ -374,7 +374,17 @@ public partial class CampusPopulation : Node3D
         CampusAssetWorker worker = _modelWorkers[index] ??= new CampusAssetWorker(assets);
         int generation = assets.ClassCacheGeneration;
         CampusAvatar.ModelRequest request = avatar.CaptureModel(_highPoly ? _resources ??= new CharacterModel.CampusResources() : null, lighting);
-        avatar.LoadingModel = _highPoly ? worker.TryPrepare(request.Load, Install) : worker.TryPrepare(request.ReadOriginal, Restore);
+
+        if (_highPoly && avatar.PreparingWardrobe)
+            avatar.LoadingModel = worker.TryPrepare(() => avatar.PrepareWardrobe(request), InstallWardrobe);
+        else
+            avatar.LoadingModel = _highPoly ? worker.TryPrepare(request.Load, Install) : worker.TryPrepare(request.ReadOriginal, Restore);
+
+        void InstallWardrobe(CharacterModel.PreparedClothing? prepared)
+        {
+            if (Accept(prepared))
+                avatar.InstallWardrobe(request, prepared);
+        }
 
         bool Accept(IDisposable? prepared)
         {
@@ -404,8 +414,19 @@ public partial class CampusPopulation : Node3D
 
         void Restore(CampusAvatar.Prepared? prepared)
         {
-            if (Accept(prepared))
-                avatar.RestoreOriginal(prepared);
+            if (!Accept(prepared))
+                return;
+
+            CharacterAppearanceState current = avatar.RequestedAppearance;
+
+            if (current.Clothing != request.Appearance.Clothing || current.Skirt != request.Appearance.Skirt)
+            {
+                prepared?.Dispose();
+
+                return;
+            }
+
+            avatar.RestoreOriginal(prepared);
         }
     }
 
@@ -586,7 +607,7 @@ public partial class CampusPopulation : Node3D
             CharacterAppearanceState appearance = SchoolDay.Appearance(actorSeat);
 
             // Offscreen locker and shower visits can cycle through several temporary outfits.
-            if (!prior.TryApplyAppearance(appearance) && (!_highPoly || appearance.Clothing == ClothingPreviewState.Dressed || SchoolDay.Room(actorSeat) == _visibleRoom || SchoolDay.Room(actorSeat) == _destinationRoom))
+            if ((!_highPoly || prior.PreparingWardrobe || appearance.Clothing == ClothingPreviewState.Dressed || SchoolDay.Room(actorSeat) == _visibleRoom || SchoolDay.Room(actorSeat) == _destinationRoom) && !prior.TryApplyAppearance(appearance))
             {
                 _standingPhases[actorSeat] = prior.StandingPhaseDegrees;
                 prior.QueueFree();

@@ -97,7 +97,12 @@ internal sealed partial class CharacterLighting : Node
     {
         // Shadow receivers duplicate materials after this node becomes ready.
         // Resolve active materials again rather than updating a stale source.
-        CollectMaterials(GetParent());
+        Refresh(GetParent());
+    }
+
+    internal void Refresh(Node root)
+    {
+        CollectMaterials(root);
         _visited.Clear();
         ApplyTo(CollectionsMarshal.AsSpan(_materials), Binding);
         _materials.Clear();

@@ -1222,7 +1222,9 @@ namespace aa
                 return -1;
             case command::clear:
                 rig->campus.reset();
-                rig->detail.reset();
+                if (!request.argument)
+                    rig->detail.reset();
+
                 rig->expression.clear();
                 rig->head_frame = UINT64_MAX;
                 rig->clear_joints();
