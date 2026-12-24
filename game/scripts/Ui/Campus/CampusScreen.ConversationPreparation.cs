@@ -2,6 +2,10 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Ui.Campus;
 
@@ -52,6 +56,24 @@ public partial class CampusScreen
         };
     }
 
+    private bool PrepareApproachingPartner(CampusAssetWorker worker)
+    {
+        if (_conversationPartnerPreparation is not { OpeningStarted: false, Cancellation: not null } pending || !pending.Preparation.Completion.IsCompletedSuccessfully || pending.Preparation.ReadyModels is not { } sources)
+            return false;
+
+        if (pending.Generation != Assets.Instance.ClassCacheGeneration || _world.SchoolDay.Room(pending.Seat) != _currentRoom)
+            return false;
+
+        RosterMember member = _details.Roster[pending.Seat];
+
+        if (!sources.Matches(member, member.ActiveAauAppearance))
+            return false;
+
+        var opening = new CharacterPreview.OpeningModel(member, _world.SchoolDay.Appearance(pending.Seat), OriginalCampusAvatarTables.FootwearInRoom(_currentRoom), CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening));
+
+        return pending.StartOpening(worker, opening, sources);
+    }
+
     private void CancelAbandonedConversationPreparation()
     {
         if (_conversationPartnerPreparation is { } pending && (pending.Incoming ? _autonomy?.IsApproachingPlayerConversation(pending.Seat) != true : Travel.PursuitSeat != pending.Seat))
@@ -80,12 +102,54 @@ public partial class CampusScreen
 
     internal sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource? Cancellation, CharacterModel.PreparingCharacter Preparation) : IDisposable
     {
+        private CharacterPreview.OpeningModel? _opening;
+        private CampusAssetWorker? _worker;
+
         internal bool Incoming { get; init; }
+        internal bool OpeningStarted { get; private set; }
 
         public void Dispose()
         {
+            _opening?.Dispose();
             Cancellation?.Cancel();
             Cancellation?.Dispose();
+        }
+
+        internal bool StartOpening(CampusAssetWorker worker, CharacterPreview.OpeningModel opening, CharacterModel.PreparedEncounterModels sources)
+        {
+            if (!worker.TryPrepare(() => opening.Build(sources), ReceiveOpening))
+                return false;
+
+            OpeningStarted = true;
+            _worker = worker;
+
+            return true;
+        }
+
+        private void ReceiveOpening(CharacterPreview.OpeningModel? opening)
+        {
+            _worker = null;
+
+            if (Cancellation!.IsCancellationRequested)
+                opening?.Dispose();
+            else
+                _opening = opening;
+        }
+
+        internal bool AwaitingOpening(CharacterPreview preview)
+        {
+            _worker?.InstallPrepared();
+
+            if (_worker is { Busy: true })
+                return true;
+
+            if (_opening is not null)
+            {
+                preview.AcceptOpening(_opening);
+                _opening = null;
+            }
+
+            return false;
         }
     }
 }

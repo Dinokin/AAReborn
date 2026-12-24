@@ -221,6 +221,9 @@ public partial class CampusScreen
         if (worker.Busy)
             return;
 
+        if (PrepareApproachingPartner(worker))
+            return;
+
         bool avatarsReady = _population.AvatarsReady;
 
         if (!avatarsReady && GameSettings.Instance.HighPolyCampus && _population.PrepareNextAvatar(worker, _currentRoom))

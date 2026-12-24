@@ -33,13 +33,17 @@ public partial class CharacterPreview
             _loadedLightingProfile = selector;
         }
 
-        Transform3D? shadowTransform = CharacterShadows.DirectionalTransform(_lighting.ShadowDirection);
+        ApplyShadows(CharacterShadows.DirectionalTransform(_lighting.ShadowDirection));
+
+        return new CharacterLightingBinding(_lighting, _lighting);
+    }
+
+    private void ApplyShadows(Transform3D? shadowTransform)
+    {
         // Authored conversation receivers sample the contact map. The directional map adds a second shadow pass on Android.
         _lightingPass.ShadowEnabled = shadowTransform is not null && !(_conversation && OS.HasFeature("android")) && GameSettings.ShadowsEnabled;
 
         if (shadowTransform is { } transform)
             _lightingPass.Transform = transform;
-
-        return new CharacterLightingBinding(_lighting, _lighting);
     }
 }

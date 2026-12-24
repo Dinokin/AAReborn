@@ -296,6 +296,9 @@ internal sealed partial class CampusConversation : Control
                 if (!pending.Preparation.Completion.IsCompleted || InterruptionPreparation is { Preparation.Completion.IsCompleted: false })
                     return;
 
+                if (pending.OpeningStarted && pending.AwaitingOpening(_preview))
+                    return;
+
                 PreparedPartner ??= pending.Preparation.ReadyModels;
 
                 if (!IsPromisedDate && InterruptionPreparation is null && PreparedPartner is { Rendered: not null, Resume: null } resident)

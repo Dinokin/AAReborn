@@ -612,6 +612,14 @@ public partial class CharacterPreview : TextureRect
             _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
     }
 
+    internal void AcceptOpening(OpeningModel opening)
+    {
+        if (opening.Profile == LightingProfile)
+            _opening = opening;
+        else
+            opening.Dispose();
+    }
+
     internal bool PreparingOpening(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, CharacterModel.PreparedEncounterModels sources)
     {
         if (_opening is not null)
@@ -619,12 +627,7 @@ public partial class CharacterPreview : TextureRect
 
         if (_openingWorker is null)
         {
-            _conversation = true;
-
-            var request = new OpeningModel(member, appearance, footwear, PrepareLighting(true))
-            {
-                Shadows = _lightingPass.ShadowEnabled
-            };
+            var request = new OpeningModel(member, appearance, footwear, LightingProfile!.Value);
 
             CharacterModel.PreparedEncounterModels snapshot = sources.SnapshotCampus();
             _openingWorker = new CampusAssetWorker(Assets.Instance);
@@ -713,6 +716,9 @@ public partial class CharacterPreview : TextureRect
 
             if (opening is not null)
             {
+                _lighting = opening.Lighting;
+                _loadedLightingProfile = opening.Profile;
+                ApplyShadows(opening.ShadowTransform);
                 built = opening.Built;
                 _animateFace = opening.Face;
                 _setGazeTarget = opening.Gaze;
@@ -1383,13 +1389,16 @@ public partial class CharacterPreview : TextureRect
         }
     }
 
-    private sealed class OpeningModel(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, CharacterLightingBinding? lighting) : IDisposable
+    internal sealed class OpeningModel(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, int profile) : IDisposable
     {
         private readonly CharacterModel.ConversationClothing _clothing = new(appearance.Clothing, footwear, null, appearance.Skirt);
         internal Action<float, float, double>? Face;
         internal Action<Func<int, Vector3?>?>? Gaze;
         internal Action<byte[], AauTanEdits>? Palette;
-        internal bool Shadows { get; init; }
+        internal int Profile { get; } = profile;
+        internal CharacterLightingState Lighting { get; private set; } = null!;
+        internal Transform3D? ShadowTransform { get; private set; }
+        private bool Shadows { get; } = !OS.HasFeature("android") && GameSettings.ShadowsEnabled;
         internal CharacterModel.BuildResult Built { get; private set; }
 
         public void Dispose()
@@ -1405,13 +1414,16 @@ public partial class CharacterPreview : TextureRect
                 Detached = true
             };
 
+            Lighting = CharacterLightingState.Load(Profile);
+            ShadowTransform = CharacterShadows.DirectionalTransform(Lighting.ShadowDirection);
+            var lighting = new CharacterLightingBinding(Lighting, Lighting);
             Built = CharacterModel.Build(member, (int)appearance.Outfit, footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, RestingConversationClip, bindFaceAnimation: animate => Face = animate, bindGazeTarget: setter => Gaze = setter, bindPalette: update => Palette = update, lighting: lighting, conversation: presentation, preparedModels: snapshot);
 
             try
             {
                 JoltGarment? cloth = Built.Model.GetNode<CharacterPhysics>("CharacterPhysics").Cloth;
                 cloth?.PrepareBinding(false);
-                OrderedCharacterMesh.PrepareDraws(Built.Model, cloth, Shadows);
+                OrderedCharacterMesh.PrepareDraws(Built.Model, cloth, Shadows && ShadowTransform is not null);
 
                 return this;
             }
