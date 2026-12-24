@@ -1355,7 +1355,7 @@ internal static partial class CharacterModel
                     foreach (Node node in retained.GetChildren())
                         node.Reparent(model, false);
 
-                    physics.Head = BindMotionHead(bodyRig, model, firstAttachment, rig["a01_J_Neck_03"]);
+                    physics.Head = BindMotionHead(bodyRig, model, firstAttachment, originalNeck);
                     NativeAnimation.PlaceHead(BindHead(playbackAttachments), rig["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(originalNeck));
                     SetMouthLiquidVisible(model, conversation.Liquid is { MouthVisible: true });
                     tongue?.ResetExpression();

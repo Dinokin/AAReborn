@@ -305,6 +305,7 @@ namespace aa
             Vector3 wind;
             bool queued = false;
             bool warming = false;
+            bool head_interpolated = false;
             simulation_modes modes;
             display_pose display;
             tty::state body;
@@ -524,12 +525,9 @@ namespace aa
 
         static_assert(sizeof(FrameInput) == 56 && offsetof(FrameInput, head) == 40);
 
-        void align_head(const FrameInput& input, const Transform3D& live, const Transform3D& displayed, uint64_t frame)
+        void align_head(const FrameInput& input, const Transform3D* live, const Transform3D& displayed, uint64_t frame)
         {
-            if (live == displayed)
-                return;
-
-            auto offset = compose(displayed, live.affine_inverse());
+            const auto offset = live ? compose(displayed, live->affine_inverse()) : Transform3D();
             auto placement = compose(displayed, input.head->inverse_neck);
             uint64_t last = 0;
             for (auto i = 0; i < input.piece_count; ++i)
@@ -539,7 +537,7 @@ namespace aa
                 {
                     place_head(placement, &piece, 1, false);
                 }
-                else if (last != piece.instance)
+                else if (live && last != piece.instance)
                 {
                     last = piece.instance;
                     auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(last));
@@ -602,7 +600,15 @@ namespace aa
                     tty::apply(character.body, rig, world);
 
                 if (neck >= 0)
-                    align_head(input, live, rig.get_bone_global_pose(neck), frame.frame);
+                {
+                    const auto& displayed = rig.get_bone_global_pose(neck);
+                    const bool interpolated = live != displayed;
+                    // Rigid nodes retain the last placement after the per-frame rig correction expires.
+                    if (interpolated || character.head_interpolated)
+                        align_head(input, interpolated ? &live : nullptr, displayed, frame.frame);
+
+                    character.head_interpolated = interpolated;
+                }
 
                 if (!publish_garment(frame.actor, character.garment, rig))
                     return false;
