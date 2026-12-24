@@ -7,8 +7,6 @@ using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Gameplay.Modules;
 
-internal sealed record AauAppearanceWardrobeChange(ClothingPreviewState? Clothing = null, int? Skirt = null);
-
 internal sealed partial class AauModuleSession
 {
     private const int NoSkirt = -1;
@@ -88,7 +86,7 @@ internal sealed partial class AauModuleSession
 
     internal int HighDetailConversationSeat(int slot) => (uint)slot < _highDetailAppearance.Count ? _highDetailAppearance[slot].Seat : -1;
 
-    internal AauAppearanceWardrobeChange? TakeHighDetailWardrobe(int seat, Guid? character = null)
+    internal WardrobeChange? TakeHighDetailWardrobe(int seat, Guid? character = null)
     {
         if (HighDetailAt(seat) is not { Wardrobe: { } changed } appearance || (character.HasValue && character.Value != appearance.Character) || _game.ModuleMemberAt(seat)?.CharacterId != appearance.Character)
             return null;
@@ -204,7 +202,7 @@ internal sealed partial class AauModuleSession
                 schoolDay.SetClothingState(seat, clothingState, true);
 
             if (HighDetailAt(seat) is { } appearance)
-                appearance.Wardrobe = new AauAppearanceWardrobeChange(clothingState);
+                appearance.Wardrobe = new WardrobeChange(clothingState);
         }
     }
 
@@ -217,7 +215,7 @@ internal sealed partial class AauModuleSession
         _game.Social.SchoolDay!.SetSkirtState(seat, effectiveBranch);
 
         if (HighDetailAt(seat) is { } appearance)
-            appearance.Wardrobe = (appearance.Wardrobe ?? new AauAppearanceWardrobeChange()) with
+            appearance.Wardrobe = appearance.Wardrobe.GetValueOrDefault() with
             {
                 Skirt = effectiveBranch
             };
@@ -289,6 +287,6 @@ internal sealed partial class AauModuleSession
         internal Guid Character { get; } = character;
         internal int Views { get; set; } = 1;
         internal bool DeferredStyle { get; set; }
-        internal AauAppearanceWardrobeChange? Wardrobe { get; set; }
+        internal WardrobeChange? Wardrobe { get; set; }
     }
 }

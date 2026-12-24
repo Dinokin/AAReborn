@@ -6,7 +6,6 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Gameplay.Modules;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using Godot;
@@ -706,7 +705,7 @@ internal sealed partial class EncounterMotion
         ApplyPositionAccessories();
     }
 
-    internal void ApplyModuleWardrobe(bool initiator, AauAppearanceWardrobeChange change)
+    internal void ApplyModuleWardrobe(bool initiator, WardrobeChange change)
     {
         Role role = initiator ? _initiator : _recipient;
         CharacterModel.EncounterOutfit outfit = role.Outfit;

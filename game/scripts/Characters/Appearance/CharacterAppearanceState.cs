@@ -4,6 +4,7 @@ using AAReborn.Formats.Original.Cards;
 namespace AAReborn.Characters.Appearance;
 
 internal sealed record AauMemberAppearance(int Index, byte[] NativeCard);
+internal readonly record struct WardrobeChange(ClothingPreviewState? Clothing = null, int? Skirt = null);
 
 internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, ClothingPreviewState Clothing, AauMemberAppearance? Style = null, int? Skirt = null)
 {

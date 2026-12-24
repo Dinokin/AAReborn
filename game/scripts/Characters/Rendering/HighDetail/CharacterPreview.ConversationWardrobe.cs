@@ -1,13 +1,13 @@
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
-using AAReborn.Gameplay.Modules;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
 public partial class CharacterPreview
 {
-    internal void ApplyConversationWardrobe(AauAppearanceWardrobeChange change)
+    internal void ApplyConversationWardrobe(WardrobeChange change)
     {
         if (_model is not { } previousModel || _conversationWardrobe is not { Presentation.Clothing: { } currentClothing } wardrobe)
             return;
