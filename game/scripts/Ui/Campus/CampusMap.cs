@@ -147,7 +147,11 @@ public partial class CampusMap : Control
             return;
 
         GetViewport().SetInputAsHandled();
+        Back(inputEvent is InputEventMouse);
+    }
 
+    internal void Back(bool hideFocus)
+    {
         if (_meetingOverlay is not null)
         {
             DismissMeetings();
@@ -155,7 +159,7 @@ public partial class CampusMap : Control
             return;
         }
 
-        Cancel(inputEvent is InputEventMouse);
+        Cancel(hideFocus);
     }
 
     public override void _Process(double delta)

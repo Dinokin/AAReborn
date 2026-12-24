@@ -19,13 +19,20 @@ public partial class GameRoot
 
     private bool HandleQuicksave(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F3 || _bedroom is not { } bedroom || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F3)
             return false;
 
-        var request = new SaveRequest(bedroom, _campus, _campus?.Period, SaveTrigger.Quicksave);
+        return RequestQuicksave(SaveTrigger.Quicksave);
+    }
 
-        if (CanSaveRequestedMoment(request))
-            _pendingQuicksave = request;
+    private bool CanQuicksave() => _bedroom is not null && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit) && CanSaveRequestedMoment();
+
+    private bool RequestQuicksave(SaveTrigger trigger)
+    {
+        if (!CanQuicksave())
+            return false;
+
+        _pendingQuicksave = new SaveRequest(_bedroom!, _campus, _campus?.Period, trigger);
 
         return true;
     }
@@ -62,7 +69,7 @@ public partial class GameRoot
         {
             _pendingQuicksave = null;
 
-            if (MatchesSaveMoment(quicksave) && CanSaveRequestedMoment(quicksave))
+            if (MatchesSaveMoment(quicksave) && CanSaveRequestedMoment())
             {
                 SaveRequest? simultaneous = _pendingAutosave;
                 Error result = await SaveClassAsync(quicksave);
@@ -85,18 +92,18 @@ public partial class GameRoot
             return;
         }
 
-        if (CanSaveRequestedMoment(autosave) && await SaveClassAsync(autosave) != Error.Busy && ReferenceEquals(_pendingAutosave, autosave))
+        if (CanSaveRequestedMoment() && await SaveClassAsync(autosave) != Error.Busy && ReferenceEquals(_pendingAutosave, autosave))
             _pendingAutosave = null;
     }
 
     private bool MatchesSaveMoment(SaveRequest request) => ReferenceEquals(request.Bedroom, _bedroom) && ReferenceEquals(request.Campus, _campus) && (request.Campus is { } campus ? campus.Period == request.Period : request.Period != CampusPeriod.Home || GameSession.Instance.CanSleep);
 
-    private bool CanSaveRequestedMoment(SaveRequest request)
+    private bool CanSaveRequestedMoment()
     {
         if (_fade.Visible || _settings is not null || _classScreen is not null || _roster is not null || _exitPrompt.Visible || GetNodeOrNull<AcceptDialog>("SaveError")?.Visible == true)
             return false;
 
-        return request.Campus is { } campus ? campus.CanSaveSnapshot() : request.Bedroom.IsVisibleInTree() && request.Bedroom.CanProcess();
+        return _campus is { } campus ? campus.CanSaveSnapshot() : _bedroom is { } bedroom && bedroom.IsVisibleInTree() && bedroom.CanProcess();
     }
 
     private void ClearPendingSaves()
@@ -106,30 +113,19 @@ public partial class GameRoot
         _overwriteSave = null;
     }
 
-    private async void SaveFromMenu()
-    {
-        if (_bedroom is { } bedroom)
-            await SaveClassAsync(new SaveRequest(bedroom, _campus, _campus?.Period, _campus is null ? SaveTrigger.BedroomButton : SaveTrigger.Quicksave));
-    }
-
-    private async void ConfirmSaveOverwrite()
+    private void ConfirmSaveOverwrite()
     {
         SaveRequest? request = _overwriteSave;
         _overwriteSave = null;
         DismissPrompt();
 
-        if (request is null || !MatchesSaveMoment(request) || !CanSaveRequestedMoment(request))
+        if (request is null || !MatchesSaveMoment(request) || !CanSaveRequestedMoment())
             return;
 
-        request = request with
+        _pendingQuicksave = request with
         {
             Confirmed = true
         };
-
-        if (request.Trigger == SaveTrigger.BedroomButton)
-            await SaveClassAsync(request);
-        else
-            _pendingQuicksave = request;
     }
 
     private async Task<Error> SaveClassAsync(SaveRequest request)
@@ -144,7 +140,7 @@ public partial class GameRoot
 
         if (saveError == Error.AlreadyExists && request.Trigger != SaveTrigger.Autosave)
         {
-            if (!CanSaveRequestedMoment(request))
+            if (!CanSaveRequestedMoment())
                 return saveError;
 
             _overwriteSave = request;

@@ -181,7 +181,7 @@ public partial class RosterScreen
         if (!_statueRoster || input is not (InputEventScreenTouch or InputEventScreenDrag))
             return;
 
-        if (_recordModal is not null || _commands.Visible || !IsVisibleInTree())
+        if (_recordModal is not null || !IsVisibleInTree())
         {
             _recordTouch = null;
 

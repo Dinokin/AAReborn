@@ -3,6 +3,7 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Ui.Menus;
 using Godot;
 using static AAReborn.Ui.Menus.ClassSetupScreen;
 
@@ -29,6 +30,7 @@ public partial class CampusHud : Control
 
     private static readonly string[] CommandLabels = ["Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest", "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex"];
     private static readonly bool Mobile = OS.HasFeature("mobile");
+    internal static readonly int FooterButtonHeight = Mobile ? 50 : 44;
     internal static readonly Vector2 CommandSize = new(176, 44);
 
     private readonly List<Button> _commandChoices = [];
@@ -49,7 +51,8 @@ public partial class CampusHud : Control
     private Label _targetName = null!;
     private TextureRect _timeIcon = null!;
 
-    internal bool CanOpenRoster => _roster.IsVisibleInTree() && !_roster.Disabled;
+    internal Button MenuButton { get; private set; } = null!;
+    private bool CanOpenRoster => _roster.IsVisibleInTree() && !_roster.Disabled;
 
     internal event Action? MapRequested;
     internal event Action? AdvanceRequested;
@@ -102,6 +105,7 @@ public partial class CampusHud : Control
 
         _insets = UiLayout.GameplayInsets(GetWindow());
         ShaderMaterial tileGloss = Gloss(new Vector2(TileSize, TileSize), TileRadius, .45f);
+        MenuButton = GameplayMenu.AddButton(this, _insets);
         _commands = Tile("Commands", 0, appearance.Primary, tileGloss);
         _commands.ToggleMode = true;
         _commands.Pressed += ToggleCommands;
@@ -110,7 +114,7 @@ public partial class CampusHud : Control
         _roster = Tile("Roster", 2, new Color("84c82b"), tileGloss);
         _roster.Pressed += () => RosterRequested?.Invoke();
 
-        Vector2 advanceSize = Mobile ? new Vector2(150, 50) : new Vector2(136, 44);
+        Vector2 advanceSize = new(Mobile ? 150 : 136, FooterButtonHeight);
 
         _advance = new Button
         {
@@ -263,6 +267,8 @@ public partial class CampusHud : Control
         _commands.Visible = navigation;
         _mapButton.Visible = navigation;
         _roster.Visible = navigation;
+        MenuButton.Visible = freeTime;
+        SetEnabled(MenuButton, canAdvance);
         _advance.Visible = freeTime;
         SetEnabled(_commands, interactive);
         SetEnabled(_mapButton, interactive);
@@ -342,8 +348,7 @@ public partial class CampusHud : Control
 
         if (input.IsActionPressed("menu_back") || input.IsActionPressed("ui_cancel"))
         {
-            ShowCommands(false);
-            _commands.GrabFocus(input is InputEventMouseButton);
+            CloseCommands(input is InputEventMouseButton);
             GetViewport().SetInputAsHandled();
         }
         else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
@@ -361,6 +366,17 @@ public partial class CampusHud : Control
 
             ShowCommands(false);
         }
+    }
+
+    internal bool CloseCommands(bool hideFocus)
+    {
+        if (!_commandList.Visible)
+            return false;
+
+        ShowCommands(false);
+        _commands.GrabFocus(hideFocus);
+
+        return true;
     }
 
     private void ToggleCommands()

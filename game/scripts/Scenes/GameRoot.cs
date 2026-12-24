@@ -49,12 +49,14 @@ public partial class GameRoot : Control
     private CardDownloadScreen? _download;
     private TitlePrompt _exitPrompt = null!;
     private ColorRect _fade = null!;
+    private GameplayMenu? _gameplayMenu;
     private HardlinkerScreen? _hardlinker;
     private AudioStream? _listSound;
     private TitleMenu _menu = null!;
     private bool _mouseNavigation;
     private AudioStreamPlayer _music = null!;
     private PromptAction _promptAction = PromptAction.Quit;
+    private bool _quitOnBack;
     private bool _quitting;
     private Tween? _reveal;
     private RosterScreen? _roster;
@@ -126,6 +128,9 @@ public partial class GameRoot : Control
             GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
         }
+
+        if (_bedroom is not null)
+            RestoreSystemBack();
 
         if (_cursor is not null)
             Input.SetCustomMouseCursor(null);
@@ -328,7 +333,6 @@ public partial class GameRoot : Control
 
     private void OpenRoster(bool statue)
     {
-        bool canSave = !statue && _campus?.CanSaveSnapshot() == true;
         SetMenuActive(false);
         _rosterOrigin = _submenuButton;
         _submenuButton = null;
@@ -340,7 +344,6 @@ public partial class GameRoot : Control
 
             if (!statue)
             {
-                _roster.CanSave = canSave;
                 _roster.ReadCampusStatus = campus.ReadRosterStatus;
 
                 _roster.CampusTargetSelected += targetSeat =>
@@ -529,10 +532,18 @@ public partial class GameRoot : Control
 
     private void OpenBedroom()
     {
+        if (_bedroom is null)
+        {
+            _quitOnBack = GetTree().QuitOnGoBack;
+            GetTree().QuitOnGoBack = false;
+            GetWindow().GoBackRequested += GameplayBack;
+        }
+
         _bedroom = Instantiate<BedroomScreen>(BedroomScene);
         _bedroom.ActionRequested += OnSubmenuAction;
         _bedroom.Closed += () => FadeTo(ReturnFromBedroom, _cancelSound);
         AddChild(_bedroom);
+        _bedroom.MenuButton.Pressed += OpenGameplayMenu;
         PlayBedroomMusic();
     }
 
@@ -667,6 +678,7 @@ public partial class GameRoot : Control
         }
 
         _submenuButton = null;
+        campus.MenuButton.Pressed += OpenGameplayMenu;
         _bedroom!.Hide();
         _bedroom.ProcessMode = ProcessModeEnum.Disabled;
 
@@ -707,6 +719,7 @@ public partial class GameRoot : Control
     {
         DiscardCampus();
         GameSession.Instance.ReturnFromCampus();
+
         _submenuButton = null;
 
         if (_bedroom is not null)
@@ -755,6 +768,7 @@ public partial class GameRoot : Control
         _bedroom?.Hide();
         _bedroom?.QueueFree();
         _bedroom = null;
+        RestoreSystemBack();
         GameSession.Instance.EndClass();
         _submenuButton = null;
         _menu.ProcessMode = ProcessModeEnum.Inherit;
@@ -781,6 +795,14 @@ public partial class GameRoot : Control
         _settings?.QueueFree();
         _settings = null;
         _bedroom?.RefreshAppearance();
+        _gameplayMenu?.RefreshAppearance();
+
+        if (_bedroom is not null)
+            GameplayMenu.StyleButton(_bedroom.MenuButton);
+
+        if (_campus is not null)
+            GameplayMenu.StyleButton(_campus.MenuButton);
+
         _roster?.RefreshRoomAppearance();
         _submenuButton = _settingsOrigin;
         _settingsOrigin = null;
@@ -794,6 +816,70 @@ public partial class GameRoot : Control
 
         if (_bedroom is not null)
             ReturnFromBedroom();
+    }
+
+    private void RestoreSystemBack()
+    {
+        GetWindow().GoBackRequested -= GameplayBack;
+        GetTree().QuitOnGoBack = _quitOnBack;
+    }
+
+    private void GameplayBack()
+    {
+        if (_fade.Visible || TryBack() || _campus?.DismissOverlay(_mouseNavigation) == true)
+            return;
+
+        OpenGameplayMenu();
+    }
+
+    private void OpenGameplayMenu()
+    {
+        Button origin = _campus?.MenuButton ?? _bedroom!.MenuButton;
+
+        if (!origin.CanProcess() || !origin.IsVisibleInTree() || origin.Disabled || _fade.Visible)
+            return;
+
+        if (_gameplayMenu is null)
+        {
+            _gameplayMenu = new GameplayMenu
+            {
+                Name = "GameplayMenu"
+            };
+
+            _gameplayMenu.Selected += SelectGameplayAction;
+            _gameplayMenu.Dismissed += DismissGameplayMenu;
+            AddChild(_gameplayMenu);
+        }
+        else
+        {
+            MoveChild(_gameplayMenu, -1);
+        }
+
+        bool canQuicksave = CanQuicksave();
+        SetMenuActive(false);
+        _gameplayMenu.Open(origin, canQuicksave, _mouseNavigation);
+        PlayClick(_listSound);
+    }
+
+    private void DismissGameplayMenu()
+    {
+        CloseGameplayMenu();
+        PlayClick(_cancelSound);
+    }
+
+    private Button CloseGameplayMenu()
+    {
+        _gameplayMenu!.Hide();
+        SetMenuActive(true);
+        Button origin = _campus?.MenuButton ?? _bedroom!.MenuButton;
+        origin.GrabFocus(_mouseNavigation);
+
+        return origin;
+    }
+
+    private void SelectGameplayAction(MenuAction action)
+    {
+        OnSubmenuAction(action, CloseGameplayMenu());
     }
 
     private void OnSubmenuAction(MenuAction action, Control button)
@@ -816,12 +902,9 @@ public partial class GameRoot : Control
                 break;
             case MenuAction.Save:
                 if (!fromBedroom)
-                {
-                    _submenuButton = null;
-                    CloseRoster(_confirmSound);
-                }
+                    PlayClick(_confirmSound);
 
-                SaveFromMenu();
+                RequestQuicksave(fromBedroom ? SaveTrigger.BedroomButton : SaveTrigger.Quicksave);
 
                 break;
             case MenuAction.Sleep:
@@ -1182,45 +1265,30 @@ public partial class GameRoot : Control
             _mouseNavigation = false;
         }
 
-        if (transitioning || (_settings is null && (HandleAutoPlayerShortcut(input) || HandleQuicksave(input))) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && BackWithMouse()))
+        if (transitioning || (_gameplayMenu is not { Visible: true } && _settings is null && (HandleAutoPlayerShortcut(input) || HandleQuicksave(input))) || HandleGlobalShortcut(input) || (input.IsActionPressed("menu_back") && _roster?.HandlesCameraButton(input) != true && TryBack()))
             GetViewport().SetInputAsHandled();
     }
 
-    private bool BackWithMouse()
+    private bool TryBack()
     {
-        if (_exitPrompt.Visible)
-        {
-            if (!_quitting)
-                DismissPrompt();
-        }
+        if (_gameplayMenu is { Visible: true })
+            DismissGameplayMenu();
+        else if (_exitPrompt.Visible)
+            CancelExit();
         else if (_hardlinker is not null)
-        {
             _hardlinker.Back();
-        }
         else if (_download is not null)
-        {
             _download.Back();
-        }
         else if (_clubSetup is { Visible: true })
-        {
             _clubSetup.Back();
-        }
         else if (_classScreen is not null)
-        {
             _classScreen.Back();
-        }
         else if (_settings is not null)
-        {
             _settings.CloseSettings();
-        }
         else if (_roster is not null)
-        {
             _roster.Back();
-        }
         else
-        {
             return _menu.TryBack();
-        }
 
         return true;
     }

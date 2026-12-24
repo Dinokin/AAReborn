@@ -24,11 +24,8 @@ public partial class RosterScreen
     private RoomColors _boys = null!;
     private bool _builtInClassroom;
     private SubViewport? _classroom;
-    private Control _commands = null!;
     private RoomColors _girls = null!;
-    private Button _menuButton = null!;
     private StyleBoxFlat _playerBadge = null!;
-    private Button? _saveCommand;
     private StyleBoxFlat _seatFocus = null!;
     private StyleBoxFlat _teacher = null!;
     private StyleBoxFlat _vacancy = null!;
@@ -123,9 +120,6 @@ public partial class RosterScreen
             UiLayout.Anchor(prompt, LayoutPreset.CenterBottom);
         }
 
-        if (_conversationSubject is null)
-            BuildCommands();
-
         _vacancy = Box(new Color("80593138"), 6, new Color("835c394d"));
         _boys = SeatColors("c9e4ff", "145daa");
         _girls = SeatColors("fad6ec", "b31871");
@@ -150,105 +144,6 @@ public partial class RosterScreen
     {
         RosterMember member = _draft!.Roster[_selected];
         TransferOutRequested?.Invoke($"{member.Family} {member.Given}".StripEdges());
-    }
-
-    private void BuildCommands()
-    {
-        _menuButton = new Button
-        {
-            Name = "Menu",
-            ClipText = true
-        };
-
-        Place(this, _menuButton, new Rect2(RightColumn, (HeaderHeight - 40) / 2, MenuWidth, 40));
-        UiLayout.Anchor(_menuButton, LayoutPreset.TopRight);
-        _menuButton.AddThemeFontOverride("font", _bars.Lettering);
-        _menuButton.AddThemeFontSizeOverride("font_size", 17);
-        _menuButton.Pressed += ToggleCommands;
-        WhiteText(_menuButton);
-
-        _commands = new Control
-        {
-            Name = "Commands",
-            Visible = false
-        };
-
-        Place(this, _commands, new Rect2(0, HeaderHeight, 1280, 720 - HeaderHeight));
-        UiLayout.Anchor(_commands, LayoutPreset.FullRect);
-        _commands.GuiInput += DismissOutside;
-
-        var panel = new Panel
-        {
-            Name = "Panel"
-        };
-
-        const int rowHeight = 44;
-        int offset = ReadCampusStatus is null ? 0 : rowHeight;
-        Place(_commands, panel, new Rect2(RightColumn + MenuWidth - 184, 0, 184, 194 + offset));
-        UiLayout.Anchor(panel, LayoutPreset.TopRight);
-
-        if (ReadCampusStatus is not null)
-        {
-            _saveCommand = AddCommand(MenuAction.Save, 7);
-            _saveCommand.Disabled = !CanSave;
-        }
-
-        AddCommand(MenuAction.Load, 7 + offset);
-        AddCommand(MenuAction.Config, 51 + offset);
-        AddCommand(MenuAction.Title, 99 + offset);
-        AddCommand(MenuAction.Quit, 143 + offset);
-
-        BindMenuFocus(panel);
-
-        Button AddCommand(MenuAction action, int top)
-        {
-            var button = new Button
-            {
-                Name = action.ToString(),
-                Alignment = HorizontalAlignment.Left,
-                ClipText = true,
-                ExpandIcon = true
-            };
-
-            Place(panel, button, new Rect2(7, top, 170, rowHeight));
-            button.AddThemeFontOverride("font", _bars.Lettering);
-            button.AddThemeFontSizeOverride("font_size", 16);
-            button.AddThemeConstantOverride("icon_max_width", 26);
-            button.AddThemeConstantOverride("h_separation", 12);
-            WhiteText(button);
-            button.Pressed += RunCommand;
-
-            return button;
-
-            void RunCommand()
-            {
-                _commands.Hide();
-                ActionRequested?.Invoke(action, _menuButton);
-            }
-        }
-
-        void DismissOutside(InputEvent input)
-        {
-            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
-                ToggleCommands();
-        }
-    }
-
-    private void ToggleCommands()
-    {
-        bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) != true;
-        _commands.Visible = !_commands.Visible;
-
-        if (_commands.Visible)
-        {
-            PickerOpened?.Invoke();
-            (_saveCommand is { Disabled: false } ? _saveCommand : _commands.GetNode<Button>("Panel/Load")).GrabFocus(hideFocus);
-        }
-        else
-        {
-            PickerBacked?.Invoke();
-            _menuButton.GrabFocus(hideFocus);
-        }
     }
 
     internal void RefreshRoomAppearance()
@@ -284,32 +179,7 @@ public partial class RosterScreen
         else if (_campusRoster)
         {
             GetNode<Label>("Prompt").Text = _conversationSubject is null ? RoomText("follow", "Select someone to follow") : RoomText("subject", "Select someone to talk about");
-
-            if (_conversationSubject is not null)
-                return;
         }
-
-        _menuButton.Text = "☰  " + RoomText("menu", "Menu");
-        _menuButton.AddThemeStyleboxOverride("normal", Box(appearance.Primary.Darkened(.14f), 20, appearance.Primary.Lightened(.7f)));
-        _menuButton.AddThemeStyleboxOverride("hover", Box(appearance.Primary, 20, Colors.White));
-        _menuButton.AddThemeStyleboxOverride("pressed", Box(appearance.Primary.Darkened(.3f), 20, Colors.White));
-        _menuButton.AddThemeStyleboxOverride("focus", Box(Colors.Transparent, 20, new Color("ffcb43")));
-        Panel panel = _commands.GetNode<Panel>("Panel");
-        StyleBoxFlat background = Box(appearance.Header, 12, appearance.Primary.Lightened(.6f));
-        background.ShadowColor = new Color("02153899");
-        background.ShadowSize = 10;
-        panel.AddThemeStyleboxOverride("panel", background);
-        StyleBoxFlat normal = Box(Colors.Transparent, 7);
-        StyleBoxFlat hover = Box(appearance.Primary.Darkened(.16f), 7);
-        normal.ContentMarginLeft = hover.ContentMarginLeft = 12;
-
-        if (_saveCommand is not null)
-            SetCommand(MenuAction.Save, "disk", Assets.Instance.Strings.Get("bedroom.save", "Save"));
-
-        SetCommand(MenuAction.Load, "folder", RoomText("load", "Load"));
-        SetCommand(MenuAction.Config, "gear", RoomText("settings", "Settings"));
-        SetCommand(MenuAction.Title, "home", RoomText("returnTitle", "Title"));
-        SetCommand(MenuAction.Quit, "power", RoomText("quit", "Quit"));
 
         if (!_campusRoster && !_selectPlayer)
         {
@@ -319,17 +189,6 @@ public partial class RosterScreen
             SetAction(_transferOut, "out_2", RoomText("transferOut", "Transfer out"), secondary);
             SetAction(_transferIn, "in", RoomText("transferIn", "Transfer in"), primary);
             SetAction(_random, "dice", RoomText("randomizeClass", "Randomize"), secondary);
-        }
-
-        void SetCommand(MenuAction action, string icon, string caption)
-        {
-            Button command = panel.GetNode<Button>(action.ToString());
-            command.Text = caption;
-            command.Icon = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
-            command.AddThemeStyleboxOverride("normal", normal);
-            command.AddThemeStyleboxOverride("hover", hover);
-            command.AddThemeStyleboxOverride("pressed", hover);
-            command.AddThemeStyleboxOverride("focus", hover);
         }
 
         void SetAction(TextureButton button, string icon, string caption, ShaderMaterial material)

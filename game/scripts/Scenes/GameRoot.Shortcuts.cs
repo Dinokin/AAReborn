@@ -57,7 +57,11 @@ public partial class GameRoot
 
         if (code == Key.Escape)
         {
-            if (_exitPrompt.Visible)
+            if (_bedroom is not null)
+            {
+                GameplayBack();
+            }
+            else if (_exitPrompt.Visible)
             {
                 CancelExit();
             }
@@ -69,11 +73,7 @@ public partial class GameRoot
             {
                 _download.Back();
             }
-            else if (_campus is not null && _settings is null && _classScreen is null && _roster?.ReadCampusStatus is not null)
-            {
-                _roster.Back();
-            }
-            else if (_campus?.TryOpenRoster() == true || _menu.TryBack())
+            else if (_menu.TryBack())
             {
                 return true;
             }
@@ -92,7 +92,7 @@ public partial class GameRoot
             return true;
         }
 
-        if (_exitPrompt.Visible)
+        if (_exitPrompt.Visible || _gameplayMenu is { Visible: true })
             return false;
 
         if (_hardlinker is not null || _download is not null)

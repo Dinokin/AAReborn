@@ -35,17 +35,15 @@ public partial class BedroomScreen : Control
     private TextureRect _background = null!;
     private FontVariation _bold = null!;
     private Button _depart = null!;
-    private Button _load = null!;
     private Label _notice = null!;
     private ShaderMaterial _primaryFill = null!;
-    private Button _quit = null!;
     private Button _roster = null!;
-    private Button _save = null!;
     private Button _sleep = null!;
     private Label _time = null!;
     private Timer _timer = null!;
-    private Button _title = null!;
     private Label _weekday = null!;
+
+    internal Button MenuButton { get; private set; } = null!;
 
     public event Action<MenuAction, Control>? ActionRequested;
     public event Action? Closed;
@@ -81,13 +79,7 @@ public partial class BedroomScreen : Control
         star.Text = "✦";
         star.AddThemeColorOverride("font_color", new Color("91eaff"));
 
-        // Keep file actions together, away from the controls that leave the class.
-        Vector2 utilitySize = new(108, 48);
-        float footerTop = PrimaryBounds.GetCenter().Y - utilitySize.Y / 2;
-        _title = ActionButton(MenuAction.Title, new Rect2(new Vector2(30, footerTop), utilitySize), true);
-        _quit = ActionButton(MenuAction.Quit, new Rect2(new Vector2(146, footerTop), utilitySize), true);
-        _save = ActionButton(MenuAction.Save, new Rect2(new Vector2(858, 20), utilitySize), true);
-        _load = ActionButton(MenuAction.Load, new Rect2(new Vector2(974, 20), utilitySize), true);
+        MenuButton = GameplayMenu.AddButton(_hud, UiLayout.GameplayInsets(GetWindow()));
         _roster = ActionButton(MenuAction.Roster, new Rect2(1106, 18, 144, 52));
         _sleep = ActionButton(MenuAction.Sleep, PrimaryBounds);
         _depart = ActionButton(MenuAction.Depart, PrimaryBounds);
@@ -108,10 +100,6 @@ public partial class BedroomScreen : Control
         tick.AddThemeConstantOverride("outline_size", 0);
         _notice = Caption(_saved, new Rect2(94, 0, 192, 100), 23);
         _notice.HorizontalAlignment = HorizontalAlignment.Center;
-        _title.SetAnchorsPreset(LayoutPreset.BottomLeft);
-        _quit.SetAnchorsPreset(LayoutPreset.BottomLeft);
-        _save.SetAnchorsPreset(LayoutPreset.TopRight);
-        _load.SetAnchorsPreset(LayoutPreset.TopRight);
         _roster.SetAnchorsPreset(LayoutPreset.TopRight);
         _sleep.SetAnchorsPreset(LayoutPreset.BottomRight);
         _depart.SetAnchorsPreset(LayoutPreset.BottomRight);
@@ -150,7 +138,7 @@ public partial class BedroomScreen : Control
         return label;
     }
 
-    private Button ActionButton(MenuAction action, Rect2 bounds, bool compact = false)
+    private Button ActionButton(MenuAction action, Rect2 bounds)
     {
         var button = new Button
         {
@@ -172,9 +160,9 @@ public partial class BedroomScreen : Control
 
         Place(button, fill, new Rect2(Vector2.Zero, bounds.Size));
         fill.PivotOffset = fill.Size / 2;
-        Place(button, IconRect(), compact ? new Rect2(9, 11, 26, 26) : new Rect2(12, (bounds.Size.Y - 34) / 2, 34, 34));
-        Rect2 labelBounds = compact ? new Rect2(35, 0, 56, 48) : new Rect2(47, 0, bounds.Size.X - 68, bounds.Size.Y);
-        Label caption = Caption(button, labelBounds, compact ? 14 : 16);
+        Place(button, IconRect(), new Rect2(12, (bounds.Size.Y - 34) / 2, 34, 34));
+        var labelBounds = new Rect2(47, 0, bounds.Size.X - 68, bounds.Size.Y);
+        Label caption = Caption(button, labelBounds, 16);
 
         if (action != MenuAction.Roster)
         {
@@ -226,11 +214,6 @@ public partial class BedroomScreen : Control
         _hud.GetNode<Panel>("Day").AddThemeStyleboxOverride("panel", plate);
         TitlePrompt.StyleMessage(_saved);
         _notice.Text = TextFor("saved", "Game saved");
-        ShaderMaterial utility = Gloss(Gold, 65);
-        SetAction(_quit, TextFor("quit", "Quit"), "power", utility);
-        SetAction(_title, TextFor("title", "Title"), "home", utility);
-        SetAction(_save, TextFor("save", "Save"), "disk", utility);
-        SetAction(_load, TextFor("load", "Load"), "folder", utility);
         SetAction(_roster, TextFor("roster", "Roster").ToUpperInvariant(), "people", Gloss(appearance.Primary, 88));
         _primaryFill = Gloss(Gold, 117);
         SetAction(_sleep, TextFor("sleep", "Sleep").ToUpperInvariant(), "bed", _primaryFill);
@@ -272,7 +255,7 @@ public partial class BedroomScreen : Control
         _weekday.Text = TextFor(day.ToLowerInvariant(), day).ToUpperInvariant();
         _time.Text = morning ? TextFor("morning", "Morning") : TextFor("night", "Night");
         _period.Texture = GD.Load<Texture2D>(morning ? "res://game/textures/svgs/sun.svg" : "res://game/textures/svgs/moon.svg");
-        _save.Visible = _load.Visible = _sleep.Visible = !morning;
+        _sleep.Visible = !morning;
         _depart.Visible = morning;
         _sleep.Disabled = !saves.CanSleep;
         _depart.Disabled = !saves.CanLeaveBedroom;

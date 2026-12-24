@@ -30,7 +30,6 @@ public partial class RosterScreen : ClassMenuScreen
     private WardrobeScreen? _wardrobe;
     private CreatorThumbnailCache? _wardrobeThumbnails;
 
-    internal bool CanSave { get; set; }
     internal Func<int, CampusRosterStatus>? ReadCampusStatus { get; set; }
 
     public event Action<string>? OperationFailed;
@@ -313,8 +312,6 @@ public partial class RosterScreen : ClassMenuScreen
             _wardrobe.Back();
         else if (_transfer is not null)
             _transfer.Back();
-        else if (_commands is { Visible: true })
-            ToggleCommands();
         else if (_recordMode == RecordMode.Pair && _recordSubjectSeat >= 0)
             ClearRecordSelection();
         else

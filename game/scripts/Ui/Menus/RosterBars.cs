@@ -12,7 +12,6 @@ internal sealed class RosterBars
     internal const int FooterButtonHeight = 56;
     internal const int RightColumn = 1280 - SideInset - FooterButtonWidth;
     private const int CloseWidth = 42;
-    internal const int MenuWidth = FooterButtonWidth - ButtonGap - CloseWidth;
     internal const int HeaderHeight = 68;
     internal const int FooterTop = 634;
     private const int FooterEdge = 2;

@@ -84,6 +84,8 @@ public partial class CampusScreen : Control
 
     internal CharacterModel.PreparedEncounterModels? EncounterPlayer { get; private set; }
 
+    internal Button MenuButton => _hud.MenuButton;
+
     internal event Action? HomeRequested;
     internal event Action<CampusPeriod>? PeriodStarted;
     internal event Action<string>? NoticeRequested;
@@ -392,13 +394,20 @@ public partial class CampusScreen : Control
         _hud.RestoreRosterFocus(hideFocus);
     }
 
-    internal bool TryOpenRoster()
+    internal bool DismissOverlay(bool hideFocus)
     {
-        if (!CanProcess() || !_hud.CanOpenRoster)
-            return false;
-
-        StopNpcVoice();
-        RosterRequested?.Invoke();
+        if (_map.Visible)
+            _map.Back(hideFocus);
+        else if (_clubPicker is not null)
+            _clubPicker.Back();
+        else if (_clothesSelector is not null)
+            _clothesSelector.Back();
+        else if (_groupSubject is not null)
+            CloseGroupSubject();
+        else if (_touchChoices is not null)
+            ClearRoomTouch();
+        else
+            return _hud.CloseCommands(hideFocus);
 
         return true;
     }
