@@ -97,7 +97,7 @@ public partial class CampusScreen
     {
         CharacterAppearanceState appearance = _world.SchoolDay.Appearance(_details.PlayerSeat);
 
-        if (!force && _avatar?.Appearance == appearance)
+        if (!force && _avatar?.TryApplyAppearance(appearance) == true)
             return;
 
         try

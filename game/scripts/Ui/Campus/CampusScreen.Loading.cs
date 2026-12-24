@@ -167,7 +167,7 @@ public partial class CampusScreen
 
         CharacterAppearanceState appearance = _world.SchoolDay.AppearanceOnEntry(_details.PlayerSeat, destination);
 
-        if (_avatar?.Appearance != appearance)
+        if (_avatar?.CanReuseAppearance(appearance) != true)
         {
             if (_population.AlternatePlayer is { } alternate && alternate.Appearance == appearance)
                 return (GameSettings.Instance.HighPolyCampus && alternate.PreparingCampusModel) || _population.PrepareNextAvatar(worker, destination);

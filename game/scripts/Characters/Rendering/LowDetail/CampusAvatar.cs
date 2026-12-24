@@ -85,7 +85,7 @@ public partial class CampusAvatar : Node3D
     internal bool UsesRosterClock { get; set; }
     internal bool InTree { get; private set; }
 
-    internal CharacterAppearanceState Appearance { get; private init; }
+    internal CharacterAppearanceState Appearance { get; private set; }
 
     internal int BodyAnimationSlot => _motion.CurrentSlot;
     internal bool SamplesOriginal => UsesOriginal && Visible;
@@ -858,13 +858,13 @@ public partial class CampusAvatar : Node3D
 
         if (body.Gender == 1)
         {
-            if (body.SkirtLength is null or 1)
+            if (body.SkirtLength != SkirtLength.Long)
             {
                 IEnumerable<string> longSkirtFrameNames = [body.PartPrefix + "sa_l", body.PartPrefix + "sa_lU"];
                 hidden.UnionWith(longSkirtFrameNames);
             }
 
-            if (body.SkirtLength != 1)
+            if (body.SkirtLength != SkirtLength.Standard)
             {
                 IEnumerable<string> shortSkirtFrameNames = [body.PartPrefix + "sa_s", body.PartPrefix + "sa_sU"];
                 hidden.UnionWith(shortSkirtFrameNames);
@@ -921,7 +921,7 @@ public partial class CampusAvatar : Node3D
 
     private readonly record struct BodyFrameSelection(HashSet<string> Frames, System.Collections.Generic.Dictionary<int, string[]> Groups, string PartPrefix, int Gender)
     {
-        internal int? SkirtLength { get; init; }
+        internal SkirtLength? SkirtLength { get; init; }
         internal int Detail { get; init; }
     }
 

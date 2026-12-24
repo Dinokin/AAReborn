@@ -586,7 +586,7 @@ public partial class CampusPopulation : Node3D
             CharacterAppearanceState appearance = SchoolDay.Appearance(actorSeat);
 
             // Offscreen locker and shower visits can cycle through several temporary outfits.
-            if (prior.Appearance != appearance && (!_highPoly || appearance.Clothing == ClothingPreviewState.Dressed || SchoolDay.Room(actorSeat) == _visibleRoom || SchoolDay.Room(actorSeat) == _destinationRoom))
+            if (!prior.TryApplyAppearance(appearance) && (!_highPoly || appearance.Clothing == ClothingPreviewState.Dressed || SchoolDay.Room(actorSeat) == _visibleRoom || SchoolDay.Room(actorSeat) == _destinationRoom))
             {
                 _standingPhases[actorSeat] = prior.StandingPhaseDegrees;
                 prior.QueueFree();

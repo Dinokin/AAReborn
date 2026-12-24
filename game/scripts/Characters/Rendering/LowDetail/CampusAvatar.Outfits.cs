@@ -9,8 +9,49 @@ namespace AAReborn.Characters.Rendering.LowDetail;
 
 public partial class CampusAvatar
 {
+    private const int HiddenSkirt = -1;
     private const int BindingBatchSize = 32;
     private const string BagFrame = "LP_O_bag00";
+
+    internal bool CanReuseAppearance(CharacterAppearanceState appearance)
+    {
+        if (Appearance.Skirt == appearance.Skirt)
+            return Appearance == appearance;
+
+        if (!UsesOriginal ||
+            LoadingModel ||
+            CurrentPreparation != Preparation.Original ||
+            Appearance !=
+            appearance with
+            {
+                Skirt = Appearance.Skirt
+            })
+            return false;
+
+        return OriginalSkirt(Appearance, _gender, _member) == OriginalSkirt(appearance, _gender, _member);
+    }
+
+    internal bool TryApplyAppearance(CharacterAppearanceState appearance)
+    {
+        if (!CanReuseAppearance(appearance))
+            return false;
+
+        if (Appearance.Skirt != appearance.Skirt)
+            Appearance = appearance;
+
+        return true;
+    }
+
+    private static SkirtLength? OriginalSkirt(CharacterAppearanceState appearance, int gender, RosterMember member, WardrobeOutfit? outfit = null)
+    {
+        if (gender == 0 || appearance.Clothing is ClothingPreviewState.Naked or ClothingPreviewState.Underwear || appearance.Skirt == HiddenSkirt)
+            return null;
+
+        // The original campus model shares the long mesh with the raised skirt.
+        int length = appearance.Skirt ?? (outfit ?? appearance.ReadOutfit(member)).SkirtLength;
+
+        return length == (int)SkirtLength.Standard ? SkirtLength.Standard : SkirtLength.Long;
+    }
 
     private static FootwearVisibility SelectFootwear(string frame, BodyVisibility[] modes)
     {
@@ -272,7 +313,7 @@ public partial class CampusAvatar
 
             var selection = new BodyFrameSelection(names, Parts.FrameGroups!, RigPrefix + "_O_", Gender)
             {
-                SkirtLength = !undressed && Gender != 0 && _state.Skirt != -1 ? _state.Skirt ?? outfit.SkirtLength : null,
+                SkirtLength = OriginalSkirt(_state, Gender, _member, outfit),
                 Detail = Fields[OriginalCardFields.TanType]
             };
 
