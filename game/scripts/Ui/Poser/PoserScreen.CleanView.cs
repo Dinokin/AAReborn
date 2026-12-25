@@ -40,6 +40,7 @@ public partial class PoserScreen
         GetViewport().GuiReleaseFocus();
         _editor.CullMask &= ~EditorLayer;
         _editorUi.Hide();
+        ShowWorkspace(false);
         RevealCleanControls();
     }
 
@@ -48,6 +49,7 @@ public partial class PoserScreen
         _cleanControls.Hide();
         _editor.CullMask |= EditorLayer;
         _editorUi.Show();
+        ShowWorkspace(true);
         PresentGizmo();
     }
 

@@ -1914,7 +1914,7 @@ namespace
         float scale, iris_scale, base_mouth, base_tongue, base_eye;
         float vowel_weight, tongue_drop, openness, tongue, eye_openness;
         Transform3D tongue_motion;
-        bool authored_tongue, reset, keyed_mouth, select_base, apply_tongue, preview_default;
+        bool authored_tongue, reset, keyed_mouth, apply_tongue, preview_default;
 
         void accumulate(NativeMorph* tracks, int count, float frame)
         {
@@ -2105,24 +2105,11 @@ namespace
         }
     }
 
-    void gaze(uint64_t handle, const EyeJoint* eyes, int count, const Vector2& degrees)
-    {
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(handle));
-        ERR_FAIL_NULL(rig);
-        const Basis rotation = Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
-
-        for (auto i = 0; i < count; ++i)
-        {
-            const auto& eye = eyes[i];
-            rig->set_bone_pose(eye.bone, Transform3D(rotation * eye.rest.basis, eye.rest.origin));
-        }
-    }
-
     struct FacePlayback
     {
         float iris_scale, openness, tongue, vowel_weight, tongue_drop;
         Transform3D motion;
-        bool has_motion, keyed, applied, sequence;
+        bool has_motion, keyed, applied;
     };
 
     static_assert(sizeof(FacePlayback) == 72);
@@ -2138,9 +2125,8 @@ namespace
             state.iris_scale = 1;
         }
 
-        bool restore = state.applied || state.sequence;
+        bool restore = state.applied;
         state.applied = false;
-        state.sequence = false;
 
         return restore;
     }
@@ -2178,13 +2164,6 @@ namespace
                 face.weights[slot] = std::max(face.weights[slot], surprise);
 
         face.mouth(frame);
-        face.select_base = state.sequence;
-        if (state.sequence)
-        {
-            state.sequence = false;
-            state.applied = false;
-        }
-
         bool motion = face.tongue_bone.count != 0;
         bool active = face.authored_tongue || face.keyed_mouth || state.applied;
         face.apply_tongue = active && (!state.applied || state.keyed != face.keyed_mouth || state.openness != face.openness || state.tongue != face.tongue || state.vowel_weight != face.vowel_weight || state.tongue_drop != face.tongue_drop || state.has_motion != motion || (motion && state.motion != face.tongue_motion));
@@ -2399,53 +2378,6 @@ namespace
         return 1;
     }
 
-    struct Overrides
-    {
-        bool left, right, mouth, brows;
-    };
-
-    struct GazeOverride
-    {
-        uint64_t rig;
-        const EyeJoint* eyes;
-        int count;
-        Vector2 degrees;
-    };
-
-    static_assert(sizeof(GazeOverride) == 32);
-
-    void mask_weights(const float* source, float* output, const Overrides& channels, FacePlayback& state, const GazeOverride& keyed)
-    {
-        if (keyed.count)
-            gaze(keyed.rig, keyed.eyes, keyed.count, keyed.degrees);
-
-        std::copy_n(source, ClosedMouth, output);
-        if (channels.mouth)
-        {
-            state.sequence = true;
-            std::fill(output, output + BlinkLeft, 0.f);
-            output[AuthoredLeftMouth] = 0;
-            output[AuthoredRightMouth] = 0;
-        }
-
-        for (auto side = 0; side < 2; ++side)
-        {
-            if (!(side == 0 ? channels.left : channels.right))
-                continue;
-
-            for (int pose = BlinkLeft + side; pose < RaisedLeftBrow; pose += 2)
-                output[pose] = 0;
-
-            output[AuthoredLeftEye + side] = 0;
-        }
-
-        if (channels.brows)
-        {
-            std::fill(output + RaisedLeftBrow, output + AuthoredLeftMouth, 0.f);
-            std::fill(output + AuthoredLeftBrow, output + ClosedMouth, 0.f);
-        }
-    }
-
     struct Api
     {
         decltype(&same_track<float>) same_morph = same_track<float>;
@@ -2459,7 +2391,6 @@ namespace
         decltype(&calibrate_body) calibrate = calibrate_body;
         decltype(&calibrate_arm) arm = calibrate_arm;
         decltype(&bind_leg) leg = bind_leg;
-        decltype(&mask_weights) mask = mask_weights;
         decltype(&bind_eyes) eye_binding = bind_eyes;
         decltype(&release_face) release = release_face;
     };

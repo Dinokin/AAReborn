@@ -27,26 +27,45 @@ internal sealed record AssignmentTiming(double Start, double Length, double In, 
 
 internal sealed record PoserPerformerTracks
 {
-    internal static readonly PerformanceTrack[] Layers = [PerformanceTrack.Body, PerformanceTrack.Lips, PerformanceTrack.Expression, PerformanceTrack.Gaze];
+    internal static readonly PerformanceTrack[] Layers = [PerformanceTrack.Lips, PerformanceTrack.Expression, PerformanceTrack.Gaze];
 
-    internal AssignmentTiming? BodyTiming { get; init; }
+    internal ImmutableArray<SequenceClip> Clips { get; init; } = [];
+    internal bool Enabled { get; init; } = true;
+    internal MotionChannels Channels { get; init; } = MotionChannels.All;
+    internal double Delay { get; init; }
+    internal PlaylistEnd EndBehavior { get; init; }
+    internal bool Active => Enabled && Channels != 0;
+    internal bool HasFaceFiles => Lips.Length + Expression.Length + Gaze.Length != 0;
     internal AssignmentTiming? LipsTiming { get; init; }
     internal AssignmentTiming? ExpressionTiming { get; init; }
     internal AssignmentTiming? GazeTiming { get; init; }
-    internal string Body { get; init; } = "";
     internal string Lips { get; init; } = "";
     internal string Expression { get; init; } = "";
     internal string Gaze { get; init; } = "";
     internal Vector3? FocusOffset { get; init; }
     internal Vector3? FocusReferencePosition { get; init; }
     internal bool ExcludeFromFocus { get; init; }
-    internal bool HasTracks => Body.Length != 0 || Lips.Length != 0 || Expression.Length != 0 || Gaze.Length != 0;
+    internal bool HasTracks => !Clips.IsEmpty || HasFaceFiles;
+
+    internal void ValidateSources()
+    {
+        var avatar = false;
+        bool vmd = HasFaceFiles;
+
+        foreach (SequenceClip clip in Clips)
+        {
+            avatar |= clip.IsAvatar;
+            vmd |= clip.HasVmd;
+
+            if (avatar && vmd)
+                throw new InvalidDataException("VMD and VRMA cannot be assigned to the same item. Replace the existing motion or remove its facial assignments.");
+        }
+    }
 
     internal string Source(PerformanceTrack track)
     {
         return track switch
         {
-            PerformanceTrack.Body => Body,
             PerformanceTrack.Lips => Lips,
             PerformanceTrack.Expression => Expression,
             PerformanceTrack.Gaze => Gaze,
@@ -58,7 +77,6 @@ internal sealed record PoserPerformerTracks
     {
         return track switch
         {
-            PerformanceTrack.Body => BodyTiming,
             PerformanceTrack.Lips => LipsTiming,
             PerformanceTrack.Expression => ExpressionTiming,
             PerformanceTrack.Gaze => GazeTiming,
@@ -70,10 +88,6 @@ internal sealed record PoserPerformerTracks
     {
         return track switch
         {
-            PerformanceTrack.Body => this with
-            {
-                BodyTiming = timing
-            },
             PerformanceTrack.Lips => this with
             {
                 LipsTiming = timing
@@ -94,11 +108,6 @@ internal sealed record PoserPerformerTracks
     {
         return track switch
         {
-            PerformanceTrack.Body => this with
-            {
-                Body = path,
-                BodyTiming = null
-            },
             PerformanceTrack.Lips => this with
             {
                 Lips = path,
@@ -169,7 +178,6 @@ internal sealed record PoserPerformance
                     Audio = path,
                     AudioTiming = null
                 };
-            case PerformanceTrack.Body:
             case PerformanceTrack.Lips:
             case PerformanceTrack.Expression:
             case PerformanceTrack.Gaze:

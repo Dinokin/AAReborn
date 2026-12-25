@@ -327,9 +327,6 @@ internal sealed unsafe class VmdMotion
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct GazeOverride(ulong Rig, nint Eyes, int Count, Vector2 Degrees);
-
-    [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct EyeBinding(ulong Rig, nint Eyes, nint Irises, int EyeCount, int IrisCount);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -346,7 +343,6 @@ internal sealed unsafe class VmdMotion
         internal delegate* unmanaged[Cdecl]<void*, in Vector3, void*, int, void> Calibrate;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int, ref ArmFit, int> Arm;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int> Leg;
-        internal delegate* unmanaged[Cdecl]<float*, float*, CharacterFaceAnimation.SequenceChannels*, void*, in GazeOverride, void> Mask;
         internal delegate* unmanaged[Cdecl]<in EyeBinding, in Vector2, Basis*, void> BindEyes;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int, void*, int> ReleaseFace;
     }

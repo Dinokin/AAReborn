@@ -216,7 +216,6 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<in ChannelSampling, Key*, ShapeMesh*, Mapping*, void> SampleChannel;
         internal delegate* unmanaged[Cdecl]<KeyValuePair<int, Vector3>*, int, in Brow, void> ApplyBrow;
         internal delegate* unmanaged[Cdecl]<ref WeightState, ref WeightRequest, in WeightBatch, in FaceFrame, void> MorphWeights;
-        internal delegate* unmanaged[Cdecl]<PhotoPalette*, in PaletteBatch, float*, void> PhotoPaletteWeights;
         internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in Vector2, void> ApplyEyes;
         internal delegate* unmanaged[Cdecl]<ref Tongue, in TongueBinding, in Basis, void> BindTongue;
         internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthInput, MouthExpression*, TongueBatch*, void> ApplyTongue;
@@ -538,8 +537,6 @@ internal static unsafe class NativeFace
         internal int ChannelOffset;
         internal KeySamples Samples;
     }
-
-    internal readonly record struct PhotoPalette(nint Eyes, nint Mouth, Vector3 Openness, CharacterFaceAnimation.SequenceChannels Channels, int MotionCount);
 
     internal readonly record struct WeightRequest(Morph Openness, SamplingMode Mode, nint Eyes, nint Mouth);
 

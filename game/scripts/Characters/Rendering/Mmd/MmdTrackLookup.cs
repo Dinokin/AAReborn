@@ -26,6 +26,7 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
     internal IReadOnlySet<MmdSourceChannel> Resolved => _resolved;
     internal IReadOnlySet<MmdSourceChannel> Conflicts => _conflicts;
     internal string ModelName => motion.ModelName;
+    internal bool HasMorphs => motion.Morphs.Count != 0;
 
     internal VmdMotion.Track? Bone(string name, string? alias = null, string? alternate = null)
     {

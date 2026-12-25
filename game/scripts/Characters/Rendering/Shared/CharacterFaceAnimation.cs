@@ -155,13 +155,6 @@ internal sealed partial class CharacterFaceAnimation
             {
                 var surface = new SkinnedSurface(instance, original, surfaces[0], tracks, channels);
 
-                if (Palette is { } palette)
-                {
-                    AttachPalette(surface, palette);
-
-                    return;
-                }
-
                 if (ExpressionMotion is not null)
                     surface.Keyframes = KeyframeMesh.Create(surface, this);
 
@@ -270,28 +263,6 @@ internal sealed partial class CharacterFaceAnimation
 
     public void Retarget(IReadOnlyDictionary<string, MeshInstance3D> liveMeshes)
     {
-        if (_paletteSurfaces is not null)
-            for (int index = _paletteSurfaces.Count - 1; index >= 0; index--)
-            {
-                SkinnedSurface surface = _paletteSurfaces[index];
-
-                if (liveMeshes.TryGetValue(surface.Instance.Name, out MeshInstance3D? live))
-                {
-                    NativeFace.CopyWeights(surface.Instance, live);
-                    surface.Instance = live;
-
-                    _paletteBindings[index] = _paletteBindings[index] with
-                    {
-                        Instance = live.GetInstanceId()
-                    };
-                }
-                else
-                {
-                    _paletteSurfaces.RemoveAt(index);
-                    _paletteBindings.RemoveAt(index);
-                }
-            }
-
         for (int index = _skinnedSurfaces.Count - 1; index >= 0; index--)
         {
             SkinnedSurface surface = _skinnedSurfaces[index];
@@ -931,6 +902,7 @@ internal sealed partial class CharacterFaceAnimation
             Timed = tracks.Any(track => track.MorphMode is CharacterMorphMode.Mouth or CharacterMorphMode.TimedMouth) ? new MorphLayout(tracks.Where(track => track.MorphMode != CharacterMorphMode.Mouth).ToArray(), source.Vertices.Length) : Ordinary;
         }
 
+        internal ArrayMesh? PaletteMesh { get; set; }
         internal ArrayMesh? PhotoMesh { get; set; }
         internal MeshExpression? PhotoSelection { get; set; }
         internal MeshInstance3D Instance { get; set; }

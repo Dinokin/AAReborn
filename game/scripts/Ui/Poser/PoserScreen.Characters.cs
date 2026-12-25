@@ -29,7 +29,7 @@ public partial class PoserScreen
 
     private PhotoJointControls? _jointControls;
     private string? _mirrorBone;
-    private PoserCharacter? PosingActor => _jointControls is not null && _selected?.Visual is PoserCharacter actor && actor.IsVisibleInTree() ? actor : null;
+    private PoserCharacter? PosingActor => _jointControls is not null && Inspected == _selected && Inspected?.Visual is PoserCharacter actor && actor.IsVisibleInTree() ? actor : null;
 
     private void OpenCharacterBrowser(Guid parent)
     {
@@ -61,7 +61,7 @@ public partial class PoserScreen
     private void RelinkCharacter()
     {
         EndInteraction();
-        SceneEntry entry = _selected!;
+        SceneEntry entry = Inspected!;
         CharacterCardBrowser.Open(OpenCharacterSheet, ReplaceCard);
 
         void ReplaceCard(CharacterCard card)
@@ -75,17 +75,21 @@ public partial class PoserScreen
 
     private void ReplaceCharacter(SceneEntry entry, PoserItem item, CreatorDocument? document)
     {
-        PoserCharacter actor = BuildCharacter(item, document, entry.Visual is PoserCharacter { MotionRig: not null });
+        PoserCharacter actor = BuildCharacter(item, document);
         item = actor.ResolveAppearance(item);
 
         if (entry.Item != item)
             Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
 
         UpdateEntry(entry, item, actor);
-        Select(entry);
+
+        if (entry == _selected)
+            Select(entry);
+        else
+            RefreshInspector();
     }
 
-    private PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null, bool performer = false)
+    private PoserCharacter BuildCharacter(PoserItem item, CreatorDocument? document = null)
     {
         if (_characterLighting is null)
         {
@@ -93,7 +97,7 @@ public partial class PoserScreen
             _characterLighting = new CharacterLightingBinding(profile, profile);
         }
 
-        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting, performer);
+        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting);
     }
 
     private void CharacterAppearanceFields(SceneEntry entry)
@@ -102,9 +106,7 @@ public partial class PoserScreen
         _properties.AddChild(row);
         OptionButton styles = Picker("Style");
         OptionButton outfits = Picker("Outfit");
-        PropertyKey(row, SequenceChannel.Outfit);
         OptionButton states = Picker("Clothing state");
-        PropertyKey(row, SequenceChannel.ClothingState);
 
         if (entry.Visual is not PoserCharacter actor)
         {
@@ -208,27 +210,10 @@ public partial class PoserScreen
         ((PoserCharacter)root).Apply(item.Pose);
     }
 
-    private void CharacterInspector(PoserCharacter actor)
+    private void PoseInspector(PoserCharacter actor)
     {
         PoserPose pose = CurrentItem.Pose;
-
-        if (_characterTab == CharacterTab.Face)
-        {
-            FaceInspector(actor.MotionRig is not null);
-
-            return;
-        }
-
-        var actions = new HBoxContainer
-        {
-            Alignment = BoxContainer.AlignmentMode.Center
-        };
-
-        _properties.AddChild(actions);
-        CreatorScreen.PhotoAction(actions, "Load pose…", ChoosePose);
-        CreatorScreen.PhotoAction(actions, "Save pose…", ChoosePoseDestination);
-        Button physics = null!;
-        physics = CreatorScreen.PhotoAction(actions, pose.PhysicsPaused ? "Resume physics" : "Pause physics", TogglePhysics);
+        SectionTitle("Joint");
 
         _jointControls = new PhotoJointControls
         {
@@ -243,10 +228,20 @@ public partial class PoserScreen
             ResetLimb = ResetLimb
         };
 
-        PhotoCharacterControls.BuildPose(_properties, _jointControls);
+        PhotoCharacterControls.BuildPose(_properties, _jointControls, true);
+        _properties.AddChild(new HSeparator());
+        SectionTitle("Animation");
         Number("Base pose", pose.Clip, new NumberRange(0, actor.LastClip, 1), ChangeClip);
         Vector2 range = actor.FrameRange(pose.Clip);
         SliderField("Still frame", pose.Frame, new NumberRange(range.X, range.Y, .1), ChangeFrame);
+
+        var actions = new HBoxContainer();
+        _properties.AddChild(actions);
+        CreatorScreen.ToolbarAction(actions, "Load pose…", "load", ChoosePose);
+        CreatorScreen.ToolbarAction(actions, "Save pose…", "save", ChoosePoseDestination);
+        Button physics = null!;
+        physics = CreatorScreen.PhotoAction(actions, pose.PhysicsPaused ? "Resume physics" : "Pause physics", TogglePhysics);
+        physics.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
         void ChangeFrame(double frame)
         {
@@ -305,40 +300,23 @@ public partial class PoserScreen
         }
     }
 
-    private void FaceInspector(bool hasMotionRig)
+    private void FaceInspector(bool hasMotionRig, SceneEntry entry)
     {
         var dragging = false;
         PhotoFaceSettings? pendingFace = null;
-        KeyActions(SequenceChannel.Eyes, SequenceChannel.Lips, SequenceChannel.Gaze);
-        PhotoCharacterControls.BuildFace(_properties, CurrentItem.Pose.Face, ChangeFace, new PhotoFaceBindings(hasMotionRig ? BindFaceSlider : null, _trackEditor ? FaceKey : null));
-
-        void FaceKey(HBoxContainer row, PhotoFaceField field)
-        {
-            PropertyKey(row, field switch
-            {
-                PhotoFaceField.Blush => SequenceChannel.Blush,
-                PhotoFaceField.BlushLines => SequenceChannel.BlushLines,
-                PhotoFaceField.Tears => SequenceChannel.Tears,
-                PhotoFaceField.Shimmer => SequenceChannel.Shimmer,
-                PhotoFaceField.EyeExpression => SequenceChannel.EyeExpression,
-                PhotoFaceField.LeftEye => SequenceChannel.LeftEye,
-                PhotoFaceField.RightEye => SequenceChannel.RightEye,
-                PhotoFaceField.HorizontalGaze => SequenceChannel.HorizontalGaze,
-                PhotoFaceField.VerticalGaze => SequenceChannel.VerticalGaze,
-                PhotoFaceField.Brow => SequenceChannel.Brow,
-                PhotoFaceField.MouthExpression => SequenceChannel.MouthExpression,
-                _ => throw new ArgumentOutOfRangeException(nameof(field))
-            });
-        }
+        PhotoCharacterControls.BuildFace(_properties, entry.Item.Pose.Face, ChangeFace, new PhotoFaceBindings(hasMotionRig ? BindFaceSlider : null));
 
         void ChangeFace(PhotoFaceSettings face)
         {
             if (dragging)
                 pendingFace = face;
             else
-                SetCharacterPose(CurrentItem.Pose with
+                EditItem(entry.Item with
                 {
-                    Face = face
+                    Pose = entry.Item.Pose with
+                    {
+                        Face = face
+                    }
                 });
         }
 
@@ -386,21 +364,33 @@ public partial class PoserScreen
 
     private void ChoosePose()
     {
-        PickFile("Load pose", ["*.pose,*.scene,*.png ; AA2U poses and scenes ; image/png,application/json,application/octet-stream"], LoadCharacterPose);
+        BrowsePose(Inspected!);
     }
 
     private void ChoosePoseDestination()
     {
-        PickFile("Save pose", ["*.pose ; Pose"], SaveCharacterPose, FileDialog.FileModeEnum.SaveFile);
+        SavePoseAs(Inspected!);
     }
 
-    private void SaveCharacterPose(string path)
+    private void SavePoseAs(SceneEntry target)
     {
-        PoserPose pose = CurrentItem.Pose;
-        new AauPhotoPose(pose.Clip, pose.Frame, new Dictionary<string, Transform3D>(pose.Joints, StringComparer.Ordinal), pose.Face.ToPose()).Save(path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) ? path : path + ".pose");
+        PickFile("Save pose", ["*.pose ; Pose"], Save, FileDialog.FileModeEnum.SaveFile);
+
+        void Save(string path)
+        {
+            PoserPose pose = target.Item.Pose;
+            string file = path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) ? path : path + ".pose";
+            new AauPhotoPose(pose.Clip, pose.Frame, new Dictionary<string, Transform3D>(pose.Joints, StringComparer.Ordinal), pose.Face.ToPose()).Save(file);
+            RememberPose(file);
+        }
     }
 
-    private void LoadCharacterPose(string path)
+    private void BrowsePose(SceneEntry target)
+    {
+        PickFile("Load pose", ["*.pose,*.scene,*.png ; AA2U poses and scenes ; image/png,application/json,application/octet-stream"], path => LoadCharacterPose(target, path));
+    }
+
+    private void LoadCharacterPose(SceneEntry target, string path)
     {
         CreatorScreen.PickCharacterPose(path, OpenChooser, Apply, IsFileError);
 
@@ -413,8 +403,10 @@ public partial class PoserScreen
 
         void Apply(AauPhotoPose imported)
         {
-            var actor = (PoserCharacter)_selected!.Visual!;
-            int clip = imported.Clip ?? CurrentItem.Pose.Clip;
+            if (!_byId.ContainsKey(target.Item.Id) || target.Visual is not PoserCharacter { BodyDriven: false } actor)
+                return;
+
+            int clip = imported.Clip ?? target.Item.Pose.Clip;
 
             if ((uint)clip > (uint)actor.LastClip)
                 throw new InvalidDataException("This pose uses a base animation unavailable on this character.");
@@ -428,14 +420,18 @@ public partial class PoserScreen
                     joints.Add(bone, transform);
             }
 
-            SetCharacterPose(CurrentItem.Pose with
+            EditItem(target.Item with
             {
-                Clip = clip,
-                Frame = Mathf.Clamp(imported.Frame ?? range.X, range.X, range.Y),
-                Joints = joints,
-                Face = CurrentItem.Pose.Face.FromPose(imported.Face)
+                Pose = target.Item.Pose with
+                {
+                    Clip = clip,
+                    Frame = Mathf.Clamp(imported.Frame ?? range.X, range.X, range.Y),
+                    Joints = joints,
+                    Face = target.Item.Pose.Face.FromPose(imported.Face)
+                }
             });
 
+            RememberPose(path);
             RefreshInspector();
         }
     }

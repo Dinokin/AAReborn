@@ -8,10 +8,7 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private const uint OpticsLayer = 1u << 17;
-    private const float GlowThreshold = 1.12f;
     private const float OvercastLight = 0.14f;
-    private const float MoonFlareScale = 0.48f;
     private const float WarmLightElevation = 30;
     private static readonly Color Moonlight = new(0xbed3ffffu);
     private static readonly Color Daylight = new(0xfff0dbffu);
@@ -22,13 +19,8 @@ public partial class PoserScreen
     private static readonly StringName DiscRadius = "disc_radius";
     private static readonly StringName CloudCover = "cover";
     private static readonly StringName StarTwinkle = "twinkle";
-    private static readonly StringName FlareDirection = "source_direction";
-    private static readonly StringName FlareRadius = "source_radius";
-    private static readonly StringName FlareTint = "flare_tint";
-    private static readonly StringName FlareStrength = "strength";
     private DirectionalLight3D? _celestialLight;
     private Image? _cloudDensity;
-    private MeshInstance3D? _lensFlare;
     private double _starPhase;
 
     private void SkyEffectFields()
@@ -38,19 +30,15 @@ public partial class PoserScreen
             PoserCelestialSettings body = _environment.Celestial;
             bool night = _environment.Sky == PoserSkyKind.Night;
             Wrapped(night ? "Moon" : "Sun");
-            PropertyKey(SliderField("Azimuth (°)", body.Azimuth, new NumberRange(0, 360, 0.1), SetAzimuth), night ? SequenceChannel.MoonAzimuth : SequenceChannel.SunAzimuth);
-            PropertyKey(SliderField("Elevation (°)", body.Elevation, new NumberRange(0, 90, 0.1), SetElevation), night ? SequenceChannel.MoonElevation : SequenceChannel.SunElevation);
-            PropertyKey(SliderField("Angular diameter (°)", body.Diameter, new NumberRange(0.1, PoserCelestialSettings.MaximumDiameter, 0.1), SetDiameter), night ? SequenceChannel.MoonDiameter : SequenceChannel.SunDiameter);
-            PropertyKey(SliderField(night ? "Moonlight strength" : "Sunlight strength", body.Strength, new NumberRange(0, PoserCelestialSettings.MaximumStrength, 0.01), SetLightStrength), night ? SequenceChannel.MoonStrength : SequenceChannel.SunStrength);
-            PropertyKey(SliderField("Cloud cover (%)", body.Cover * 100, new NumberRange(0, 100, 1), SetClouds), night ? SequenceChannel.MoonCover : SequenceChannel.SunCover);
+            SliderField("Azimuth (°)", body.Azimuth, new NumberRange(0, 360, 0.1), SetAzimuth);
+            SliderField("Elevation (°)", body.Elevation, new NumberRange(0, 90, 0.1), SetElevation);
+            SliderField("Angular diameter (°)", body.Diameter, new NumberRange(0.1, PoserCelestialSettings.MaximumDiameter, 0.1), SetDiameter);
+            SliderField(night ? "Moonlight strength" : "Sunlight strength", body.Strength, new NumberRange(0, PoserCelestialSettings.MaximumStrength, 0.01), SetLightStrength);
+            SliderField("Cloud cover (%)", body.Cover * 100, new NumberRange(0, 100, 1), SetClouds);
 
             if (night)
-                PropertyKey(SliderField("Star twinkle (%)", _environment.StarTwinkle * 100, new NumberRange(0, 100, 1), SetTwinkle), SequenceChannel.StarTwinkle);
-
-            PropertyKey(SliderField("Lens flare", _environment.LensFlare, new NumberRange(0, 1, 0.01), SetFlare), SequenceChannel.LensFlare);
+                SliderField("Star twinkle (%)", _environment.StarTwinkle * 100, new NumberRange(0, 100, 1), SetTwinkle);
         }
-
-        PropertyKey(SliderField("Bloom", _environment.Bloom, new NumberRange(0, 1, 0.01), SetBloom), SequenceChannel.Bloom);
 
         void SetAzimuth(double degrees)
         {
@@ -99,22 +87,6 @@ public partial class PoserScreen
                 StarTwinkle = (float)(percent / 100)
             });
         }
-
-        void SetFlare(double strength)
-        {
-            EditEnvironment(_environment with
-            {
-                LensFlare = (float)strength
-            });
-        }
-
-        void SetBloom(double strength)
-        {
-            EditEnvironment(_environment with
-            {
-                Bloom = (float)strength
-            });
-        }
     }
 
     private void EditCelestial(PoserCelestialSettings body)
@@ -137,10 +109,6 @@ public partial class PoserScreen
         environment.BackgroundMode = background is null ? Environment.BGMode.Color : Environment.BGMode.Sky;
         environment.BackgroundEnergyMultiplier = background is null ? 1 : settings.Brightness;
         environment.SkyRotation = new Vector3(0, rotation, 0);
-        environment.GlowEnabled = settings.Bloom > 0;
-        environment.GlowIntensity = settings.Bloom;
-        environment.GlowBlendMode = Environment.GlowBlendModeEnum.Additive;
-        environment.GlowHdrThreshold = GlowThreshold;
 
         if (!settings.IsPreset || background?.SkyMaterial is not ShaderMaterial sky)
         {
@@ -150,9 +118,6 @@ public partial class PoserScreen
                 _celestialLight.QueueFree();
                 _celestialLight = null;
             }
-
-            if (_lensFlare is not null)
-                _lensFlare.Visible = false;
 
             return;
         }
@@ -168,28 +133,6 @@ public partial class PoserScreen
             _celestialLight.Name = "CelestialLight";
             _celestialLight.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
             _stage.AddChild(_celestialLight);
-        }
-
-        if (_lensFlare is null && settings.LensFlare > 0)
-        {
-            _lensFlare = new MeshInstance3D
-            {
-                Name = "LensFlare",
-                Layers = OpticsLayer,
-                Mesh = new QuadMesh
-                {
-                    Size = new Vector2(2, 2)
-                },
-                MaterialOverride = new ShaderMaterial
-                {
-                    Shader = GD.Load<Shader>("res://game/shaders/poser_lens_flare.gdshader"),
-                    RenderPriority = (int)Material.RenderPriorityMax
-                },
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                CustomAabb = new Aabb(new Vector3(-100000, -100000, -100000), new Vector3(200000, 200000, 200000))
-            };
-
-            _stage.AddChild(_lensFlare);
         }
 
         float azimuth = Mathf.DegToRad(body.Azimuth);
@@ -226,21 +169,6 @@ public partial class PoserScreen
         _celestialLight.LightEnergy = body.Strength * Mathf.Lerp(OvercastLight, 1, clear);
         _celestialLight.Visible = body.Strength > 0;
         _celestialLight.ShadowEnabled = GameSettings.ShadowsEnabled;
-
-        if (_lensFlare is null)
-            return;
-
-        float strength = clear * settings.LensFlare * Math.Min(settings.Brightness, 1) * (night ? MoonFlareScale : 1);
-        _lensFlare.Visible = strength > 0;
-
-        if (strength <= 0)
-            return;
-
-        var material = (ShaderMaterial)_lensFlare.MaterialOverride;
-        material.SetShaderParameter(FlareDirection, orientation.Z);
-        material.SetShaderParameter(FlareRadius, radius);
-        material.SetShaderParameter(FlareTint, tint);
-        material.SetShaderParameter(FlareStrength, strength);
     }
 
     private float CloudOpacity(Vector3 direction, float cover)

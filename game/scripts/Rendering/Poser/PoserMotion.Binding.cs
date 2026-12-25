@@ -212,6 +212,12 @@ internal sealed partial class PoserMotion
             }
         }
 
+        internal void AddObjects(HashSet<NativeSequence.ObjectJoint> targets)
+        {
+            foreach (ref readonly NativeSequence.Target track in _tracks.AsSpan())
+                targets.Add(new NativeSequence.ObjectJoint(track.Spatial, track.Index));
+        }
+
         private static void Validate(Target target, string? parent)
         {
             Joint joint = target.Source;

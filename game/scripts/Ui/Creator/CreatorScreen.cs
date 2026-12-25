@@ -132,11 +132,19 @@ public partial class CreatorScreen : Control
         TreeExiting += () => CloseCreatorPopover(false);
     }
 
-    internal static void BindEditorLayout(Control screen, Action layout)
+    internal static void BindEditorLayout(Control screen, Action layout, bool desktopScale = false)
     {
         Window window = screen.GetWindow();
         float previousScale = window.ContentScaleFactor;
-        UpdateUiScale(window);
+        Window.ContentScaleModeEnum previousMode = window.ContentScaleMode;
+
+        if (desktopScale)
+        {
+            window.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
+            window.DpiChanged += ResizeEditor;
+        }
+
+        UpdateUiScale(window, desktopScale);
         screen.Resized += layout;
         window.SizeChanged += ResizeEditor;
         screen.TreeExiting += RestoreWindowScale;
@@ -144,7 +152,7 @@ public partial class CreatorScreen : Control
 
         void ResizeEditor()
         {
-            UpdateUiScale(window);
+            UpdateUiScale(window, desktopScale);
             layout();
         }
 
@@ -152,24 +160,41 @@ public partial class CreatorScreen : Control
         {
             window.SizeChanged -= ResizeEditor;
             screen.Resized -= layout;
+
+            if (desktopScale)
+            {
+                window.DpiChanged -= ResizeEditor;
+                window.ContentScaleMode = previousMode;
+            }
+
             window.ContentScaleFactor = previousScale;
         }
     }
 
-    private static void UpdateUiScale(Window window)
+    private static void UpdateUiScale(Window window, bool desktopScale)
     {
         Vector2I windowSize = window.Size;
-        Vector2I baseSize = window.ContentScaleSize;
-        float stretch = Mathf.Min((float)windowSize.X / baseSize.X, (float)windowSize.Y / baseSize.Y);
 
-        if (stretch <= 0f)
+        if (windowSize.X <= 0 || windowSize.Y <= 0)
             return;
 
-        float compactFactor = Mathf.Max(1f / stretch, baseSize.Y / ReferenceUiHeight);
-        float factor = Mathf.Lerp(1f, compactFactor, CompactScaleWeight);
+        float stretch = 1;
+        float factor;
 
-        if (Mobile)
-            factor = Mathf.Max(factor, DisplayServer.ScreenGetDpi() / (MobileReferenceDpi * stretch));
+        if (desktopScale)
+        {
+            factor = DisplayServer.ScreenGetScale(window.CurrentScreen);
+        }
+        else
+        {
+            Vector2I baseSize = window.ContentScaleSize;
+            stretch = Mathf.Min((float)windowSize.X / baseSize.X, (float)windowSize.Y / baseSize.Y);
+            float compactFactor = Mathf.Max(1f / stretch, baseSize.Y / ReferenceUiHeight);
+            factor = Mathf.Lerp(1f, compactFactor, CompactScaleWeight);
+
+            if (Mobile)
+                factor = Mathf.Max(factor, DisplayServer.ScreenGetDpi() / (MobileReferenceDpi * stretch));
+        }
 
         float minimumWidth = Mathf.Clamp(windowSize.Aspect() * StackedEditorHeight, MinimumPortraitWidth, MinimumLandscapeWidth);
         float maximumScale = Mathf.Min(windowSize.X / minimumWidth, windowSize.Y / MinimumEditorHeight);

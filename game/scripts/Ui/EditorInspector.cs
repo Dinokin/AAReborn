@@ -15,14 +15,13 @@ internal sealed partial class EditorInspector : Panel
         SizeFlagsHorizontal = SizeFlags.ExpandFill
     };
 
+    internal bool Docked { get; init; }
+
     internal UiLayout.ControlInsets Insets { get; set; } = new(FloatingInset, FloatingInset, FloatingInset, FloatingInset);
 
     internal HBoxContainer Toolbar { get; private set; } = null!;
 
-    internal HBoxContainer Tabs { get; } = new()
-    {
-        Visible = false
-    };
+    internal HBoxContainer Tabs { get; private set; } = null!;
 
     internal ScrollContainer Scroll { get; } = new()
     {
@@ -54,6 +53,20 @@ internal sealed partial class EditorInspector : Panel
 
     public override void _Ready()
     {
+        Scroll.AddThemeConstantOverride("scrollbar_h_separation", ScrollbarGap);
+        Scroll.AddChild(_margin);
+        _margin.AddChild(Properties);
+
+        if (Docked)
+        {
+            Scroll.HorizontalScrollMode = ScrollContainer.ScrollMode.Auto;
+            AddChild(Scroll);
+            Scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+            return;
+        }
+
+        Properties.AddThemeConstantOverride("separation", PropertiesSeparation);
         Toolbar = ToolbarRow(this);
         Toolbar.Position = new Vector2(InspectorPadding, InspectorPadding);
         Toolbar.Size = new Vector2(ContentWidth, CategoryButtonHeight);
@@ -64,15 +77,16 @@ internal sealed partial class EditorInspector : Panel
             Size = new Vector2(ContentWidth, PropertiesSeparation)
         });
 
+        Tabs = new HBoxContainer
+        {
+            Visible = false
+        };
+
         Tabs.Position = new Vector2(InspectorPadding, TabsTop);
         Tabs.Size = new Vector2(ContentWidth, SectionTabHeight);
         Tabs.AddThemeConstantOverride("separation", PropertiesSeparation);
         AddChild(Tabs);
-        Scroll.AddThemeConstantOverride("scrollbar_h_separation", ScrollbarGap);
         AddChild(Scroll);
-        Scroll.AddChild(_margin);
-        Properties.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _margin.AddChild(Properties);
         _margin.MinimumSizeChanged += Fit;
     }
 

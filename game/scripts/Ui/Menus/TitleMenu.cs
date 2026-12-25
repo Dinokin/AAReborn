@@ -48,7 +48,7 @@ public partial class TitleMenu : Control
         [new Entry("title.start_game", "Start Game", Destination: Page.Start), new Entry("title.characters", "Characters", Destination: Page.Characters), new Entry("title.others", "Others", Destination: Page.Others), new Entry("title.exit", "Exit Game", TitleChoice.Quit)],
         [new Entry("title.new_game", "New Game", TitleChoice.NewGame), new Entry("title.load_game", "Load Game", TitleChoice.LoadGame), Back],
         [new Entry("title.character_creator", "Create", TitleChoice.Creator), new Entry("title.download", "Download", TitleChoice.Download), Back],
-        [new Entry("title.settings", "Settings", TitleChoice.Config), new Entry("title.poser", "Poser"), new Entry("title.hardlinker", "Hardlinker", TitleChoice.Hardlinker), Back]
+        [new Entry("title.settings", "Settings", TitleChoice.Config), new Entry("title.poser", "Poser", TitleChoice.Poser), new Entry("title.hardlinker", "Hardlinker", TitleChoice.Hardlinker), Back]
     ];
 
     private readonly Button[] _buttons = new Button[Pages[(int)Page.Root].Length];

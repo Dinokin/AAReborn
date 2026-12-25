@@ -18,7 +18,7 @@ public partial class PoserScreen
     private SceneEntry? _selected;
     private bool _selecting;
     private int _step;
-    private PoserItem CurrentItem => _selected!.Item;
+    private PoserItem CurrentItem => Inspected!.Item;
 
     private void FilterHierarchy(string search)
     {
@@ -161,7 +161,7 @@ public partial class PoserScreen
                 entry.Item.Kind switch
                 {
                     PoserItemKind.Object => PoserObjectLoader.Load(entry.Item.Source, entry.Item.HostSource),
-                    PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null, previousActor?.MotionRig is not null),
+                    PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null),
                     PoserItemKind.Camera => CameraMarker(entry.Item),
                     PoserItemKind.Light => LightVisual(entry.Item),
                     PoserItemKind.Group => null,
@@ -253,7 +253,7 @@ public partial class PoserScreen
             Select(_byId[id]);
     }
 
-    private void Select(SceneEntry? entry, InspectorPanel panel = InspectorPanel.Selection)
+    private void Select(SceneEntry? entry)
     {
         FinishDrag();
 
@@ -261,7 +261,6 @@ public partial class PoserScreen
             ClearHierarchySearch();
 
         _selected = entry;
-        _inspectorPanel = panel;
         _selecting = true;
 
         if (entry is null)
@@ -321,28 +320,6 @@ public partial class PoserScreen
                     };
             }
 
-            foreach ((Guid id, SequenceRole role) in performance.Sequence.Roles)
-            {
-                if (_byId.TryGetValue(role.Target, out SceneEntry? target) && (target == branch || branch.Pivot.IsAncestorOf(target.Pivot)))
-                {
-                    PoserSequence sequence = remaining.Sequence;
-
-                    SequenceRole inactive = role with
-                    {
-                        Target = Guid.Empty,
-                        Pending = performance.Performers.GetValueOrDefault(role.Target) ?? role.Pending
-                    };
-
-                    remaining = remaining with
-                    {
-                        Sequence = sequence with
-                        {
-                            Roles = sequence.Roles.SetItem(id, inactive)
-                        }
-                    };
-                }
-            }
-
             if (remaining != performance)
                 edit.RemovedPerformance = performance;
         }
@@ -360,8 +337,7 @@ public partial class PoserScreen
         {
             RefreshCharacterRelativeCamera();
 
-            if (_inspectorPanel == InspectorPanel.MmdPlayer)
-                RefreshInspector();
+            RefreshInspector();
         }
 
         RefreshFilteredHierarchy();
@@ -379,6 +355,10 @@ public partial class PoserScreen
             ForgetItem(_byId[RowId(row)]);
 
         ForgetItem(entry);
+
+        if (_pins.Count != 0)
+            RefreshInspector();
+
         entry.Row.Free();
         entry.Pivot.GetParent().RemoveChild(entry.Pivot);
         entry.Pivot.QueueFree();
@@ -462,7 +442,8 @@ public partial class PoserScreen
     {
         PoserItem previous = entry.Item;
         entry.Item = item;
-        bool replace = replacement is not null || (entry.Visual is PoserCharacter { MotionRig: not null } && previous.Pose.Face != item.Pose.Face) || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
+
+        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
 
         if (replace)
         {
@@ -502,17 +483,12 @@ public partial class PoserScreen
             _ambientDirty = true;
 
         if (previous.Hidden != item.Hidden)
-        {
             entry.Pivot.Visible = !item.Hidden;
-
-            if (_players.TryGetValue(item.Id, out SequencePlayer? player))
-                player.Visible = !item.Hidden;
-        }
 
         if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
             RebuildPropBranch(entry);
 
-        if (moved || visibilityChanged || replace)
+        if (moved || visibilityChanged || replace || previous.Pose.Face != item.Pose.Face)
             RefreshPerformanceBranch(entry, previous, replace);
 
         if (visibilityChanged || replace || item.Name != previous.Name)
@@ -537,7 +513,15 @@ public partial class PoserScreen
         SceneEntry entry = _byId[item.Id];
 
         if (entry.Item == item)
+        {
+            if (entry.Player is not null && !entry.Pivot.Transform.IsEqualApprox(item.LocalTransform))
+            {
+                ApplyTransform(entry);
+                PresentGizmo();
+            }
+
             return;
+        }
 
         Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
         UpdateEntry(entry, item);
@@ -662,25 +646,17 @@ public partial class PoserScreen
 
     private void RefreshHistory()
     {
-        _undo.Disabled = _step == 0;
-        _redo.Disabled = _step == _history.Count;
+        _editMenu.SetItemDisabled((int)EditAction.Undo, _step == 0);
+        _editMenu.SetItemDisabled((int)EditAction.Redo, _step == _history.Count);
     }
 
-    private sealed class SceneEntry(PoserItem item, Node3D pivot, TreeItem row)
+    private sealed class SceneEntry(PoserItem item, Node3D pivot, TreeItem row) : PoserInstance(item, pivot)
     {
-        internal readonly Node3D Pivot = pivot;
-        internal readonly ulong PivotId = pivot.GetInstanceId();
         internal readonly TreeItem Row = row;
-        internal PoserObjectPhysics.Deformation? Deformation;
         internal string Error = "";
         internal bool ExpandedForSearch;
-        internal PoserItem Item = item;
-        internal SequencePlayer? Player;
         internal SampledOptics? PreviewOptics;
-        internal PoserItem? PreviewSettings;
         internal StaticBody3D? PropBody;
-        internal bool? SequenceCollision;
-        internal Node3D? Visual;
         internal SampledOptics Optics => PreviewOptics ?? SampledOptics.From(Item);
     }
 

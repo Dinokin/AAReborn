@@ -2,7 +2,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
@@ -58,8 +57,6 @@ internal static partial class CharacterModel
 
     private const int EditingClipOffset = 4;
 
-    // The raw XX skeleton can place the upper spine below the waist. XA's reference pose supplies the joint spacing for retargeting.
-    private const int CreatorReferenceClip = 0;
     private const string CreatorGlassesOffsetMetadata = "creator_glasses_offset";
     private const string GlassesAnchorName = "AS00_N_megane";
     private const string WornCondomFrame = "S00_O_gomu00";
@@ -238,7 +235,6 @@ internal static partial class CharacterModel
         ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
         using var assetContext = new Assets.CharacterAssetContext(member);
-        CharacterFaceAnimation.Shape[]? motionPalette = creatorPreview?.PerformanceFace is { } performanceFace ? MmdFaceMotion.Palette(performanceFace) : null;
         bool catalog = wardrobeMode == WardrobePreviewMode.Catalog;
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -332,7 +328,7 @@ internal static partial class CharacterModel
         bool editable = wardrobeMode != WardrobePreviewMode.Neutral && wardrobe is not null && poseBytes is not null;
         int editingClip = male ? 1 : editable ? PreviewClip(personality, true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
-        int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : motionPalette is not null ? CreatorReferenceClip : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
+        int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         System.Collections.Generic.Dictionary<string, Transform3D> rig = encounter?.Replacing?.BasePose ?? ReadPreviewRig(initialClip);
 
         var model = new Node3D
@@ -711,13 +707,13 @@ internal static partial class CharacterModel
             byte[]? faceMotion = readyFace is null ? ReadModelBytes(Maker, faceMotionName, "jg2e01_", overrides) : readyFace.Expression;
             CharacterFaceAnimation.Motion? faceAnimationMotion = null;
 
-            if (conversationClip.HasValue || encounter is not null || photoPosing || motionPalette is not null)
+            if (conversationClip.HasValue || encounter is not null || photoPosing)
                 faceAnimationMotion = readyFace?.Animation ?? CharacterAppearanceMotion.ReadFaceMotion(faceMotion);
 
             Assets faceAssets = Assets.Instance;
             string faceEditMotionName = male ? "SEditFaceParts01.xa" : "AEditFaceParts02.xa";
             byte[]? faceEdit = readyFace is null || liveSliders || cardPose?.Face is not null ? faceAssets.ReadSharedMember(Maker, faceEditMotionName) : null;
-            List<MeshInstance3D>? faceMeshes = conversationClip.HasValue || encounter is not null || photoPosing || motionPalette is not null || cardPose is not null ? new List<MeshInstance3D>() : null;
+            List<MeshInstance3D>? faceMeshes = conversationClip.HasValue || encounter is not null || photoPosing || cardPose is not null ? new List<MeshInstance3D>() : null;
             CharacterRig? faceRenderRig = faceMeshes is not null ? new CharacterRig(model, "FaceRig") : null;
             List<MeshInstance3D>? creatorFaceMeshes = bindShape is null ? null : faceMeshes;
             PreparedEncounterModels? partner = null;
@@ -2152,12 +2148,11 @@ internal static partial class CharacterModel
                 {
                     IEnumerable<XxFrame> animationFrames = Frames(root);
                     int browStyle = cardFields[OriginalCardFields.Eyebrow];
-                    CharacterFaceExpression initialExpression = creatorPreview?.PerformanceFace?.Expression ?? expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, photoPosing ? MaximumOpenness : 0, false);
+                    CharacterFaceExpression initialExpression = expression ?? new CharacterFaceExpression(0, MaximumOpenness, 0, photoPosing ? MaximumOpenness : 0, false);
 
                     animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression)
                     {
-                        Palette = motionPalette,
-                        ExpressionMotion = photoPosing || motionPalette is not null ? null : faceMotion
+                        ExpressionMotion = photoPosing ? null : faceMotion
                     };
                 }
 
@@ -2185,7 +2180,7 @@ internal static partial class CharacterModel
                 Func<string, bool> isFaceFrameVisible = FaceVisibility(faceModel, bindShape is not null);
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 CharacterRig? faceSkinRig = temporaryRig ?? faceRenderRig;
-                System.Collections.Generic.Dictionary<string, Transform3D> rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig, blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: photoPosing || motionPalette is not null || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
+                System.Collections.Generic.Dictionary<string, Transform3D> rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig, blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: photoPosing || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
 
                 if (bindShape is not null)
                     foreach (MeshInstance3D mesh in meshParent.GetChildren().OfType<MeshInstance3D>())
@@ -3287,7 +3282,6 @@ internal static partial class CharacterModel
         internal bool SequencePlayback { get; init; }
         internal CampusResources? CampusResources { get; init; }
         internal WardrobeOutfit? CampusOutfit { get; init; }
-        internal PhotoFaceSettings? PerformanceFace { get; init; }
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }
     }
 

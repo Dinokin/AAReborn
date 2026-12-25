@@ -669,40 +669,6 @@ namespace aa
         Transform3D local;
     };
 
-    enum class offset_mode : int32_t
-    {
-        apply_rest = 0,
-        to_additive = 1,
-        to_absolute = 2
-    };
-
-    enum class capture_mode : int32_t
-    {
-        absolute = 0,
-        rest = 1,
-        local = 2,
-        layer = 3
-    };
-
-    struct capture_batch
-    {
-        Transform3D* output;
-        const Transform3D* frames;
-        int32_t first;
-        capture_mode mode;
-        int32_t draft;
-        Transform3D initial;
-    };
-
-    static_assert(sizeof(capture_batch) == 80);
-
-    struct offset_batch
-    {
-        joint_pose* joints;
-        const Transform3D* frames;
-        offset_mode mode;
-    };
-
     using editor_limb = limb_solver<Vector3, Basis, Quaternion, Transform3D>;
 
     struct limb_bones
@@ -820,13 +786,7 @@ namespace aa
         Vector3 degrees;
     };
 
-    static_assert(sizeof(offset_batch) == 24 && sizeof(joint_rotation) == 60);
-
-    struct pose_batch
-    {
-        joint_pose* joints;
-        float weight;
-    };
+    static_assert(sizeof(joint_rotation) == 60);
 
     struct chain_request
     {
@@ -844,13 +804,6 @@ namespace aa
     };
 
     static_assert(sizeof(chain_request) == 128 && sizeof(joint_state) == 88);
-
-    struct joint_motion
-    {
-        int index;
-        Vector3 position;
-        Quaternion rotation;
-    };
 
     void apply_expression(AACharacterRig& rig, const joint_expression& input)
     {
@@ -882,7 +835,7 @@ namespace aa
         }
     }
 
-    static_assert(sizeof(joint_pose) == 52 && sizeof(joint_motion) == 32 && sizeof(pose_batch) == 16 && sizeof(joint_expression) == 16);
+    static_assert(sizeof(joint_pose) == 52 && sizeof(joint_expression) == 16);
 
     struct fitted_joint
     {
@@ -1302,14 +1255,6 @@ namespace aa
                 *static_cast<joint_state*>(request.fields) = {parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent), pose.local.origin, pose.rotation, pose.scale};
                 break;
             }
-            case command::restore_poses:
-                if (index != rig->get_bone_count())
-                    return -1;
-
-                for (auto bone = 0; bone < index; ++bone)
-                    rig->set_bone_pose(bone, f[bone]);
-
-                break;
             case command::resolve_limb:
                 resolve_limb(*rig, *static_cast<limb_bones*>(request.fields), index);
                 break;
@@ -1328,24 +1273,6 @@ namespace aa
             }
             case command::capture_limb:
                 return capture_limb(*rig, *static_cast<limb_capture*>(request.fields));
-            case command::capture_joints:
-            {
-                const auto& batch = *static_cast<const capture_batch*>(request.fields);
-                for (auto i = 0; i < index; ++i)
-                {
-                    const int bone = batch.first + i;
-                    const Transform3D local = rig->get_bone_pose(bone);
-                    if (batch.mode == capture_mode::absolute)
-                    {
-                        batch.output[i] = local;
-                        continue;
-                    }
-
-                    const Transform3D& base = bone == batch.draft ? batch.initial : batch.mode == capture_mode::layer ? batch.frames[bone] : batch.mode == capture_mode::rest ? rig->rest(bone) : local;
-                    batch.output[i] = compose(base.affine_inverse(), local);
-                }
-                break;
-            }
             case command::rotate_joint:
             {
                 const auto& edit = *static_cast<const joint_rotation*>(request.fields);
@@ -1356,54 +1283,11 @@ namespace aa
             }
             case command::offsets:
             {
-                const auto& batch = *static_cast<const offset_batch*>(request.fields);
+                const auto* joints = static_cast<const joint_pose*>(request.fields);
                 for (auto i = 0; i < index; ++i)
                 {
-                    auto& joint = batch.joints[i];
-                    const int bone = joint.index;
-                    switch (batch.mode)
-                    {
-                        case offset_mode::apply_rest:
-                            rig->set_bone_pose(bone, compose(rig->rest(bone), joint.local));
-                            break;
-                        case offset_mode::to_additive:
-                            joint.local = compose(batch.frames[bone].affine_inverse(), joint.local);
-                            break;
-                        case offset_mode::to_absolute:
-                            joint.local = compose(batch.frames[bone], joint.local);
-                            break;
-                        default:
-                            return -1;
-                    }
-                }
-                break;
-            }
-            case command::set_poses:
-            {
-                const auto& batch = *static_cast<const pose_batch*>(request.fields);
-                for (auto i = 0; i < index; ++i)
-                {
-                    auto& joint = batch.joints[i];
-                    if (joint.index < 0 || joint.index >= rig->get_bone_count())
-                        return -1;
-
-                    if (batch.weight == 1)
-                        rig->set_bone_pose(joint.index, joint.local);
-                    else
-                        rig->set_bone_pose(joint.index, rig->get_bone_pose(joint.index).interpolate_with(joint.local, batch.weight));
-                }
-                break;
-            }
-            case command::set_motions:
-            {
-                const auto* motions = static_cast<const joint_motion*>(request.fields);
-                for (auto i = 0; i < index; ++i)
-                {
-                    const auto& motion = motions[i];
-                    if (motion.index < 0 || motion.index >= rig->get_bone_count())
-                        return -1;
-
-                    rig->set_motion(motion.index, motion.position, motion.rotation);
+                    const auto& joint = joints[i];
+                    rig->set_bone_pose(joint.index, compose(rig->rest(joint.index), joint.local));
                 }
                 break;
             }

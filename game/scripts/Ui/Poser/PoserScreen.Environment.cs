@@ -11,16 +11,8 @@ public partial class PoserScreen
     private PoserEnvironment _environment = PoserEnvironment.Default;
     private string _skyError = "";
 
-    private void OpenEnvironment()
-    {
-        EndInteraction();
-        Select(null, InspectorPanel.Environment);
-    }
-
     private void EnvironmentInspector()
     {
-        ActionButton("Key sky at playhead", KeySky);
-
         var backdrop = new OptionButton
         {
             AccessibilityName = "Skybox"
@@ -36,7 +28,6 @@ public partial class PoserScreen
         _properties.AddChild(row);
         backdrop.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(backdrop);
-        PropertyKey(row, SequenceChannel.Backdrop);
         backdrop.ItemSelected += ChooseBackdrop;
 
         if (_environment.Sky == PoserSkyKind.Panorama)
@@ -55,16 +46,11 @@ public partial class PoserScreen
 
         if (_environment.Sky != PoserSkyKind.Solid)
         {
-            PropertyKey(SliderField("Sky rotation (°)", _environment.RotationDegrees, new NumberRange(-180, 180, 0.1), RotateSky), SequenceChannel.SkyRotation);
-            PropertyKey(SliderField("Sky brightness", _environment.Brightness, new NumberRange(0, PoserEnvironment.MaximumBrightness, 0.01), BrightenSky), SequenceChannel.SkyBrightness);
+            SliderField("Sky rotation (°)", _environment.RotationDegrees, new NumberRange(-180, 180, 0.1), RotateSky);
+            SliderField("Sky brightness", _environment.Brightness, new NumberRange(0, PoserEnvironment.MaximumBrightness, 0.01), BrightenSky);
         }
 
         SkyEffectFields();
-
-        void KeySky()
-        {
-            CaptureKey(null, SequenceChannel.Sky, 1, JointBlend.Override);
-        }
 
         void ChooseBackdrop(long index)
         {
@@ -141,7 +127,7 @@ public partial class PoserScreen
     {
         ApplyEnvironment(settings);
 
-        if (_inspectorPanel == InspectorPanel.Environment)
+        if (IsOpen(ToolPanel.Environment))
             RefreshInspector();
 
         RefreshHistory();
@@ -160,8 +146,6 @@ public partial class PoserScreen
             {
                 if (replacement is not null)
                     stageEnvironment.Sky = replacement;
-                else if (!reload && _sequenceSkies.TryGetValue(new SkySource(settings), out Sky? prepared))
-                    stageEnvironment.Sky = prepared;
                 else
                     stageEnvironment.Sky = PoserSky.Create(settings);
             }
@@ -176,7 +160,6 @@ public partial class PoserScreen
         ApplySkyLighting(settings, stageEnvironment, skyChanged);
         _environment = settings;
 
-        if (!_playing || _skyBaseline is null)
-            _previewPending = true;
+        _previewPending = true;
     }
 }

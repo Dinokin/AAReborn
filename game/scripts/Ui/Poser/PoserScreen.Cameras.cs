@@ -44,7 +44,6 @@ public partial class PoserScreen
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
     private Control? _lightPopover;
-    private SampledOptics? _performanceLens;
     private double _previewElapsed;
     private TextureRect? _previewImage;
     private SampledOptics? _previewLens;
@@ -71,7 +70,7 @@ public partial class PoserScreen
         AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         overlay.GuiInput += Dismiss;
-        VBoxContainer content = CreatorScreen.PopulateEditorPopover(overlay, _inspector, new Vector2(CreatorScreen.ColorPopoverWidth, 0), _inspector.Position.Y + _inspector.Tabs.Position.Y);
+        VBoxContainer content = CreatorScreen.PopulateEditorPopover(overlay, _inspector, new Vector2(CreatorScreen.ColorPopoverWidth, 0), _inspector.GlobalPosition.Y - GlobalPosition.Y);
         content.AddChild(picker);
 
         void Dismiss(InputEvent input)
@@ -151,11 +150,14 @@ public partial class PoserScreen
 
     private void PrepareStageDraw()
     {
+        if (_fitPopup)
+            FitPopup();
+
         if (_ambientDirty)
             UpdateAmbientLight();
 
         // AA2 alpha sorting changes mesh offsets in the shared world. Draw each view with its own ordering.
-        _drawingPreview = _editorUi.Visible && !_drawingPreview && _previewPending && _previewImage is not null && _selected?.Item.Kind == PoserItemKind.Camera && _captureCamera is null;
+        _drawingPreview = _editorUi.Visible && !_drawingPreview && _previewPending && _previewImage is not null && Inspected?.Item.Kind == PoserItemKind.Camera && _captureCamera is null;
         bool suspend = _captureCamera is not null || _drawingPreview;
 
         if (suspend != _editorDrawSuspended)
@@ -166,8 +168,8 @@ public partial class PoserScreen
 
         if (_drawingPreview)
         {
-            _shotCamera.Transform = _selected!.Pivot.GlobalTransform.Orthonormalized();
-            ApplyCameraLens(_shotCamera, _selected.Optics, ref _previewLens);
+            _shotCamera.Transform = Inspected!.Pivot.GlobalTransform.Orthonormalized();
+            ApplyCameraLens(_shotCamera, Inspected.Optics, ref _previewLens);
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _previewPending = false;
         }
@@ -227,9 +229,9 @@ public partial class PoserScreen
 
     private void CameraInspector(PoserItem item)
     {
-        PropertyKey(SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, 0.1), ChangeLens), SequenceChannel.Fov);
-        PropertyKey(Number("Focus distance", item.FocusDistance, new NumberRange(PoserItem.MinimumFocusDistance, PoserItem.CameraFarDistance, 0.05), ChangeFocus).GetParent<HBoxContainer>(), SequenceChannel.FocusDistance);
-        PropertyKey(SliderField("Blur strength", item.BlurStrength, new NumberRange(0, 1, 0.01), ChangeBlur), SequenceChannel.BlurStrength);
+        SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, 0.1), ChangeLens);
+        Number("Focus distance", item.FocusDistance, new NumberRange(PoserItem.MinimumFocusDistance, PoserItem.CameraFarDistance, 0.05), ChangeFocus);
+        SliderField("Blur strength", item.BlurStrength, new NumberRange(0, 1, 0.01), ChangeBlur);
         Number("Output width", item.Output.X, new NumberRange(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeWidth);
         Number("Output height", item.Output.Y, new NumberRange(PoserItem.MinimumOutputDimension, PoserItem.MaximumOutputDimension, 1), ChangeHeight);
 
@@ -351,7 +353,7 @@ public partial class PoserScreen
 
     private void UpdatePreview()
     {
-        if (_selected?.Item is not { Kind: PoserItemKind.Camera } item || _previewImage is null)
+        if (Inspected?.Item is not { Kind: PoserItemKind.Camera } item || _previewImage is null)
         {
             _previewPending = false;
 
@@ -368,7 +370,7 @@ public partial class PoserScreen
 
     private async void TakePhoto()
     {
-        if (_capturing || _selected?.Item is not { Kind: PoserItemKind.Camera } item)
+        if (_capturing || Inspected?.Item is not { Kind: PoserItemKind.Camera } item)
             return;
 
         _capturing = true;
@@ -389,14 +391,14 @@ public partial class PoserScreen
 
         _captureCamera = new Camera3D
         {
-            Transform = _selected.Pivot.GlobalTransform.Orthonormalized(),
+            Transform = Inspected.Pivot.GlobalTransform.Orthonormalized(),
             Far = _editor.Far,
             CullMask = CameraCullMask,
             Current = true
         };
 
         SampledOptics? captureLens = null;
-        ApplyCameraLens(_captureCamera, _selected.Optics, ref captureLens);
+        ApplyCameraLens(_captureCamera, Inspected.Optics, ref captureLens);
         capture.AddChild(_captureCamera);
 
         try
@@ -631,8 +633,8 @@ public partial class PoserScreen
         kind.Select(kind.GetItemIndex((int)item.LightKind));
         _properties.AddChild(kind);
         kind.ItemSelected += ChangeKind;
-        PropertyKey(CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker).Row, SequenceChannel.LightColor);
-        PropertyKey(SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity), SequenceChannel.Intensity);
+        CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
+        SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
 
         if (item.LightKind != PoserLightKind.Environment)
         {
@@ -647,15 +649,14 @@ public partial class PoserScreen
             _properties.AddChild(row);
             shadows.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             row.AddChild(shadows);
-            PropertyKey(row, SequenceChannel.CastShadows);
             shadows.Toggled += ChangeShadows;
         }
 
         if (item.LightKind is PoserLightKind.Spot or PoserLightKind.Point)
-            PropertyKey(Number("Range", item.LightRange, new NumberRange(.01, PoserItem.CameraFarDistance, .01), ChangeRange).GetParent<HBoxContainer>(), SequenceChannel.LightRange);
+            Number("Range", item.LightRange, new NumberRange(.01, PoserItem.CameraFarDistance, .01), ChangeRange);
 
         if (item.LightKind == PoserLightKind.Spot)
-            PropertyKey(SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone), SequenceChannel.Fov);
+            SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone);
 
         void ChangeKind(long index)
         {

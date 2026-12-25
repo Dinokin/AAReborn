@@ -29,12 +29,12 @@ public partial class PoserScreen : Control
         MouseFilter = MouseFilterEnum.Ignore
     };
 
-    private readonly VBoxContainer _facialTrackActions = new();
     private readonly ModelRuleGizmo _gizmo = new();
 
     private readonly EditorInspector _inspector = new()
     {
         Name = "Inspector",
+        Docked = true,
         Visible = false
     };
 
@@ -85,22 +85,23 @@ public partial class PoserScreen : Control
     };
 
     private Button _dissolveGroupAction = null!;
+    private PopupMenu _editMenu = null!;
     private Control? _menuFocusOwner;
     private StyleBox _menuHover = null!;
     private FocusBehaviorRecursiveEnum _previousMenuFocus;
-    private Button _redo = null!;
     private Label _status = null!;
     private double _statusTime;
     private TreeItem _treeRoot = null!;
-    private Button _undo = null!;
-    private VBoxContainer _properties => _inspector.Properties;
+    private VBoxContainer _properties => _buildingPanel ?? _inspector.Properties;
     internal event Action? Closed;
 
     public override void _Ready()
     {
         Window window = GetWindow();
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        TextureFilter = TextureFilterEnum.Linear;
         Theme = CreatorScreen.MakeTheme();
+        StyleStudio();
         AddChild(_stage);
         _stage.AddChild(_editor);
         RenderingServer.FramePreDraw += PrepareStageDraw;
@@ -125,18 +126,28 @@ public partial class PoserScreen : Control
         _stage.AddChild(_gizmo);
         SetEditorLayer(_gizmo);
         _stage.AddChild(Grid());
+
+        var background = new ColorRect
+        {
+            Color = CreatorScreen.InputFill,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        AddChild(background);
+        background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_view);
         _view.Texture = _stage.GetTexture();
-        _view.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _view.Size = Size;
         _view.GuiInput += StageInput;
         _view.MouseExited += ClearStageHover;
         AddChild(_editorUi);
         _editorUi.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _editorUi.AddChild(_markers);
+        _view.AddChild(_markers);
         _markers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _markers.Draw += DrawJointMarkers;
         PrepareCameraPreview();
-        BuildPerformanceTimeline();
+        InitializePlayer();
+        BuildPlayerControls();
 
         var toolbar = new PanelContainer
         {
@@ -145,16 +156,7 @@ public partial class PoserScreen : Control
         };
 
         _editorUi.AddChild(toolbar);
-        HBoxContainer row = CreatorScreen.ToolbarRow(toolbar);
-        CreatorScreen.ToolbarAction(row, "Return", "back", ReturnToTitle);
-        CreatorScreen.ToolbarAction(row, "New", "new", NewScene);
-        CreatorScreen.ToolbarAction(row, "Load", "load", ChooseScene);
-        CreatorScreen.ToolbarAction(row, "Save", "save", SaveScene);
-        _undo = CreatorScreen.ToolbarAction(row, "Undo", "undo", Undo);
-        _redo = CreatorScreen.ToolbarAction(row, "Redo", "redo", Redo);
-        CreatorScreen.ToolbarAction(row, "Sequence", "motion", OpenPlayerInspector);
-        CreatorScreen.ToolbarAction(row, "Environment", "light", OpenEnvironment);
-        CreatorScreen.ToolbarAction(row, "Hide UI", "eye-off", HideEditorUi);
+        BuildStudioBar(CreatorScreen.ToolbarRow(toolbar));
 
         var hierarchy = new PanelContainer
         {
@@ -163,6 +165,7 @@ public partial class PoserScreen : Control
 
         _editorUi.AddChild(hierarchy);
         var stack = new VBoxContainer();
+        stack.AddThemeConstantOverride("separation", CreatorScreen.PropertiesSeparation);
         hierarchy.AddChild(stack);
         var searchBar = new HBoxContainer();
         stack.AddChild(searchBar);
@@ -178,23 +181,17 @@ public partial class PoserScreen : Control
         searchBar.AddChild(_search);
         add.Pressed += OpenAddMenu;
         _search.TextChanged += FilterHierarchy;
-        stack.AddChild(new HSeparator());
+        _tree.SizeFlagsVertical = SizeFlags.ExpandFill;
         stack.AddChild(_tree);
         _tree.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
         _tree.AddThemeConstantOverride("draw_guides", 0);
-        _tree.AddThemeConstantOverride("v_separation", 6);
+        _tree.AddThemeConstantOverride("v_separation", 2);
         _tree.AddThemeConstantOverride("h_separation", 6);
         _treeRoot = _tree.CreateItem();
         _tree.ButtonClicked += ToggleRowVisibility;
         _tree.ItemSelected += TreeSelection;
         _tree.GuiInput += HierarchyInput;
         _tree.SetDragForwarding(Callable.From<Vector2, Variant>(DragItem), Callable.From<Vector2, Variant, bool>(CanDropItem), Callable.From<Vector2, Variant>(DropItem));
-
-        _editorUi.AddChild(_inspector);
-        _inspectorTitle.Position = _inspector.Toolbar.Position;
-        _inspectorTitle.Size = _inspector.Toolbar.Size;
-        _inspector.AddChild(_inspectorTitle);
-        BuildTransformToolbar();
 
         _status = new Label
         {
@@ -208,17 +205,18 @@ public partial class PoserScreen : Control
         _status.GrowVertical = GrowDirection.Begin;
         _status.OffsetLeft = CreatorScreen.FloatingInset;
         _status.OffsetBottom = -CreatorScreen.FloatingInset;
-        _transport.Resized += PositionSequenceNotice;
         BuildHierarchyMenu();
         BuildCleanViewControls();
         ApplyViewportSettings(_stage);
         ApplyViewportSettings(_shotView);
         GameSettings.Instance.ValueChanged += RefreshGraphics;
-        GameSettings.Instance.WindowSettingsApplied += ResizeStage;
-        toolbar.Resized += LayoutHierarchy;
+        BuildStudio(toolbar, hierarchy);
+        _view.Resized += ResizeStage;
+        window.FocusExited += QueuePopupFit;
+        window.FocusEntered += QueuePopupFit;
         window.FocusExited += EndInteraction;
         window.FocusExited += CloseHierarchyMenu;
-        CreatorScreen.BindEditorLayout(this, Layout);
+        CreatorScreen.BindEditorLayout(this, Layout, !CreatorScreen.Mobile);
         RefreshInspector();
         RefreshHistory();
 
@@ -229,18 +227,10 @@ public partial class PoserScreen : Control
 
         void Layout()
         {
+            QueuePopupFit();
             CloseHierarchyMenu();
             ResizeStage();
-            LayoutHierarchy();
-            _inspector.Fit();
-        }
-
-        void LayoutHierarchy()
-        {
-            hierarchy.Position = toolbar.Position + new Vector2(0, toolbar.Size.Y + PanelGap);
-            hierarchy.CustomMinimumSize = new Vector2(toolbar.Size.X, 0);
-            _tree.CustomMinimumSize = new Vector2(0, Mathf.Clamp(Size.Y - hierarchy.Position.Y - CreatorScreen.FloatingInset * 2 - 50, 48, 340));
-            hierarchy.ResetSize();
+            FitStage();
         }
     }
 
@@ -248,8 +238,11 @@ public partial class PoserScreen : Control
 
     private void ResizeStage()
     {
-        _stage.Size2DOverride = (Vector2I)Size;
-        _stage.Size = ViewportResolution.WindowPixels(GetWindow(), Size, Size);
+        if (_view.Size.X < 1 || _view.Size.Y < 1)
+            return;
+
+        _stage.Size2DOverride = (Vector2I)_view.Size;
+        _stage.Size = ViewportResolution.WindowPixels(GetWindow(), _view.Size);
         PresentGizmo();
     }
 
@@ -287,7 +280,7 @@ public partial class PoserScreen : Control
 
         foreach (VBoxContainer actions in new[]
         {
-            _addActions, _itemActions, _facialTrackActions
+            _addActions, _itemActions
         })
         {
             actions.AddThemeConstantOverride("separation", 0);
@@ -401,7 +394,6 @@ public partial class PoserScreen : Control
     {
         _addActions.Visible = choices == _addActions;
         _itemActions.Visible = choices == _itemActions;
-        _facialTrackActions.Visible = choices == _facialTrackActions;
         Button first = choices.GetChild<Button>(0);
         Button last = choices.GetChild<Button>(-1);
         first.FocusPrevious = first.FocusNeighborTop = first.GetPathTo(last);
@@ -421,13 +413,6 @@ public partial class PoserScreen : Control
         _menuLayer.Hide();
         FocusBehaviorRecursive = _previousMenuFocus;
         _menuFocusOwner?.GrabFocus(true);
-
-        if (_facialTrackActions.Visible)
-            foreach (Node button in _facialTrackActions.GetChildren())
-            {
-                _facialTrackActions.RemoveChild(button);
-                button.QueueFree();
-            }
     }
 
     private void AddFromMenu(PoserItemKind kind)
@@ -482,13 +467,16 @@ public partial class PoserScreen : Control
 
     public override void _ExitTree()
     {
+        SaveLayout(LastLayout);
         RenderingServer.FramePreDraw -= PrepareStageDraw;
         GameSettings.Instance.ValueChanged -= RefreshGraphics;
-        GameSettings.Instance.WindowSettingsApplied -= ResizeStage;
         EndInteraction();
-        GetWindow().FocusExited -= EndInteraction;
-        GetWindow().FocusExited -= CloseHierarchyMenu;
-        ReleaseSequenceFiles();
+        Window window = GetWindow();
+        window.FocusExited -= QueuePopupFit;
+        window.FocusEntered -= QueuePopupFit;
+        window.FocusExited -= EndInteraction;
+        window.FocusExited -= CloseHierarchyMenu;
+        RestoreWindowFilter(window);
         _sceneAssets?.Delete(true);
         _sceneAssets = null;
     }

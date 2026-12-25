@@ -79,15 +79,14 @@ internal static class ViewportResolution
         }
     }
 
-    internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2 layoutSize)
+    internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2? cappedLayoutSize = null)
     {
         Vector2 scale = window.GetFinalTransform().Scale;
         Vector2 pixels = logicalSize * scale;
 
-        if (GameSettings.Instance is { } settings && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
+        if (cappedLayoutSize is { } layoutSize && GameSettings.Instance is { } settings && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
         {
             Vector2I resolution = settings.Resolution;
-            // Apply the same cap to every surface, including centered conversation previews.
             Vector2 canvasPixels = layoutSize * scale;
             pixels *= Mathf.Min(1f, Mathf.Min(resolution.X / canvasPixels.X, resolution.Y / canvasPixels.Y));
         }

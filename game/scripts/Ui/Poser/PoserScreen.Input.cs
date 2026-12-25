@@ -16,6 +16,7 @@ public partial class PoserScreen
     private const int TapSlop = 8;
     private const float HierarchyHoldSeconds = 0.5f;
     private readonly CameraTouchGestures _touchView = new();
+    private PoserItem? _beforeDrag;
     private PoserItem? _dragStart;
     private float _flightSpeed = 18;
     private int _gestureStep = -1;
@@ -128,7 +129,7 @@ public partial class PoserScreen
         {
             if (_characterSheet is null && _discardSheet is null && _cubemapSheet is null)
             {
-                if (_selected?.Item.Kind == PoserItemKind.Camera)
+                if (Inspected?.Item.Kind == PoserItemKind.Camera)
                     TakePhoto();
                 else
                     Notice("Select a scene camera to take a photo.");
@@ -213,6 +214,10 @@ public partial class PoserScreen
 
         switch (key.Keycode)
         {
+            case Key.Space when key.GetKeycodeWithModifiers() == Key.Space && GetViewport().GuiGetFocusOwner() is not BaseButton:
+                TogglePerformance();
+
+                break;
             case Key.Z when key.CtrlPressed && key.ShiftPressed:
             case Key.Y when key.CtrlPressed:
                 Redo();
@@ -352,7 +357,7 @@ public partial class PoserScreen
             rotation.X = Mathf.Clamp(rotation.X - gesture.Orbit.Y * LookSpeed, -PitchLimit, PitchLimit);
             rotation.Y -= gesture.Orbit.X * LookSpeed;
             _editor.Rotation = rotation;
-            Vector2 pan = gesture.Pan / Mathf.Max(1, Size.Y);
+            Vector2 pan = gesture.Pan / Mathf.Max(1, _view.Size.Y);
             _editor.Position += _editor.Basis * new Vector3(-pan.X, pan.Y, -Mathf.Log(gesture.Scale)) * _flightSpeed;
             PresentGizmo();
         }
@@ -431,9 +436,9 @@ public partial class PoserScreen
 
     private bool BeginDrag(Vector2 point)
     {
-        if (_inspectorPanel == InspectorPanel.MmdPlayer)
+        if (ShowFocusTools && !_watchCamera && _performance is not null && _playback.Performers.TryGetValue(_focusSelection, out Performer? performer) && performer.Eligible && performer.FocusOffset is { } offset)
         {
-            if (_performance is null || !_performers.TryGetValue(_focusSelection, out Performer? performer) || !performer.Eligible || performer.FocusOffset is not { } offset || !_gizmo.BeginDrag(point))
+            if (!_gizmo.BeginDrag(point))
                 return false;
 
             _focusDrag = new FocusDrag(_performance, offset, FocusOffsetBasis(performer, FindSoloFocusPerformer()).Inverse());
@@ -444,7 +449,8 @@ public partial class PoserScreen
         if (_selected is null || !_gizmo.BeginDrag(point))
             return false;
 
-        _dragStart = _selected.Item;
+        _beforeDrag = _selected.Item;
+        _dragStart = VisibleTransform(_selected);
 
         if (PosingActor is { } actor)
         {
@@ -465,7 +471,7 @@ public partial class PoserScreen
         PoserCharacter? actor = PosingActor;
         _markers.Visible = actor is not null;
 
-        if (selectedFocus is null && !_watchCamera && _inspectorPanel == InspectorPanel.MmdPlayer && _performers.TryGetValue(_focusSelection, out Performer? performer))
+        if (selectedFocus is null && !_watchCamera && ShowFocusTools && _playback.Performers.TryGetValue(_focusSelection, out Performer? performer))
             selectedFocus = ResolveFocus(performer, FocusOffsetBasis(performer, FindSoloFocusPerformer()));
 
         if (selectedFocus is { } focus)
@@ -500,7 +506,7 @@ public partial class PoserScreen
         if (_tool != ModelRuleTool.Move)
         {
             Basis parentBasis = _selected.Pivot.GetParentNode3D()?.GlobalBasis ?? Basis.Identity;
-            basis = parentBasis * Basis.FromEuler(CurrentItem.Rotation * (Mathf.Pi / 180));
+            basis = parentBasis * Basis.FromEuler(VisibleTransform(_selected).Rotation * (Mathf.Pi / 180));
         }
 
         _gizmo.Present(_editor, new Transform3D(basis, pivot.Origin), _tool);
@@ -609,11 +615,12 @@ public partial class PoserScreen
             return;
         }
 
-        if (_dragStart is not { } initial)
+        if (_beforeDrag is not { } initial)
             return;
 
         _gizmo.EndDrag();
         _dragStart = null;
+        _beforeDrag = null;
 
         if (_jointDragging)
         {

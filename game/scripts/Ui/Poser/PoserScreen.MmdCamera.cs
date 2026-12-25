@@ -8,8 +8,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private static readonly string[] CameraSightlineBones = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Hip_010", "a01_J_LegL_01", "a01_J_LegR_01"];
-
     private readonly RayCast3D _cameraFloorProbe = new()
     {
         Enabled = false,
@@ -37,21 +35,6 @@ public partial class PoserScreen
 
     private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
-    private static unsafe NativeSequence.Performer BindCameraSightlines(SceneEntry entry, CharacterSkeleton rig)
-    {
-        var binding = new NativeSequence.Performer
-        {
-            Rig = rig.Handle,
-            Node = rig.GetInstanceId(),
-            Pivot = entry.PivotId
-        };
-
-        for (var index = 0; index < NativeSequence.Performer.SightlineCount; index++)
-            binding.Bones[index] = rig.FindBone(CameraSightlineBones[index]);
-
-        return binding;
-    }
-
     private Transform3D MotionCameraPlacement() => _performance?.CharacterRelativeCamera == true && SoloCameraActor is { } actor ? actor.GlobalTransform : Transform3D.Identity;
 
     private unsafe void EvaluateMotionCamera()
@@ -59,9 +42,8 @@ public partial class PoserScreen
         if (CameraTrack is not { } track || _performance is not { } performance)
             return;
 
-        _performanceLens = null;
         Camera3D camera = _performanceCamera;
-        float frame = SourceFrame(performance.CameraTiming);
+        float frame = PoserPlayback.SourceFrame(performance.CameraTiming, _frame);
 
         if (frame < 0)
         {
@@ -106,18 +88,18 @@ public partial class PoserScreen
 
     private int CollectCameraActors()
     {
-        if (_cameraActors.Length < _performers.Count)
-            _cameraActors = new NativeSequence.Performer[_performers.Count];
+        if (_cameraActors.Length < _playback.Performers.Count)
+            _cameraActors = new NativeSequence.Performer[_playback.Performers.Count];
 
         var count = 0;
 
-        foreach (Performer performer in _performers.Values)
+        foreach (Performer performer in _playback.Performers.Values)
         {
             if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0)
                 continue;
 
             if (performer.CameraBinding.Rig != actor.Rig.Handle)
-                performer.CameraBinding = BindCameraSightlines(performer.Entry, actor.Rig);
+                performer.BindCamera(actor.Rig);
 
             ref NativeSequence.Performer subject = ref _cameraActors[count++];
             subject = performer.CameraBinding;
@@ -125,7 +107,7 @@ public partial class PoserScreen
             subject.Reference = performer.FocusReferencePosition.GetValueOrDefault();
             subject.FocusGroup = performer.FocusOffset.HasValue ? VmdMotion.FocusGroup.Manual : VmdMotion.FocusGroup.Automatic;
             subject.HasReference = performer.FocusReferencePosition.HasValue ? 1 : 0;
-            subject.Clearance = performer.Actor?.MotionRig is null ? 0 : 1;
+            subject.Clearance = performer.Actor is null ? 0 : 1;
         }
 
         return count;

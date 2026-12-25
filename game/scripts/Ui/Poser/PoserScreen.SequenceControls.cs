@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using AAReborn.Characters.Rendering.Mmd;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -11,84 +9,14 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private const double DefaultDuration = 10;
     private static readonly NumberRange SecondsRange = new(0, 86400, .001);
     private static readonly NumberRange SpeedRange = new(.1, 4, .05);
-    private readonly List<KeyLabel> _keyLabels = [];
 
-    private readonly HSlider _rangeIn = new()
-    {
-        Step = 0,
-        AccessibilityName = "Loop start",
-        SizeFlagsHorizontal = SizeFlags.ExpandFill
-    };
+    private int _activeClip;
+    private Guid _playlistOwner;
 
-    private readonly HSlider _rangeOut = new()
-    {
-        Step = 0,
-        AccessibilityName = "Loop end",
-        SizeFlagsHorizontal = SizeFlags.ExpandFill
-    };
-
-    private readonly CheckBox _rangeToggle = new()
-    {
-        Text = "Range"
-    };
-
-    private bool _additiveKeys;
-    private SequenceChannel _itemChannel;
-    private JointDraft? _jointDraft;
-
-    private ItemList? _keyList;
-    private SequenceChannel _sceneChannel = SequenceChannel.Sky;
-    private KeySelection? _selectedKey;
-
-    private SequencePage _sequencePage;
-
-    private bool _trackEditor;
-    private double Seconds => _frame / VmdMotion.FramesPerSecond;
     private PoserSequence Sequence => _performance?.Sequence ?? PoserSequence.Empty;
-
-    private PlaybackRange CurrentRange()
-    {
-        if (_rangeToggle.ButtonPressed)
-        {
-            double start = _rangeIn.Value;
-            double end = _rangeOut.Value;
-
-            if (end > start)
-                return new PlaybackRange(start, end, true);
-        }
-
-        return new PlaybackRange(0, _lastFrame, Sequence.Loop);
-    }
-
-    private void BuildRangeControls(VBoxContainer stack)
-    {
-        var row = new HBoxContainer();
-        stack.AddChild(row);
-        row.AddChild(_rangeToggle);
-        row.AddChild(_rangeIn);
-        row.AddChild(_rangeOut);
-        _rangeIn.TooltipText = "Loop start";
-        _rangeOut.TooltipText = "Loop end";
-        _rangeIn.ValueChanged += ShowBounds;
-        _rangeOut.ValueChanged += ShowBounds;
-
-        void ShowBounds(double position)
-        {
-            _rangeToggle.Disabled = _rangeOut.Value <= _rangeIn.Value;
-            _rangeToggle.Text = $"Loop range {_rangeIn.Value / VmdMotion.FramesPerSecond:0.##}–{_rangeOut.Value / VmdMotion.FramesPerSecond:0.##}s";
-        }
-    }
-
-    private void EditSequence(PoserSequence sequence, bool playbackEdit = false)
-    {
-        ChangePerformance((_performance ?? new PoserPerformance()) with
-        {
-            Sequence = sequence
-        }, playbackEdit: playbackEdit);
-    }
+    private double Seconds => _frame / VmdMotion.FramesPerSecond;
 
     private void ToggleField(string title, bool enabled, Action<bool> changed)
     {
@@ -102,855 +30,406 @@ public partial class PoserScreen
         toggle.Toggled += changed.Invoke;
     }
 
-    private void SequenceInspector()
+    private void SetTracks(Guid owner, PoserPerformerTracks tracks)
     {
-        var tabs = new HBoxContainer();
-        _properties.AddChild(tabs);
+        PoserPerformance current = _performance ?? new PoserPerformance();
 
-        foreach (SequencePage page in Enum.GetValues<SequencePage>())
+        PoserPerformance next = current with
         {
-            var tab = new Button
+            Performers = tracks.HasTracks ? current.Performers.SetItem(owner, tracks) : current.Performers.Remove(owner)
+        };
+
+        ChangePerformance(next.HasTracks ? next : null);
+    }
+
+    private void MotionInspector(SceneEntry entry)
+    {
+        Guid id = entry.Item.Id;
+        bool character = entry.Visual is PoserCharacter;
+        PoserPerformerTracks tracks = _performance?.Performers.GetValueOrDefault(id) ?? new PoserPerformerTracks();
+        ImmutableArray<SequenceClip> clips = tracks.Clips;
+
+        if (_playlistOwner != id)
+        {
+            _activeClip = 0;
+            _playlistOwner = id;
+        }
+
+        SectionTitle("Animation");
+
+        if (tracks.HasTracks)
+            ToggleField("Enable animation", tracks.Enabled, enabled => Save(tracks with
             {
-                Text = page.ToString(),
-                ToggleMode = true,
-                ButtonPressed = page == _sequencePage,
+                Enabled = enabled
+            }));
+
+        if (character && tracks.HasTracks)
+        {
+            var toggles = new HBoxContainer();
+            _properties.AddChild(toggles);
+            AddChannel(toggles, "Body", MotionChannels.Body);
+            AddChannel(toggles, "Lips", MotionChannels.Lips);
+            toggles = new HBoxContainer();
+            _properties.AddChild(toggles);
+            AddChannel(toggles, "Expressions", MotionChannels.Expression);
+            AddChannel(toggles, "Gaze", MotionChannels.Gaze);
+        }
+
+        ActionButton(clips.IsEmpty ? "Load motion" : "Add to playlist", () => PickMotion(clips.Length));
+
+        if (character)
+            EncounterClips(entry);
+
+        if (!clips.IsEmpty)
+        {
+            Number("Start delay (s)", tracks.Delay, SecondsRange, delay => Save(tracks with
+            {
+                Delay = delay
+            }));
+
+            var end = new OptionButton
+            {
+                AccessibilityName = "When finished"
+            };
+
+            end.AddItem("Hold last pose", (int)PlaylistEnd.Hold);
+            end.AddItem("Loop playlist", (int)PlaylistEnd.LoopPlaylist);
+            end.AddItem("Loop last entry", (int)PlaylistEnd.LoopLast);
+            end.AddItem("Restore original pose", (int)PlaylistEnd.Restore);
+            end.Select(end.GetItemIndex((int)tracks.EndBehavior));
+            _properties.AddChild(end);
+            end.ItemSelected += ChangeEnd;
+
+            _activeClip = Math.Clamp(_activeClip, 0, clips.Length - 1);
+            int index = _activeClip;
+
+            var list = new OptionButton
+            {
+                AccessibilityName = "Playlist entry",
+                FitToLongestItem = false
+            };
+
+            for (var i = 0; i < clips.Length; i++)
+            {
+                SequenceClip motion = clips[i];
+                string title = motion.Kind == SequenceSource.Encounter ? EncounterTitle(motion) : Path.GetFileName(motion.Source);
+                list.AddItem($"{i + 1}. {title} ({motion.Length:0.###} s)");
+            }
+
+            list.Select(index);
+            list.ItemSelected += SelectClip;
+            list.Disabled = clips.Length == 1;
+            _properties.AddChild(list);
+            var actions = new HBoxContainer();
+            _properties.AddChild(actions);
+
+            if (clips.Length > 1)
+            {
+                ButtonFor("Up", index == 0, () => Move(index - 1));
+                ButtonFor("Down", index == clips.Length - 1, () => Move(index + 1));
+            }
+
+            ButtonFor("Replace", false, () => PickMotion(index));
+
+            ButtonFor("Remove", false, () => Save(tracks with
+            {
+                Clips = clips.RemoveAt(index)
+            }));
+
+            ClipInspector(entry, tracks, index);
+
+            void Move(int destination)
+            {
+                _activeClip = destination;
+
+                Save(tracks with
+                {
+                    Clips = clips.RemoveAt(index).Insert(destination, clips[index])
+                });
+
+                if (_performance!.Performers[id].Clips == clips)
+                {
+                    _activeClip = index;
+                    RefreshInspector();
+                }
+            }
+
+            void ButtonFor(string label, bool disabled, Action action)
+            {
+                var button = new Button
+                {
+                    Text = label,
+                    Disabled = disabled,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill
+                };
+
+                actions.AddChild(button);
+                button.Pressed += action.Invoke;
+            }
+        }
+
+        if (character)
+        {
+            SectionTitle("Continuous face motion");
+
+            foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+                TrackField(id, layer, tracks.Source(layer));
+        }
+
+        void AddChannel(HBoxContainer row, string title, MotionChannels channel)
+        {
+            var toggle = new CheckBox
+            {
+                Text = title,
+                ButtonPressed = (tracks.Channels & channel) != 0,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
 
-            tabs.AddChild(tab);
-            tab.Pressed += ShowPage;
+            row.AddChild(toggle);
+            toggle.Toggled += ChangeChannel;
 
-            void ShowPage()
+            void ChangeChannel(bool enabled)
             {
-                _sequencePage = page;
-                RefreshInspector();
-            }
-        }
-
-        _timeInput = Number("Playhead (s)", Seconds, SecondsRange, seconds => SeekPerformance(seconds * VmdMotion.FramesPerSecond));
-
-        switch (_sequencePage)
-        {
-            case SequencePage.Scene:
-                Number("Minimum length (s)", Sequence.Duration, SecondsRange, duration => EditSequence(Sequence with
+                Save(tracks with
                 {
-                    Duration = duration
-                }));
-
-                Number("Playback speed", Sequence.Speed, SpeedRange, ChangeSpeed);
-                ToggleField("Loop timeline", Sequence.Loop, ChangeLoop);
-
-                SequenceFiles();
-                EncounterClips();
-                AddKeyControls(null);
-                PlayerInspector(_performance ?? new PoserPerformance());
-
-                if (Sequence.Roles.Count == 0)
-                    Wrapped("Select a character or object and turn on Animation tracks to add a clip or key a pose.");
-
-                break;
-            case SequencePage.Roles:
-                Wrapped("Assign each role to a scene item. Unassigned roles stay inactive.");
-                RoleControls();
-
-                break;
-            case SequencePage.Clips:
-                BuildAssignmentTiming(_properties);
-                EncounterClips();
-
-                if (Sequence.Clips.IsEmpty && _assignments.Count == 0)
-                    Wrapped("Select a character or object and turn on Animation tracks to add a motion file.");
-
-                ClipControls();
-
-                break;
-            case SequencePage.Keys:
-                if (Sequence.Keys.IsEmpty)
-                    Wrapped("Use Key at playhead in the Scene tab or on an item's Animation tracks.");
-
-                KeyControls();
-
-                break;
-            default:
-                throw new ArgumentOutOfRangeException();
-        }
-    }
-
-    private void ChangeSpeed(double speed)
-    {
-        EditSequence(Sequence with
-        {
-            Speed = speed
-        }, true);
-    }
-
-    private void ChangeLoop(bool loop)
-    {
-        EditSequence(Sequence with
-        {
-            Loop = loop
-        }, true);
-    }
-
-    private void ItemSequenceControls(SceneEntry entry)
-    {
-        var show = new CheckButton
-        {
-            Text = "Animation tracks",
-            ButtonPressed = _trackEditor
-        };
-
-        _properties.AddChild(show);
-        show.Toggled += ToggleEditor;
-
-        if (!_trackEditor)
-            return;
-
-        if (entry.Item.Kind is PoserItemKind.Character or PoserItemKind.Object)
-        {
-            ActionButton(entry.Item.Kind == PoserItemKind.Character ? "Add GLB / VRMA / VMD clip" : "Add GLB clip", ChooseMotion);
-
-            if (entry.Item.Kind == PoserItemKind.Object && entry.Item.Source.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
-                ActionButton("Use embedded animation", () => TryFileAction(AddMotion, entry.Item.Source));
-
-            void ChooseMotion()
-            {
-                PickFile("Load skeletal motion", entry.Item.Kind == PoserItemKind.Character ? ["*.glb,*.vrma,*.vmd ; Skeletal animation"] : ["*.glb ; Skeletal animation"], AddMotion);
-            }
-
-            void AddMotion(string source)
-            {
-                AddMotionClip(entry, source);
+                    Channels = enabled ? tracks.Channels | channel : tracks.Channels & ~channel
+                });
             }
         }
 
-        AddKeyControls(entry);
-        ActionButton("Edit timeline", OpenPlayerInspector);
-
-        void ToggleEditor(bool enabled)
+        void Save(PoserPerformerTracks edited)
         {
-            _trackEditor = enabled;
+            SetTracks(id, edited);
+        }
+
+        void SelectClip(long selected)
+        {
+            _activeClip = (int)selected;
             RefreshInspector();
         }
-    }
 
-    private void PropertyKey(HBoxContainer row, SequenceChannel channel)
-    {
-        if (!_trackEditor && !channel.IsSky())
-            return;
-
-        var label = $"Key {channel} at the playhead";
-
-        var key = new Button
+        void ChangeEnd(long selected)
         {
-            Text = "Key",
-            TooltipText = label,
-            AccessibilityName = label
-        };
-
-        row.AddChild(key);
-        key.Pressed += RecordProperty;
-
-        void RecordProperty()
-        {
-            CaptureKey(channel.IsSky() ? null : _selected, channel, 1, JointBlend.Override);
+            Save(tracks with
+            {
+                EndBehavior = (PlaylistEnd)selected
+            });
         }
-    }
 
-    private void KeyActions(params ReadOnlySpan<SequenceChannel> channels)
-    {
-        if (!_trackEditor)
-            return;
-
-        var row = new HBoxContainer();
-        _properties.AddChild(row);
-
-        foreach (SequenceChannel channel in channels)
+        void PickMotion(int index)
         {
-            string label = channel == SequenceChannel.Cut ? "Cut here" : $"Key {channel.ToString().ToLowerInvariant()}";
+            string[] filters = character ? ["*.vmd,*.glb,*.vrma ; Character motion"] : ["*.glb ; Object motion"];
+            PickFile("Load motion", filters, Load);
 
-            var key = new Button
+            void Load(string path)
             {
-                Text = label,
-                TooltipText = $"Record {channel} at the playhead",
-                SizeFlagsHorizontal = SizeFlags.ExpandFill
-            };
+                SequenceClip motion = _playback.Sources.LoadClip(entry, path, 0, index < clips.Length && clips[index].Source == path);
+                PoserAssetSource.RememberPick(path);
+                _activeClip = index;
 
-            row.AddChild(key);
-            key.Pressed += RecordProperty;
-
-            void RecordProperty()
-            {
-                CaptureKey(_selected, channel, 1, JointBlend.Override);
+                Save(tracks with
+                {
+                    Clips = index == clips.Length ? clips.Add(motion) : clips.SetItem(index, motion)
+                });
             }
         }
     }
 
-    private Guid SequenceRoleId(PoserItem item)
+    private void ClipInspector(SceneEntry entry, PoserPerformerTracks tracks, int index)
     {
-        foreach ((Guid id, SequenceRole role) in Sequence.Roles)
+        SequenceClip clip = tracks.Clips[index];
+
+        if (clip.Link != Guid.Empty)
         {
-            if (role.Target == item.Id)
-                return id;
+            SceneEntry? partner = Partner(clip.Link, entry);
+            Wrapped(partner is null ? "Independent half" : $"Linked with {partner.Item.Name}");
         }
 
-        return Guid.NewGuid();
-    }
-
-    private static PoserSequence WithTarget(PoserSequence sequence, Guid id, PoserItem item) => sequence with
-    {
-        Roles = sequence.Roles.SetItem(id, new SequenceRole(item.Id, item.Kind, item.Name))
-    };
-
-    private void AddMotionClip(SceneEntry entry, string source)
-    {
-        if (entry.Visual is null)
-            throw new InvalidDataException("Relink the model before adding motion.");
-
-        using var file = new PoserAssetSource(source);
-        Guid role = SequenceRoleId(entry.Item);
-        double length;
-        var clip = new SequenceClip(role, source, 0, Seconds);
-
-        if (file.Name.EndsWith(".vmd", StringComparison.OrdinalIgnoreCase) && entry.Visual is PoserCharacter character)
+        if (_playback.Sources.Model(clip) is { } motion)
         {
-            using Stream stream = file.OpenRead();
-            var vmd = VmdMotion.Read(stream);
-            MmdBodyMotion body = BindBody(character.SequenceRig, new MmdTrackLookup(vmd));
-            length = Math.Max(.001, (double)body.LastFrame / VmdMotion.FramesPerSecond);
-
-            clip = clip with
+            if (motion.Takes.Length > 1)
             {
-                Kind = SequenceSource.Vmd,
-                Channels = MotionChannels.Body
-            };
-
-            _bodySources[source] = vmd;
-        }
-        else
-        {
-            var motion = PoserMotion.Read(file.Read());
-            motion.Bind(entry.Visual);
-            length = Math.Max(motion.Duration, .001);
-            _motions[clip] = motion;
-        }
-
-        PoserAssetSource.RememberPick(source);
-
-        clip = clip with
-        {
-            Length = length,
-            Out = length
-        };
-
-        PoserSequence sequence = WithTarget(Sequence, role, entry.Item);
-        _sequencePage = SequencePage.Clips;
-
-        EditSequence(sequence with
-        {
-            Clips = sequence.Clips.Add(clip)
-        });
-
-        OpenPlayerInspector();
-    }
-
-    private void ClipControls()
-    {
-        foreach (SequenceClip clip in Sequence.Clips)
-        {
-            _properties.AddChild(new HSeparator());
-            Wrapped(clip.Kind == SequenceSource.Encounter ? EncounterTitle(clip) : $"{Sequence.Roles[clip.Role].Name} · {Path.GetFileName(clip.Source)}");
-
-            if (_motions.TryGetValue(clip, out PoserMotion? motion))
-            {
-                if (motion.Warning.Length != 0)
-                    Wrapped(motion.Warning);
-
-                if (motion.Takes.Length > 1)
+                var takes = new OptionButton
                 {
-                    var takes = new OptionButton
-                    {
-                        FitToLongestItem = false
-                    };
+                    AccessibilityName = "Animation take",
+                    FitToLongestItem = false
+                };
 
-                    _properties.AddChild(takes);
+                foreach (string name in motion.Takes)
+                    takes.AddItem(name);
 
-                    foreach (string take in motion.Takes)
-                        takes.AddItem(take);
+                takes.Select(clip.Take);
+                _properties.AddChild(takes);
+                takes.ItemSelected += ChangeTake;
+            }
 
-                    takes.Select(clip.Take);
-                    takes.ItemSelected += SelectTake;
+            if (motion.Warning.Length != 0)
+                Wrapped(motion.Warning);
+        }
+
+        Number("Entry delay (s)", clip.Delay, SecondsRange, delay => Replace(clip with
+        {
+            Delay = delay
+        }));
+
+        Number("Blend (s)", clip.Blend, SecondsRange, blend => Replace(clip with
+        {
+            Blend = blend
+        }));
+
+        Number("Clip speed", clip.Speed, SpeedRange, speed => Replace(clip with
+        {
+            Speed = speed
+        }));
+
+        Number("Source in (s)", clip.In, SecondsRange with
+        {
+            Maximum = clip.Out - SequenceClip.MinimumLength
+        }, start => Replace(clip with
+        {
+            In = start
+        }));
+
+        Number("Source out (s)", clip.Out, SecondsRange with
+        {
+            Minimum = clip.In + SequenceClip.MinimumLength,
+            Maximum = clip.Duration
+        }, end => Replace(clip with
+        {
+            Out = end
+        }));
+
+        if (entry.Visual is PoserCharacter actor && !clip.IsAvatar)
+        {
+            SectionTitle("Face overrides for this entry");
+
+            foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+            {
+                string source = clip.Override(layer);
+                string title = source.Length == 0 ? $"{layer} - Auto" : $"{layer} - {Path.GetFileName(source)}";
+
+                var choose = new Button
+                {
+                    Text = title,
+                    TooltipText = source,
+                    TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+                };
+
+                _properties.AddChild(choose);
+                choose.Pressed += () => PickFile("Face override", ["*.vmd ; MMD motion"], Assign);
+
+                if (source.Length != 0)
+                    ActionButton($"Clear {layer}", () => Override(""));
+
+                void Assign(string path)
+                {
+                    PoserTrackAsset asset = _playback.Sources.LoadTrack(layer, path);
+                    MotionBinding.ValidateFace(actor, entry.Item, layer, asset);
+                    _playback.Sources.Remember(asset);
+                    PoserAssetSource.RememberPick(path);
+                    Override(path);
                 }
 
-                if (motion.Vrma)
+                void Override(string path)
                 {
-                    if (motion.Body)
-                        Channel("Body", MotionChannels.Body);
-
-                    if (motion.Lips)
-                        Channel("Lips", MotionChannels.Lips);
-
-                    if (motion.Expression)
-                        Channel("Expression", MotionChannels.Expression);
-
-                    if (motion.Gaze)
-                        Channel("Gaze", MotionChannels.Gaze);
-                }
-            }
-
-            Number("Start (s)", clip.Start, SecondsRange, start => Replace(clip with
-            {
-                Start = start
-            }));
-
-            Number("Length (s)", clip.Length, SecondsRange with
-            {
-                Minimum = .001
-            }, length => Replace(clip with
-            {
-                Length = length
-            }));
-
-            double limit = motion == null ? SecondsRange.Maximum : Math.Max(.001, motion.Duration);
-
-            Number("Source in (s)", clip.In, SecondsRange with
-            {
-                Maximum = clip.Out - .001
-            }, start => Retime(clip with
-            {
-                In = start
-            }));
-
-            Number("Source out (s)", clip.Out, SecondsRange with
-            {
-                Minimum = clip.In + .001,
-                Maximum = limit
-            }, end => Retime(clip with
-            {
-                Out = end
-            }));
-
-            Number("Speed", clip.Speed, SpeedRange, speed => Retime(clip with
-            {
-                Speed = speed
-            }));
-
-            ToggleField("Repeat clip", clip.Repeat, repeat => Replace(clip with
-            {
-                Repeat = repeat
-            }));
-
-            ActionButton("Remove clip", RemoveClip);
-
-            void Channel(string title, MotionChannels channel)
-            {
-                ToggleField(title, (clip.Channels & channel) != 0, enabled => Replace(clip with
-                {
-                    Channels = enabled ? clip.Channels | channel : clip.Channels & ~channel
-                }));
-            }
-
-            void SelectTake(long index)
-            {
-                TryFileAction(ReadTake, clip.Source);
-
-                if (Sequence.Clips.Contains(clip))
-                    RefreshInspector();
-
-                void ReadTake(string source)
-                {
-                    using var file = new PoserAssetSource(source);
-                    var selected = PoserMotion.Read(file.Read(), (int)index);
-                    Guid target = Sequence.Roles[clip.Role].Target;
-
-                    if (_byId.TryGetValue(target, out SceneEntry? assigned) && assigned.Visual is { } visual)
-                        selected.Bind(visual);
-
-                    double duration = Math.Max(.001, selected.Duration);
-
-                    Retime(clip with
+                    Replace(layer switch
                     {
-                        Take = (int)index,
-                        In = 0,
-                        Out = duration
+                        PerformanceTrack.Lips => clip with
+                        {
+                            Lips = path
+                        },
+                        PerformanceTrack.Expression => clip with
+                        {
+                            Expression = path
+                        },
+                        PerformanceTrack.Gaze => clip with
+                        {
+                            Gaze = path
+                        },
+                        _ => throw new ArgumentOutOfRangeException(nameof(layer))
                     });
                 }
             }
+        }
 
-            void Retime(SequenceClip edited)
+        if (entry.Player is { } player && player.Bindings.Length > index + 1)
+            foreach (string line in player.Bindings[index + 1].Coverage)
+                Wrapped(line);
+
+        void ChangeTake(long take)
+        {
+            TryFileAction(Load, clip.Source);
+
+            void Load(string path)
             {
-                if (!clip.Repeat && Math.Abs(clip.Length - (clip.Out - clip.In) / clip.Speed) < SecondsRange.Step)
-                    edited = edited with
-                    {
-                        Length = Math.Max(SecondsRange.Step, (edited.Out - edited.In) / edited.Speed)
-                    };
+                SequenceClip next = _playback.Sources.LoadClip(entry, path, (int)take);
 
-                Replace(edited);
-            }
-
-            void Replace(SequenceClip edited)
-            {
-                EditSequence(Sequence with
+                Replace(clip with
                 {
-                    Clips = Sequence.Clips.Replace(clip, edited)
-                });
-            }
-
-            void RemoveClip()
-            {
-                EditSequence(Sequence with
-                {
-                    Clips = Sequence.Clips.Remove(clip)
+                    Take = next.Take,
+                    In = 0,
+                    Out = next.Duration,
+                    Duration = next.Duration
                 });
             }
         }
-    }
 
-    private void AddKeyControls(SceneEntry? entry)
-    {
-        var channel = new OptionButton
+        void Replace(SequenceClip edited)
         {
-            AccessibilityName = "Keyframe property",
-            FitToLongestItem = false
-        };
+            PoserPerformance next = _performance!;
 
-        _properties.AddChild(channel);
-
-        if (entry is null)
-        {
-            Add(SequenceChannel.Sky);
-            Add(SequenceChannel.Volume);
-            Add(SequenceChannel.Audio);
-        }
-        else
-        {
-            Add(SequenceChannel.Transform);
-            Add(SequenceChannel.Visible);
-
-            switch (entry.Item.Kind)
+            ImmutableDictionary<Guid, PoserPerformerTracks> performers = next.Performers.SetItem(entry.Item.Id, tracks with
             {
-                case PoserItemKind.Object:
-                    Add(SequenceChannel.Enabled);
-                    Add(SequenceChannel.Animation);
-                    Add(SequenceChannel.Collision);
-
-                    break;
-                case PoserItemKind.Character:
-                    if (entry.Visual is PoserCharacter)
-                    {
-                        Add(SequenceChannel.Pose);
-                        Add(SequenceChannel.Joint);
-                    }
-
-                    Add(SequenceChannel.Face);
-                    Add(SequenceChannel.Eyes);
-                    Add(SequenceChannel.Lips);
-                    Add(SequenceChannel.Gaze);
-                    Add(SequenceChannel.Clothing);
-
-                    break;
-                case PoserItemKind.Camera:
-                    Add(SequenceChannel.Lens);
-                    Add(SequenceChannel.Cut);
-
-                    break;
-                case PoserItemKind.Light:
-                    Add(SequenceChannel.Light);
-
-                    break;
-                case PoserItemKind.Group:
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-        }
-
-        var state = new CheckBox
-        {
-            Text = "On",
-            ButtonPressed = true
-        };
-
-        _properties.AddChild(state);
-
-        var additive = new CheckBox
-        {
-            Text = "Additive",
-            ButtonPressed = _additiveKeys
-        };
-
-        additive.Toggled += enabled => _additiveKeys = enabled;
-        _properties.AddChild(additive);
-
-        var amount = new SpinBox
-        {
-            MinValue = 0,
-            MaxValue = 100,
-            Value = 100,
-            AccessibilityName = "Influence or volume"
-        };
-
-        _properties.AddChild(amount);
-        var jointPanel = new VBoxContainer();
-        _properties.AddChild(jointPanel);
-        channel.Select(Math.Max(0, channel.GetItemIndex((int)(entry is null ? _sceneChannel : _itemChannel))));
-        channel.ItemSelected += UpdateOptions;
-        UpdateOptions(channel.Selected);
-        ActionButton("Key at playhead", Capture);
-
-        void Add(SequenceChannel property)
-        {
-            channel.AddItem(property.ToString(), (int)property);
-        }
-
-        void UpdateOptions(long index)
-        {
-            var property = (SequenceChannel)channel.GetSelectedId();
-
-            if (entry is null)
-                _sceneChannel = property;
-            else
-                _itemChannel = property;
-
-            state.Visible = property is SequenceChannel.Enabled or SequenceChannel.Animation or SequenceChannel.Visible or SequenceChannel.Collision or SequenceChannel.Audio;
-            additive.Visible = property is SequenceChannel.Pose or SequenceChannel.Joint;
-            amount.Visible = additive.Visible || property == SequenceChannel.Volume;
-            amount.Format = additive.Visible ? "Influence %s %%" : "Volume %s %%";
-            jointPanel.Visible = property == SequenceChannel.Joint;
-
-            if (jointPanel.Visible && jointPanel.GetChildCount() == 0 && entry?.Visual is PoserCharacter actor)
-                BuildKeyJoint(jointPanel, actor);
-        }
-
-        void Capture()
-        {
-            var property = (SequenceChannel)channel.GetSelectedId();
-            float influence = state.Visible ? state.ButtonPressed ? 1 : 0 : (float)amount.Value / 100;
-            CaptureKey(entry, property, influence, additive.Visible && additive.ButtonPressed ? JointBlend.Additive : JointBlend.Override);
-        }
-    }
-
-    private void BuildKeyJoint(VBoxContainer panel, PoserCharacter actor)
-    {
-        var picker = new OptionButton
-        {
-            FitToLongestItem = false,
-            AccessibilityName = "Joint to key"
-        };
-
-        panel.AddChild(picker);
-
-        for (var i = 0; i < actor.Rig.GetBoneCount(); i++)
-            picker.AddItem(actor.Rig.GetBoneName(i));
-
-        picker.Select(actor.Rig.FindBone(actor.SelectedJoint));
-        var row = new HBoxContainer();
-        panel.AddChild(row);
-        SpinBox x = Axis("X");
-        SpinBox y = Axis("Y");
-        SpinBox z = Axis("Z");
-        picker.ItemSelected += SelectJoint;
-        x.ValueChanged += Rotate;
-        y.ValueChanged += Rotate;
-        z.ValueChanged += Rotate;
-
-        SpinBox Axis(string axis)
-        {
-            var input = new SpinBox
-            {
-                MinValue = -180,
-                MaxValue = 180,
-                Step = .1,
-                Format = $"{axis} %s°",
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                AccessibilityName = $"Rotation offset {axis}"
-            };
-
-            row.AddChild(input);
-
-            return input;
-        }
-
-        void SelectJoint(long index)
-        {
-            actor.SelectedJoint = picker.GetItemText((int)index);
-            x.SetValueNoSignal(0);
-            y.SetValueNoSignal(0);
-            z.SetValueNoSignal(0);
-            _jointDraft = null;
-        }
-
-        void Rotate(double degrees)
-        {
-            if (_playing || !IsInstanceValid(actor) || !actor.IsInsideTree())
-                return;
-
-            int index = picker.Selected;
-
-            if (_jointDraft is null || _jointDraft.Actor != actor || _jointDraft.Index != index)
-                _jointDraft = new JointDraft(actor, index, actor.Rig.GetBonePose(index));
-
-            actor.Rig.RotateJoint(index, _jointDraft.Initial, new Vector3((float)x.Value, (float)y.Value, (float)z.Value));
-            actor.SequenceRig.MoveHead(false);
-        }
-    }
-
-    private string KeyOwner(SequenceKey key)
-    {
-        if (!Sequence.Roles.TryGetValue(key.Track.Role, out SequenceRole? role))
-            return "Scene";
-
-        return _byId.GetValueOrDefault(role.Target)?.Item.Name ?? role.Name;
-    }
-
-    private void SelectKey(SequenceTrack track, double time)
-    {
-        _selectedKey = new KeySelection(track, time);
-        _keyHighlight.QueueRedraw();
-    }
-
-    private void KeyControls()
-    {
-        if (Sequence.Keys.IsEmpty)
-            return;
-
-        const int listHeight = 180;
-        ImmutableArray<SequenceKey> keys = Sequence.Keys;
-
-        if (_keyLabels.Count > keys.Length)
-            _keyLabels.RemoveRange(keys.Length, _keyLabels.Count - keys.Length);
-
-        var owners = new Dictionary<Guid, string>();
-
-        ItemList list = _keyList ??= new ItemList
-        {
-            AccessibilityName = "Sequence keys",
-            CustomMinimumSize = new Vector2(0, listHeight),
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
-
-        _properties.AddChild(list);
-        list.ItemCount = keys.Length;
-        var nearest = 0;
-        int selected = -1;
-        double seconds = Seconds;
-
-        for (var index = 0; index < keys.Length; index++)
-        {
-            SequenceKey key = keys[index];
-
-            if (!owners.TryGetValue(key.Track.Role, out string? owner))
-            {
-                owner = KeyOwner(key);
-                owners.Add(key.Track.Role, owner);
-            }
-
-            if (index == _keyLabels.Count)
-                _keyLabels.Add(default);
-
-            KeyLabel cached = _keyLabels[index];
-
-            if (cached.Track != key.Track || cached.Time != key.Time || cached.Owner != owner)
-            {
-                var label = $"{key.Time:0.###}s  ·  {key.Track.Channel}  ·  {owner} {key.Track.Joint}";
-                _keyLabels[index] = new KeyLabel(key.Track, key.Time, owner);
-                list.SetItemText(index, label);
-            }
-
-            if (_selectedKey is { } focus && key.Track == focus.Track && Math.Abs(key.Time - focus.Time) <= PoserSequence.TimeTolerance)
-                selected = index;
-
-            if (Math.Abs(key.Time - seconds) < Math.Abs(keys[nearest].Time - seconds))
-                nearest = index;
-        }
-
-        int initial = selected < 0 ? nearest : selected;
-        list.Select(initial);
-        list.EnsureCurrentIsVisible();
-
-        var nearestButton = new Button
-        {
-            Text = "Select nearest key"
-        };
-
-        _properties.AddChild(nearestButton);
-        int detailStart = _properties.GetChildCount();
-        list.TreeExiting += Disconnect;
-
-        void Disconnect()
-        {
-            list.TreeExiting -= Disconnect;
-            list.ItemSelected -= Choose;
-            list.ItemActivated -= Jump;
-        }
-
-        list.ItemSelected += Choose;
-        list.ItemActivated += Jump;
-        nearestButton.Pressed += Nearest;
-        Choose(initial);
-
-        void Choose(long index)
-        {
-            while (_properties.GetChildCount() > detailStart)
-            {
-                Node child = _properties.GetChild(detailStart);
-                _properties.RemoveChild(child);
-                child.QueueFree();
-            }
-
-            SequenceKey key = keys[(int)index];
-            SelectKey(key.Track, key.Time);
-            KeyDetails(key);
-            _inspector.Fit();
-        }
-
-        void Jump(long index)
-        {
-            SeekPerformance(keys[(int)index].Time * VmdMotion.FramesPerSecond);
-        }
-
-        void Nearest()
-        {
-            double playhead = Seconds;
-            var closest = 0;
-
-            for (var index = 1; index < keys.Length; index++)
-            {
-                if (Math.Abs(keys[index].Time - playhead) < Math.Abs(keys[closest].Time - playhead))
-                    closest = index;
-            }
-
-            list.Select(closest);
-            list.EnsureCurrentIsVisible();
-            Choose(closest);
-        }
-    }
-
-    private void KeyDetails(SequenceKey key)
-    {
-        string name = KeyOwner(key);
-        _properties.AddChild(new HSeparator());
-        Wrapped($"{name} · {key.Track.Channel} {key.Track.Joint}");
-
-        if (key.Track.Channel is SequenceChannel.Pose or SequenceChannel.Joint)
-            ToggleField("Additive", key.Blend == JointBlend.Additive, ChangeBlend);
-
-        if (key.Track.Channel is SequenceChannel.Enabled or SequenceChannel.Visible or SequenceChannel.Animation or SequenceChannel.Collision or SequenceChannel.Audio)
-            ToggleField("On", key.Amount != 0, ChangeState);
-
-        Number("Time (s)", key.Time, SecondsRange, MoveKey);
-
-        if (key.Track.Channel is SequenceChannel.Joint or SequenceChannel.Pose or SequenceChannel.Volume)
-            Number(key.Track.Channel == SequenceChannel.Volume ? "Volume %" : "Influence %", key.Amount * 100, new NumberRange(0, 100, 1), ChangeAmount);
-
-        ActionButton("Go to key", () => SeekPerformance(key.Time * VmdMotion.FramesPerSecond));
-        ActionButton("Delete key", () => EditSequence(WithoutKey()));
-
-        PoserSequence WithoutKey() => Sequence with
-        {
-            Keys = Sequence.Keys.Remove(key)
-        };
-
-        void ChangeBlend(bool additive)
-        {
-            SeekPerformance(key.Time * VmdMotion.FramesPerSecond);
-
-            if (!_players.TryGetValue(key.Track.Role, out SequencePlayer? player) || player.Entry.Visual is not PoserCharacter actor)
-            {
-                Notice("Assign a character before changing the blend mode.");
-                RefreshInspector();
-
-                return;
-            }
-
-            int jointCount = key.Item!.Pose.Joints.Count;
-            Span<CharacterSkeleton.JointPose> joints = jointCount == 1 ? stackalloc CharacterSkeleton.JointPose[1] : new CharacterSkeleton.JointPose[jointCount];
-            var count = 0;
-
-            foreach ((string name, Transform3D local) in key.Item.Pose.Joints)
-            {
-                int index = actor.Rig.FindBone(name);
-
-                if (index < 0)
-                {
-                    Notice($"Missing joint {name}.");
-                    RefreshInspector();
-
-                    return;
-                }
-
-                joints[count++] = new CharacterSkeleton.JointPose(index, local);
-            }
-
-            actor.Rig.Offsets(joints, additive ? CharacterSkeleton.OffsetMode.ToAdditive : CharacterSkeleton.OffsetMode.ToAbsolute, player.LayerBase(key.Track.Channel));
-
-            var poses = new Dictionary<string, Transform3D>(count, StringComparer.Ordinal);
-            count = 0;
-
-            foreach (string name in key.Item.Pose.Joints.Keys)
-                poses.Add(name, joints[count++].Local);
-
-            PoserItem item = key.Item with
-            {
-                Pose = key.Item.Pose with
-                {
-                    Joints = poses
-                }
-            };
-
-            EditSequence(Sequence.Put(key with
-            {
-                Item = item,
-                Blend = additive ? JointBlend.Additive : JointBlend.Override
-            }));
-        }
-
-        void ChangeState(bool enabled)
-        {
-            ChangeAmount(enabled ? 100 : 0);
-        }
-
-        void ChangeAmount(double amount)
-        {
-            EditSequence(Sequence.Put(key with
-            {
-                Amount = (float)amount / 100
-            }));
-        }
-
-        void MoveKey(double time)
-        {
-            PoserSequence moved = WithoutKey().Put(key with
-            {
-                Time = time
+                Clips = tracks.Clips.SetItem(index, edited)
             });
 
-            if (moved.Keys.Length != Sequence.Keys.Length)
+            if (clip.Link != Guid.Empty && Partner(clip.Link, entry) is { } partner)
             {
-                Notice("Another key already uses that time on this track.");
-                RefreshInspector();
+                Guid id = partner.Item.Id;
+                PoserPerformerTracks other = performers[id];
 
-                return;
+                for (var i = 0; i < other.Clips.Length; i++)
+                {
+                    SequenceClip half = other.Clips[i];
+
+                    if (half.Link != clip.Link)
+                        continue;
+
+                    half = half with
+                    {
+                        In = edited.In,
+                        Out = edited.Out,
+                        Speed = edited.Speed
+                    };
+
+                    performers = performers.SetItem(id, other with
+                    {
+                        Clips = other.Clips.SetItem(i, half)
+                    });
+
+                    break;
+                }
             }
 
-            SelectKey(key.Track, time);
-            EditSequence(moved);
+            ChangePerformance(next with
+            {
+                Performers = performers
+            });
         }
     }
 
-    private readonly record struct KeyLabel(SequenceTrack Track, double Time, string Owner);
-
-    private readonly record struct PlaybackRange(double Start, double End, bool Loop);
-
-    private enum SequencePage
+    private SceneEntry? Partner(Guid link, SceneEntry entry)
     {
-        Scene,
-        Roles,
-        Clips,
-        Keys
+        foreach (Performer player in _playback.Performers.Values)
+        {
+            if (player.Entry != entry)
+                foreach (SequenceClip clip in player.Tracks.Clips)
+                {
+                    if (clip.Link == link)
+                        return _byId[player.Entry.Item.Id];
+                }
+        }
+
+        return null;
     }
-
-    private sealed record JointDraft(PoserCharacter Actor, int Index, Transform3D Initial);
-
-    private readonly record struct KeySelection(SequenceTrack Track, double Time);
 }

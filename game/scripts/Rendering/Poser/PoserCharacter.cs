@@ -11,15 +11,16 @@ namespace AAReborn.Rendering.Poser;
 
 internal sealed partial class PoserCharacter : Node3D
 {
+    // XA's reference pose supplies the joint spacing for motion retargeting. Apply the saved still after binding.
+    private const int ReferenceClip = 0;
     internal readonly Dictionary<string, Transform3D> Adjustments = new(StringComparer.Ordinal);
     private Action<float, float, double> _animateFace = null!;
     private CharacterConversationAnimation _animation = null!;
     private PoserPose? _applied;
-    private CharacterPhysics _physics = null!;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
     internal CharacterModel.MotionRig SequenceRig { get; private set; } = null!;
-    internal CharacterModel.MotionRig? MotionRig { get; private set; }
-    internal CharacterSkeleton Rig { get; private set; } = null!;
+    internal bool BodyDriven { get; set; }
+    internal CharacterSkeleton Rig => SequenceRig.Body;
     internal ModelRuleTool JointTool { get; set; } = ModelRuleTool.Rotate;
     internal bool MirrorJoints { get; set; }
 
@@ -28,7 +29,7 @@ internal sealed partial class PoserCharacter : Node3D
     internal CreatorDocument Document { get; private init; } = null!;
     private ClothingPreviewState Clothing { get; set; }
 
-    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting, bool performer = false)
+    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting)
     {
         int previousStyle = document.StyleIndex;
         document.SelectStyle((uint)item.StyleIndex < document.StyleCount ? item.StyleIndex : 0);
@@ -44,17 +45,15 @@ internal sealed partial class PoserCharacter : Node3D
             RosterMember member = document.ToMember(Path.GetFileName(item.Source));
             PoserPose pose = item.Pose;
 
-            var controls = new CharacterModel.CreatorPreviewBinding(null, pose.Clip, null)
+            var controls = new CharacterModel.CreatorPreviewBinding(null, ReferenceClip, null)
             {
                 BindPhotoFace = setter => actor._setFace = setter,
-                SequencePlayback = true,
-                PerformanceFace = performer ? pose.Face : null
+                SequencePlayback = true
             };
 
             CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
             actor.SequenceRig = built.MotionRig!;
-            actor.MotionRig = performer ? built.MotionRig : null;
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
 
             if (actor._setFace is null || actor._animateFace is null)
@@ -67,8 +66,6 @@ internal sealed partial class PoserCharacter : Node3D
 
             actor._animation.PhotoJoints = actor.Adjustments;
             actor._animation.ProcessMode = ProcessModeEnum.Disabled;
-            actor.Rig = built.Model.GetNode<CharacterSkeleton>("BodyRig");
-            actor._physics = built.Model.GetNode<CharacterPhysics>("CharacterPhysics");
 
             foreach (MeshInstance3D mesh in CharacterModel.Meshes(built.Model))
             {
@@ -126,7 +123,7 @@ internal sealed partial class PoserCharacter : Node3D
     internal PoserPose PausePhysics(PoserPose pose)
     {
         var joints = new Dictionary<string, Transform3D>(pose.Joints, StringComparer.Ordinal);
-        _physics.Cloth?.CapturePose(joints);
+        SequenceRig.Physics.Cloth?.CapturePose(joints);
 
         return pose with
         {
@@ -147,12 +144,29 @@ internal sealed partial class PoserCharacter : Node3D
                 joints[count++] = new CharacterSkeleton.JointPose(bone, offset);
         }
 
-        Rig.Offsets(joints[..count], CharacterSkeleton.OffsetMode.ApplyRest);
+        Rig.ApplyOffsets(joints[..count]);
+    }
+
+    internal void RestorePose(PoserPose pose)
+    {
+        BodyDriven = false;
+        Rig.ResetBonePoses();
+        SequenceRig.Controller?.ApplyEditorGaze();
+        _applied = null;
+        Apply(pose);
+    }
+
+    internal void SetPlaybackPhysics(bool running)
+    {
+        SequenceRig.Physics.SetSimulationPaused(!running);
+
+        if (SequenceRig.Physics.Cloth is { } cloth)
+            cloth.Authored = false;
     }
 
     internal void Apply(PoserPose pose)
     {
-        if (MotionRig is not null)
+        if (BodyDriven)
         {
             if (_applied?.Face != pose.Face)
                 ApplySequenceFace(pose.Face);
@@ -165,22 +179,17 @@ internal sealed partial class PoserCharacter : Node3D
         bool jointsChanged = _applied?.Joints != pose.Joints;
 
         if (jointsChanged)
-        {
-            Adjustments.Clear();
+            SetAdjustments(pose);
 
-            foreach ((string bone, Transform3D transform) in pose.Joints)
-                Adjustments.Add(bone, transform);
-        }
-
-        bool startSimulation = !pose.PhysicsPaused && _applied is null && MotionRig is null;
+        bool startSimulation = !pose.PhysicsPaused && _applied is null;
         bool pausing = pose.PhysicsPaused && _applied is { PhysicsPaused: false };
         bool resuming = !pose.PhysicsPaused && (_applied is { PhysicsPaused: true } || startSimulation);
 
         if (_applied?.PhysicsPaused != pose.PhysicsPaused)
         {
-            _physics.SetSimulationPaused(pose.PhysicsPaused);
+            SequenceRig.Physics.SetSimulationPaused(pose.PhysicsPaused);
 
-            if (_physics.Cloth is { } cloth)
+            if (SequenceRig.Physics.Cloth is { } cloth)
                 cloth.Authored = pose.PhysicsPaused;
         }
 
@@ -193,7 +202,7 @@ internal sealed partial class PoserCharacter : Node3D
             ApplySkirtJoints();
 
         if (!pose.PhysicsPaused && (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame))
-            _physics.Cloth?.Refit();
+            SequenceRig.Physics.Cloth?.Refit();
 
         if (_applied?.Face != pose.Face)
             SelectFace(pose.Face);
@@ -216,14 +225,22 @@ internal sealed partial class PoserCharacter : Node3D
         _animateFace(face.LeftEye, face.Mouth, 0);
     }
 
-    internal void ApplyStillBody(PoserPose pose)
+    private void SetAdjustments(PoserPose pose)
     {
         Adjustments.Clear();
 
         foreach ((string bone, Transform3D transform) in pose.Joints)
             Adjustments.Add(bone, transform);
+    }
 
+    internal void ApplyStillBody(PoserPose pose)
+    {
+        Rig.ResetBonePoses();
+        SetAdjustments(pose);
         _animation.SelectClip(pose.Clip, true, pose.Frame);
+
+        if (pose.PhysicsPaused && Adjustments.Count != 0)
+            ApplySkirtJoints();
     }
 
     internal void PreviewJoints()
@@ -232,7 +249,6 @@ internal sealed partial class PoserCharacter : Node3D
 
         if (_applied?.PhysicsPaused == true)
             ApplySkirtJoints();
-
 
         if (_applied is { } pose)
             _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);

@@ -11,7 +11,6 @@ public partial class GameRoot
     {
         _music.Stop();
         _menu.Hide();
-        GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Keep;
         Input.SetCustomMouseCursor(null);
 
         _poser = new PoserScreen
@@ -33,7 +32,6 @@ public partial class GameRoot
         _poser = null;
         Input.SetCustomMouseCursor(_cursor, Input.CursorShape.Arrow, Vector2.Zero);
         PlayMusic(TitleMusic);
-        GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
         _menu.Show();
         SetMenuActive(true);
         RestoreFocus();

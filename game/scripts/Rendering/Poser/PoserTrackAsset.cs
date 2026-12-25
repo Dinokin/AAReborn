@@ -5,7 +5,7 @@ using Godot;
 
 namespace AAReborn.Rendering.Poser;
 
-internal sealed record PoserTrackAsset(string Source, VmdMotion? Motion, AudioStream? Sound)
+internal sealed record PoserTrackAsset(string Source, VmdMotion? Motion, AudioStream? Sound, double SoundLength = 0)
 {
     internal static bool SupportsMp3 { get; } = ClassDB.ClassExists(nameof(AudioStreamMP3));
 
@@ -31,7 +31,7 @@ internal sealed record PoserTrackAsset(string Source, VmdMotion? Motion, AudioSt
         else if (sound is AudioStreamOggVorbis vorbis)
             vorbis.Loop = false;
 
-        return new PoserTrackAsset(path, null, sound);
+        return new PoserTrackAsset(path, null, sound, length);
     }
 
     private static AudioStream? LoadLocal(PoserAssetSource source)

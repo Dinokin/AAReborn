@@ -1,5 +1,4 @@
 #include "sequence.h"
-#include "encounter.h"
 #include "rig.h"
 #include "transform_simd.h"
 #include "pose_simd.h"
@@ -15,15 +14,6 @@
 #include "core/math/face3.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/physics/ray_cast_3d.h"
-
-namespace aa
-{
-    struct sequence_poses
-    {
-        std::vector<Transform3D> base, underlying, full;
-        bool distinct_full = false;
-    };
-}
 
 namespace
 {
@@ -698,6 +688,44 @@ namespace
         return pose;
     }
 
+    struct ObjectJoint
+    {
+        uint64_t spatial;
+        int index;
+    };
+
+    struct ObjectCursor
+    {
+        uint64_t previous = 0;
+        Node3D* node = nullptr;
+        Skeleton3D* skeleton = nullptr;
+
+        bool resolve(uint64_t spatial, int index)
+        {
+            if (spatial != previous)
+            {
+                node = ObjectDB::get_instance<Node3D>(ObjectID(spatial));
+                skeleton = Object::cast_to<Skeleton3D>(node);
+                previous = spatial;
+            }
+
+            return index < 0 ? node != nullptr : skeleton && index < skeleton->get_bone_count();
+        }
+
+        Transform3D read(int index) const
+        {
+            return index < 0 ? node->get_transform() : skeleton->get_bone_pose(index);
+        }
+
+        void write(int index, const Transform3D& pose) const
+        {
+            if (index >= 0)
+                skeleton->set_bone_pose(index, pose);
+            else if (node->get_transform() != pose)
+                node->set_transform(pose);
+        }
+    };
+
     void sample_clip(const Clip* clip)
     {
         SampleCursor cursor;
@@ -716,494 +744,78 @@ namespace
             return;
         }
 
-        uint64_t previous = 0;
-        Skeleton3D* skeleton = nullptr;
-
+        ObjectCursor objects;
         for (int i = 0; i < clip->count; ++i)
         {
             const Target& target = clip->targets[i];
-            const auto pose = sample_target(*clip, target, cursor);
-
-            if (target.index < 0)
-            {
-                auto* node = ObjectDB::get_instance<Node3D>(ObjectID(target.spatial));
-                ERR_FAIL_NULL(node);
-                if (node->get_transform() != pose)
-                    node->set_transform(pose);
-
-                previous = 0;
-                continue;
-            }
-
-            if (previous != target.spatial)
-            {
-                skeleton = ObjectDB::get_instance<Skeleton3D>(ObjectID(target.spatial));
-                ERR_FAIL_NULL(skeleton);
-                previous = target.spatial;
-            }
-
-            skeleton->set_bone_pose(target.index, pose);
+            ERR_FAIL_COND(!objects.resolve(target.spatial, target.index));
+            objects.write(target.index, sample_target(*clip, target, cursor));
         }
     }
 
-    struct JointRange
+    struct Endpoint
     {
-        int32_t index;
-        Transform3D from, to;
+        uint64_t rig;
+        const ObjectJoint* joints;
+        aa::pose_components* previous;
+        int count;
     };
-
-    struct Layer
-    {
-        const JointRange* ranges;
-        const Transform3D* base;
-        int32_t count;
-        float weight, influence;
-        int32_t add_from, add_to;
-    };
-
-    void blend(AACharacterRig& rig, const Layer* layer)
-    {
-        int i = 0;
-        constexpr int width = simd::width;
-        if (layer->weight > 0 || layer->influence != 1)
-        {
-            for (; i + width <= layer->count; i += width)
-            {
-                Transform3D targets[width], ends[width], bases[width];
-                for (int slot = 0; slot < width; ++slot)
-                {
-                    const JointRange& joint = layer->ranges[i + slot];
-                    const Transform3D& base = layer->base[joint.index];
-                    targets[slot] = layer->add_from ? aa::compose(base, joint.from) : joint.from;
-
-                    if (layer->weight > 0)
-                        ends[slot] = layer->add_to ? aa::compose(base, joint.to) : joint.to;
-
-                    if (layer->influence != 1)
-                        bases[slot] = base;
-                }
-
-                if (layer->weight > 0)
-                    simd::pose_packet::crossfade(targets, ends, layer->weight);
-
-                if (layer->influence != 1)
-                    simd::pose_packet::crossfade(bases, targets, layer->influence);
-
-                const auto* poses = layer->influence == 1 ? targets : bases;
-                for (int slot = 0; slot < width; ++slot)
-                    rig.set_bone_pose(layer->ranges[i + slot].index, poses[slot]);
-            }
-        }
-
-        for (; i < layer->count; ++i)
-        {
-            const JointRange& joint = layer->ranges[i];
-            const Transform3D& base = layer->base[joint.index];
-            Transform3D target = layer->add_from ? aa::compose(base, joint.from) : joint.from;
-
-            if (layer->weight > 0)
-            {
-                const Transform3D end = layer->add_to ? aa::compose(base, joint.to) : joint.to;
-                target = target.interpolate_with(end, layer->weight);
-            }
-
-            rig.set_bone_pose(joint.index, layer->influence == 1 ? target : base.interpolate_with(target, layer->influence));
-        }
-    }
 
     static_assert(sizeof(Target) == 232 && sizeof(Clip) == 48);
-    static_assert(sizeof(Face) == 64 && sizeof(AvatarPose) == 28 && sizeof(AvatarCurve) == 20 && sizeof(JointRange) == 100 && sizeof(Layer) == 40);
+    static_assert(sizeof(Face) == 64 && sizeof(AvatarPose) == 28 && sizeof(AvatarCurve) == 20);
+    static_assert(sizeof(Endpoint) == 32 && sizeof(ObjectJoint) == 16 && sizeof(aa::pose_components) == 40);
 
-    enum class Snapshot : int { bind, save, restore, read_underlying, read_full, release };
-
-    int snapshot(uint64_t id, Snapshot action, int count, Transform3D* output)
+    aa::pose_components crossfade(const aa::pose_components& from, const aa::pose_components& to, float weight)
     {
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
-        if (action == Snapshot::release)
-        {
-            if (rig)
-                rig->sequence.reset();
+        if (weight == 0)
+            return from;
 
-            return 1;
-        }
+        const auto rotation = simd::interpolate_rotation(from.rotation, to.rotation, weight).normalized();
 
-        if (!rig || rig->get_bone_count() != count)
-            return 0;
-
-        if (action == Snapshot::bind)
-        {
-            rig->sequence = std::make_shared<aa::sequence_poses>();
-            rig->sequence->base.resize(count);
-        }
-
-        if (!rig->sequence || int(rig->sequence->base.size()) != count)
-            return 0;
-
-        auto& poses = *rig->sequence;
-        switch (action)
-        {
-            case Snapshot::bind:
-            case Snapshot::save:
-                for (int i = 0; i < count; ++i)
-                    poses.base[i] = rig->get_bone_pose(i);
-                break;
-            case Snapshot::restore:
-                for (int i = 0; i < count; ++i)
-                    rig->set_bone_pose(i, poses.base[i]);
-                break;
-            case Snapshot::read_underlying:
-            case Snapshot::read_full:
-            {
-                const auto& source = action == Snapshot::read_full && poses.distinct_full ? poses.full : poses.underlying;
-                if (int(source.size()) != count)
-                    return 0;
-
-                std::copy(source.begin(), source.end(), output);
-                break;
-            }
-            default:
-                return 0;
-        }
-
-        return 1;
+        return {rotation, from.scale.lerp(to.scale, weight), from.origin.lerp(to.origin, weight)};
     }
 
-    struct LayerTarget
+    template <bool capture>
+    void transition(const Endpoint& endpoint, float weight)
     {
-        aa::HeadBinding head;
-        const aa::HeadPiece* pieces;
-        const JointRange* ranges;
-        uint64_t rig;
-        int piece_count, bone_count;
-    };
-
-    struct ActiveLayer
-    {
-        int first, count, is_pose;
-        float weight, influence;
-        int add_from, add_to;
-    };
-
-    static_assert(sizeof(LayerTarget) == 96 && sizeof(ActiveLayer) == 28);
-
-    int apply_layers(const LayerTarget& target, const ActiveLayer* layers, int count)
-    {
-        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(target.rig));
-        if (!rig || rig->get_bone_count() != target.bone_count || !rig->sequence)
-            return -1;
-
-        auto& poses = *rig->sequence;
-        poses.underlying.resize(target.bone_count);
-        for (int i = 0; i < target.bone_count; ++i)
-            poses.underlying[i] = rig->get_bone_pose(i);
-
-        bool full = false;
-        bool changed = false;
-        bool pending = false;
-        poses.distinct_full = false;
-        auto capture_full = [&]()
+        if (endpoint.rig)
         {
-            poses.full.resize(target.bone_count);
-            for (int i = 0; i < target.bone_count; ++i)
-                poses.full[i] = rig->get_bone_pose(i);
-
-            poses.distinct_full = true;
-            pending = false;
-            changed = false;
-        };
-
-        for (int slot = 0; slot < count; ++slot)
-        {
-            const auto& active = layers[slot];
-            if (active.count)
+            auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(endpoint.rig));
+            ERR_FAIL_COND(!rig || rig->get_bone_count() != endpoint.count);
+            for (int i = 0; i < endpoint.count; ++i)
             {
-                if (!active.is_pose && pending)
-                    capture_full();
-
-                const auto& basis = !active.is_pose && poses.distinct_full ? poses.full : poses.underlying;
-                const Layer layer{target.ranges + active.first, basis.data(), active.count, active.weight, active.influence, active.add_from, active.add_to};
-                blend(*rig, &layer);
-                changed = true;
+                const auto& local = rig->poses[i];
+                const aa::pose_components incoming {local.rotation, local.scale, local.local.origin};
+                auto& outgoing = endpoint.previous[i];
+                if constexpr (capture)
+                    outgoing = incoming;
+                else if (!(outgoing == incoming))
+                    rig->set_components(i, crossfade(outgoing, incoming, weight));
             }
 
-            if (active.is_pose)
+            return;
+        }
+
+        ObjectCursor objects;
+        for (int i = 0; i < endpoint.count; ++i)
+        {
+            const ObjectJoint& joint = endpoint.joints[i];
+            ERR_FAIL_COND(!objects.resolve(joint.spatial, joint.index));
+            aa::pose_components incoming;
+            incoming.assign(objects.read(joint.index));
+            auto& outgoing = endpoint.previous[i];
+            if constexpr (capture)
             {
-                pending |= changed;
-                full = true;
+                outgoing = incoming;
             }
-        }
-
-        if (pending)
-            capture_full();
-
-        if (target.piece_count)
-            aa::move_head(target.head, target.pieces, target.piece_count, 0);
-
-        return full;
-    }
-
-    struct VectorRange
-    {
-        Vector3 first, last;
-        float weight;
-
-        Vector3 sample() const
-        {
-            return first.lerp(last, weight);
-        }
-    };
-
-    struct Placement
-    {
-        uint64_t node;
-        VectorRange position, rotation, scale, shear;
-        int32_t rotating, visible;
-    };
-
-    static_assert(sizeof(Placement) == 128);
-
-    void place(const Placement* placements, int32_t count)
-    {
-        constexpr float radians = float(Math::PI) / 180;
-
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& placement = placements[i];
-            auto* node = ObjectDB::get_instance<Node3D>(ObjectID(placement.node));
-            ERR_FAIL_NULL(node);
-            const auto& turn = placement.rotation;
-            const auto start = turn.first * radians;
-            const auto rotation = placement.rotating ? Basis(Quaternion::from_euler(start).slerp(Quaternion::from_euler(turn.last * radians), turn.weight)) : Basis::from_euler(start);
-            const auto scale = placement.scale.sample();
-            const auto shear = placement.shear.sample();
-            const Basis stretch(scale.x, shear.x, shear.y, 0, scale.y, shear.z, 0, 0, scale.z);
-            const Transform3D transform(rotation * stretch, placement.position.sample());
-            if (node->get_transform() != transform)
-                node->set_transform(transform);
-
-            node->set_visible(placement.visible != 0);
-        }
-    }
-
-    void blend_face(const float* first, const float* last, float weight, float* result)
-    {
-        #if defined(__aarch64__) || defined(_M_ARM64)
-        for (int i = 0; i < 8; i += 4)
-        {
-            const auto start = vld1q_f32(first + i);
-            const auto difference = vsubq_f32(vld1q_f32(last + i), start);
-            vst1q_f32(result + i, vaddq_f32(start, vmulq_n_f32(difference, weight)));
-        }
-        #else
-        const auto start = _mm256_loadu_ps(first);
-        const auto difference = _mm256_sub_ps(_mm256_loadu_ps(last), start);
-        _mm256_storeu_ps(result, _mm256_add_ps(start, _mm256_mul_ps(difference, _mm256_set1_ps(weight))));
-        #endif
-    }
-
-    enum class FaceChannel : uint8_t
-    {
-        face = 4, eyes = 15, lips = 16, gaze = 17, blush = 30, lines = 31, tears = 32, shimmer = 33,
-        eye_expression = 34, left_eye = 35, right_eye = 36, yaw = 37, pitch = 38, brow = 39, mouth_expression = 40
-    };
-
-    struct FaceValue
-    {
-        float features[8];
-        int eyes, mouth, brow, tear_mode;
-        float tongue_sample;
-        int has_tongue_sample;
-    };
-
-    struct FaceOverride
-    {
-        FaceChannel channel;
-        FaceValue first;
-        float last[8], weight;
-    };
-
-    struct FaceInput
-    {
-        bool manual, lips, eyes, brows, gaze;
-    };
-
-    struct FaceState
-    {
-        FaceValue pose;
-        bool left, right, mouth, brows, gaze, blush, lines, tears;
-        int active, publish;
-    };
-
-    static_assert(sizeof(FaceInput) == 5 && sizeof(FaceOverride) == 96 && sizeof(FaceState) == 72);
-
-    void resolve_face(FaceState& state, const FaceInput& input, const FaceOverride* overrides, int count)
-    {
-        enum Feature { left, right, mouth, tongue, blush, lines, yaw, pitch };
-        constexpr int tears = 1;
-        constexpr int shimmer = 2;
-        auto& pose = state.pose;
-        state.left = state.right = input.manual || input.eyes;
-        state.mouth = input.manual || input.lips;
-        state.brows = input.manual || input.brows;
-        state.gaze = input.manual || input.gaze;
-        state.blush = state.lines = state.tears = input.manual;
-        bool effects = false;
-
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& key = overrides[i];
-            float features[8];
-            blend_face(key.first.features, key.last, key.weight, features);
-            switch (key.channel)
+            else if (!(outgoing == incoming))
             {
-                case FaceChannel::face:
-                    std::copy_n(features, 8, pose.features);
-                    break;
-                case FaceChannel::eyes:
-                    pose.features[left] = features[left];
-                    pose.features[right] = features[right];
-                    pose.eyes = key.first.eyes;
-                    state.left = state.right = true;
-                    break;
-                case FaceChannel::lips:
-                    pose.features[tongue] = features[tongue];
-                    pose.tongue_sample = key.first.tongue_sample;
-                    pose.has_tongue_sample = key.first.has_tongue_sample;
-                    [[fallthrough]];
-                case FaceChannel::mouth_expression:
-                    pose.features[mouth] = features[mouth];
-                    pose.mouth = key.first.mouth;
-                    state.mouth = true;
-                    break;
-                case FaceChannel::gaze:
-                    pose.features[yaw] = features[yaw];
-                    pose.features[pitch] = features[pitch];
-                    state.gaze = true;
-                    break;
-                case FaceChannel::eye_expression:
-                    pose.eyes = key.first.eyes;
-                    state.left = state.right = true;
-                    break;
-                case FaceChannel::brow:
-                    pose.brow = key.first.brow;
-                    state.brows = true;
-                    break;
-                case FaceChannel::left_eye:
-                    pose.features[left] = features[left];
-                    state.left = true;
-                    break;
-                case FaceChannel::right_eye:
-                    pose.features[right] = features[right];
-                    state.right = true;
-                    break;
-                case FaceChannel::yaw:
-                    pose.features[yaw] = features[yaw];
-                    state.gaze = true;
-                    break;
-                case FaceChannel::pitch:
-                    pose.features[pitch] = features[pitch];
-                    state.gaze = true;
-                    break;
-                case FaceChannel::blush:
-                    pose.features[blush] = features[blush];
-                    state.blush = true;
-                    break;
-                case FaceChannel::lines:
-                    pose.features[lines] = features[lines];
-                    state.lines = true;
-                    break;
-                case FaceChannel::tears:
-                    pose.tear_mode = (key.first.tear_mode & tears) | (pose.tear_mode & shimmer);
-                    state.tears = true;
-                    break;
-                case FaceChannel::shimmer:
-                    pose.tear_mode = (pose.tear_mode & tears) | (key.first.tear_mode & shimmer);
-                    effects = true;
-                    break;
+                const auto pose = crossfade(outgoing, incoming, weight);
+                Transform3D result;
+                result.basis.set_quaternion_scale(pose.rotation, pose.scale);
+                result.origin = pose.origin;
+                objects.write(joint.index, result);
             }
-        }
-
-        const bool active = state.left || state.right || state.mouth || state.brows || state.gaze || state.blush || state.lines || state.tears || effects;
-        state.publish = active || state.active;
-        state.active = active;
-    }
-
-    struct Key
-    {
-        double time;
-        float amount;
-    };
-
-    struct Timeline
-    {
-        double seconds, tolerance;
-    };
-
-    struct Interval
-    {
-        int first, last;
-        float weight, amount;
-    };
-
-    static_assert(sizeof(Key) == 16 && sizeof(Interval) == 16);
-
-    Interval sample_keys(const Key* keys, int count, const Timeline& timeline, int first)
-    {
-        const double limit = timeline.seconds + timeline.tolerance;
-        if (!count || keys[0].time > limit)
-            return { -1, -1, 0, 0 };
-
-        if (unsigned(first) >= unsigned(count) || !(keys[first].time <= limit))
-            first = 0;
-
-        int last = first + 1;
-        if (last < count && keys[last].time <= limit)
-        {
-            first = last++;
-            if (last < count && keys[last].time <= limit)
-            {
-                first = last;
-                last = count;
-                while (first + 1 < last)
-                {
-                    const int middle = first + (last - first) / 2;
-                    if (keys[middle].time <= limit)
-                        first = middle;
-                    else
-                        last = middle;
-                }
-            }
-        }
-
-        const auto& start = keys[first];
-        if (last == count)
-            return { first, first, 0, start.amount };
-
-        const auto& end = keys[last];
-        const float weight = float(std::max(0.0, timeline.seconds - start.time) / (end.time - start.time));
-
-        return { first, last, weight, start.amount + (end.amount - start.amount) * weight };
-    }
-
-    void select_keys(const Key* keys, int count, const Timeline& timeline, Interval* interval)
-    {
-        *interval = sample_keys(keys, count, timeline, 0);
-    }
-
-    struct SceneCurve
-    {
-        int offset, count;
-        Interval sample;
-    };
-
-    static_assert(sizeof(SceneCurve) == 24);
-
-    void sample_group(const Key* keys, SceneCurve* curves, int count, const Timeline& timeline)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            auto& curve = curves[i];
-            curve.sample = sample_keys(keys + curve.offset, curve.count, timeline, curve.sample.first);
         }
     }
 
@@ -1517,101 +1129,7 @@ namespace
         }
     };
 
-    int contains(const Timing& clip, double seconds, int final)
-    {
-        const double remaining = clip.start + clip.length - seconds;
-        return seconds + time_tolerance >= clip.start && (remaining > time_tolerance || (final && remaining >= -time_tolerance));
-    }
-
-    enum class MotionChannel : uint8_t
-    {
-        body = 1,
-        lips = 2,
-        expression = 4,
-        gaze = 8
-    };
-
-    struct MotionTrack
-    {
-        Timing timing;
-        uint8_t channels;
-        int encounter;
-    };
-
-    struct MotionSample
-    {
-        int index = -1;
-        float time = 0;
-    };
-
-    struct MotionSelection
-    {
-        MotionSample body, lips, expression, gaze;
-        int restore;
-    };
-
-    struct MotionRequest
-    {
-        double time, scene_time;
-        int final_frame, previous;
-        uint64_t rig;
-        int bone_count;
-    };
-
-    static_assert(sizeof(MotionTrack) == 56 && sizeof(MotionSelection) == 36 && sizeof(MotionRequest) == 40);
-
-    int select_motions(const MotionTrack* tracks, int count, const MotionRequest& request, MotionSelection& selection)
-    {
-        if (request.rig && !snapshot(request.rig, Snapshot::restore, request.bone_count, nullptr))
-            return 0;
-
-        selection = {};
-        const bool final_frame = request.final_frame && request.time == request.scene_time;
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& track = tracks[i];
-            if (!track.channels || !contains(track.timing, request.time, final_frame))
-                continue;
-
-            auto choose = [&](MotionChannel channel, MotionSample& sample)
-            {
-                if ((track.channels & uint8_t(channel)) && (sample.index < 0 || track.timing.start >= tracks[sample.index].timing.start))
-                    sample.index = i;
-            };
-
-            choose(MotionChannel::body, selection.body);
-            choose(MotionChannel::lips, selection.lips);
-            choose(MotionChannel::expression, selection.expression);
-            choose(MotionChannel::gaze, selection.gaze);
-        }
-
-        selection.restore = request.previous == selection.body.index ? -1 : request.previous;
-        MotionSample* channels[] = { &selection.body, &selection.lips, &selection.expression, &selection.gaze };
-        for (auto* sample : channels)
-        {
-            if (sample->index < 0)
-                continue;
-
-            auto** previous = channels;
-            while (*previous != sample && (*previous)->index != sample->index)
-                ++previous;
-
-            if (*previous != sample)
-            {
-                sample->time = (*previous)->time;
-                continue;
-            }
-
-            const auto& track = tracks[sample->index];
-            // Freezing one role changes its selection, but a paired encounter follows the scene clock.
-            if (track.encounter && request.time != request.scene_time)
-                sample->time = contains(track.timing, request.scene_time, request.final_frame) ? float(track.timing.sample(request.scene_time)) : std::numeric_limits<float>::quiet_NaN();
-            else
-                sample->time = float(track.timing.sample(request.time));
-        }
-
-        return 1;
-    }
+    static_assert(sizeof(Timing) == 48);
 
     float source_frame(const Timing& clip, double seconds)
     {
@@ -1623,50 +1141,18 @@ namespace
         return clip.sample(seconds);
     }
 
-    struct PerformerTracks
-    {
-        Timing body, lips, expression, gaze;
-    };
-
-    struct PerformerFrames
-    {
-        float body, lips, expression, gaze;
-    };
-
-    static_assert(sizeof(Timing) == 48 && sizeof(PerformerTracks) == 192 && sizeof(PerformerFrames) == 16);
-
-    void sample_frames(const PerformerTracks& tracks, double frame, PerformerFrames& result)
-    {
-        const double seconds = frame / frame_rate;
-        auto sample = [&](const Timing& timing)
-        {
-            return timing.speed > 0 ? source_frame(timing, seconds) : float(frame);
-        };
-
-        result.body = sample(tracks.body);
-        result.lips = sample(tracks.lips);
-        result.expression = sample(tracks.expression);
-        result.gaze = sample(tracks.gaze);
-    }
-
     struct SequenceApi
     {
         decltype(&bind_prop) collision = bind_prop;
         decltype(&update_props) update = update_props;
         decltype(&sample_clip) motion = sample_clip;
         decltype(&expressions) face = expressions;
-        decltype(&place) placements = place;
-        decltype(&select_keys) select = select_keys;
+        decltype(&transition<true>) capture = transition<true>;
+        decltype(&transition<false>) blend = transition<false>;
         decltype(&clear_camera) clear = clear_camera;
         decltype(&source_frame) source = source_frame;
         decltype(&source_time) time = source_time;
-        decltype(&sample_frames) frames = sample_frames;
         decltype(&bind_targets) bind = bind_targets;
-        decltype(&select_motions) motions = select_motions;
-        decltype(&resolve_face) face_overrides = resolve_face;
-        decltype(&apply_layers) apply_joint_layers = apply_layers;
-        decltype(&sample_group) group = sample_group;
-        decltype(&snapshot) poses = snapshot;
     };
 }
 

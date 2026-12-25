@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -36,7 +36,7 @@ public partial class PoserScreen
         }, visual);
     }
 
-    private static bool IsFileError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException;
+    private static bool IsFileError(Exception error) => PoserAssetSource.IsFileError(error);
 
     private void ChooseHost()
     {
@@ -152,6 +152,7 @@ public partial class PoserScreen
     private void AdoptScene(LoadedPoserScene loaded, string? path)
     {
         StopPerformance(false);
+        _pins.Clear();
         ApplyPerformance(null);
         Select(null);
         ClearHierarchySearch();
@@ -161,7 +162,6 @@ public partial class PoserScreen
             Remove(_byId[RowId(row)]);
 
         _history.Clear();
-        ReleaseSequenceFiles();
         _sceneAssets?.Delete(true);
         _sceneAssets = loaded.AssetDirectory;
         PoserScene scene = loaded.Scene;
@@ -174,7 +174,47 @@ public partial class PoserScreen
         foreach (PoserItem item in scene.Items)
             Insert(item, -1);
 
-        ApplyPerformance(scene.Performance is { } performance ? CaptureCameraFocusReferences(performance) : null);
+        ApplyPerformance(scene.Performance is { } performance ? CaptureCameraFocusReferences(ResolveBodyMotions(performance)) : null);
+    }
+
+    private PoserPerformance ResolveBodyMotions(PoserPerformance performance)
+    {
+        ImmutableDictionary<Guid, PoserPerformerTracks> performers = performance.Performers;
+
+        foreach ((Guid id, PoserPerformerTracks tracks) in performance.Performers)
+        {
+            if (tracks.Clips is not [{ Kind: SequenceSource.Vmd, Duration: 0 } body, ..])
+                continue;
+
+            SequenceClip resolved;
+
+            try
+            {
+                resolved = _playback.Sources.ResolveBody(body, _byId[id].Visual as PoserCharacter);
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                Notice(error.Message);
+
+                resolved = body with
+                {
+                    Duration = SequenceClip.MinimumLength,
+                    Out = SequenceClip.MinimumLength
+                };
+            }
+
+            performers = performers.SetItem(id, tracks with
+            {
+                Clips = tracks.Clips.SetItem(0, resolved)
+            });
+        }
+
+        return performers == performance.Performers
+            ? performance
+            : performance with
+            {
+                Performers = performers
+            };
     }
 
     private void SaveScene()
@@ -199,7 +239,7 @@ public partial class PoserScreen
         if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
             path += PoserSceneStore.Extension;
 
-        var scene = new PoserScene(SnapshotChildren(_treeRoot), _skyBaseline ?? _environment, _performance);
+        var scene = new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance);
 
         if (Assets.Files is AndroidInstallationFiles android)
             AndroidPoserSceneFile.Save(android, path, scene, overwrite);
@@ -211,10 +251,10 @@ public partial class PoserScreen
         Notice($"Saved {(OperatingSystem.IsAndroid() ? path : Path.GetFileName(path))}.");
     }
 
-    private void ChooseAndroidScene(AndroidInstallationFiles files, FileDialog.FileModeEnum mode, bool sequence = false)
+    private void ChooseAndroidScene(AndroidInstallationFiles files, FileDialog.FileModeEnum mode)
     {
         EndInteraction();
-        string extension = sequence ? SequenceExtension : PoserSceneStore.Extension;
+        string extension = PoserSceneStore.Extension;
         bool saving = mode == FileDialog.FileModeEnum.SaveFile;
 
         var dialog = new ConfirmationDialog
@@ -237,7 +277,7 @@ public partial class PoserScreen
 
         var filename = new LineEdit
         {
-            PlaceholderText = sequence ? "Sequence filename" : "Scene filename",
+            PlaceholderText = "Scene filename",
             Visible = saving
         };
 
@@ -251,7 +291,7 @@ public partial class PoserScreen
                     listed.AddItem(Path.GetFileName(path));
             }
 
-            if (saving && !sequence)
+            if (saving)
                 filename.Text = _importedSceneName ?? Path.GetFileName(_scenePath) ?? "";
         }
         catch (Exception error) when (IsFileError(error))
@@ -263,8 +303,7 @@ public partial class PoserScreen
         {
             dialog.AddButton("Browse device…").Pressed += BrowseDevice;
 
-            if (!sequence)
-                dialog.AddButton("App-private scenes…").Pressed += BrowsePrivate;
+            dialog.AddButton("App-private scenes…").Pressed += BrowsePrivate;
         }
 
         listed.ItemSelected += SelectName;
@@ -291,10 +330,7 @@ public partial class PoserScreen
             dialog.Hide();
             dialog.QueueFree();
 
-            if (sequence)
-                PickFile("Import sequence", SequenceFilters, ImportSequence);
-            else
-                PickFile("Open scene from device", SceneFilters, LoadScene);
+            PickFile("Open scene from device", SceneFilters, LoadScene);
         }
 
         void BrowsePrivate()
@@ -319,10 +355,7 @@ public partial class PoserScreen
             {
                 string selected = Path.Combine(AndroidPoserSceneFile.Directory, name);
 
-                if (sequence)
-                    ImportSequence(selected);
-                else
-                    LoadScene(selected);
+                LoadScene(selected);
 
                 return;
             }
@@ -331,16 +364,13 @@ public partial class PoserScreen
 
             if (!files.FileExists(path))
             {
-                if (sequence)
-                    ExportSequence(path);
-                else
-                    WriteScene(path, false);
+                WriteScene(path, false);
             }
             else
             {
                 var replace = new ConfirmationDialog
                 {
-                    Title = sequence ? "Replace sequence?" : "Replace scene?",
+                    Title = "Replace scene?",
                     DialogText = $"Replace {path}?",
                     OkButtonText = "Replace",
                     Exclusive = true
@@ -354,7 +384,7 @@ public partial class PoserScreen
                 void Overwrite()
                 {
                     replace.QueueFree();
-                    TryFileAction(sequence ? ExportSequence : WriteScene, path);
+                    TryFileAction(WriteScene, path);
                 }
             }
         }
@@ -367,7 +397,21 @@ public partial class PoserScreen
 
     private void ShowFileDialog(FileDialog dialog, Action<string> selected)
     {
-        CharacterCardBrowser.ShowFileDialog(dialog, path => TryFileAction(selected, path));
+        if (dialog.FileMode == FileDialog.FileModeEnum.OpenDir)
+        {
+            dialog.DirSelected += SelectDirectory;
+            dialog.PopupCenteredRatio(.7f);
+        }
+        else
+        {
+            CharacterCardBrowser.ShowFileDialog(dialog, path => TryFileAction(selected, path));
+        }
+
+        void SelectDirectory(string folder)
+        {
+            dialog.QueueFree();
+            TryFileAction(selected, folder);
+        }
     }
 
     private FileDialog CreateFileDialog(string caption, string[] filters, FileDialog.FileModeEnum mode)

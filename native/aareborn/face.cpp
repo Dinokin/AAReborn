@@ -1181,30 +1181,7 @@ namespace
         int count;
     };
 
-    struct Channels
-    {
-        bool left, right, mouth, brows;
-    };
-
-    static_assert(sizeof(PaletteBinding) == 24 && sizeof(PaletteBatch) == 24 && sizeof(Channels) == 4);
-
-    void mask_photo(float* weights, const Channels& channels)
-    {
-        auto* brows = weights + samples * 3;
-        if (channels.brows)
-            std::copy_n(weights, samples * 2, brows);
-        else
-            std::fill_n(brows, samples * 2, 0.f);
-
-        if (!channels.left)
-            std::fill_n(weights, samples, 0.f);
-
-        if (!channels.right)
-            std::fill_n(weights + samples, samples, 0.f);
-
-        if (!channels.mouth)
-            std::fill_n(weights + samples * 2, samples, 0.f);
-    }
+    static_assert(sizeof(PaletteBinding) == 24 && sizeof(PaletteBatch) == 24);
 
     void set_weight(MeshInstance3D& mesh, int slot, float weight)
     {
@@ -1279,15 +1256,7 @@ namespace
         int count;
     };
 
-    struct PhotoPalette
-    {
-        const float *eyes, *mouth;
-        Vector3 openness;
-        Channels channels;
-        int motion_count;
-    };
-
-    static_assert(sizeof(WeightBinding) == 24 && sizeof(WeightTrack) == 244 && sizeof(WeightBatch) == 32 && sizeof(PhotoPalette) == 40);
+    static_assert(sizeof(WeightBinding) == 24 && sizeof(WeightTrack) == 244 && sizeof(WeightBatch) == 32);
 
     void apply_weights(WeightState& state, const WeightRequest& request, const WeightBatch& batch)
     {
@@ -1362,14 +1331,6 @@ namespace
         apply_weights(state, request, batch);
         if (frame.brow.bone >= 0)
             brow(frame.keys, frame.key_count, frame.brow);
-    }
-
-    void photo_palette(const PhotoPalette& request, const PaletteBatch& batch, float* weights)
-    {
-        auto* channels = weights + request.motion_count;
-        photo(&request.openness, request.eyes, request.mouth, channels);
-        mask_photo(channels, request.channels);
-        apply_palette(batch, weights, request.motion_count + samples * 5);
     }
 
     void copy_weights(uint64_t source, uint64_t destination)
@@ -2774,7 +2735,6 @@ const void* aa::face_api()
         decltype(&sample_channel) sample_channel_fn;
         decltype(&brow) sample_brow;
         decltype(&apply_frame) sample_morph;
-        decltype(&photo_palette) sample_photo;
         decltype(&apply_eyes) eye_pose;
         decltype(&bind_tongue_rig) tongue_binding;
         decltype(&apply_tongue) submit_tongue;
@@ -2801,8 +2761,8 @@ const void* aa::face_api()
         decltype(&image_buffer) image_buffer_fn;
         decltype(&add_surface) add_surface_fn;
     } api = {
-        track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, photo_palette, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws,
-        update_transforms, image_buffer, add_surface
+        track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms,
+        image_buffer, add_surface
     };
 
     return &api;

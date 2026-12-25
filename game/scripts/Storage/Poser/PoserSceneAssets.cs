@@ -1,6 +1,4 @@
-﻿using System.Collections.Immutable;
-using AAReborn.Formats.Reborn;
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Cards;
 
@@ -46,67 +44,32 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
 
             foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
             {
+                var clips = tracks.Clips.ToBuilder();
+
+                for (var index = 0; index < clips.Count; index++)
+                {
+                    SequenceClip clip = clips[index];
+
+                    clips[index] = clip with
+                    {
+                        Source = Add(clip.Source),
+                        Lips = Add(clip.Lips),
+                        Expression = Add(clip.Expression),
+                        Gaze = Add(clip.Gaze)
+                    };
+                }
+
                 performers[actor] = tracks with
                 {
-                    Body = Add(tracks.Body),
+                    Clips = clips.ToImmutable(),
                     Lips = Add(tracks.Lips),
                     Expression = Add(tracks.Expression),
                     Gaze = Add(tracks.Gaze)
                 };
             }
 
-            PoserSequence sequence = performance.Sequence;
-            var clips = sequence.Clips.ToBuilder();
-
-            if (items.Length == 0 && clips.Count != 0)
-                PackMotions(clips);
-            else
-                for (var i = 0; i < clips.Count; i++)
-                {
-                    clips[i] = clips[i] with
-                    {
-                        Source = Add(clips[i].Source)
-                    };
-                }
-
-            var roles = sequence.Roles.ToBuilder();
-
-            foreach ((Guid id, SequenceRole role) in sequence.Roles)
-            {
-                if (role.Pending is { } pending)
-                    roles[id] = role with
-                    {
-                        Pending = pending with
-                        {
-                            Body = Add(pending.Body),
-                            Lips = Add(pending.Lips),
-                            Expression = Add(pending.Expression),
-                            Gaze = Add(pending.Gaze)
-                        }
-                    };
-            }
-
-            var keys = sequence.Keys.ToBuilder();
-
-            for (var i = 0; i < keys.Count; i++)
-            {
-                if (keys[i].Sky is { } sky)
-                    keys[i] = keys[i] with
-                    {
-                        Sky = PackSky(sky)
-                    };
-            }
-
-            sequence = sequence with
-            {
-                Roles = roles.ToImmutable(),
-                Clips = clips.ToImmutable(),
-                Keys = keys.ToImmutable()
-            };
-
             performance = performance with
             {
-                Sequence = sequence,
                 Performers = performers.ToImmutable(),
                 CameraMotion = Add(performance.CameraMotion),
                 Audio = Add(performance.Audio)
@@ -272,56 +235,6 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             throw new InvalidDataException($"Conflicting embedded asset names at '{path}'.");
 
         writer.Write(path);
-    }
-
-    private void PackMotions(ImmutableArray<SequenceClip>.Builder clips)
-    {
-        foreach (IGrouping<string, int> group in Enumerable.Range(0, clips.Count).GroupBy(index => clips[index].Source))
-        {
-            if (group.Key.Length == 0)
-                continue;
-
-            if (clips[group.First()].Kind == SequenceSource.Vmd)
-            {
-                string source = Add(group.Key);
-
-                foreach (int index in group)
-                {
-                    clips[index] = clips[index] with
-                    {
-                        Source = source
-                    };
-                }
-
-                continue;
-            }
-
-            using var asset = new PoserAssetSource(group.Key);
-            var path = $"assets/{_nextGroup++}/{asset.Name}";
-            var takes = new Dictionary<int, int>();
-
-            foreach (int index in group)
-            {
-                SequenceClip clip = clips[index];
-
-                if (!takes.TryGetValue(clip.Take, out int take))
-                {
-                    take = takes.Count;
-                    takes.Add(clip.Take, take);
-                }
-
-                clips[index] = clip with
-                {
-                    Source = path,
-                    Take = take
-                };
-            }
-
-            using MemoryStream packed = PoserMotionFormat.Pack(asset.Read(), takes);
-            WritePath(path);
-            writer.Write(packed.Length);
-            packed.WriteTo(writer.BaseStream);
-        }
     }
 
     private enum AssetKind

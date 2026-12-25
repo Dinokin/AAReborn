@@ -8,113 +8,120 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Label _inspectorTitle = new()
+    private readonly Label _inspectorKind = new()
     {
-        VerticalAlignment = VerticalAlignment.Center,
-        Visible = false
+        VerticalAlignment = VerticalAlignment.Center
     };
 
+    private readonly LineEdit _inspectorName = new()
+    {
+        AccessibilityName = "Item name",
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        SelectAllOnFocus = true
+    };
+
+    private readonly VBoxContainer _inspectorRail = new();
+
     private CharacterTab _characterTab;
-    private InspectorPanel _inspectorPanel;
+    private Button _relinkCharacter = null!;
     private ModelRuleTool _tool;
 
-    private void BuildTransformToolbar()
+    private HBoxContainer BuildInspector()
     {
-        foreach (ModelRuleTool tool in Enum.GetValues<ModelRuleTool>())
-        {
-            AddTool(_inspector.Toolbar, tool);
-            AddTool(_inspector.Tabs, tool);
-        }
+        var body = new HBoxContainer();
+        body.AddChild(_inspectorRail);
+        _inspector.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        body.AddChild(_inspector);
+        _inspectorKind.AddThemeColorOverride("font_color", CreatorScreen.Muted);
+        Guid renamingId = Guid.Empty;
+        _inspectorName.FocusEntered += () => renamingId = Inspected!.Item.Id;
+        _inspectorName.TextSubmitted += _ => _inspectorName.ReleaseFocus();
+        _inspectorName.FocusExited += SaveName;
+        AddPage(CharacterTab.Properties, "Transform", "ModelEdits");
+        AddPage(CharacterTab.Pose, "Pose", "Body");
+        AddPage(CharacterTab.Face, "Expression", "Face");
+        AddPage(CharacterTab.Clothing, "Clothing", "Clothing");
+        AddPage(CharacterTab.Animation, "Item animation", "play");
 
-        void AddTool(HBoxContainer row, ModelRuleTool tool)
+        return body;
+
+        void AddPage(CharacterTab tab, string title, string icon)
         {
             var button = new Button
             {
-                Text = tool.ToString(),
+                AccessibilityName = title,
+                TooltipText = title,
+                Icon = CreatorIcons.Get(icon),
+                IconAlignment = HorizontalAlignment.Center,
+                CustomMinimumSize = Vector2.One * CreatorScreen.CategoryButtonHeight,
                 ToggleMode = true,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
 
-            row.AddChild(button);
-            button.Pressed += ChooseTool;
+            button.AddThemeConstantOverride("icon_max_width", CreatorScreen.ToolbarIconSize);
+            _inspectorRail.AddChild(button);
+            button.Pressed += ChoosePage;
 
-            void ChooseTool()
-            {
-                _tool = tool;
-                UpdateTransformToolbar();
-                PresentGizmo();
-            }
-        }
-
-        AddCharacterTab(CharacterTab.Properties, "ModelEdits");
-        AddCharacterTab(CharacterTab.Pose, "Body");
-        AddCharacterTab(CharacterTab.Face, "Face");
-        AddCharacterTab(CharacterTab.MMD, "motion");
-
-        void AddCharacterTab(CharacterTab tab, string icon)
-        {
-            Button button = CreatorScreen.ToolbarAction(_inspector.Toolbar, tab.ToString(), icon, ChooseTab);
-            button.Flat = false;
-            button.CustomMinimumSize = new Vector2(0, CreatorScreen.CategoryButtonHeight);
-            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-
-            void ChooseTab()
+            void ChoosePage()
             {
                 FinishDrag();
                 _characterTab = tab;
+                _inspector.Scroll.ScrollVertical = 0;
                 RefreshInspector();
                 PresentGizmo();
             }
         }
-    }
 
-    private void UpdateTransformToolbar()
-    {
-        bool canScale = CurrentItem.CanScale;
+        void SaveName()
+        {
+            if (Inspected is not { } entry || entry.Item.Id != renamingId)
+                return;
 
-        if (_tool == ModelRuleTool.Scale && !canScale)
-            _tool = ModelRuleTool.Move;
+            string proposed = _inspectorName.Text.Trim();
 
-        bool character = CurrentItem.Kind == PoserItemKind.Character;
-        var actor = _selected?.Visual as PoserCharacter;
-        bool canPose = actor is { MotionRig: null };
-        CharacterTab activeTab = actor is null || (!canPose && _characterTab == CharacterTab.Pose) ? CharacterTab.Properties : _characterTab;
-        _inspector.Tabs.Visible = character && activeTab == CharacterTab.Properties;
-
-        if (_inspector.Tabs.Visible)
-            foreach (Button button in _inspector.Tabs.GetChildren())
+            if (proposed.Length == 0 || proposed == entry.Item.Name)
             {
-                bool active = button.GetIndex() == (int)_tool;
-                button.SetPressedNoSignal(active);
-                button.ThemeTypeVariation = active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+                _inspectorName.Text = entry.Item.Name;
+
+                return;
             }
 
-        for (var index = 0; index < _inspector.Toolbar.GetChildCount(); index++)
-        {
-            Button button = _inspector.Toolbar.GetChild<Button>(index);
-            bool characterTab = index > (int)ModelRuleTool.Scale;
-            button.Visible = characterTab ? character : !character && (index != (int)ModelRuleTool.Scale || canScale);
-            var tab = (CharacterTab)(index - (int)ModelRuleTool.Scale - 1);
-            button.Disabled = characterTab && (tab == CharacterTab.Pose ? !canPose : tab != CharacterTab.Properties && actor is null);
-            bool active = characterTab ? tab == activeTab : (int)_tool == index;
-            button.SetPressedNoSignal(active);
-            button.ThemeTypeVariation = active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+            EditItem(entry.Item with
+            {
+                Name = proposed
+            });
+
+            RefreshTools();
         }
+    }
+
+    private CharacterTab ShowInspectorPage(SceneEntry entry)
+    {
+        var actor = entry.Visual as PoserCharacter;
+        _inspectorRail.Visible = actor is not null;
+
+        if (actor is null)
+            return CharacterTab.Properties;
+
+        bool canPose = !actor.BodyDriven;
+        CharacterTab active = !canPose && _characterTab == CharacterTab.Pose ? CharacterTab.Properties : _characterTab;
+
+        for (var index = 0; index < _inspectorRail.GetChildCount(); index++)
+        {
+            var tab = (CharacterTab)index;
+            Button button = _inspectorRail.GetChild<Button>(index);
+            button.Disabled = tab == CharacterTab.Pose && !canPose;
+            button.SetPressedNoSignal(tab == active);
+            button.ThemeTypeVariation = tab == active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+        }
+
+        return active;
     }
 
     private void RefreshInspector()
     {
-        if (_facialTrackActions.IsVisibleInTree())
-            CloseHierarchyMenu();
-
-        if (_selectedKey.HasValue && (_inspectorPanel != InspectorPanel.MmdPlayer || _sequencePage != SequencePage.Keys || Sequence.Keys.IsEmpty))
-        {
-            _selectedKey = null;
-            _keyHighlight.QueueRedraw();
-        }
-
-        _timeInput = null;
+        RefreshTools();
+        Array.Clear(_transformFields);
         CloseLightPicker();
         _jointControls = null;
         _markers.Hide();
@@ -124,91 +131,72 @@ public partial class PoserScreen
         {
             _properties.RemoveChild(child);
 
-            if (child == _keyList)
-            {
-                if (_inspectorPanel == InspectorPanel.MmdPlayer && _sequencePage == SequencePage.Keys && !Sequence.Keys.IsEmpty)
-                    continue;
-
-                _keyList = null;
-                _keyLabels.Clear();
-            }
-
             child.QueueFree();
         }
 
         RefreshPausedFacePreview();
-        PresentCameraFocusPoints(_inspectorPanel == InspectorPanel.MmdPlayer);
+        PresentCameraFocusPoints(ShowFocusTools);
 
-        bool panel = _inspectorPanel != InspectorPanel.Selection;
-        _inspector.Visible = panel || _selected is not null;
-        _inspectorTitle.Visible = panel;
-        _inspector.Toolbar.Visible = !panel;
+        _inspector.Visible = Inspected is not null;
         UpdatePreview();
 
-        if (panel)
+        if (Inspected is not { } entry)
         {
-            _inspector.Tabs.Hide();
-
-            if (_inspectorPanel == InspectorPanel.Environment)
-            {
-                _inspectorTitle.Text = "Environment";
-                EnvironmentInspector();
-            }
-            else
-            {
-                _inspectorTitle.Text = "Sequence";
-                SequenceInspector();
-            }
-
-            _inspector.Fit();
+            _inspectorRail.Hide();
 
             return;
         }
-
-        if (_selected is not { } entry)
-            return;
 
         PoserItem item = entry.Item;
-        UpdateTransformToolbar();
-        ItemSequenceControls(entry);
 
-        if (entry.Visual is PoserCharacter && _characterTab == CharacterTab.MMD)
+        switch (ShowInspectorPage(entry))
         {
-            MotionInspector(item);
-            _inspector.Fit();
+            case CharacterTab.Animation:
+                MotionInspector(entry);
 
-            return;
+                return;
+            case CharacterTab.Face:
+                SectionTitle("Expression");
+                FaceInspector(entry.Player is not null, entry);
+
+                return;
+            case CharacterTab.Pose:
+                PoseInspector((PoserCharacter)entry.Visual!);
+
+                return;
+            case CharacterTab.Clothing:
+                SectionTitle("Clothing");
+                CharacterAppearanceFields(entry);
+
+                return;
+            case CharacterTab.Properties:
+                break;
+            default:
+                throw new ArgumentOutOfRangeException();
         }
 
-        if (entry.Visual is PoserCharacter actor && (_characterTab == CharacterTab.Face || (_characterTab == CharacterTab.Pose && actor.MotionRig is null)))
-        {
-            CharacterInspector(actor);
-            _inspector.Fit();
+        PoserItem displayed = VisibleTransform(entry);
 
-            return;
-        }
-
-        var name = new LineEdit
+        var transforms = new FoldableContainer
         {
-            Text = item.Name,
-            AccessibilityName = "Item name",
-            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+            Title = "Transform",
+            Folded = _transformFolded
         };
 
-        _properties.AddChild(name);
-        name.TextSubmitted += SubmitName;
-        name.FocusExited += SaveName;
-        KeyActions(SequenceChannel.Transform);
-        VectorFields(_properties, TransformField.Position, item.Position);
-        VectorFields(_properties, TransformField.Rotation, item.Rotation);
+        _properties.AddChild(transforms);
+        transforms.FoldingChanged += folded => _transformFolded = folded;
+        var vectors = new VBoxContainer();
+        transforms.AddChild(vectors);
+        VectorFields(vectors, TransformField.Position, displayed.Position);
+        VectorFields(vectors, TransformField.Rotation, displayed.Rotation);
 
         if (item.CanScale)
-            VectorFields(_properties, TransformField.Scale, item.Scale);
+            VectorFields(vectors, TransformField.Scale, displayed.Scale);
 
         if (entry.Error.Length != 0)
             Wrapped(entry.Error);
 
-        if (item.Kind != PoserItemKind.Group)
+        if (item.Kind is not (PoserItemKind.Group or PoserItemKind.Character))
             _properties.AddChild(new HSeparator());
 
         void SetAnimatedCollision(bool enabled)
@@ -239,73 +227,46 @@ public partial class PoserScreen
                     ActionButton("Choose material source XX…", ChooseHost);
 
                 break;
-            case PoserItemKind.Character:
-                KeyActions(SequenceChannel.Clothing);
-                CharacterAppearanceFields(entry);
-                ActionButton("Relink…", RelinkCharacter);
-
-                break;
             case PoserItemKind.Light:
-                KeyActions(SequenceChannel.Light);
                 LightInspector(item);
 
                 break;
             case PoserItemKind.Camera:
-                KeyActions(SequenceChannel.Lens, SequenceChannel.Cut);
                 CameraInspector(item);
 
                 break;
+            case PoserItemKind.Character:
             case PoserItemKind.Group:
                 break;
             default:
                 throw new ArgumentOutOfRangeException();
         }
 
-        _inspector.Fit();
+        if (item.Kind == PoserItemKind.Object)
+            MotionInspector(entry);
+    }
 
-        void SubmitName(string submitted)
+    private void SectionTitle(string title)
+    {
+        var heading = new Label
         {
-            name.ReleaseFocus();
-        }
+            Text = title
+        };
 
-        void SaveName()
-        {
-            if (_selected != entry || !name.IsInsideTree())
-                return;
-
-            string proposed = name.Text.Trim();
-
-            if (proposed.Length == 0)
-                name.Text = entry.Item.Name;
-            else
-                EditItem(entry.Item with
-                {
-                    Name = proposed
-                });
-        }
+        heading.AddThemeColorOverride("font_color", CreatorScreen.Accent);
+        _properties.AddChild(heading);
     }
 
     private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates)
     {
-        var title = new HBoxContainer();
-        fields.AddChild(title);
-
-        title.AddChild(new Label
-        {
-            Text = field.ToString(),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        });
-
-        PropertyKey(title, field switch
-        {
-            TransformField.Position => SequenceChannel.Position,
-            TransformField.Rotation => SequenceChannel.Rotation,
-            TransformField.Scale => SequenceChannel.Scale,
-            _ => throw new ArgumentOutOfRangeException(nameof(field))
-        });
-
         var row = new HBoxContainer();
         fields.AddChild(row);
+
+        row.AddChild(new Label
+        {
+            Text = field.ToString(),
+            CustomMinimumSize = new Vector2(55, 0)
+        });
 
         for (var axis = 0; axis < 3; axis++)
         {
@@ -326,12 +287,14 @@ public partial class PoserScreen
                 TooltipText = $"{field} {"XYZ"[axis]}"
             };
 
+            spin.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 2);
             row.AddChild(spin);
+            _transformFields[(int)field * 3 + axis] = spin;
             spin.ValueChanged += Change;
 
             void Change(double amount)
             {
-                PoserItem current = CurrentItem;
+                PoserItem current = VisibleTransform(Inspected!);
 
                 Vector3 vector = field switch
                 {
@@ -500,13 +463,7 @@ public partial class PoserScreen
         Properties,
         Pose,
         Face,
-        MMD
-    }
-
-    private enum InspectorPanel
-    {
-        Selection,
-        Environment,
-        MmdPlayer
+        Clothing,
+        Animation
     }
 }

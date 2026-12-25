@@ -236,7 +236,7 @@ public partial class PoserScreen
             RefreshFilteredHierarchy();
 
             if (selectionMoved && _selected is not null)
-                Select(_selected, _inspectorPanel);
+                Select(_selected);
         }
     }
 

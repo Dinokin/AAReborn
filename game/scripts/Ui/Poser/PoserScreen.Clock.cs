@@ -20,7 +20,7 @@ public partial class PoserScreen
         _soundtrack.Stop();
         _soundBoundary = double.PositiveInfinity;
 
-        if (!_sequenceAudio || !_playing || _scrubbing || _capturing || _soundtrack.Stream is null)
+        if (!_playing || _scrubbing || _capturing || _soundtrack.Stream is null)
             return;
 
         AssignmentTiming? timing = _performance?.AudioTiming;
@@ -33,7 +33,8 @@ public partial class PoserScreen
             return;
         }
 
-        double end = timing?.End ?? _soundLength;
+        double soundLength = _playback.Sources.SoundLength;
+        double end = timing?.End ?? soundLength;
 
         if (timing is { Repeat: false })
             end = Math.Min(end, timing.Start + (timing.Out - timing.In) / timing.Speed);
@@ -44,9 +45,9 @@ public partial class PoserScreen
         double sample = timing is null ? seconds : NativeSequence.Runtime->SourceTime(timing.Timing, seconds);
         _soundSpeed = timing?.Speed ?? 1;
         _soundOrigin = seconds - sample / _soundSpeed;
-        _soundBoundary = Math.Min(end, _soundOrigin + (timing?.Out ?? _soundLength) / _soundSpeed);
+        _soundBoundary = Math.Min(end, _soundOrigin + (timing?.Out ?? soundLength) / _soundSpeed);
 
-        if (sample >= _soundLength)
+        if (sample >= soundLength)
             return;
 
         _outputLatency = AudioServer.GetOutputLatency();
@@ -91,11 +92,10 @@ public partial class PoserScreen
         }
 
         double nextFrame = next * VmdMotion.FramesPerSecond;
-        PlaybackRange range = CurrentRange();
 
-        if (range.Loop && range.End > range.Start && (nextFrame < range.Start || nextFrame >= range.End))
+        if (Sequence.Loop && _lastFrame > 0 && nextFrame >= _lastFrame)
         {
-            _frame = nextFrame < range.Start ? range.Start : range.Start + (nextFrame - range.End) % (range.End - range.Start);
+            _frame = nextFrame % _lastFrame;
             SeekPerformance(_frame);
 
             return;
@@ -108,39 +108,10 @@ public partial class PoserScreen
         if (discontinuity)
             _clearance.Frame = double.NaN;
 
-        SampleProps();
-
-        foreach (Performer performer in _performers.Values)
-        {
-            if (!performer.Eligible || performer.Holding || performer.Actor is null)
-                continue;
-
-            if (discontinuity)
-            {
-                SeekPerformer(performer);
-
-                if (performer.Holding)
-                    SetPerformerPhysics(performer, false);
-
-                continue;
-            }
-
-            if (_frame >= performer.EndFrame)
-            {
-                performer.Holding = true;
-                performer.PendingHold = performer.Running;
-            }
-
-            SamplePerformer(performer, false);
-
-            if (performer.PendingHold)
-                HoldAfterPhysics(performer);
-        }
-
-        SampleSequence();
+        SampleScene(discontinuity);
 
         if (finished)
-            FinishPerformance(true);
+            FinishPerformance();
         else if (musicBoundary)
             SyncMusic();
 

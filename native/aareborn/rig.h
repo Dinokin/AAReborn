@@ -60,7 +60,6 @@ namespace aa
     struct campus_binding;
     struct campus_detail;
     struct campus_garment;
-    struct sequence_poses;
 }
 
 class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pose, Transform3D>
@@ -113,7 +112,6 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
             pose.dirty = true;
         }
 
-        std::shared_ptr<aa::sequence_poses> sequence;
         std::vector<aa_expression_joint> expression;
         std::vector<rig_mount> mounts;
         uint64_t head_frame = UINT64_MAX;
@@ -195,8 +193,6 @@ namespace aa
         model_pose = 39,
         poses = 40,
         globals = 41,
-        set_poses = 42,
-        set_motions = 43,
         solve_limb = 44,
         bind_expressions = 45,
         campus = 47,
@@ -205,11 +201,9 @@ namespace aa
         parents = 54,
         chain = 55,
         joint_state = 57,
-        restore_poses = 58,
         offsets = 59,
         rotate_joint = 60,
         capture_limb = 61,
-        capture_joints = 62,
         resolve_limb = 63,
         reset_adjustment = 64,
         slider_slots = 65,

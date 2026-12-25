@@ -20,6 +20,19 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
     private const int PngTrailerBytes = 12;
     private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
+    internal static bool HasEmbeddedPose(string path)
+    {
+        using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+
+        if (file is null || file.GetLength() < PngTrailerBytes)
+            return false;
+
+        file.SeekEnd(-PngTrailerBytes);
+        byte[] trailer = file.GetBuffer(PngTrailerBytes);
+
+        return trailer.Length == PngTrailerBytes && (trailer.AsSpan(4).SequenceEqual("SCENE\0\0\0"u8) || trailer.AsSpan(4).SequenceEqual("POSE\0\0\0\0"u8));
+    }
+
     internal static Source ReadSource(string path)
     {
         using FileAccess file = FileAccess.Open(path, FileAccess.ModeFlags.Read) ?? throw new IOException($"Could not open the pose or scene ({FileAccess.GetOpenError()}).");

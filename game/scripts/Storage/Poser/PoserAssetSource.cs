@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text.Json;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Storage.Installation;
@@ -45,6 +46,8 @@ internal sealed class PoserAssetSource : IDisposable
     {
         _staging?.Delete(true);
     }
+
+    internal static bool IsFileError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException;
 
     internal Stream OpenRead()
     {

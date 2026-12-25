@@ -290,7 +290,7 @@ internal static class PhotoCharacterControls
         }
     }
 
-    internal static void BuildPose(VBoxContainer page, PhotoJointControls state)
+    internal static void BuildPose(VBoxContainer page, PhotoJointControls state, bool compact = false)
     {
         var bones = new OptionButton
         {
@@ -325,6 +325,14 @@ internal static class PhotoCharacterControls
         };
 
         options.AddChild(showAll);
+        HBoxContainer? rotationRow = null;
+
+        if (compact)
+        {
+            rotationRow = new HBoxContainer();
+            page.AddChild(rotationRow);
+        }
+
         var fields = new SpinBox[3];
 
         for (var axis = 0; axis < fields.Length; axis++)
@@ -334,12 +342,15 @@ internal static class PhotoCharacterControls
                 MinValue = -180,
                 MaxValue = 180,
                 Step = 1,
-                Format = "%s °",
+                Format = compact ? $"{"XYZ"[axis]} %s°" : "%s °",
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 AccessibilityName = $"Rotate {"XYZ"[axis]}"
             };
 
-            PhotoRow(page, $"Rotate {"XYZ"[axis]}").AddChild(field);
+            if (compact)
+                field.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 2);
+
+            (rotationRow ?? PhotoRow(page, field.AccessibilityName)).AddChild(field);
             fields[axis] = field;
             field.ValueChanged += Rotate;
         }
@@ -405,8 +416,11 @@ internal static class PhotoCharacterControls
             bones.Select(index);
             reset.Text = tool == ModelRuleTool.Move ? "Reset IK chain" : "Reset joint";
 
-            foreach (SpinBox field in fields)
-                field.GetParent<Control>().Visible = tool == ModelRuleTool.Rotate;
+            if (rotationRow is not null)
+                rotationRow.Visible = tool == ModelRuleTool.Rotate;
+            else
+                foreach (SpinBox field in fields)
+                    field.GetParent<Control>().Visible = tool == ModelRuleTool.Rotate;
 
             string? opposite = names.Find(item => CreatorModelSymmetry.AreOppositeNames(state.Bone, item.Bone)).Bone;
             mirror.Disabled = opposite is null;

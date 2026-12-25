@@ -24,9 +24,9 @@ public partial class PoserScreen
     {
         Performer? solo = null;
 
-        foreach (Performer performer in _performers.Values)
+        foreach (Performer performer in _playback.Performers.Values)
         {
-            if (!performer.Eligible)
+            if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter)
                 continue;
 
             if (solo is not null)
@@ -68,7 +68,7 @@ public partial class PoserScreen
 
         foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
         {
-            if (tracks.FocusReferencePosition is null)
+            if (tracks.FocusReferencePosition is null && _byId[actor].Visual is PoserCharacter)
                 performers = performers.SetItem(actor, tracks with
                 {
                     FocusReferencePosition = _byId[actor].Pivot.GlobalTransform.Origin
@@ -87,7 +87,7 @@ public partial class PoserScreen
     {
         Array.Clear(_focusOffsetFields);
 
-        if (performance.Performers.Count == 0)
+        if (!_playback.Performers.Values.Any(static player => player.Entry.Visual is PoserCharacter))
             return;
 
         _properties.AddChild(new Label
@@ -107,7 +107,7 @@ public partial class PoserScreen
 
         foreach (SceneEntry entry in _byId.Values)
         {
-            if (!performance.Performers.TryGetValue(entry.Item.Id, out PoserPerformerTracks? tracks))
+            if (entry.Visual is not PoserCharacter || !performance.Performers.TryGetValue(entry.Item.Id, out PoserPerformerTracks? tracks))
                 continue;
 
             if (performance.CameraFocusOffset(tracks) is not { } offset)
@@ -202,7 +202,7 @@ public partial class PoserScreen
 
             void ChangeOffset(double amount)
             {
-                Vector3 next = _performers[actor].FocusOffset!.Value;
+                Vector3 next = _playback.Performers[actor].FocusOffset!.Value;
                 next[component] = (float)amount;
                 SetCameraFocus(actor, next, true);
             }
@@ -212,7 +212,7 @@ public partial class PoserScreen
     private void SetCameraFocus(Guid actor, Vector3? offset, bool record)
     {
         PoserPerformance previous = _performance!;
-        Performer performer = _performers[actor];
+        Performer performer = _playback.Performers[actor];
         Vector3? previousOffset = performer.FocusOffset;
 
         if (previousOffset == offset)
@@ -249,14 +249,14 @@ public partial class PoserScreen
     {
         foreach (Guid actor in _focusMarkersByActor.Keys.ToArray())
         {
-            if (_performers.TryGetValue(actor, out Performer? performer) && performer.FocusOffset.HasValue)
+            if (_playback.Performers.TryGetValue(actor, out Performer? performer) && performer.FocusOffset.HasValue)
                 continue;
 
             _focusMarkersByActor[actor].QueueFree();
             _focusMarkersByActor.Remove(actor);
         }
 
-        foreach ((Guid actor, Performer performer) in _performers)
+        foreach ((Guid actor, Performer performer) in _playback.Performers)
         {
             if (!performer.FocusOffset.HasValue || _focusMarkersByActor.ContainsKey(actor))
                 continue;
@@ -291,7 +291,7 @@ public partial class PoserScreen
 
     private void PresentCameraFocusPoints(bool refreshGizmo = false)
     {
-        bool visible = _inspectorPanel == InspectorPanel.MmdPlayer && !_watchCamera && _focusMarkersByActor.Count != 0;
+        bool visible = ShowFocusTools && !_watchCamera && _focusMarkersByActor.Count != 0;
 
         if (_focusMarkers.Visible != visible)
             _focusMarkers.Visible = visible;
@@ -309,7 +309,7 @@ public partial class PoserScreen
 
         foreach ((Guid actor, MeshInstance3D marker) in _focusMarkersByActor)
         {
-            if (_performers.TryGetValue(actor, out Performer? performer) && ResolveFocus(performer, FocusOffsetBasis(performer, solo)) is { } focus)
+            if (_playback.Performers.TryGetValue(actor, out Performer? performer) && ResolveFocus(performer, FocusOffsetBasis(performer, solo)) is { } focus)
             {
                 if (actor == _focusSelection)
                     selectedFocus = focus;

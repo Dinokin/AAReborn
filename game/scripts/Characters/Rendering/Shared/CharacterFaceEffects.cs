@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
@@ -283,10 +282,10 @@ internal sealed class CharacterFaceEffects
         internal bool HasTears { get; }
         internal bool HasHighlights { get; }
 
-        internal void Apply(CharacterFaceExpression authored, Weights weights, MmdFaceMotion.Overrides keyed = default)
+        internal void Apply(CharacterFaceExpression authored, Weights weights)
         {
             bool tears = TearsVisible(authored.TearMode) || ((TearMode)authored.TearMode == TearMode.None && authored.Tears);
-            var strengths = new Strengths(!keyed.Blush && weights.Blush > 0 ? weights.Blush : authored.Blush, !keyed.Lines && weights.BlushLines > 0 ? weights.BlushLines : authored.BlushLines, !keyed.Tears && weights.Tears > 0 ? weights.Tears : tears ? 1f : 0f, weights.HideHighlights > 0 || authored.EyeHighlights ? 1f - weights.HideHighlights : 0f);
+            var strengths = new Strengths(weights.Blush > 0 ? weights.Blush : authored.Blush, weights.BlushLines > 0 ? weights.BlushLines : authored.BlushLines, weights.Tears > 0 ? weights.Tears : tears ? 1f : 0f, weights.HideHighlights > 0 || authored.EyeHighlights ? 1f - weights.HideHighlights : 0f);
 
             if (_applied is { } previous && strengths.Blush == previous.Blush && strengths.Lines == previous.Lines && strengths.Tears == previous.Tears && strengths.Highlights == previous.Highlights)
                 return;

@@ -80,8 +80,7 @@ internal static class PoserSceneStore
             Span<byte> signature = stackalloc byte[PoserSceneFormat.Signature.Length];
             stream.ReadExactly(signature);
 
-            if (!signature.SequenceEqual(PoserSceneFormat.Signature))
-                throw new InvalidDataException("Unrecognized Poser scene file.");
+            PoserSceneFormat.ValidateSignature(signature);
 
             if (reader.ReadInt32() == EmbeddedScene)
                 return ReadEmbedded(reader);

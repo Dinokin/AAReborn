@@ -44,14 +44,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
     }
 
-    internal void RestorePoses(ReadOnlySpan<Transform3D> poses)
-    {
-        fixed (Transform3D* start = poses)
-        {
-            Send(Command.RestorePoses, poses.Length, start);
-        }
-    }
-
     internal void ReadParentIndices(Span<int> parents)
     {
         fixed (int* indices = parents)
@@ -112,30 +104,14 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         return state;
     }
 
-    internal void Offsets(Span<JointPose> joints, OffsetMode mode, ReadOnlySpan<Transform3D> basis = default)
+    internal void ApplyOffsets(ReadOnlySpan<JointPose> joints)
     {
         if (joints.IsEmpty)
             return;
 
         fixed (JointPose* poses = joints)
         {
-            fixed (Transform3D* frames = basis)
-            {
-                var batch = new OffsetBatch((nint)poses, (nint)frames, mode);
-                Send(Command.Offsets, joints.Length, &batch);
-            }
-        }
-    }
-
-    internal void CaptureJoints(Span<Transform3D> output, int first, ReadOnlySpan<Transform3D> basis, in CaptureSettings settings)
-    {
-        fixed (Transform3D* poses = output)
-        {
-            fixed (Transform3D* frames = basis)
-            {
-                var batch = new CaptureBatch((nint)poses, (nint)frames, first, settings);
-                Send(Command.CaptureJoints, output.Length, &batch);
-            }
+            Send(Command.Offsets, joints.Length, poses);
         }
     }
 
@@ -143,29 +119,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     {
         var rotation = new JointRotation(initial, degrees);
         Send(Command.RotateJoint, index, &rotation);
-    }
-
-    internal void SetBonePoses(ReadOnlySpan<JointPose> poses, float weight = 1)
-    {
-        if (poses.IsEmpty)
-            return;
-
-        fixed (JointPose* joints = poses)
-        {
-            var batch = new PoseBatch((nint)joints, weight);
-            Send(Command.SetPoses, poses.Length, &batch);
-        }
-    }
-
-    internal void SetMotions(ReadOnlySpan<JointMotion> motions)
-    {
-        if (motions.IsEmpty)
-            return;
-
-        fixed (JointMotion* joints = motions)
-        {
-            Send(Command.SetMotions, motions.Length, joints);
-        }
     }
 
     internal void AddCampusFrames(ReadOnlySpan<CampusFrame> frames)
@@ -516,25 +469,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         PlaceMounts = 2
     }
 
-    internal enum OffsetMode
-    {
-        ApplyRest = 0,
-        ToAdditive = 1,
-        ToAbsolute = 2
-    }
-
-    internal enum CaptureMode
-    {
-        Absolute = 0,
-        Rest = 1,
-        Local = 2,
-        Layer = 3
-    }
-
-    internal readonly record struct CaptureSettings(CaptureMode Mode, int Draft, Transform3D Initial);
-    private readonly record struct CaptureBatch(nint Output, nint Frames, int First, CaptureSettings Settings);
-
-    private readonly record struct OffsetBatch(nint Joints, nint Basis, OffsetMode Mode);
     private readonly record struct JointRotation(Transform3D Initial, Vector3 Degrees);
 
     internal struct CampusFrame
@@ -581,8 +515,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         ModelPose = 39,
         Poses = 40,
         Globals = 41,
-        SetPoses = 42,
-        SetMotions = 43,
         SolveLimb = 44,
         BindExpressions = 45,
         Campus = 47,
@@ -591,11 +523,9 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Parents = 54,
         Chain = 55,
         JointState = 57,
-        RestorePoses = 58,
         Offsets = 59,
         RotateJoint = 60,
         CaptureLimb = 61,
-        CaptureJoints = 62,
         ResolveLimb = 63,
         ResetAdjustment = 64,
         SliderSlots = 65,
@@ -626,12 +556,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct JointPose(int Index, Transform3D Local);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct PoseBatch(nint Joints, float Weight);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct JointMotion(int Index, Vector3 Position, Quaternion Rotation);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct PickCandidate(ulong Rig, ulong Mesh, Transform3D World, Vector3 Start, Vector3 End, int Order, Vector3 Point = default, int Hit = 0);

@@ -1,70 +1,67 @@
 using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
 
-namespace AAReborn.Ui.Poser;
+namespace AAReborn.Rendering.Poser;
 
-public partial class PoserScreen
+internal sealed class MmdCoverage
 {
-    private void UpdateMmdCoverage(Performer performer)
+    private readonly Dictionary<PoserTrackAsset, Source> _sources = [];
+
+    internal void UseBody(PoserTrackAsset asset, MmdTrackLookup lookup)
     {
-        var sources = new Dictionary<string, Dictionary<VmdMotion, MmdSourceCoverage>>(StringComparer.Ordinal);
-
-        foreach ((PerformanceTrack slot, MmdBindingUsage usage) in performer.TrackUsage)
-        {
-            PoserTrackAsset asset = _tracks[new TrackSlot(performer.Entry.Item.Id, slot)];
-
-            if (!sources.TryGetValue(asset.Source, out Dictionary<VmdMotion, MmdSourceCoverage>? revisions))
-            {
-                revisions = [];
-                sources.Add(asset.Source, revisions);
-            }
-
-            if (!revisions.TryGetValue(asset.Motion!, out MmdSourceCoverage? source))
-            {
-                source = new MmdSourceCoverage();
-                revisions.Add(asset.Motion!, source);
-            }
-
-            source.Assigned.Add(slot);
-            source.Used.UnionWith(usage.Resolved);
-            source.Conflicts.UnionWith(usage.Conflicts);
-        }
-
-        var report = new List<string>();
-
-        foreach ((string path, Dictionary<VmdMotion, MmdSourceCoverage> revisions) in sources)
-            AddCoverage(report, Path.GetFileName(path), revisions);
-
-        performer.Coverage = [.. report];
+        _sources.Add(asset, new Source { Assigned = MotionChannels.Body, Body = lookup });
     }
 
-    private static void AddCoverage(List<string> report, string file, Dictionary<VmdMotion, MmdSourceCoverage> revisions)
+    internal MmdTrackLookup UseFace(PoserTrackAsset asset, MotionChannels channel)
     {
-        var grouped = new SortedDictionary<MmdCoverageKind, SortedSet<string>>();
-
-        foreach ((VmdMotion motion, MmdSourceCoverage source) in revisions)
+        if (!_sources.TryGetValue(asset, out Source? source))
         {
-            foreach ((string name, VmdMotion.Track track) in motion.Bones)
-            {
-                if (MmdTrackLookup.IsActive(track))
-                    Add(new MmdSourceChannel(MmdChannelKind.Bone, name), source);
-            }
-
-            foreach ((string name, VmdMotion.MorphTrack track) in motion.Morphs)
-            {
-                if (MmdTrackLookup.IsActive(track))
-                    Add(new MmdSourceChannel(MmdChannelKind.Morph, name), source);
-            }
-
-            foreach ((string name, VmdMotion.IkTrack track) in motion.Ik)
-            {
-                if (MmdTrackLookup.IsActive(track))
-                    Add(new MmdSourceChannel(MmdChannelKind.Ik, name), source);
-            }
+            source = new Source();
+            _sources.Add(asset, source);
         }
 
+        source.Assigned |= channel;
+
+        return source.Face ??= new MmdTrackLookup(asset.Motion!);
+    }
+
+    internal string[] Report()
+    {
+        var report = new List<string>();
+        foreach ((PoserTrackAsset asset, Source source) in _sources)
+            AddCoverage(report, asset, source);
+
+        return [.. report];
+    }
+
+    private static void AddCoverage(List<string> report, PoserTrackAsset asset, Source source)
+    {
+        SortedDictionary<MmdCoverageKind, SortedSet<string>>? grouped = null;
+        VmdMotion motion = asset.Motion!;
+
+        foreach ((string name, VmdMotion.Track track) in motion.Bones)
+        {
+            if (MmdTrackLookup.IsActive(track))
+                Add(new MmdSourceChannel(MmdChannelKind.Bone, name));
+        }
+
+        foreach ((string name, VmdMotion.MorphTrack track) in motion.Morphs)
+        {
+            if (MmdTrackLookup.IsActive(track))
+                Add(new MmdSourceChannel(MmdChannelKind.Morph, name));
+        }
+
+        foreach ((string name, VmdMotion.IkTrack track) in motion.Ik)
+        {
+            if (MmdTrackLookup.IsActive(track))
+                Add(new MmdSourceChannel(MmdChannelKind.Ik, name));
+        }
+
+        if (grouped == null)
+            return;
+
+        string file = Path.GetFileName(asset.Source);
         foreach ((MmdCoverageKind kind, SortedSet<string> names) in grouped)
         {
             string label = kind switch
@@ -78,19 +75,20 @@ public partial class PoserScreen
             report.Add($"{label} in {file}: {string.Join(", ", names)}");
         }
 
-        void Add(MmdSourceChannel channel, MmdSourceCoverage source)
+        void Add(MmdSourceChannel channel)
         {
             MmdCoverageKind kind;
 
-            if (source.Conflicts.Contains(channel))
+            if (source.Body?.Conflicts.Contains(channel) == true || source.Face?.Conflicts.Contains(channel) == true)
                 kind = MmdCoverageKind.ConflictingAliases;
-            else if (source.Used.Contains(channel) || (channel.Kind != MmdChannelKind.Morph && IsPhysicsChannel(channel.Name)))
+            else if (source.Body?.Resolved.Contains(channel) == true || source.Face?.Resolved.Contains(channel) == true || (channel.Kind != MmdChannelKind.Morph && IsPhysicsChannel(channel.Name)))
                 return;
             else if (ClassifyUnbound(channel, source.Assigned) is { } unbound)
                 kind = unbound;
             else
                 return;
 
+            grouped ??= [];
             if (!grouped.TryGetValue(kind, out SortedSet<string>? names))
             {
                 names = new SortedSet<string>(StringComparer.Ordinal);
@@ -109,24 +107,24 @@ public partial class PoserScreen
         }
     }
 
-    private static MmdCoverageKind? ClassifyUnbound(MmdSourceChannel channel, HashSet<PerformanceTrack> assigned)
+    private static MmdCoverageKind? ClassifyUnbound(MmdSourceChannel channel, MotionChannels assigned)
     {
         if (channel.Kind == MmdChannelKind.Morph)
         {
             bool lip = MmdFaceMotion.IsKnownLip(channel.Name);
             bool expression = MmdFaceMotion.IsKnownExpression(channel.Name);
 
-            if ((lip && assigned.Contains(PerformanceTrack.Lips)) || (expression && assigned.Contains(PerformanceTrack.Expression)))
+            if ((lip && (assigned & MotionChannels.Lips) != 0) || (expression && (assigned & MotionChannels.Expression) != 0))
                 return MmdCoverageKind.MissingChannel;
 
             return lip || expression ? null : MmdCoverageKind.Unrecognized;
         }
 
         if (channel.Kind == MmdChannelKind.Bone && MmdFaceMotion.IsKnownGaze(channel.Name))
-            return assigned.Contains(PerformanceTrack.Gaze) ? MmdCoverageKind.MissingChannel : null;
+            return (assigned & MotionChannels.Gaze) != 0 ? MmdCoverageKind.MissingChannel : null;
 
         if (channel.Kind == MmdChannelKind.Ik ? MmdTrackLookup.IsKnownIk(channel.Name) : MmdTrackLookup.IsKnownBody(channel.Name))
-            return assigned.Contains(PerformanceTrack.Body) ? MmdCoverageKind.MissingChannel : null;
+            return (assigned & MotionChannels.Body) != 0 ? MmdCoverageKind.MissingChannel : null;
 
         return MmdCoverageKind.Unrecognized;
     }
@@ -179,8 +177,6 @@ public partial class PoserScreen
         return false;
     }
 
-    private sealed record MmdBindingUsage(IReadOnlySet<MmdSourceChannel> Resolved, IReadOnlySet<MmdSourceChannel> Conflicts);
-
     private enum MmdCoverageKind
     {
         Unrecognized,
@@ -188,10 +184,10 @@ public partial class PoserScreen
         ConflictingAliases
     }
 
-    private sealed class MmdSourceCoverage
+    private sealed class Source
     {
-        internal readonly HashSet<PerformanceTrack> Assigned = [];
-        internal readonly HashSet<MmdSourceChannel> Conflicts = [];
-        internal readonly HashSet<MmdSourceChannel> Used = [];
+        internal MotionChannels Assigned;
+        internal MmdTrackLookup? Body;
+        internal MmdTrackLookup? Face;
     }
 }

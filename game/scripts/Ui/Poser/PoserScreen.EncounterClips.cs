@@ -1,5 +1,4 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Characters.Rendering.HighDetail;
+﻿using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Poser;
@@ -10,17 +9,13 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Dictionary<SequenceClip, EncounterBinding> _encounters = [];
-    private IReadOnlyList<EncounterStyle>? _positions;
-    private IReadOnlyList<EncounterStyle> Positions => _positions ??= OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
-
     private string EncounterTitle(SequenceClip clip)
     {
         try
         {
-            var source = EncounterMotion.PositionSource.Decode(Positions, clip.Take);
+            var source = EncounterMotion.PositionSource.Decode(_playback.Sources.Positions, clip.Take);
 
-            return $"{source.Style.Name} · XA {clip.Take % CharacterPose.ClipCount} · {source.PrimaryHeight}{source.SecondaryHeight}\nS · {Sequence.Roles[clip.Role].Name}\nU · {Sequence.Roles[clip.Partner].Name}";
+            return $"{source.Style.Name} · XA {clip.Take % CharacterPose.ClipCount} · {source.PrimaryHeight}{source.SecondaryHeight}";
         }
         catch (Exception error) when (IsFileError(error))
         {
@@ -28,7 +23,7 @@ public partial class PoserScreen
         }
     }
 
-    private void EncounterClips()
+    private void EncounterClips(SceneEntry owner)
     {
         var open = new Button
         {
@@ -45,7 +40,7 @@ public partial class PoserScreen
 
         void BuildPicker(string unused)
         {
-            IReadOnlyList<EncounterStyle> positions = Positions;
+            IReadOnlyList<EncounterStyle> positions = _playback.Sources.Positions;
             var picker = new VBoxContainer();
             _properties.AddChild(picker);
             _properties.MoveChild(picker, open.GetIndex());
@@ -78,6 +73,7 @@ public partial class PoserScreen
 
             OptionButton initiator = RolePicker("Initiator");
             OptionButton recipient = RolePicker("Recipient");
+            initiator.Select(actors.IndexOf(owner));
 
             var style = new OptionButton
             {
@@ -173,99 +169,43 @@ public partial class PoserScreen
             {
                 int slot = segments.GetSelectedId();
                 float duration = durations[slot];
-                PoserSequence sequence = Sequence;
-                Guid primaryId = Assign(primary, initiatorPrimary ? "Initiator" : "Recipient");
-                Guid secondaryId = Assign(secondary, initiatorPrimary ? "Recipient" : "Initiator");
+                PoserPerformance next = _performance ?? new PoserPerformance();
 
-                var clip = new SequenceClip(primaryId, "", source.Take(slot), Seconds)
+                var clip = new SequenceClip(SequenceSource.Encounter, "", duration)
                 {
-                    Kind = SequenceSource.Encounter,
-                    Partner = secondaryId,
-                    Out = duration,
-                    Length = duration
+                    Take = source.Take(slot),
+                    Link = Guid.NewGuid()
                 };
 
-                _sequencePage = SequencePage.Clips;
+                Append(primary, clip);
 
-                EditSequence(sequence with
+                Append(secondary, clip with
                 {
-                    Clips = sequence.Clips.Add(clip)
+                    Secondary = true
                 });
 
-                Guid Assign(SceneEntry? entry, string name)
+                _activeClip = next.Performers.GetValueOrDefault(owner.Item.Id)?.Clips.Length - 1 ?? 0;
+                ChangePerformance(next);
+
+                void Append(SceneEntry? entry, SequenceClip motion)
                 {
-                    if (entry != null)
+                    if (entry == null)
+                        return;
+
+                    Guid id = entry.Item.Id;
+                    PoserPerformerTracks tracks = next.Performers.GetValueOrDefault(id) ?? new PoserPerformerTracks();
+
+                    next = next with
                     {
-                        Guid role = SequenceRoleId(entry.Item);
-                        sequence = WithTarget(sequence, role, entry.Item);
-
-                        return role;
-                    }
-
-                    var id = Guid.NewGuid();
-
-                    sequence = sequence with
-                    {
-                        Roles = sequence.Roles.Add(id, new SequenceRole(Guid.Empty, PoserItemKind.Character, name))
+                        Performers = next.Performers.SetItem(id, tracks with
+                        {
+                            Clips = tracks.Clips.Add(motion)
+                        })
                     };
-
-                    return id;
                 }
             }
 
             static int Height(SceneEntry? entry) => entry?.Visual is PoserCharacter actor ? (int)actor.Document.Get("height") : 1;
         }
     }
-
-    private void SampleEncounter(in EncounterPair pair)
-    {
-        SequenceClip clip = pair.Clip;
-        SequencePlayer? first = pair.First;
-        SequencePlayer? second = pair.Second;
-        bool sampleFirst = first?.Previous == clip;
-        bool sampleSecond = second?.Previous == clip;
-
-        if (!sampleFirst && !sampleSecond)
-            return;
-
-        float seconds = sampleFirst ? first!.BodyTime : second!.BodyTime;
-
-        if (float.IsNaN(seconds))
-            return;
-
-        SceneEntry? primary = first?.Entry;
-        SceneEntry? secondary = second?.Entry;
-        var rigs = new EncounterMotion.PositionRigs((primary?.Visual as PoserCharacter)?.Rig, (secondary?.Visual as PoserCharacter)?.Rig);
-
-        if (rigs == default)
-            return;
-
-        if (!_encounters.TryGetValue(clip, out EncounterBinding? binding) || binding.Rigs != rigs)
-        {
-            EncounterMotion.PositionSegment? segment = null;
-
-            try
-            {
-                segment = EncounterMotion.PositionSource.Decode(Positions, clip.Take).Bind(clip.Take, rigs.Primary, rigs.Secondary);
-            }
-            catch (Exception error) when (IsFileError(error))
-            {
-                Notice(error.Message);
-            }
-
-            _encounters[clip] = binding = new EncounterBinding(rigs, segment);
-        }
-
-        if (binding.Segment == null)
-            return;
-
-        if (sampleSecond && rigs.Primary != null && rigs.Secondary != null)
-            secondary!.Pivot.GlobalTransform = primary!.Pivot.GlobalTransform;
-
-        binding.Segment.Sample(seconds, sampleFirst, sampleSecond);
-    }
-
-    private readonly record struct EncounterPair(SequenceClip Clip, SequencePlayer? First, SequencePlayer? Second);
-
-    private sealed record EncounterBinding(EncounterMotion.PositionRigs Rigs, EncounterMotion.PositionSegment? Segment);
 }
