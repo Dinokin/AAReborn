@@ -62,9 +62,6 @@ internal sealed partial class PoserCharacter : Node3D
 
             actor.SequenceRig = built.MotionRig!;
 
-            if (actor.SequenceRig.FaceAnimation is { } animation)
-                animation.CachePoserExpressions = true;
-
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
 
             if (actor._setFace is null || actor._animateFace is null)
@@ -170,6 +167,35 @@ internal sealed partial class PoserCharacter : Node3D
         };
     }
 
+    internal void CaptureJoints(ReadOnlySpan<Transform3D> baseline, ReadOnlySpan<Transform3D> current, PoserPose pose)
+    {
+        Adjustments.Clear();
+
+        for (var index = 0; index < current.Length; index++)
+        {
+            ref readonly Transform3D start = ref baseline[index];
+            bool moved = !start.IsEqualApprox(current[index]);
+
+            if (!moved && pose.Joints.Count == 0)
+                continue;
+
+            string name = Rig.GetBoneName(index);
+
+            if (JoltGarment.IsSkirt(name))
+                continue;
+
+            Transform3D offset = pose.Joints.GetValueOrDefault(name, Transform3D.Identity);
+
+            if (moved && !Mathf.IsZeroApprox(start.Basis.Determinant()))
+                offset *= _animation.PhotoOffset(name, start.AffineInverse() * current[index]);
+
+            if (!offset.IsEqualApprox(Transform3D.Identity))
+                Adjustments.Add(name, offset);
+        }
+
+        SequenceRig.Physics.Cloth?.CapturePose(Adjustments);
+    }
+
     private void ApplySkirtJoints()
     {
         const int stackLimit = 64;
@@ -231,10 +257,12 @@ internal sealed partial class PoserCharacter : Node3D
                 cloth.Authored = pose.PhysicsPaused;
         }
 
-        if (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame || startSimulation)
+        bool reset = _applied?.Clip != pose.Clip || _applied.Frame != pose.Frame || startSimulation;
+
+        if (reset)
             _animation.SelectClip(pose.Clip, true, pose.Frame);
         else if (jointsChanged && !pausing)
-            _animation.RefreshPose(true);
+            RefreshBodyJoints();
 
         if ((pose.PhysicsPaused || resuming) && Adjustments.Count != 0)
             ApplySkirtJoints();
@@ -242,11 +270,77 @@ internal sealed partial class PoserCharacter : Node3D
         if (!pose.PhysicsPaused && (_applied?.Clip != pose.Clip || _applied.Frame != pose.Frame))
             SequenceRig.Physics.Cloth?.Refit();
 
-        if (_applied?.Face != pose.Face)
-            SelectFace(pose.Face);
+        bool faceChanged = reset || _applied?.Face != pose.Face || _applied.FaceSample != pose.FaceSample;
 
-        _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
+        if (faceChanged)
+        {
+            ClearFaceSample();
+            ApplyStillFace(pose);
+            pose.FaceSample?.ApplyJoints(SequenceRig);
+        }
+
+        if (faceChanged || _applied!.Adjustments != pose.Adjustments)
+        {
+            _committedFace = pose.Adjustments;
+            PreviewFace(_committedFace);
+        }
+
         _applied = pose;
+    }
+
+    public override void _Process(double delta)
+    {
+        SequenceRig.Controller?.AdvanceShimmer(delta);
+    }
+
+    internal void ClearFaceSample()
+    {
+        SetProcess(false);
+        SequenceRig.Controller?.SampleShimmer(false, 0);
+        _committedFace = default;
+        PreviewFace(default);
+        _capturedFace = false;
+
+        if (_applied?.FaceSample is not { } sample)
+            return;
+
+        sample.ApplyJoints(SequenceRig, true);
+        SequenceRig.Controller?.ApplyEditorGaze();
+
+        if (sample.Blend is not null)
+        {
+            SequenceRig.FaceAnimation?.UsePalette(false);
+            SequenceRig.FaceEffects?.Apply(_applied.Face.Expression, default);
+        }
+    }
+
+    private void ApplyStillFace(PoserPose pose)
+    {
+        PhotoFaceSettings face = pose.Face;
+        SetProcess(CharacterFaceEffects.HighlightShimmer(face.Expression.TearMode));
+
+        if (pose.FaceSample?.Position is { } sample)
+        {
+            CharacterFaceExpression expression = face.Expression with
+            {
+                Eyes = sample.Eyes,
+                Brow = sample.Brow,
+                Mouth = sample.Mouth,
+                EyeOpenness = sample.SplitEyes ? CharacterFaceAnimation.MaximumOpenness : sample.EyeLimit,
+                MouthOpenness = sample.MouthLimit,
+                MouthMinimum = sample.MouthMinimum,
+                TimedMouthStart = sample.Timed ? CharacterFaceAnimation.TimedMouthStart(sample.Mouth) : null,
+                PhotoRightEye = sample.SplitEyes ? face.RightEye : null
+            };
+
+            SelectEncounterFace(expression);
+            _animateFace(sample.SplitEyes ? face.LeftEye : sample.Blink, sample.MouthSample, 0);
+
+            return;
+        }
+
+        ApplySequenceFace(face);
+        pose.FaceSample?.Blend?.Apply(SequenceRig, face.Expression);
     }
 
     private void SelectFace(PhotoFaceSettings face)
@@ -260,11 +354,13 @@ internal sealed partial class PoserCharacter : Node3D
     internal void SelectEncounterFace(CharacterFaceExpression expression)
     {
         _setFace(expression, null);
+        SequenceRig.FaceEffects?.Apply(expression, default);
     }
 
     internal void ApplySequenceFace(PhotoFaceSettings face)
     {
         SelectFace(face);
+        SequenceRig.FaceEffects?.Apply(face.Expression, default);
         _animateFace(face.LeftEye, face.Mouth, 0);
     }
 
@@ -286,14 +382,21 @@ internal sealed partial class PoserCharacter : Node3D
             ApplySkirtJoints();
     }
 
+    private void RefreshBodyJoints()
+    {
+        // Resetting head attachments here would erase the sampled gaze and tongue during a drag.
+        Rig.ResetBonePoses();
+        _animation.RefreshPose();
+    }
+
     internal void PreviewJoints()
     {
-        _animation.RefreshPose(true);
+        RefreshBodyJoints();
 
-        if (_applied?.PhysicsPaused == true)
+        if (BodyDriven || _applied?.PhysicsPaused == true)
             ApplySkirtJoints();
 
-        if (_applied is { } pose)
-            _animateFace(pose.Face.LeftEye, pose.Face.Mouth, 0);
+        if (BodyDriven)
+            SequenceRig.MoveHead(false);
     }
 }

@@ -13,8 +13,6 @@ public partial class PoserScreen
 
         foreach ((Guid id, Performer player) in _playback.Performers)
             player.Release(restore && _byId.ContainsKey(id));
-
-        _playback.FacePreview = null;
     }
 
     private void SampleScene(bool reset, bool starting = false)
@@ -24,7 +22,9 @@ public partial class PoserScreen
         _playback.SupportId = _propsActive && !_cameraOnlyColliders ? _pelvisSupportId : 0;
         _playback.Sample(_frame, _frame >= _lastFrame, reset);
 
-        if (starting || (inspected != null && driven != inspected.BodyDriven))
+        bool refreshStill = reset && _characterTab is CharacterTab.Pose or CharacterTab.Face && Inspected is { } entry && PausedPlayer(entry) is not null;
+
+        if (starting || refreshStill || (inspected != null && driven != inspected.BodyDriven))
             RefreshInspector();
 
         RefreshPerformanceCamera();

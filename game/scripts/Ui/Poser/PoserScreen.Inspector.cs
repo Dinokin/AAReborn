@@ -103,7 +103,7 @@ public partial class PoserScreen
         if (actor is null)
             return CharacterTab.Properties;
 
-        bool canPose = !actor.BodyDriven;
+        bool canPose = !actor.BodyDriven || !_playing;
         CharacterTab active = !canPose && _characterTab == CharacterTab.Pose ? CharacterTab.Properties : _characterTab;
 
         for (var index = 0; index < _inspectorRail.GetChildCount(); index++)
@@ -120,9 +120,11 @@ public partial class PoserScreen
 
     private void RefreshInspector()
     {
+        _cancelFaceDrag?.Invoke();
         RefreshTools();
         Array.Clear(_transformFields);
         CloseLightPicker();
+        bool wasPosing = _jointControls is not null;
         _jointControls = null;
         _markers.Hide();
         _previewImage = null;
@@ -134,8 +136,7 @@ public partial class PoserScreen
             child.QueueFree();
         }
 
-        RefreshPausedFacePreview();
-        PresentCameraFocusPoints(ShowFocusTools);
+        PresentCameraFocusPoints(ShowFocusTools || wasPosing);
 
         _inspector.Visible = Inspected is not null;
         UpdatePreview();
@@ -157,7 +158,7 @@ public partial class PoserScreen
                 return;
             case CharacterTab.Face:
                 SectionTitle("Expression");
-                FaceInspector(entry.Player is not null, entry);
+                FaceInspector(entry);
 
                 return;
             case CharacterTab.Pose:

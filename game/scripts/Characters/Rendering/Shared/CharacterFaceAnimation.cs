@@ -33,7 +33,7 @@ internal sealed partial class CharacterFaceAnimation
     private const int VertexBudget = 65536;
     private const float FirstTimedMouthFrame = 200;
     private const float SecondTimedMouthFrame = 250;
-    private const int ChannelSampleCount = 10;
+    internal const int ChannelSampleCount = 10;
     internal const int ChannelBlendShapeCount = 20;
     internal const int MaximumOpenness = 9;
     private const int BrowExpressionsPerStyle = 7;
@@ -89,7 +89,7 @@ internal sealed partial class CharacterFaceAnimation
         SelectSamples(expression, true);
     }
 
-    internal bool CachePoserExpressions { private get; set; }
+    internal bool PoserEditing { get; init; }
     internal byte[]? ExpressionMotion { private get; set; }
 
     private void SelectSamples(CharacterFaceExpression expression, bool initialize = false)
@@ -369,9 +369,9 @@ internal sealed partial class CharacterFaceAnimation
         {
             mesh = layout.Groups.Length == 0 ? StaticSkinnedMesh(surface, timed) : CompileSkinnedMesh(surface, layout);
 
-            if (ExpressionMotion is not null || CachePoserExpressions)
+            if (ExpressionMotion is not null || PoserEditing)
             {
-                if (surface.Meshes.Count == (CachePoserExpressions ? PoserExpressionCacheLimit : MeshExpressionCacheLimit))
+                if (surface.Meshes.Count == (PoserEditing ? PoserExpressionCacheLimit : MeshExpressionCacheLimit))
                     surface.Meshes.Remove(surface.CacheOrder.Dequeue());
 
                 surface.Meshes.Add(expression, mesh);
@@ -460,6 +460,7 @@ internal sealed partial class CharacterFaceAnimation
             shapes.AddRange(targets);
         }
 
+        AddAdjustmentShapes(surface, mesh, shapes);
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
         shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
@@ -907,6 +908,7 @@ internal sealed partial class CharacterFaceAnimation
             Timed = tracks.Any(track => track.MorphMode is CharacterMorphMode.Mouth or CharacterMorphMode.TimedMouth) ? new MorphLayout(tracks.Where(track => track.MorphMode != CharacterMorphMode.Mouth).ToArray(), source.Vertices.Length) : Ordinary;
         }
 
+        internal AdjustmentShapes? Adjustments { get; set; }
         internal ArrayMesh? PaletteMesh { get; set; }
         internal ArrayMesh? PhotoMesh { get; set; }
         internal MeshExpression? PhotoSelection { get; set; }

@@ -577,12 +577,25 @@ public partial class PoserScreen
         {
             SceneEdit edit = _history[--_step];
 
-            if (edit is PerformanceEdit performance)
+            if (edit is StillEdit still)
+            {
+                if (_previewing)
+                    _frame = still.Frame;
+
+                ApplyPerformance(still.Previous, still: still.Before);
+            }
+            else if (edit is PerformanceEdit performance)
+            {
                 ApplyPerformance(performance.Previous);
+            }
             else if (edit is EnvironmentEdit sky)
+            {
                 RestoreEnvironment(sky.PreviousSky);
+            }
             else
+            {
                 RestoreEdit(edit, edit.Before, true);
+            }
         }
     }
 
@@ -594,7 +607,9 @@ public partial class PoserScreen
         {
             SceneEdit edit = _history[_step++];
 
-            if (edit is PerformanceEdit performance)
+            if (edit is StillEdit still)
+                ApplyPerformance(still.Next, still: still.After);
+            else if (edit is PerformanceEdit performance)
                 ApplyPerformance(performance.Next);
             else if (edit is EnvironmentEdit sky)
                 RestoreEnvironment(sky.NextSky);

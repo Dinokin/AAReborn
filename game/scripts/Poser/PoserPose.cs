@@ -12,6 +12,9 @@ internal sealed record PoserPose
     internal bool PhysicsPaused { get; init; } = true;
     internal IReadOnlyDictionary<string, Transform3D> Joints { get; init; } = FrozenDictionary<string, Transform3D>.Empty;
 
+    internal PoserFaceSample? FaceSample { get; init; }
+    internal PoserFaceAdjustments Adjustments { get; init; }
+
     internal PhotoFaceSettings Face
     {
         get;

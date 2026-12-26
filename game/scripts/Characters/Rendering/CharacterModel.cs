@@ -64,7 +64,7 @@ internal static partial class CharacterModel
     private const string StrapOnFrame = "A00_O_dan00";
     private const string EncounterAccessoryVisibleMetadata = "encounter_accessory_visible";
 
-    private const string WaistBone = "a01_J_Spin_010";
+    internal const string WaistBone = "a01_J_Spin_010";
     internal static readonly CharacterFaceExpression InitialTongueState = new(0, MaximumOpenness, 0, MaximumOpenness, false);
     private static readonly string[] ClothingStems = ["sailor", "huku", "mizugi", "suit"];
     private static readonly string[] SkirtBranchNames = ["A00_null_Lo", "A00_null_So", "A00_null_Su_n"];
@@ -894,8 +894,8 @@ internal static partial class CharacterModel
                     CharacterFaceExpression? previous = lastPhotoExpression;
                     lastPhotoExpression = tongueOpening.HasValue ? expression : null;
 
-                    if (previous?.PhotoGazeDegrees != expression.PhotoGazeDegrees)
-                        faceController?.SetEditorGaze(expression.PhotoGazeDegrees);
+                    if (previous?.PhotoGaze != expression.PhotoGaze)
+                        faceController?.SetEditorGaze(expression.PhotoGaze);
 
                     if (activeFaceAnimation is not null)
                         activeFaceAnimation.PhotoRightEye = expression.PhotoRightEye;
@@ -906,7 +906,8 @@ internal static partial class CharacterModel
                         {
                             PhotoRightEye = expression.PhotoRightEye,
                             PhotoTongueSample = expression.PhotoTongueSample,
-                            PhotoGazeDegrees = expression.PhotoGazeDegrees
+                            PhotoGazeDegrees = expression.PhotoGazeDegrees,
+                            PhotoRightGazeDegrees = expression.PhotoRightGazeDegrees
                         } ==
                         expression)
                         return;
@@ -2185,7 +2186,8 @@ internal static partial class CharacterModel
 
                     animation = new CharacterFaceAnimation(animationFrames, faceAnimationMotion, browStyle, initialExpression)
                     {
-                        ExpressionMotion = photoPosing ? null : faceMotion
+                        ExpressionMotion = photoPosing ? null : faceMotion,
+                        PoserEditing = !campus && creatorPreview?.SequencePlayback == true
                     };
                 }
 
@@ -2847,7 +2849,10 @@ internal static partial class CharacterModel
                 var shadow = new SurfaceShadowMaterialKey(surface.ShadowColor, surface.ShadowFacing, surface.ShadowBlur, surface.ShadowReceiver);
                 (int MaterialIndex, bool Toon, bool TwoSided, byte AlphaCutoff, XxOutline? outline, bool Gloss, XxHairGloss? SphericalGloss, byte Flags, XxMeshStencil Stencil, bool HasShadowOverride, SurfaceShadowMaterialKey shadow, CharacterDrawPass drawPass) materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff, outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow, drawPass);
 
-                if (!materials.TryGetValue(materialKey, out Material? material))
+                // Poser edits highlight intensity independently even when both eyes share one source material.
+                bool independentHighlight = faceAnimation?.PoserEditing == true && frame.Name.Contains("_O_mehiL", StringComparison.Ordinal);
+
+                if (independentHighlight || !materials.TryGetValue(materialKey, out Material? material))
                 {
                     Transform3D glossFrame = surface.SphericalGloss is { } gloss ? frames.GetValueOrDefault(gloss.ReferenceFrame, origin) : Transform3D.Identity;
 
@@ -2865,7 +2870,8 @@ internal static partial class CharacterModel
                         material = appearance.Material(native, new MaterialSource(sourceModel.Textures, surface), new MaterialOptions(frame.Toon, outline, glossFrame, drawPass));
                     }
 
-                    materials.Add(materialKey, material);
+                    if (!independentHighlight)
+                        materials.Add(materialKey, material);
 
                     if (skinRig is not null && surface.SphericalGloss is { } spherical)
                         appearance.BindHairGlossProjection(material, skinRig, spherical);

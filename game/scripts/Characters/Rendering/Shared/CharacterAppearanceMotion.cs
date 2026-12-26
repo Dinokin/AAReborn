@@ -37,6 +37,8 @@ internal readonly record struct CharacterFaceExpression(int Eyes, float EyeOpenn
 
     internal float? PhotoRightEye { get; init; }
     internal Vector2 PhotoGazeDegrees { get; init; }
+    internal Vector2? PhotoRightGazeDegrees { get; init; }
+    internal NativeFace.EyeAngles PhotoGaze => new(PhotoGazeDegrees, PhotoRightGazeDegrees ?? PhotoGazeDegrees);
     internal float? PhotoTongueSample { get; init; }
 
     public int TearMode { get; init; }
@@ -493,6 +495,14 @@ internal static class CharacterAppearanceMotion
         }
 
         internal int Index(string name) => Array.IndexOf(_names, name);
+
+        internal Transform3D Sample(int track, float coordinate)
+        {
+            Span<Transform3D> pose = stackalloc Transform3D[1];
+            NativePlayback.Sample(_tracks.AsSpan(track, 1), _keys, pose, coordinate);
+
+            return pose[0];
+        }
 
         internal unsafe void ApplyTongue(ref NativeFace.Tongue tongue, NativeFace.MouthInput input, NativeFace.MouthExpression* selection, NativeFace.TongueBatch batch)
         {

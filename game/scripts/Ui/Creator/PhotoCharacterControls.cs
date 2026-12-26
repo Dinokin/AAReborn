@@ -33,11 +33,23 @@ internal enum PhotoFaceField
     RightEye,
     HorizontalGaze,
     VerticalGaze,
+    LeftGazeYaw,
+    LeftGazePitch,
+    RightGazeYaw,
+    RightGazePitch,
     Brow,
     MouthExpression
 }
 
-internal readonly record struct PhotoFaceBindings(Action<Slider>? Gesture, Action<HBoxContainer, PhotoFaceField>? Key = null, int MaximumEyeOpening = PhotoFaceSettings.MaximumEyeOpening);
+internal enum PhotoFaceSection
+{
+    Effects,
+    Eyes,
+    Brows,
+    Mouth
+}
+
+internal readonly record struct PhotoFaceBindings(Action<Slider>? Gesture, Action<HBoxContainer, PhotoFaceField>? Key = null, int MaximumEyeOpening = PhotoFaceSettings.MaximumEyeOpening, Action<PhotoFaceSection>? Adjustments = null);
 
 internal static class PhotoCharacterControls
 {
@@ -52,6 +64,19 @@ internal static class PhotoCharacterControls
         CustomMinimumSize = new Vector2(60, CreatorControlHeight),
         Scrollable = false
     };
+
+    internal static Label AdjustmentReadout(HBoxContainer row, string text)
+    {
+        const int captionWidth = 124;
+        const int numberWidth = 48;
+        row.GetChild<Label>(0).CustomMinimumSize = new Vector2(captionWidth, CreatorRowHeight);
+        Label readout = Text(row, text);
+        readout.CustomMinimumSize = new Vector2(numberWidth, CreatorRowHeight);
+        readout.HorizontalAlignment = HorizontalAlignment.Right;
+        readout.VerticalAlignment = VerticalAlignment.Center;
+
+        return readout;
+    }
 
     internal static void BuildFace(VBoxContainer page, PhotoFaceSettings initial, Action<PhotoFaceSettings> changed, PhotoFaceBindings bindings)
     {
@@ -73,11 +98,8 @@ internal static class PhotoCharacterControls
             BlushLines = n / 100f
         });
 
-        var tears = new CheckBox
-        {
-            Text = "Tears",
-            ButtonPressed = CharacterFaceEffects.TearsVisible(face.TearMode)
-        };
+        CheckBox? tears = null;
+        bindings.Adjustments?.Invoke(PhotoFaceSection.Effects);
 
         var shimmer = new CheckBox
         {
@@ -87,32 +109,43 @@ internal static class PhotoCharacterControls
 
         var effects = new HBoxContainer();
         page.AddChild(effects);
-        effects.AddChild(tears);
-        bindings.Key?.Invoke(effects, PhotoFaceField.Tears);
+
+        if (bindings.Adjustments is null)
+        {
+            tears = new CheckBox
+            {
+                Text = "Tears",
+                ButtonPressed = CharacterFaceEffects.TearsVisible(face.TearMode)
+            };
+
+            effects.AddChild(tears);
+            bindings.Key?.Invoke(effects, PhotoFaceField.Tears);
+            tears.Toggled += UpdateEffects;
+        }
+
         effects.AddChild(shimmer);
         bindings.Key?.Invoke(effects, PhotoFaceField.Shimmer);
-        tears.Toggled += UpdateEffects;
         shimmer.Toggled += UpdateEffects;
         OptionButton eyePicker = Expression("Eye expression", face.Eyes, EyeExpressions);
         var eyeRange = new Vector2I(0, bindings.MaximumEyeOpening);
         Action<float> showLeftEye = Knob(PhotoFaceField.LeftEye, leftEye, eyeRange, n => leftEye = n);
         Action<float> showRightEye = Knob(PhotoFaceField.RightEye, rightEye, eyeRange, n => rightEye = n);
 
-        Action<float> showGazeYaw = Knob(PhotoFaceField.HorizontalGaze, face.PhotoGazeDegrees.X, new Vector2I(-GazeLimitDegrees.X, GazeLimitDegrees.X), yaw => face = face with
-        {
-            PhotoGazeDegrees = face.PhotoGazeDegrees with
-            {
-                X = yaw
-            }
-        });
+        bindings.Adjustments?.Invoke(PhotoFaceSection.Eyes);
 
-        Action<float> showGazePitch = Knob(PhotoFaceField.VerticalGaze, face.PhotoGazeDegrees.Y, new Vector2I(-GazeLimitDegrees.Y, GazeLimitDegrees.Y), pitch => face = face with
+        bool splitGaze = bindings.Adjustments is not null;
+        var yawRange = new Vector2I(-GazeLimitDegrees.X, GazeLimitDegrees.X);
+        var pitchRange = new Vector2I(-GazeLimitDegrees.Y, GazeLimitDegrees.Y);
+        Action<float> showGazeYaw = Knob(splitGaze ? PhotoFaceField.LeftGazeYaw : PhotoFaceField.HorizontalGaze, face.PhotoGaze.Left.X, yawRange, SetYaw);
+        Action<float> showGazePitch = Knob(splitGaze ? PhotoFaceField.LeftGazePitch : PhotoFaceField.VerticalGaze, face.PhotoGaze.Left.Y, pitchRange, SetPitch);
+        Action<float>? showRightYaw = null;
+        Action<float>? showRightPitch = null;
+
+        if (splitGaze)
         {
-            PhotoGazeDegrees = face.PhotoGazeDegrees with
-            {
-                Y = pitch
-            }
-        });
+            showRightYaw = Knob(PhotoFaceField.RightGazeYaw, face.PhotoGaze.Right.X, yawRange, SetRightYaw);
+            showRightPitch = Knob(PhotoFaceField.RightGazePitch, face.PhotoGaze.Right.Y, pitchRange, SetRightPitch);
+        }
 
         PhotoAction(page, "Center gaze", CenterGaze);
         eyePicker.ItemSelected += SelectEyes;
@@ -124,17 +157,46 @@ internal static class PhotoCharacterControls
         next.Pressed += () => ChangeBrow(1);
         bindings.Key?.Invoke(brows, PhotoFaceField.Brow);
         RefreshBrow();
+        bindings.Adjustments?.Invoke(PhotoFaceSection.Brows);
         Expression("Mouth expression", face.Mouth, MouthExpressions).ItemSelected += SelectMouth;
+        bindings.Adjustments?.Invoke(PhotoFaceSection.Mouth);
 
-        void CenterGaze()
+        void SetYaw(float degrees)
+        {
+            SetGaze(face.PhotoGaze.Left with { X = degrees }, face.PhotoGaze.Right);
+        }
+
+        void SetPitch(float degrees)
+        {
+            SetGaze(face.PhotoGaze.Left with { Y = degrees }, face.PhotoGaze.Right);
+        }
+
+        void SetRightYaw(float degrees)
+        {
+            SetGaze(face.PhotoGaze.Left, face.PhotoGaze.Right with { X = degrees });
+        }
+
+        void SetRightPitch(float degrees)
+        {
+            SetGaze(face.PhotoGaze.Left, face.PhotoGaze.Right with { Y = degrees });
+        }
+
+        void SetGaze(Vector2 left, Vector2 right)
         {
             face = face with
             {
-                PhotoGazeDegrees = Vector2.Zero
+                PhotoGazeDegrees = left,
+                PhotoRightGazeDegrees = splitGaze && right != left ? right : null
             };
+        }
 
+        void CenterGaze()
+        {
+            SetGaze(Vector2.Zero, Vector2.Zero);
             showGazeYaw(0);
             showGazePitch(0);
+            showRightYaw?.Invoke(0);
+            showRightPitch?.Invoke(0);
             Apply();
         }
 
@@ -169,7 +231,9 @@ internal static class PhotoCharacterControls
 
         void UpdateEffects(bool pressed)
         {
-            CharacterFaceEffects.TearMode mode = (tears.ButtonPressed, shimmer.ButtonPressed) switch
+            bool visible = tears?.ButtonPressed ?? CharacterFaceEffects.TearsVisible(face.TearMode);
+
+            CharacterFaceEffects.TearMode mode = (visible, shimmer.ButtonPressed) switch
             {
                 (true, true) => CharacterFaceEffects.TearMode.TearsAndShimmer,
                 (true, false) => CharacterFaceEffects.TearMode.Tears,
@@ -248,6 +312,10 @@ internal static class PhotoCharacterControls
                 PhotoFaceField.RightEye => "Right eye openness",
                 PhotoFaceField.HorizontalGaze => "Horizontal gaze",
                 PhotoFaceField.VerticalGaze => "Vertical gaze",
+                PhotoFaceField.LeftGazeYaw => "Left gaze X",
+                PhotoFaceField.LeftGazePitch => "Left gaze Y",
+                PhotoFaceField.RightGazeYaw => "Right gaze X",
+                PhotoFaceField.RightGazePitch => "Right gaze Y",
                 _ => throw new ArgumentOutOfRangeException(nameof(field))
             };
 
@@ -263,8 +331,18 @@ internal static class PhotoCharacterControls
 
             row.AddChild(slider);
             bindings.Gesture?.Invoke(slider);
-            Label display = Text(row, Readout(initial));
-            display.CustomMinimumSize = new Vector2(36, 0);
+            Label display;
+
+            if (bindings.Adjustments is null)
+            {
+                display = Text(row, Readout(initial));
+                display.CustomMinimumSize = new Vector2(36, 0);
+            }
+            else
+            {
+                display = AdjustmentReadout(row, Readout(initial));
+            }
+
             bindings.Key?.Invoke(row, field);
             slider.ValueChanged += UpdateFace;
 

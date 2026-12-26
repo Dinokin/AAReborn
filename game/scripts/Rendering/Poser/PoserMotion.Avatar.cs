@@ -252,7 +252,8 @@ internal sealed partial class PoserMotion
         {
             Mouth = pose.Mouth,
             Brow = pose.Brow,
-            PhotoGazeDegrees = pose.Gaze
+            PhotoGazeDegrees = pose.Gaze,
+            PhotoRightGazeDegrees = Gaze && (channels & Channels.Gaze) != 0 ? null : shape.PhotoRightGazeDegrees
         };
 
         return face with

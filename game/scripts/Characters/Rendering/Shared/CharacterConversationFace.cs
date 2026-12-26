@@ -23,7 +23,7 @@ internal sealed class CharacterConversationFace
     private readonly Func<int, Vector3?> _resolveOtherFrame;
     private readonly CharacterSkeleton _rig;
     private int _browBone;
-    private Vector2 _editorGazeDegrees;
+    private NativeFace.EyeAngles _editorGazeDegrees;
     private CharacterFaceExpression _expressionState = new(0, MaximumInitialEyeOpenness, 0, 0, false);
     private ulong _faceVersion = ulong.MaxValue;
     private int _gazeCenter = NoBone;
@@ -53,7 +53,7 @@ internal sealed class CharacterConversationFace
     internal CharacterModel.PreparedGaze? Gaze { get; init; }
     internal CharacterModuleVisuals? ModuleVisuals { get; init; }
 
-    private NativeFace.Eyes Eyes => new(_rightEye.Observation, _rightEye.Iris, _leftEye.Observation, _leftEye.Iris);
+    internal NativeFace.Eyes Eyes => new(_rightEye.Observation, _rightEye.Iris, _leftEye.Observation, _leftEye.Iris);
 
     internal bool TracksGaze => _gazeEnabled && Gaze?.Controller is not null;
 
@@ -81,12 +81,8 @@ internal sealed class CharacterConversationFace
             if (_gazeCenter == NoBone && name.EndsWith("_J_meC", StringComparison.Ordinal))
                 _gazeCenter = index;
 
-            if (name.EndsWith("_J_sita00", StringComparison.Ordinal) || name.EndsWith("_J_kuti", StringComparison.Ordinal))
-                bindings.Add(new ExpressionBone(index, ExpressionBoneKind.Mouth));
-            else if (IsNumbered(name, "_O_meL") || IsNumbered(name, "_O_meR"))
-                bindings.Add(new ExpressionBone(index, ExpressionBoneKind.Eye));
-            else if (IsNumbered(name, "_O_mehiL") || IsNumbered(name, "_O_mehiR"))
-                bindings.Add(new ExpressionBone(index, ExpressionBoneKind.Highlight));
+            if (ExpressionKind(name) is { } kind)
+                bindings.Add(new ExpressionBone(index, kind));
         }
 
         BindExpressions(CollectionsMarshal.AsSpan(bindings));
@@ -143,7 +139,7 @@ internal sealed class CharacterConversationFace
         ApplyEditorGaze();
     }
 
-    internal void SetEditorGaze(Vector2 degrees)
+    internal void SetEditorGaze(NativeFace.EyeAngles degrees)
     {
         _editorGazeDegrees = degrees;
         ApplyEditorGaze();
@@ -174,10 +170,16 @@ internal sealed class CharacterConversationFace
         RefreshBindings();
         animation?.Apply(eyes, mouth, _rig.Handle, _browBone);
         ApplyEyeGaze(delta);
-        bool shimmer = CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode);
 
-        if (shimmer || _highlightOffset != 0)
-            _highlightOffset = _highlight.Apply(delta, _rig.Handle, shimmer ? NativeFace.HighlightMode.Advance : NativeFace.HighlightMode.Clear);
+        if (CharacterFaceEffects.HighlightShimmer(_expressionState.TearMode))
+            AdvanceShimmer(delta);
+        else
+            SampleShimmer(false, 0);
+    }
+
+    internal void AdvanceShimmer(double delta)
+    {
+        _highlightOffset = _highlight.Apply(delta, _rig.Handle, NativeFace.HighlightMode.Advance);
     }
 
     private unsafe void BindExpressions(ReadOnlySpan<ExpressionBone> bindings)
@@ -291,17 +293,20 @@ internal sealed class CharacterConversationFace
 
     private Vector3? OtherFrame(int frameCacheIndex) => OtherCharacterFrame?.Invoke(frameCacheIndex) is { } world ? _model.ToLocal(world) : null;
 
-    private static bool IsNumbered(string name, string part)
+    internal static ExpressionBoneKind? ExpressionKind(string name)
     {
-        if (name.Length <= part.Length)
-            return false;
+        if (name.EndsWith("_J_sita00", StringComparison.Ordinal) || name.EndsWith("_J_kuti", StringComparison.Ordinal))
+            return ExpressionBoneKind.Mouth;
 
-        string suffix = part + name[^1];
-
-        return name.EndsWith(suffix, StringComparison.Ordinal) && name[^1] is >= '0' and <= MaximumNumberedFrame;
+        return name.AsSpan() switch
+        {
+            [.., '_', 'O', '_', 'm', 'e', 'L' or 'R', >= '0' and <= MaximumNumberedFrame] => ExpressionBoneKind.Eye,
+            [.., '_', 'O', '_', 'm', 'e', 'h', 'i', 'L' or 'R', >= '0' and <= MaximumNumberedFrame] => ExpressionBoneKind.Highlight,
+            _ => null
+        };
     }
 
-    private enum ExpressionBoneKind
+    internal enum ExpressionBoneKind
     {
         Mouth = 0,
         Eye = 1,

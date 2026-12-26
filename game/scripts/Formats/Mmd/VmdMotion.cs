@@ -343,7 +343,7 @@ internal sealed unsafe class VmdMotion
         internal delegate* unmanaged[Cdecl]<void*, in Vector3, void*, int, void> Calibrate;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int, ref ArmFit, int> Arm;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int> Leg;
-        internal delegate* unmanaged[Cdecl]<in EyeBinding, in Vector2, Basis*, void> BindEyes;
+        internal delegate* unmanaged[Cdecl]<in EyeBinding, in NativeFace.EyeAngles, NativeFace.EyeRotations*, void> BindEyes;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int, void*, int> ReleaseFace;
     }
 

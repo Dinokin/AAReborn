@@ -1187,7 +1187,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 52;
+            constexpr int64_t api_version = 56;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };

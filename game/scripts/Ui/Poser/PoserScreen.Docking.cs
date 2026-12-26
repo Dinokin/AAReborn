@@ -205,7 +205,9 @@ public partial class PoserScreen
 
             void HandleKey(InputEvent input)
             {
-                if (input is InputEventKey && window.GuiGetFocusOwner() is not LineEdit)
+                if (CancelFaceDrag(input))
+                    window.SetInputAsHandled();
+                else if (input is InputEventKey && window.GuiGetFocusOwner() is not LineEdit)
                     _Input(input);
             }
 

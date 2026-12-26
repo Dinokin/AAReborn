@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using Godot;
@@ -16,6 +17,15 @@ internal static partial class PoserSceneFormat
     private const int HasEnvironment = 1 << 30;
     private const int HasSkyControls = 1 << 29;
     private const int MaximumJoints = 4096;
+
+    private const int HasRightGaze = int.MinValue;
+    private const int HasFaceSample = 1 << 30;
+
+    // The unused bits below HasFaceSample identify the nonzero facial offsets that follow the sample.
+    private const int HiddenHighlights = 1 << 13;
+    private const int FaceAdjustmentShift = 14;
+    private const int FaceAdjustmentMask = ushort.MaxValue << FaceAdjustmentShift;
+    private const int MaximumFaceJoints = 256;
     private const int EyeExpressionCount = 8;
     private const int BrowExpressionCount = 7;
     private const int MouthExpressionCount = 19;
@@ -687,7 +697,32 @@ internal static partial class PoserSceneFormat
         writer.Write(face.Expression.Mouth);
         writer.Write(face.Expression.PhotoGazeDegrees.X);
         writer.Write(face.Expression.PhotoGazeDegrees.Y);
-        writer.Write(CheckCount(pose.Joints.Count, MaximumJoints));
+        PoserFaceAdjustments adjustments = pose.Adjustments;
+        ReadOnlySpan<float> offsets = PoserFaceAdjustments.AsSpan(adjustments);
+        int jointsAndFlags = CheckCount(pose.Joints.Count, MaximumJoints);
+
+        if (face.Expression.PhotoGaze.Right != face.Expression.PhotoGazeDegrees)
+            jointsAndFlags |= HasRightGaze;
+
+        if (!face.Expression.EyeHighlights)
+            jointsAndFlags |= HiddenHighlights;
+
+        if (pose.FaceSample is not null)
+            jointsAndFlags |= HasFaceSample;
+
+        for (var index = 0; index < offsets.Length; index++)
+        {
+            if (offsets[index] != 0)
+                jointsAndFlags |= 1 << (FaceAdjustmentShift + index);
+        }
+
+        writer.Write(jointsAndFlags);
+
+        if ((jointsAndFlags & HasRightGaze) != 0)
+        {
+            writer.Write(face.Expression.PhotoGaze.Right.X);
+            writer.Write(face.Expression.PhotoGaze.Right.Y);
+        }
 
         if (face.LeftEye is not (>= 0 and <= PhotoFaceSettings.MaximumEyeOpening) || face.RightEye is not (>= 0 and <= PhotoFaceSettings.MaximumEyeOpening))
             throw new InvalidDataException("Invalid eye openness.");
@@ -702,16 +737,23 @@ internal static partial class PoserSceneFormat
         writer.Write(face.Expression.PhotoTongueSample ?? -1);
         writer.Write(pose.PhysicsPaused);
 
+        if (pose.FaceSample is { } sample)
+            WriteFaceSample(writer, sample);
+
+        if ((jointsAndFlags & FaceAdjustmentMask) != 0)
+            foreach (float offset in offsets)
+            {
+                if (offset != 0)
+                    writer.Write(CheckFaceAdjustment(offset));
+            }
+
         foreach ((string joint, Transform3D transform) in pose.Joints)
         {
             if (!transform.IsFinite())
                 throw new InvalidDataException("Invalid Poser joint transform.");
 
             writer.Write(joint);
-            WriteVector(writer, transform.Basis.X);
-            WriteVector(writer, transform.Basis.Y);
-            WriteVector(writer, transform.Basis.Z);
-            WriteVector(writer, transform.Origin);
+            WriteTransform(writer, transform);
         }
     }
 
@@ -734,7 +776,18 @@ internal static partial class PoserSceneFormat
         if ((uint)expression.Eyes >= EyeExpressionCount || (uint)expression.Brow >= BrowExpressionCount || (uint)expression.Mouth >= MouthExpressionCount || !expression.PhotoGazeDegrees.IsFinite())
             throw new InvalidDataException("Invalid Poser face expression.");
 
-        int jointCount = CheckCount(reader.ReadInt32(), MaximumJoints);
+        int jointsAndFlags = reader.ReadInt32();
+        int jointCount = CheckCount(jointsAndFlags & ~(HasRightGaze | HasFaceSample | HiddenHighlights | FaceAdjustmentMask), MaximumJoints);
+
+        if ((jointsAndFlags & HasRightGaze) != 0)
+        {
+            var rightGaze = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+            if (!rightGaze.IsFinite())
+                throw new InvalidDataException("Invalid Poser right eye gaze.");
+
+            expression = expression with { PhotoRightGazeDegrees = rightGaze };
+        }
+
         float left = ReadAmount(reader, PhotoFaceSettings.MaximumEyeOpening);
         float right = ReadAmount(reader, PhotoFaceSettings.MaximumEyeOpening);
         float mouth = ReadAmount(reader, 18);
@@ -744,6 +797,7 @@ internal static partial class PoserSceneFormat
         {
             Blush = ReadAmount(reader, 1),
             BlushLines = ReadAmount(reader, 1),
+            EyeHighlights = (jointsAndFlags & HiddenHighlights) == 0,
             TearMode = reader.ReadInt32()
         };
 
@@ -758,7 +812,9 @@ internal static partial class PoserSceneFormat
             {
                 PhotoTongueSample = sample < 0 ? null : sample
             }, left, right, mouth, tongue),
-            PhysicsPaused = reader.ReadBoolean()
+            PhysicsPaused = reader.ReadBoolean(),
+            FaceSample = (jointsAndFlags & HasFaceSample) != 0 ? ReadFaceSample(reader) : null,
+            Adjustments = ReadFaceAdjustments(reader, (jointsAndFlags & FaceAdjustmentMask) >> FaceAdjustmentShift)
         };
 
         if (jointCount == 0)
@@ -769,7 +825,7 @@ internal static partial class PoserSceneFormat
         for (var index = 0; index < jointCount; index++)
         {
             string joint = reader.ReadString();
-            var transform = new Transform3D(new Basis(ReadVector(reader), ReadVector(reader), ReadVector(reader)), ReadVector(reader));
+            Transform3D transform = ReadTransform(reader);
 
             if (!transform.IsFinite() || !joints.TryAdd(joint, transform))
                 throw new InvalidDataException("Invalid or duplicate Poser joint transform.");
@@ -777,6 +833,157 @@ internal static partial class PoserSceneFormat
 
         return pose with
         {
+            Joints = joints
+        };
+    }
+
+    private static PoserFaceAdjustments ReadFaceAdjustments(BinaryReader reader, int mask)
+    {
+        if (mask == 0)
+            return default;
+
+        PoserFaceAdjustments.Offsets offsets = default;
+
+        for (var index = 0; index < PoserFaceAdjustments.Count; index++)
+        {
+            if ((mask & (1 << index)) != 0)
+                offsets[index] = CheckFaceAdjustment(reader.ReadSingle());
+        }
+
+        return new PoserFaceAdjustments(offsets);
+    }
+
+    private static float CheckFaceAdjustment(float offset) => offset is >= -1 and <= 1 ? offset : throw new InvalidDataException("Invalid Poser facial adjustment.");
+
+    private static void WriteTransform(BinaryWriter writer, Transform3D transform)
+    {
+        WriteVector(writer, transform.Basis.X);
+        WriteVector(writer, transform.Basis.Y);
+        WriteVector(writer, transform.Basis.Z);
+        WriteVector(writer, transform.Origin);
+    }
+
+    private static Transform3D ReadTransform(BinaryReader reader) => new(new Basis(ReadVector(reader), ReadVector(reader), ReadVector(reader)), ReadVector(reader));
+
+    private static void WriteFaceSample(BinaryWriter writer, PoserFaceSample sample)
+    {
+        if (sample.Blend is { } blend)
+        {
+            writer.Write((byte)FaceSource.Blend);
+            writer.Write((byte)blend.Shapes.Mouth);
+            writer.Write((byte)blend.Shapes.Eyes);
+            writer.Write((byte)blend.Shapes.Brow);
+            writer.Write(blend.Shapes.Opening);
+            writer.Write(blend.Shapes.LeftEye);
+            writer.Write(blend.Shapes.RightEye);
+            writer.Write(blend.Shapes.BrowOpening);
+
+            foreach (float weight in blend.Weights)
+                writer.Write(weight);
+        }
+        else if (sample.Position is { } position)
+        {
+            writer.Write((byte)FaceSource.Encounter);
+            writer.Write((byte)position.Eyes);
+            writer.Write((byte)position.Brow);
+            writer.Write((byte)position.Mouth);
+            writer.Write(position.EyeLimit);
+            writer.Write(position.Blink);
+            writer.Write(position.MouthLimit);
+            writer.Write(position.MouthMinimum);
+            writer.Write(position.MouthSample);
+            writer.Write(position.Timed);
+            writer.Write(position.SplitEyes);
+        }
+        else
+        {
+            writer.Write((byte)FaceSource.Joints);
+        }
+
+        writer.Write(CheckCount(sample.Joints.Length, MaximumFaceJoints));
+
+        foreach (ref readonly PoserFaceSample.Joint joint in sample.Joints.AsSpan())
+        {
+            writer.Write((byte)joint.Region);
+            writer.Write(joint.Name);
+            WriteTransform(writer, joint.Offset);
+        }
+    }
+
+    private static PoserFaceSample ReadFaceSample(BinaryReader reader)
+    {
+        MmdFaceMotion.Blend? blend = null;
+        PoserFaceSample.Encounter? position = null;
+
+        switch ((FaceSource)reader.ReadByte())
+        {
+            case FaceSource.Joints:
+                break;
+            case FaceSource.Blend:
+                var shapes = new MmdFaceMotion.AuthoredShapes
+                {
+                    Mouth = CheckCount(reader.ReadByte(), MouthExpressionCount - 1),
+                    Eyes = CheckCount(reader.ReadByte(), EyeExpressionCount - 1),
+                    Brow = CheckCount(reader.ReadByte(), BrowExpressionCount - 1),
+                    Opening = ReadAmount(reader, 18),
+                    LeftEye = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
+                    RightEye = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
+                    BrowOpening = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness)
+                };
+
+                var weights = new float[MmdFaceMotion.Blend.WeightCount];
+
+                for (var index = 0; index < weights.Length; index++)
+                    weights[index] = ReadAmount(reader, 1);
+
+                blend = new MmdFaceMotion.Blend(shapes, weights);
+
+                break;
+            case FaceSource.Encounter:
+                position = new PoserFaceSample.Encounter
+                {
+                    Eyes = reader.ReadByte(),
+                    Brow = reader.ReadByte(),
+                    Mouth = reader.ReadByte(),
+                    EyeLimit = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
+                    Blink = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
+                    MouthLimit = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
+                    MouthMinimum = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
+                    MouthSample = reader.ReadSingle(),
+                    Timed = reader.ReadBoolean(),
+                    SplitEyes = reader.ReadBoolean()
+                };
+
+                PoserFaceSample.Encounter sample = position.Value;
+                float start = sample.Timed ? CharacterFaceAnimation.TimedMouthStart(sample.Mouth) ?? throw new InvalidDataException("Unknown timed mouth.") : 0;
+                float end = sample.Timed ? start + CharacterFaceAnimation.TimedMouthCycleFrames : 18;
+
+                if (!(sample.MouthSample >= start && sample.MouthSample <= end))
+                    throw new InvalidDataException("Invalid mouth frame.");
+
+                break;
+            default:
+                throw new InvalidDataException("Invalid Poser face source.");
+        }
+
+        var joints = new PoserFaceSample.Joint[CheckCount(reader.ReadInt32(), MaximumFaceJoints)];
+
+        for (var index = 0; index < joints.Length; index++)
+        {
+            var region = (PoserFaceSample.Region)reader.ReadByte();
+            string name = reader.ReadString();
+            Transform3D offset = ReadTransform(reader);
+
+            if (!Enum.IsDefined(region) || !offset.IsFinite())
+                throw new InvalidDataException("Invalid Poser face joint.");
+
+            joints[index] = new PoserFaceSample.Joint(region, name, offset);
+        }
+
+        return new PoserFaceSample
+        {
+            Blend = blend,
+            Position = position,
             Joints = joints
         };
     }
@@ -857,6 +1064,14 @@ internal static partial class PoserSceneFormat
     }
 
     private static Vector3 ReadVector(BinaryReader reader) => new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+
+    private enum FaceSource : byte
+    {
+        Joints = 0,
+        Blend = 1,
+        Encounter = 2
+    }
+
     internal readonly record struct Directories(string Scene, string Installation, IReadOnlySet<string>? EmbeddedFiles = null);
 
     private enum SourceLocation : byte

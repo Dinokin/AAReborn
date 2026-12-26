@@ -21,12 +21,17 @@ internal sealed partial class CharacterFaceAnimation
 
         foreach (SkinnedSurface surface in _skinnedSurfaces)
         {
-            MorphLayout layout = surface.Ordinary;
+            MorphLayout layout = expression.TimedMouthStart.HasValue ? surface.Timed : surface.Ordinary;
 
             if (layout.Groups.Length == 0)
-                continue;
+            {
+                if (layout != surface.Ordinary)
+                    surface.Instance.Mesh = StaticSkinnedMesh(surface, true);
 
-            var selection = new MeshExpression(layout.Channels.Contains(CharacterMorphChannel.Eyes) ? ChannelPose(CharacterMorphChannel.Eyes) : default, layout.Channels.Contains(CharacterMorphChannel.Mouth) ? ChannelPose(CharacterMorphChannel.Mouth) : default, layout.Channels.Contains(CharacterMorphChannel.Brows) ? ChannelPose(CharacterMorphChannel.Brows) : default, false);
+                continue;
+            }
+
+            var selection = new MeshExpression(layout.Channels.Contains(CharacterMorphChannel.Eyes) ? ChannelPose(CharacterMorphChannel.Eyes) : default, layout.Channels.Contains(CharacterMorphChannel.Mouth) ? ChannelPose(CharacterMorphChannel.Mouth) : default, layout.Channels.Contains(CharacterMorphChannel.Brows) ? ChannelPose(CharacterMorphChannel.Brows) : default, layout != surface.Ordinary);
 
             if (surface.PhotoSelection != selection)
             {
@@ -51,6 +56,7 @@ internal sealed partial class CharacterFaceAnimation
                     }
                 }
 
+                AddAdjustmentShapes(surface, mesh, shapes);
                 mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, surface.Arrays, shapes);
                 shapes.Clear();
                 mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
@@ -80,7 +86,9 @@ internal sealed partial class CharacterFaceAnimation
             var offset = 0;
             ulong instance = surface.Instance.GetInstanceId();
 
-            foreach (CharacterMorphChannel channel in surface.Ordinary.Channels)
+            MorphLayout layout = _expression.TimedMouthStart.HasValue ? surface.Timed : surface.Ordinary;
+
+            foreach (CharacterMorphChannel channel in layout.Channels)
             {
                 bool mouth = channel == CharacterMorphChannel.Mouth;
                 int count = mouth ? ChannelSampleCount : ChannelBlendShapeCount;

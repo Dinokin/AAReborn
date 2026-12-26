@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
@@ -166,7 +167,7 @@ internal sealed unsafe class MmdFaceMotion
 
     private readonly CharacterFaceAnimation? _animation;
     private readonly PhotoFaceSettings _baseFace;
-    private readonly Basis _baseGaze;
+    private readonly NativeFace.EyeRotations _baseGaze;
     private readonly NativeFace.PhotoMouth _baseMouth;
     private readonly CharacterSkeleton _body;
     private readonly int _brow;
@@ -186,6 +187,7 @@ internal sealed unsafe class MmdFaceMotion
     };
 
     private float _translationScale;
+    private MorphWeights _weights;
 
     internal MmdFaceMotion(CharacterSkeleton rig, CharacterFaceAnimation? animation, PhotoFaceSettings baseFace, CharacterModel.MotionRig motionRig)
     {
@@ -203,28 +205,27 @@ internal sealed unsafe class MmdFaceMotion
         for (int bone = 0, count = rig.GetBoneCount(); bone < count; bone++)
         {
             string name = rig.GetBoneName(bone);
-            bool left = name.EndsWith("_N_kansokuL", StringComparison.Ordinal) || name.EndsWith("_N_sisenL", StringComparison.Ordinal);
 
-            if (left || name.EndsWith("_N_kansokuR", StringComparison.Ordinal) || name.EndsWith("_N_sisenR", StringComparison.Ordinal))
+            if (GazeSide(name) is { } side)
                 eyes.Add(new EyeJoint
                 {
                     Bone = bone,
-                    Left = left
+                    Left = side == Left
                 });
-            else if (name.AsSpan() is [.., '_', 'O', '_', 'm', 'e', 'L' or 'R', >= '0' and <= '3'])
+            else if (CharacterConversationFace.ExpressionKind(name) == CharacterConversationFace.ExpressionBoneKind.Eye)
                 irises.Add(new IrisJoint(bone, default));
         }
 
         _eyes = [.. eyes];
         _irises = [.. irises];
-        Basis gaze;
+        NativeFace.EyeRotations gaze;
 
         fixed (EyeJoint* joints = _eyes)
         {
             fixed (IrisJoint* pupils = _irises)
             {
                 var binding = new VmdMotion.EyeBinding(rig.Handle, (nint)joints, (nint)pupils, _eyes.Length, _irises.Length);
-                VmdMotion.Native->BindEyes(binding, baseFace.Expression.PhotoGazeDegrees, &gaze);
+                VmdMotion.Native->BindEyes(binding, baseFace.Expression.PhotoGaze, &gaze);
             }
         }
 
@@ -236,6 +237,17 @@ internal sealed unsafe class MmdFaceMotion
     internal int GazeLastFrame { get; private set; }
 
     internal bool UsesPalette => _lipTracks.Length != 0 || _expressionTracks.Length != 0;
+
+    internal static CharacterFaceAnimation.Side? GazeSide(string name)
+    {
+        if (name.EndsWith("_N_kansokuL", StringComparison.Ordinal) || name.EndsWith("_N_sisenL", StringComparison.Ordinal))
+            return Left;
+
+        if (name.EndsWith("_N_kansokuR", StringComparison.Ordinal) || name.EndsWith("_N_sisenR", StringComparison.Ordinal))
+            return Right;
+
+        return null;
+    }
 
     internal static bool IsKnownLip(string name) => ContainsMapping(LipMappings, MmdTrackLookup.Normalize(name));
 
@@ -259,7 +271,7 @@ internal sealed unsafe class MmdFaceMotion
         return false;
     }
 
-    internal static CharacterFaceAnimation.Shape[] Palette(PhotoFaceSettings face)
+    internal static CharacterFaceAnimation.Shape[] Palette(AuthoredShapes face)
     {
         const CharacterMorphChannel mouth = CharacterMorphChannel.Mouth;
         const CharacterMorphChannel eyes = CharacterMorphChannel.Eyes;
@@ -272,7 +284,7 @@ internal sealed unsafe class MmdFaceMotion
 
         return
         [
-            new CharacterFaceAnimation.Shape(mouth, openMouth, 8),
+            CharacterFaceAnimation.OpenVowel,
             new CharacterFaceAnimation.Shape(mouth, spreadMouth, 5),
             new CharacterFaceAnimation.Shape(mouth, pursedMouth, 3),
             new CharacterFaceAnimation.Shape(mouth, smileMouth, 6),
@@ -290,8 +302,14 @@ internal sealed unsafe class MmdFaceMotion
             new CharacterFaceAnimation.Shape(mouth, 4, 0),
             new CharacterFaceAnimation.Shape(mouth, 4, 5),
             new CharacterFaceAnimation.Shape(mouth, 5, 4),
-            new CharacterFaceAnimation.Shape(mouth, 1, 0, Left),
-            new CharacterFaceAnimation.Shape(mouth, 1, 0, Right),
+            CharacterFaceAnimation.Smile with
+            {
+                Side = Left
+            },
+            CharacterFaceAnimation.Smile with
+            {
+                Side = Right
+            },
             new CharacterFaceAnimation.Shape(mouth, 2, 0, Left),
             new CharacterFaceAnimation.Shape(mouth, 2, 0, Right),
             new CharacterFaceAnimation.Shape(eyes, 0, 0, Left),
@@ -304,8 +322,14 @@ internal sealed unsafe class MmdFaceMotion
             new CharacterFaceAnimation.Shape(eyes, 3, 5, Right),
             new CharacterFaceAnimation.Shape(eyes, 3, 7, Left),
             new CharacterFaceAnimation.Shape(eyes, 3, 7, Right),
-            new CharacterFaceAnimation.Shape(eyes, 3, 3, Left),
-            new CharacterFaceAnimation.Shape(eyes, 3, 3, Right),
+            CharacterFaceAnimation.Squint with
+            {
+                Side = Left
+            },
+            CharacterFaceAnimation.Squint with
+            {
+                Side = Right
+            },
             new CharacterFaceAnimation.Shape(eyes, 0, 0, Left)
             {
                 Amount = WideEyeExpansion
@@ -326,12 +350,12 @@ internal sealed unsafe class MmdFaceMotion
             new CharacterFaceAnimation.Shape(brows, 5, 9, Right),
             new CharacterFaceAnimation.Shape(brows, 3, 9, Left),
             new CharacterFaceAnimation.Shape(brows, 3, 9, Right),
-            new CharacterFaceAnimation.Shape(mouth, face.Expression.Mouth, face.Mouth, Left),
-            new CharacterFaceAnimation.Shape(mouth, face.Expression.Mouth, face.Mouth, Right),
-            new CharacterFaceAnimation.Shape(eyes, face.Expression.Eyes, face.LeftEye, Left),
-            new CharacterFaceAnimation.Shape(eyes, face.Expression.Eyes, face.RightEye, Right),
-            new CharacterFaceAnimation.Shape(brows, face.Expression.Brow, face.LeftEye, Left),
-            new CharacterFaceAnimation.Shape(brows, face.Expression.Brow, face.LeftEye, Right)
+            new CharacterFaceAnimation.Shape(mouth, face.Mouth, face.Opening, Left),
+            new CharacterFaceAnimation.Shape(mouth, face.Mouth, face.Opening, Right),
+            new CharacterFaceAnimation.Shape(eyes, face.Eyes, face.LeftEye, Left),
+            new CharacterFaceAnimation.Shape(eyes, face.Eyes, face.RightEye, Right),
+            new CharacterFaceAnimation.Shape(brows, face.Brow, face.BrowOpening, Left),
+            new CharacterFaceAnimation.Shape(brows, face.Brow, face.BrowOpening, Right)
         ];
     }
 
@@ -340,7 +364,7 @@ internal sealed unsafe class MmdFaceMotion
         if (!lookup.HasMorphs)
             return [];
 
-        _animation?.PreparePalette(_baseFace);
+        _animation?.PreparePalette(new AuthoredShapes(_baseFace));
         var bound = new List<BoundMorph>(mappings.Length);
 
         foreach (Mapping mapping in mappings)
@@ -478,52 +502,158 @@ internal sealed unsafe class MmdFaceMotion
 
     private static NativeMorph NativeTrack(BoundMorph morph) => new(morph.Track.View, morph.Pose, morph.Side);
 
-    internal void Apply(Frames frames, bool reset = false, bool previewDefault = false)
+    internal Blend CaptureBlend()
     {
-        float* samples = stackalloc float[(int)Pose.Count];
-        var weights = new Span<float>(samples, (int)Pose.Count);
+        ReadOnlySpan<float> weights = _weights;
+
+        return new Blend(new AuthoredShapes(_baseFace), weights.ToArray());
+    }
+
+    internal PhotoFaceSettings InspectorFace(PhotoFaceSettings face)
+    {
+        ReadOnlySpan<float> weights = _weights;
+        CharacterFaceExpression expression = face.Expression;
+
+        if (_eyes.Length > 0 && (_bothEyes is not null || _leftEye is not null || _rightEye is not null))
+        {
+            Vector2 left = Vector2.Zero;
+            Vector2 right = Vector2.Zero;
+            var leftCount = 0;
+
+            foreach (ref readonly EyeJoint eye in _eyes.AsSpan())
+            {
+                Vector3 angles = (_rig.GetBonePose(eye.Bone).Basis * eye.Rest.Basis.Inverse()).GetEuler();
+                var direction = new Vector2(angles.Y, -angles.X);
+
+                if (eye.Left)
+                {
+                    left += direction;
+                    leftCount++;
+                }
+                else
+                {
+                    right += direction;
+                }
+            }
+
+            var limit = (Vector2)PhotoExpression.GazeLimitDegrees;
+            int rightCount = _eyes.Length - leftCount;
+            left = leftCount == 0 ? expression.PhotoGaze.Left : (left * (180f / Mathf.Pi / leftCount)).Clamp(-limit, limit);
+            right = rightCount == 0 ? expression.PhotoGaze.Right : (right * (180f / Mathf.Pi / rightCount)).Clamp(-limit, limit);
+
+            expression = expression with
+            {
+                PhotoGazeDegrees = left,
+                PhotoRightGazeDegrees = right == left ? null : right
+            };
+        }
+
+        if (!UsesPalette)
+            return face with
+            {
+                Expression = expression
+            };
+
+        // The single-choice controls summarize the mix. Rendering uses the original weights.
+        CharacterFaceAnimation.Shape[] shapes = Palette(new AuthoredShapes(face));
+        int mouth = Strongest(weights, Pose.OpenA, Pose.RaisedLeftCorner);
+        int eyes = Strongest(weights, Pose.SmileLeft, Pose.WideLeft);
+        int brow = Strongest(weights, Pose.RaisedLeftBrow, Pose.AuthoredLeftMouth);
+        float openness = mouth < 0 ? face.Mouth * (1 - weights[(int)Pose.ClosedMouth]) : shapes[mouth].Openness * weights[mouth];
+        float tongue = weights[(int)Pose.TongueOut];
+
+        return face with
+        {
+            Expression = expression with
+            {
+                Mouth = mouth < 0 ? expression.Mouth : shapes[mouth].Expression,
+                Eyes = eyes < 0 ? expression.Eyes : shapes[eyes].Expression,
+                Brow = brow < 0 ? expression.Brow : shapes[brow].Expression,
+                Blush = weights[(int)Pose.Blush] > 0 ? weights[(int)Pose.Blush] : expression.Blush,
+                BlushLines = weights[(int)Pose.BlushLines] > 0 ? weights[(int)Pose.BlushLines] : expression.BlushLines,
+                TearMode = weights[(int)Pose.Tears] > 0 ? expression.TearMode | (int)CharacterFaceEffects.TearMode.Tears : expression.TearMode
+            },
+            LeftEye = Eyelid(Pose.BlinkLeft, face.LeftEye),
+            RightEye = Eyelid(Pose.BlinkRight, face.RightEye),
+            Mouth = openness,
+            Tongue = tongue > 0 ? tongue * CharacterFaceAnimation.MaximumOpenness : face.Tongue
+        };
+
+        float Eyelid(Pose blink, float initial)
+        {
+            float amount = initial * (1 - _weights[(int)blink]);
+
+            for (int slot = (int)blink + 2; slot < (int)Pose.WideLeft; slot += 2)
+                amount += (shapes[slot].Openness - initial) * _weights[slot];
+
+            return Mathf.Clamp(amount, 0, CharacterFaceAnimation.MaximumOpenness);
+        }
+
+        static int Strongest(ReadOnlySpan<float> weights, Pose first, Pose end)
+        {
+            int selected = -1;
+            float strongest = 0;
+
+            for (var slot = (int)first; slot < (int)end; slot++)
+            {
+                if (weights[slot] <= strongest)
+                    continue;
+
+                strongest = weights[slot];
+                selected = slot;
+            }
+
+            return selected;
+        }
+    }
+
+    internal void Apply(Frames frames, bool reset = false)
+    {
+        Span<float> weights = _weights;
         Face face;
 
-        fixed (NativeMorph* lips = _lipTracks, expressions = _expressionTracks)
+        fixed (float* samples = weights)
         {
-            fixed (EyeJoint* eyes = _eyes)
+            fixed (NativeMorph* lips = _lipTracks, expressions = _expressionTracks)
             {
-                fixed (IrisJoint* irises = _irises)
+                fixed (EyeJoint* eyes = _eyes)
                 {
-                    face = new Face
+                    fixed (IrisJoint* irises = _irises)
                     {
-                        Rig = _rig.Handle,
-                        Weights = samples,
-                        Lips = lips,
-                        Expressions = expressions,
-                        LipFrame = frames.Lips,
-                        ExpressionFrame = frames.Expression,
-                        Eyes = eyes,
-                        Irises = irises,
-                        LipCount = _lipTracks.Length,
-                        ExpressionCount = _expressionTracks.Length,
-                        EyeCount = _eyes.Length,
-                        IrisCount = _irises.Length,
-                        Both = _bothEyes?.View ?? default,
-                        Left = _leftEye?.View ?? default,
-                        Right = _rightEye?.View ?? default,
-                        TongueBone = _tongueBone?.View ?? default,
-                        Gaze = _baseGaze,
-                        Scale = _translationScale,
-                        BaseMouth = _baseMouth.Openness,
-                        BaseTongue = _baseFace.Tongue,
-                        BaseEye = _baseFace.LeftEye,
-                        HasTongueCue = _hasTongueCue,
-                        PreviewDefault = previewDefault,
-                        Reset = reset
-                    };
+                        face = new Face
+                        {
+                            Rig = _rig.Handle,
+                            Weights = samples,
+                            Lips = lips,
+                            Expressions = expressions,
+                            LipFrame = frames.Lips,
+                            ExpressionFrame = frames.Expression,
+                            Eyes = eyes,
+                            Irises = irises,
+                            LipCount = _lipTracks.Length,
+                            ExpressionCount = _expressionTracks.Length,
+                            EyeCount = _eyes.Length,
+                            IrisCount = _irises.Length,
+                            Both = _bothEyes?.View ?? default,
+                            Left = _leftEye?.View ?? default,
+                            Right = _rightEye?.View ?? default,
+                            TongueBone = _tongueBone?.View ?? default,
+                            Gaze = _baseGaze,
+                            Scale = _translationScale,
+                            BaseMouth = _baseMouth.Openness,
+                            BaseTongue = _baseFace.Tongue,
+                            BaseEye = _baseFace.LeftEye,
+                            HasTongueCue = _hasTongueCue,
+                            Reset = reset
+                        };
 
-                    fixed (FacePlayback* playback = &_playback)
-                    {
-                        VmdMotion.Native->Face(&face, frames.Gaze, playback);
+                        fixed (FacePlayback* playback = &_playback)
+                        {
+                            VmdMotion.Native->Face(&face, frames.Gaze, playback);
+                        }
+
+                        GC.KeepAlive(this);
                     }
-
-                    GC.KeepAlive(this);
                 }
             }
         }
@@ -540,8 +670,36 @@ internal sealed unsafe class MmdFaceMotion
         if (_brow >= 0 && _animation is not null)
             _animation.ApplyBrow(_rig, _brow, face.EyeOpenness);
 
-        var effects = new CharacterFaceEffects.MotionEffects.Weights(weights[(int)Pose.Blush], weights[(int)Pose.BlushLines], weights[(int)Pose.Tears], weights[(int)Pose.HideHighlights]);
-        _effects?.Apply(_baseFace.Expression, effects);
+        _effects?.Apply(_baseFace.Expression, Effects(weights));
+    }
+
+    private static CharacterFaceEffects.MotionEffects.Weights Effects(ReadOnlySpan<float> weights) => new(weights[(int)Pose.Blush], weights[(int)Pose.BlushLines], weights[(int)Pose.Tears], weights[(int)Pose.HideHighlights]);
+
+    internal readonly record struct AuthoredShapes
+    {
+        internal AuthoredShapes(PhotoFaceSettings face)
+        {
+            Mouth = face.Expression.Mouth;
+            Eyes = face.Expression.Eyes;
+            Brow = face.Expression.Brow;
+            Opening = face.Mouth;
+            LeftEye = BrowOpening = face.LeftEye;
+            RightEye = face.RightEye;
+        }
+
+        internal int Mouth { get; init; }
+        internal int Eyes { get; init; }
+        internal int Brow { get; init; }
+        internal float Opening { get; init; }
+        internal float LeftEye { get; init; }
+        internal float RightEye { get; init; }
+        internal float BrowOpening { get; init; }
+    }
+
+    [InlineArray((int)Pose.Count)]
+    private struct MorphWeights
+    {
+        private float _first;
     }
 
     internal readonly record struct Frames(float Lips, float Expression, float Gaze);
@@ -558,7 +716,7 @@ internal sealed unsafe class MmdFaceMotion
         internal IrisJoint* Irises;
         internal int LipCount, ExpressionCount, EyeCount, IrisCount;
         internal VmdMotion.TrackView Both, Left, Right, TongueBone;
-        internal Basis Gaze;
+        internal NativeFace.EyeRotations Gaze;
         internal float LipFrame, ExpressionFrame;
         internal float Scale, IrisScale, BaseMouth, BaseTongue, BaseEye;
         internal float VowelWeight, TongueDrop, Openness, Tongue, EyeOpenness;
@@ -566,71 +724,173 @@ internal sealed unsafe class MmdFaceMotion
         internal bool HasTongueCue, Reset, KeyedMouth, ApplyTongue, PreviewDefault;
     }
 
+    internal sealed record Blend(AuthoredShapes Shapes, float[] Weights)
+    {
+        internal const int WeightCount = (int)Pose.Count;
+
+        internal void Apply(CharacterModel.MotionRig rig, CharacterFaceExpression expression)
+        {
+            rig.FaceAnimation?.PreparePalette(Shapes);
+            rig.FaceAnimation?.ApplyPalette(Weights.AsSpan(0, (int)Pose.ClosedMouth));
+            rig.FaceEffects?.Apply(expression, Effects(Weights));
+        }
+
+        internal Blend Edit(PhotoFaceSettings before, PhotoFaceSettings after)
+        {
+            var edits = new AuthoredShapes(after);
+            bool eyes = before.Expression.Eyes != edits.Eyes;
+            bool left = eyes || before.LeftEye != edits.LeftEye;
+            bool right = eyes || before.RightEye != edits.RightEye;
+            bool brow = before.Expression.Brow != edits.Brow;
+            bool mouth = before.Expression.Mouth != edits.Mouth || before.Mouth != edits.Opening;
+            bool blush = before.Expression.Blush != after.Expression.Blush;
+            bool lines = before.Expression.BlushLines != after.Expression.BlushLines;
+            bool tears = CharacterFaceEffects.TearsVisible(before.Expression.TearMode) != CharacterFaceEffects.TearsVisible(after.Expression.TearMode);
+
+            if (!left && !right && !brow && !mouth && !blush && !lines && !tears)
+                return this;
+
+            var weights = (float[])Weights.Clone();
+            AuthoredShapes shapes = Shapes;
+
+            if (mouth)
+            {
+                weights.AsSpan(0, (int)Pose.BlinkLeft).Clear();
+                weights[(int)Pose.AuthoredLeftMouth] = 1;
+                weights[(int)Pose.AuthoredRightMouth] = 1;
+
+                shapes = shapes with
+                {
+                    Mouth = edits.Mouth,
+                    Opening = edits.Opening
+                };
+            }
+
+            if (left)
+            {
+                OverrideSide(Pose.BlinkLeft, Pose.RaisedLeftBrow, Pose.AuthoredLeftEye);
+
+                shapes = shapes with
+                {
+                    LeftEye = edits.LeftEye
+                };
+            }
+
+            if (right)
+            {
+                OverrideSide(Pose.BlinkRight, Pose.RaisedLeftBrow, Pose.AuthoredRightEye);
+
+                shapes = shapes with
+                {
+                    RightEye = edits.RightEye
+                };
+            }
+
+            if (eyes)
+                shapes = shapes with
+                {
+                    Eyes = edits.Eyes
+                };
+
+            if (brow)
+            {
+                weights.AsSpan((int)Pose.RaisedLeftBrow, Pose.AuthoredLeftMouth - Pose.RaisedLeftBrow).Clear();
+                weights[(int)Pose.AuthoredLeftBrow] = 1;
+                weights[(int)Pose.AuthoredRightBrow] = 1;
+
+                shapes = shapes with
+                {
+                    Brow = edits.Brow,
+                    BrowOpening = edits.BrowOpening
+                };
+            }
+
+            if (blush)
+                weights[(int)Pose.Blush] = 0;
+
+            if (lines)
+                weights[(int)Pose.BlushLines] = 0;
+
+            if (tears)
+                weights[(int)Pose.Tears] = 0;
+
+            return new Blend(shapes, weights);
+
+            void OverrideSide(Pose first, Pose end, Pose authored)
+            {
+                for (var slot = (int)first; slot < (int)end; slot += 2)
+                    weights[slot] = 0;
+
+                weights[(int)authored] = 1;
+            }
+        }
+    }
+
     private enum Pose
     {
-        OpenA,
-        SpreadI,
-        RoundedU,
-        OpenE,
-        RoundedO,
-        StrongA,
-        StrongI,
-        StrongU,
-        StrongE,
-        StrongO,
-        OpenSmile,
-        Grin,
-        MouthWide,
-        Pursed,
-        Angular,
-        Cat,
-        OpenCat,
-        TongueMouth,
-        RaisedLeftCorner,
-        RaisedRightCorner,
-        LoweredLeftCorner,
-        LoweredRightCorner,
-        BlinkLeft,
-        BlinkRight,
-        SmileLeft,
-        SmileRight,
-        WinkLeft,
-        WinkRight,
-        HalfClosedLeft,
-        HalfClosedRight,
-        TenseLeft,
-        TenseRight,
-        SquintLeft,
-        SquintRight,
-        WideLeft,
-        WideRight,
-        RaisedLeftBrow,
-        RaisedRightBrow,
-        LoweredLeftBrow,
-        LoweredRightBrow,
-        SeriousLeftBrow,
-        SeriousRightBrow,
-        WorriedLeftBrow,
-        WorriedRightBrow,
-        SmilingLeftBrow,
-        SmilingRightBrow,
-        AngryLeftBrow,
-        AngryRightBrow,
-        AuthoredLeftMouth,
-        AuthoredRightMouth,
-        AuthoredLeftEye,
-        AuthoredRightEye,
-        AuthoredLeftBrow,
-        AuthoredRightBrow,
-        ClosedMouth,
-        TongueOut,
-        Surprise,
-        SmallPupils,
-        Blush,
-        BlushLines,
-        Tears,
-        HideHighlights,
-        Count
+        OpenA = 0,
+        SpreadI = 1,
+        RoundedU = 2,
+        OpenE = 3,
+        RoundedO = 4,
+        StrongA = 5,
+        StrongI = 6,
+        StrongU = 7,
+        StrongE = 8,
+        StrongO = 9,
+        OpenSmile = 10,
+        Grin = 11,
+        MouthWide = 12,
+        Pursed = 13,
+        Angular = 14,
+        Cat = 15,
+        OpenCat = 16,
+        TongueMouth = 17,
+        RaisedLeftCorner = 18,
+        RaisedRightCorner = 19,
+        LoweredLeftCorner = 20,
+        LoweredRightCorner = 21,
+        BlinkLeft = 22,
+        BlinkRight = 23,
+        SmileLeft = 24,
+        SmileRight = 25,
+        WinkLeft = 26,
+        WinkRight = 27,
+        HalfClosedLeft = 28,
+        HalfClosedRight = 29,
+        TenseLeft = 30,
+        TenseRight = 31,
+        SquintLeft = 32,
+        SquintRight = 33,
+        WideLeft = 34,
+        WideRight = 35,
+        RaisedLeftBrow = 36,
+        RaisedRightBrow = 37,
+        LoweredLeftBrow = 38,
+        LoweredRightBrow = 39,
+        SeriousLeftBrow = 40,
+        SeriousRightBrow = 41,
+        WorriedLeftBrow = 42,
+        WorriedRightBrow = 43,
+        SmilingLeftBrow = 44,
+        SmilingRightBrow = 45,
+        AngryLeftBrow = 46,
+        AngryRightBrow = 47,
+        AuthoredLeftMouth = 48,
+        AuthoredRightMouth = 49,
+        AuthoredLeftEye = 50,
+        AuthoredRightEye = 51,
+        AuthoredLeftBrow = 52,
+        AuthoredRightBrow = 53,
+        ClosedMouth = 54,
+        TongueOut = 55,
+        Surprise = 56,
+        SmallPupils = 57,
+        Blush = 58,
+        BlushLines = 59,
+        Tears = 60,
+        HideHighlights = 61,
+        Count = 62
     }
 
     private readonly record struct Mapping(string Name, Pose Pose, string? Alias = null, string? Alternate = null)
@@ -645,7 +905,7 @@ internal sealed unsafe class MmdFaceMotion
     {
         internal int Bone;
         internal bool Left;
-        private Transform3D _rest;
+        internal Transform3D Rest;
         private Basis _parentAxes, _parentInverse, _translationAxes;
     }
 

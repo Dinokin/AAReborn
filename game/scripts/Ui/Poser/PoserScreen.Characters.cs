@@ -14,6 +14,8 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private const int CreatorLightingProfile = 0;
+
+    private const string PausedEditHint = "Editing holds this frame for this character. Turn on “Enable animation” in Item animation to resume.";
     private readonly PhotoLimbIk _limbIk = new();
     private readonly PhotoJointMarkers _markerMap = new();
 
@@ -23,6 +25,8 @@ public partial class PoserScreen
         MouseFilter = MouseFilterEnum.Ignore,
         Visible = false
     };
+
+    private Action? _cancelFaceDrag;
 
     private CharacterLightingBinding? _characterLighting;
     private CardSheet? _characterSheet;
@@ -281,7 +285,17 @@ public partial class PoserScreen
             ResetLimb = ResetLimb
         };
 
+        Performer? paused = PausedPlayer(Inspected!);
+        paused?.CaptureJoints();
         PhotoCharacterControls.BuildPose(_properties, _jointControls, true);
+
+        if (paused is not null)
+        {
+            Wrapped(PausedEditHint);
+
+            return;
+        }
+
         _properties.AddChild(new HSeparator());
         SectionTitle("Animation");
         Number("Base pose", pose.Clip, new NumberRange(0, actor.LastClip, 1), ChangeClip);
@@ -353,46 +367,228 @@ public partial class PoserScreen
         }
     }
 
-    private void FaceInspector(bool hasMotionRig, SceneEntry entry)
+    private Performer? PausedPlayer(SceneEntry entry) => _previewing && !_playing && !_scrubbing ? entry.Player : null;
+
+    private void FaceInspector(SceneEntry entry)
     {
+        var actor = (PoserCharacter)entry.Visual!;
+        Performer? paused = PausedPlayer(entry);
+        PhotoFaceSettings initial = paused?.PausedFace() ?? entry.Item.Pose.Face;
         var dragging = false;
         PhotoFaceSettings? pendingFace = null;
-        PhotoCharacterControls.BuildFace(_properties, entry.Item.Pose.Face, ChangeFace, new PhotoFaceBindings(hasMotionRig ? BindFaceSlider : null, MaximumEyeOpening: CharacterFaceAnimation.MaximumOpenness));
+        PhotoCharacterControls.BuildFace(_properties, initial, ChangeFace, new PhotoFaceBindings(entry.Player is not null || entry.Item.Pose.FaceSample?.Blend is not null ? BindFaceSlider : null, MaximumEyeOpening: CharacterFaceAnimation.MaximumOpenness, Adjustments: AddAdjustments));
+
+        if (paused is not null)
+            Wrapped(PausedEditHint);
+
+        if (paused?.Face?.UsesPalette == true || (entry.Player is null && entry.Item.Pose.FaceSample?.Blend is not null))
+            Wrapped("The controls show the strongest shapes. Editing a region replaces only its blend.");
 
         void ChangeFace(PhotoFaceSettings face)
         {
             if (dragging)
+            {
+                actor.PreviewGaze((paused is null ? entry.Item.Pose.Face : initial).Expression.PhotoGaze, face.Expression.PhotoGaze);
                 pendingFace = face;
-            else
-                EditItem(entry.Item with
+
+                return;
+            }
+
+            if (paused is not null)
+            {
+                if (face == initial)
+                    return;
+
+                paused.CaptureJoints();
+                KeepPausedPose(entry, face, paused.CaptureFace()?.Edit(initial, face));
+
+                return;
+            }
+
+            PoserPose previous = entry.Item.Pose;
+
+            EditItem(entry.Item with
+            {
+                Pose = previous with
                 {
-                    Pose = entry.Item.Pose with
+                    Face = face,
+                    FaceSample = previous.FaceSample?.Edit(previous.Face, face),
+                    Adjustments = previous.Adjustments.ResetPresets(previous.Face, face)
+                }
+            });
+
+            if (previous.Adjustments != entry.Item.Pose.Adjustments || previous.Face.Expression.Mouth != face.Expression.Mouth)
+                RefreshInspector();
+        }
+
+        void AddAdjustments(PhotoFaceSection section)
+        {
+            switch (section)
+            {
+                case PhotoFaceSection.Effects:
+                    AddAdjustment(FaceAdjustment.Tears, "Tear opacity");
+                    AddAdjustment(FaceAdjustment.HighlightLeft, "Left highlight");
+                    AddAdjustment(FaceAdjustment.HighlightRight, "Right highlight");
+
+                    break;
+                case PhotoFaceSection.Eyes:
+                    AddAdjustment(FaceAdjustment.SquintLeft, "Left squint");
+                    AddAdjustment(FaceAdjustment.SquintRight, "Right squint");
+                    AddAdjustment(FaceAdjustment.IrisLeft, "Left iris size");
+                    AddAdjustment(FaceAdjustment.IrisRight, "Right iris size");
+
+                    break;
+                case PhotoFaceSection.Brows:
+                    AddAdjustment(FaceAdjustment.BrowHeightLeft, "Left brow height");
+                    AddAdjustment(FaceAdjustment.BrowHeightRight, "Right brow height");
+                    AddAdjustment(FaceAdjustment.BrowTiltLeft, "Left brow tilt");
+                    AddAdjustment(FaceAdjustment.BrowTiltRight, "Right brow tilt");
+
+                    break;
+                case PhotoFaceSection.Mouth:
+                    AddAdjustment(FaceAdjustment.MouthOpening, "Mouth opening");
+                    AddAdjustment(FaceAdjustment.MouthWidth, "Mouth width");
+                    AddAdjustment(FaceAdjustment.CornerLeft, "Left lip corner");
+                    AddAdjustment(FaceAdjustment.CornerRight, "Right lip corner");
+                    AddAdjustment(FaceAdjustment.Tongue, "Tongue extension");
+
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(section));
+            }
+        }
+
+        void AddAdjustment(FaceAdjustment field, string caption)
+        {
+            const int percent = 100;
+            HBoxContainer row = CreatorScreen.PhotoRow(_properties, caption);
+            Vector2 limits = actor.FaceRange(field);
+
+            if (field == FaceAdjustment.MouthOpening && limits != default && paused?.Current?.EncounterFace?.Capture().Timed != true && entry.Item.Pose.FaceSample?.Position?.Timed != true)
+            {
+                float opening = Mathf.Clamp(initial.Mouth / CharacterFaceAnimation.MaximumOpenness, 0, 1);
+                limits = new Vector2(-opening, 1 - opening);
+            }
+
+            var range = new Vector2I(limits.X < 0 ? Math.Min(-1, Mathf.RoundToInt(limits.X * percent)) : 0, limits.Y > 0 ? Math.Max(1, Mathf.RoundToInt(limits.Y * percent)) : 0);
+            float initialOffset = BaseAdjustments()[field];
+            int initialPercent = initialOffset == limits.X ? range.X : initialOffset == limits.Y ? range.Y : Mathf.RoundToInt(initialOffset * percent);
+            HSlider slider = PhotoCharacterControls.PhotoSlider(caption, range, 1, initialPercent);
+            slider.Editable = range.X < range.Y && (entry.Player is null || paused is not null);
+            row.AddChild(slider);
+            Label readout = PhotoCharacterControls.AdjustmentReadout(row, Readout(slider.Value));
+
+            BindDrag(slider, ApplyAmount);
+            slider.ValueChanged += Change;
+
+            static string Readout(double amount)
+            {
+                return $"{amount:+0;-0;0}%";
+            }
+
+            PoserFaceAdjustments BaseAdjustments()
+            {
+                return entry.Player is null ? entry.Item.Pose.Adjustments : default;
+            }
+
+            void Change(double amount)
+            {
+                if (!slider.Editable || !slider.IsInsideTree() || Inspected != entry)
+                    return;
+
+                readout.Text = Readout(amount);
+                ApplyAmount(amount);
+            }
+
+            void ApplyAmount(double amount)
+            {
+                float offset = amount == range.X ? limits.X : amount == range.Y ? limits.Y : (float)amount / percent;
+                PoserFaceAdjustments adjusted = BaseAdjustments().With(field, offset);
+
+                if (dragging)
+                {
+                    actor.PreviewFace(adjusted);
+                }
+                else if (paused is not null)
+                {
+                    paused.CaptureJoints();
+                    KeepPausedPose(entry, initial, paused.CaptureFace(), adjusted);
+                }
+                else
+                {
+                    EditItem(entry.Item with
                     {
-                        Face = face
-                    }
-                });
+                        Pose = entry.Item.Pose with
+                        {
+                            Adjustments = adjusted
+                        }
+                    });
+                }
+            }
         }
 
         void BindFaceSlider(Slider slider)
         {
-            // The MMD palette is built for the saved face, so rebuild it once per drag.
-            slider.DragStarted += BeginSlide;
-            slider.DragEnded += EndSlide;
+            slider.Editable = entry.Player is null || paused is not null;
+            BindDrag(slider, null);
         }
 
-        void BeginSlide()
+        void BindDrag(Slider slider, Action<double>? commitAdjustment)
         {
-            dragging = true;
-        }
+            double? start = null;
+            slider.DragStarted += Begin;
+            slider.DragEnded += End;
+            slider.VisibilityChanged += Cancel;
 
-        void EndSlide(bool changed)
-        {
-            dragging = false;
-
-            if (pendingFace is { } face)
+            void Begin()
             {
-                pendingFace = null;
-                ChangeFace(face);
+                _cancelFaceDrag?.Invoke();
+                start = slider.Value;
+                dragging = true;
+                _cancelFaceDrag = Cancel;
+            }
+
+            void End(bool changed)
+            {
+                if (start is not { } original)
+                    return;
+
+                start = null;
+                _cancelFaceDrag = null;
+                bool commit = changed && slider.Value != original && Inspected == entry;
+
+                if (!commit)
+                    slider.Value = original;
+
+                dragging = false;
+
+                if (commitAdjustment is not null)
+                {
+                    actor.EndFacePreview();
+
+                    if (commit)
+                        commitAdjustment(slider.Value);
+                }
+                else
+                {
+                    actor.EndGazePreview();
+
+                    if (commit && pendingFace is { } face)
+                        ChangeFace(face);
+
+                    pendingFace = null;
+                }
+            }
+
+            void Cancel()
+            {
+                if (!start.HasValue)
+                    return;
+
+                // Release the pointer grab before restoring the pre-drag slider value.
+                slider.Editable = false;
+                slider.Editable = true;
+                End(false);
             }
         }
     }
@@ -407,12 +603,55 @@ public partial class PoserScreen
 
     private void SaveJointChanges(PoserCharacter actor)
     {
-        SetCharacterPose(CurrentItem.Pose with
-        {
-            Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal)
-        });
+        if (PausedPlayer(Inspected!) is { } paused)
+            KeepPausedPose(Inspected!, paused.PausedFace(), paused.CaptureFace());
+        else
+            SetCharacterPose(CurrentItem.Pose with
+            {
+                Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal)
+            });
 
         _jointControls?.Refresh?.Invoke();
+    }
+
+    private void KeepPausedPose(SceneEntry entry, PhotoFaceSettings face, PoserFaceSample? sample, PoserFaceAdjustments adjustments = default)
+    {
+        PoserPerformance before = _performance!;
+        Guid id = entry.Item.Id;
+
+        PoserPerformerTracks disabled = before.Performers[id] with
+        {
+            Enabled = false
+        };
+
+        PoserPerformance after = before with
+        {
+            Performers = before.Performers.SetItem(id, disabled)
+        };
+
+        var actor = (PoserCharacter)entry.Visual!;
+
+        PoserItem still = VisibleTransform(entry) with
+        {
+            Pose = entry.Item.Pose with
+            {
+                Face = face,
+                FaceSample = sample,
+                Adjustments = adjustments,
+                PhysicsPaused = true,
+                Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal)
+            }
+        };
+
+        var edit = new StillEdit(entry.Row.GetIndex(), entry.Item, still)
+        {
+            Previous = before,
+            Next = after,
+            Frame = _frame
+        };
+
+        Record(edit);
+        ApplyPerformance(after, still: still);
     }
 
     private void ChoosePose()
@@ -480,12 +719,21 @@ public partial class PoserScreen
                     Clip = clip,
                     Frame = Mathf.Clamp(imported.Frame ?? range.X, range.X, range.Y),
                     Joints = joints,
-                    Face = target.Item.Pose.Face.FromPose(imported.Face)
+                    Face = target.Item.Pose.Face.FromPose(imported.Face),
+                    FaceSample = null,
+                    Adjustments = default
                 }
             });
 
             RememberPose(path);
             RefreshInspector();
         }
+    }
+
+    private sealed record StillEdit(int Index, PoserItem? Before, PoserItem? After) : SceneEdit(Index, Before, After)
+    {
+        internal required PoserPerformance Previous { get; init; }
+        internal required PoserPerformance Next { get; init; }
+        internal required double Frame { get; init; }
     }
 }

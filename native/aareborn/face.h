@@ -1,8 +1,30 @@
 #pragma once
 #include "core/math/transform_3d.h"
+#include "core/math/vector2.h"
 
 namespace aa
 {
+    struct EyeAngles
+    {
+        Vector2 left, right;
+    };
+
+    struct EyeRotations
+    {
+        Basis left, right;
+
+        static EyeRotations from_degrees(const EyeAngles& angles)
+        {
+            auto rotation = [](const Vector2& degrees)
+            {
+                return Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
+            };
+            const Basis first = rotation(angles.left);
+
+            return {first, angles.left == angles.right ? first : rotation(angles.right)};
+        }
+    };
+
     struct CameraView
     {
         Transform3D world;

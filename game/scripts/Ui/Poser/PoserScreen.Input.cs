@@ -89,8 +89,25 @@ public partial class PoserScreen
 
     private static int Axis(Key positive, Key negative) => (Input.IsPhysicalKeyPressed(positive) ? 1 : 0) - (Input.IsPhysicalKeyPressed(negative) ? 1 : 0);
 
+    private bool CancelFaceDrag(InputEvent input)
+    {
+        if (_cancelFaceDrag is null || !(input.IsCanceled() || input.IsActionPressed("ui_cancel") || input is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }))
+            return false;
+
+        _cancelFaceDrag();
+
+        return true;
+    }
+
     public override void _Input(InputEvent input)
     {
+        if (CancelFaceDrag(input))
+        {
+            GetViewport().SetInputAsHandled();
+
+            return;
+        }
+
         _inspector.ReleasePointerFocus(this, input);
 
         if (!_editorUi.Visible)
@@ -602,6 +619,8 @@ public partial class PoserScreen
 
     private void FinishDrag()
     {
+        _cancelFaceDrag?.Invoke();
+
         if (_focusDrag is { } focus)
         {
             _focusDrag = null;

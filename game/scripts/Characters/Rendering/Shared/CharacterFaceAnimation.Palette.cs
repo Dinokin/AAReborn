@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Mmd;
 using Godot;
 using Godot.Collections;
@@ -12,12 +11,12 @@ internal sealed partial class CharacterFaceAnimation
     private readonly List<NativeFace.PaletteBinding> _paletteBindings = [];
     private readonly List<int> _paletteSlots = [];
     private bool[]? _boundShapes;
-    private PhotoFaceSettings? _paletteFace;
+    private MmdFaceMotion.AuthoredShapes? _paletteFace;
     private bool _usingPalette;
 
     internal bool HasShape(int slot) => _boundShapes?[slot] == true;
 
-    internal void PreparePalette(PhotoFaceSettings face)
+    internal void PreparePalette(MmdFaceMotion.AuthoredShapes face)
     {
         if (_paletteFace == face)
             return;
@@ -55,6 +54,20 @@ internal sealed partial class CharacterFaceAnimation
         _weights = default;
     }
 
+    private MorphTarget NeutralShape(SkinnedSurface surface)
+    {
+        MorphLayout layout = surface.Ordinary;
+        var neutral = new MorphTarget([.. surface.Positions], [.. surface.Normals], layout.VertexOwners, surface.Source.MorphNormals);
+
+        foreach (ChannelTracks group in layout.Groups)
+        {
+            float openness = group.Channel == CharacterMorphChannel.Mouth ? 0 : MaximumOpenness;
+            SampleShape(group, new Shape(group.Channel, 0, openness), neutral);
+        }
+
+        return neutral;
+    }
+
     private void AttachPalette(SkinnedSurface surface, Shape[] palette)
     {
         MorphLayout layout = surface.Ordinary;
@@ -63,13 +76,7 @@ internal sealed partial class CharacterFaceAnimation
             return;
 
         int firstSlot = _paletteSlots.Count;
-        var neutral = new MorphTarget([.. surface.Positions], [.. surface.Normals], layout.VertexOwners, surface.Source.MorphNormals);
-
-        foreach (ChannelTracks group in layout.Groups)
-        {
-            float openness = group.Channel == CharacterMorphChannel.Mouth ? 0 : MaximumOpenness;
-            SampleShape(group, new Shape(group.Channel, 0, openness), neutral);
-        }
+        MorphTarget neutral = NeutralShape(surface);
 
         // Normalized GPU weights add each absolute XA target's difference from this same fitted neutral face.
         var mesh = new ArrayMesh
@@ -113,11 +120,7 @@ internal sealed partial class CharacterFaceAnimation
                 _boundShapes![slot] = true;
                 _paletteSlots.Add(slot);
                 mesh.AddBlendShape($"NativePose{slot}");
-                using var arrays = new Array();
-                arrays.Resize((int)Mesh.ArrayType.Max);
-                arrays[(int)Mesh.ArrayType.Vertex] = output.Positions;
-                arrays[(int)Mesh.ArrayType.Normal] = output.Normals;
-                shapes.Add(arrays);
+                AppendShape(shapes, output);
 
                 break;
             }
@@ -126,11 +129,21 @@ internal sealed partial class CharacterFaceAnimation
         using Array baseArrays = surface.Arrays.Duplicate();
         baseArrays[(int)Mesh.ArrayType.Vertex] = neutral.Positions;
         baseArrays[(int)Mesh.ArrayType.Normal] = neutral.Normals;
+        AddAdjustmentShapes(surface, mesh, shapes, new ShapeBuffers(neutral, sampled, target));
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, baseArrays, shapes);
         shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
         surface.PaletteMesh = mesh;
         _paletteBindings.Add(new NativeFace.PaletteBinding(surface.Instance.GetInstanceId(), mesh.GetInstanceId(), firstSlot, _paletteSlots.Count - firstSlot));
+    }
+
+    private static void AppendShape(Array<Array> shapes, MorphTarget output)
+    {
+        using var arrays = new Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = output.Positions;
+        arrays[(int)Mesh.ArrayType.Normal] = output.Normals;
+        shapes.Add(arrays);
     }
 
     private static unsafe bool ComposeShape(Shape shape, Vector3[] fitted, MorphTarget neutral, MorphTarget sampled, MorphTarget target)

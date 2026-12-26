@@ -165,6 +165,139 @@ internal static unsafe class NativeFace
         return result;
     }
 
+    internal sealed class JointAdjustments
+    {
+        private const int AdjustmentCount = (int)FaceAdjustment.HighlightRight + 1;
+        private const int StockJointCount = 12;
+        private readonly List<FaceJoint> _joints = new(StockJointCount);
+        private FaceRigs _rigs;
+        private readonly int _faceCount;
+        private readonly int _supported;
+
+        internal JointAdjustments(CharacterModel.MotionRig rig)
+        {
+            CharacterSkeleton face = rig.Face;
+            CharacterTongue? tongue = rig.Tongue;
+            _rigs = new FaceRigs(face.Handle, tongue?.Rig.Handle ?? 0, tongue?.ExtensionTravel ?? default, tongue?.BindJaw() ?? default);
+            _rigs.Lips = rig.FaceAnimation?.LipInstance ?? 0;
+            int count = face.GetBoneCount();
+
+            for (var bone = 0; bone < count; bone++)
+            {
+                string name = face.GetBoneName(bone);
+
+                if (name.StartsWith("artf_", StringComparison.Ordinal))
+                    continue;
+
+                switch (CharacterConversationFace.ExpressionKind(name))
+                {
+                    case CharacterConversationFace.ExpressionBoneKind.Eye:
+                        bool left = name[^2] == 'L';
+                        _joints.Add(new FaceJoint(bone, left ? FaceJointKind.LeftIris : FaceJointKind.RightIris));
+                        _supported |= Mask(left ? FaceAdjustment.IrisLeft : FaceAdjustment.IrisRight);
+
+                        break;
+                    case CharacterConversationFace.ExpressionBoneKind.Mouth:
+                        if (!name.EndsWith("_J_kuti", StringComparison.Ordinal))
+                            continue;
+
+                        _joints.Add(new FaceJoint(bone, FaceJointKind.Mouth));
+                        _supported |= Mask(FaceAdjustment.MouthWidth);
+
+                        break;
+                    case null when name.EndsWith("_J_mayuLrot", StringComparison.Ordinal):
+                        _joints.Add(new FaceJoint(bone, FaceJointKind.LeftBrow));
+                        _supported |= Mask(FaceAdjustment.BrowHeightLeft) | Mask(FaceAdjustment.BrowTiltLeft);
+
+                        break;
+                    case null when name.EndsWith("_J_mayuRrot", StringComparison.Ordinal):
+                        _joints.Add(new FaceJoint(bone, FaceJointKind.RightBrow));
+                        _supported |= Mask(FaceAdjustment.BrowHeightRight) | Mask(FaceAdjustment.BrowTiltRight);
+
+                        break;
+                    case CharacterConversationFace.ExpressionBoneKind.Highlight:
+                    case null:
+                        continue;
+                    default:
+                        throw new InvalidOperationException("Unknown expression joint.");
+                }
+            }
+
+            _faceCount = _joints.Count;
+
+            if (tongue is { SupportsMotion: true })
+            {
+                _joints.Add(new FaceJoint(tongue.WidthBone, FaceJointKind.Tongue));
+
+                if (_rigs.Extension != Vector3.Zero)
+                    _supported |= Mask(FaceAdjustment.Tongue);
+            }
+        }
+
+        private static int Mask(FaceAdjustment adjustment) => 1 << (int)adjustment;
+
+        internal bool Supports(FaceAdjustment adjustment) => (_supported & Mask(adjustment)) != 0;
+
+        internal void Recapture()
+        {
+            Submit(CollectionsMarshal.AsSpan(_joints), null);
+        }
+
+        internal void Apply(ReadOnlySpan<float> amounts, bool faceChanged, bool tongueChanged)
+        {
+            if (amounts.Length != AdjustmentCount)
+                throw new ArgumentException("Wrong face adjustment count.", nameof(amounts));
+
+            Span<FaceJoint> joints = CollectionsMarshal.AsSpan(_joints);
+
+            if (!faceChanged)
+                joints = joints[_faceCount..];
+            else if (!tongueChanged)
+                joints = joints[.._faceCount];
+
+            fixed (float* offsets = amounts)
+                Submit(joints, offsets);
+        }
+
+        private void Submit(Span<FaceJoint> joints, float* amounts)
+        {
+            if (joints.IsEmpty)
+                return;
+
+            fixed (FaceJoint* first = joints)
+                Runtime->AdjustFaceJoints(ref _rigs, first, joints.Length, amounts);
+        }
+    }
+
+    internal enum FaceJointKind
+    {
+        LeftBrow = 0,
+        RightBrow = 1,
+        LeftIris = 2,
+        RightIris = 3,
+        Mouth = 4,
+        Tongue = 5
+    }
+
+    internal readonly record struct JawMotion(Quaternion Rotation, Vector3 Travel);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal record struct FaceRigs(ulong Face, ulong Tongue, Vector3 Extension, JawMotion Jaw)
+    {
+        internal ulong Lips;
+        private float _baseOpening;
+        private int _openingSampled;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FaceJoint(int bone, FaceJointKind kind)
+    {
+        internal int Bone = bone;
+        internal FaceJointKind Kind = kind;
+        private Quaternion _rotation;
+        private Vector3 _scale, _origin;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     internal readonly struct ImageBuffer
     {
@@ -216,7 +349,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<in ChannelSampling, Key*, ShapeMesh*, Mapping*, void> SampleChannel;
         internal delegate* unmanaged[Cdecl]<KeyValuePair<int, Vector3>*, int, in Brow, void> ApplyBrow;
         internal delegate* unmanaged[Cdecl]<ref WeightState, ref WeightRequest, in WeightBatch, in FaceFrame, void> MorphWeights;
-        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in Vector2, void> ApplyEyes;
+        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in EyeAngles, void> ApplyEyes;
         internal delegate* unmanaged[Cdecl]<ref Tongue, in TongueBinding, in Basis, void> BindTongue;
         internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthInput, MouthExpression*, TongueBatch*, void> ApplyTongue;
         internal delegate* unmanaged[Cdecl]<ref float, float, ulong*, int, void> PreviewBlink;
@@ -242,7 +375,22 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<ulong, ulong, ImageBuffer> GetImageBuffer;
         internal delegate* unmanaged[Cdecl]<in SurfaceInput, in MeshTarget, void> AddSurface;
         internal delegate* unmanaged[Cdecl]<ref PositionFace, double, ulong, in ExpressionInput, void> SamplePositionFace;
+        internal delegate* unmanaged[Cdecl]<ref FaceRigs, FaceJoint*, int, float*, void> AdjustFaceJoints;
+        internal delegate* unmanaged[Cdecl]<in ShapeMesh, in AdjustmentBasis, AdjustmentResult> AdjustmentShape;
+        internal delegate* unmanaged[Cdecl]<ulong, in Godot.NativeInterop.godot_variant, Vector3*, in LipGap, void> BindLipGap;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct AdjustmentBasis(nint Positions, nint Normals, CharacterFaceAnimation.Side Side, int Corner)
+    {
+        internal int MeasureLips { get; init; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct LipGap(int Lower, int Upper, float InverseRange);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct AdjustmentResult(int Changed, LipGap Lips);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct ShapeMesh
@@ -492,6 +640,8 @@ internal static unsafe class NativeFace
         internal Transform3D* Base, Offset;
     }
 
+    internal readonly record struct EyeAngles(Vector2 Left, Vector2 Right);
+    internal readonly record struct EyeRotations(Basis Left, Basis Right);
     internal readonly record struct Eyes(int Right, int RightIris, int Left, int LeftIris);
     internal readonly record struct AppearanceKey(int Time, int Available);
 

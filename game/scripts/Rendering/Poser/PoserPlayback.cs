@@ -1,4 +1,6 @@
-﻿using AAReborn.Characters.Rendering.Mmd;
+﻿using System.Buffers;
+using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
@@ -24,6 +26,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     internal readonly PoserInstance Entry = entry;
     internal readonly PoserPerformerTracks Tracks = tracks;
     internal PoserCharacter? Actor;
+    internal float AvatarTime;
     internal MotionBinding[] Bindings = [];
     internal PoserMotion.Binding? BlendSource;
     internal NativeSequence.Performer CameraBinding;
@@ -31,12 +34,12 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     internal MotionBinding? Endpoint;
     internal Vector3? FocusOffset;
     internal Vector3? FocusReferencePosition;
-    internal MmdFaceMotion.Frames Frames;
     internal bool NeedsRebind;
     internal NativeSequence.ObjectJoint[] Objects = [];
     internal bool Placed;
     internal NativeSequence.JointPose[] Previous = [];
     private double? _faceDuration;
+    private Transform3D[] _stillLocals = [];
     internal MmdFaceMotion? Face => Current?.Face;
     internal bool Eligible => Tracks.Active && Tracks.HasTracks && Entry.Pivot.IsVisibleInTree();
     internal bool DrivesBody => (Tracks.Channels & MotionChannels.Body) != 0 && !Tracks.Clips.IsEmpty;
@@ -76,6 +79,14 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
 
         Actor = Entry.Visual as PoserCharacter;
         Entry.Player = this;
+        Actor?.ClearFaceSample();
+
+        if (Actor is not null && DrivesBody)
+        {
+            _stillLocals = new Transform3D[Actor.Rig.GetBoneCount()];
+            Actor.Rig.CopyPoses(_stillLocals);
+        }
+
         Bindings = new MotionBinding[Tracks.Clips.Length + 1];
         var builder = new MotionBinding.Builder(sources, this);
 
@@ -99,6 +110,50 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         Objects = builder.Objects;
     }
 
+    internal PhotoFaceSettings PausedFace()
+    {
+        PhotoFaceSettings face = Entry.Item.Pose.Face;
+
+        if (Current?.EncounterFace is { } encounter)
+            face = encounter.InspectorFace(face);
+        else if (Current?.Model is { Vrma: true } avatar)
+            face = avatar.Face(AvatarTime, face, (PoserMotion.Channels)((int)Tracks.Channels >> 1));
+
+        return Face?.InspectorFace(face) ?? face;
+    }
+
+    internal PoserFaceSample? CaptureFace()
+    {
+        if (Face is null && Current?.EncounterFace is null)
+            return null;
+
+        return new PoserFaceSample
+        {
+            Blend = Face is { UsesPalette: true } motion ? motion.CaptureBlend() : null,
+            Position = Current?.EncounterFace?.Capture(),
+            Joints = PoserFaceSample.CaptureJoints(Actor!.SequenceRig)
+        };
+    }
+
+    internal void CaptureJoints()
+    {
+        if (Actor is not { BodyDriven: true } actor)
+            return;
+
+        Transform3D[] rented = ArrayPool<Transform3D>.Shared.Rent(_stillLocals.Length);
+
+        try
+        {
+            Span<Transform3D> current = rented.AsSpan(0, _stillLocals.Length);
+            actor.Rig.CopyPoses(current);
+            actor.CaptureJoints(_stillLocals, current, Entry.Item.Pose);
+        }
+        finally
+        {
+            ArrayPool<Transform3D>.Shared.Return(rented);
+        }
+    }
+
     internal void Release(bool restore)
     {
         Entry.Player = null;
@@ -120,6 +175,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
             }
         }
 
+        _stillLocals = [];
         Actor = null;
         Current = null;
         Endpoint = null;
@@ -159,20 +215,6 @@ internal sealed class PoserPlayback
         }
     }
 
-    internal Performer? FacePreview
-    {
-        get;
-        set
-        {
-            if (field == value)
-                return;
-
-            field?.Face?.Apply(field.Frames, true);
-            field = value;
-            field?.Face?.Apply(field.Frames, true, true);
-        }
-    }
-
     internal void Prepare<T>(PoserPerformance? next, PlaylistSchedule? schedule, Dictionary<Guid, T> entries, Action<string> notice) where T : PoserInstance
     {
         Schedule = schedule;
@@ -188,9 +230,6 @@ internal sealed class PoserPlayback
             player.Release(present);
             Performers.Remove(id);
         }
-
-        if (FacePreview?.Current == null)
-            FacePreview = null;
 
         Duration = Math.Max(schedule?.Duration ?? 0, next?.AudioTiming?.End ?? Sources.SoundLength);
         Duration = Math.Max(Duration, next?.CameraTiming?.End ?? (Sources.Camera?.LastFrame ?? 0) / (double)VmdMotion.FramesPerSecond);
@@ -408,14 +447,18 @@ internal sealed class PoserPlayback
 
         if (current.Face != null)
         {
-            player.Frames = new MmdFaceMotion.Frames(Frame(PerformanceTrack.Lips), Frame(PerformanceTrack.Expression), Frame(PerformanceTrack.Gaze));
-            current.Face.Apply(player.Frames, reset || changed, player == FacePreview);
+            var frames = new MmdFaceMotion.Frames(Frame(PerformanceTrack.Lips), Frame(PerformanceTrack.Expression), Frame(PerformanceTrack.Gaze));
+            current.Face.Apply(frames, reset || changed);
         }
         else if (current.Model is { Vrma: true } avatar)
         {
             var channels = (PoserMotion.Channels)((int)player.Tracks.Channels >> 1);
-            actor.ApplySequenceFace(avatar.Face((float)time, player.Entry.Item.Pose.Face, channels));
+            player.AvatarTime = (float)time;
+            actor.ApplySequenceFace(avatar.Face(player.AvatarTime, player.Entry.Item.Pose.Face, channels));
         }
+
+        if (current.EncounterFace is null && CharacterFaceEffects.HighlightShimmer(player.Entry.Item.Pose.Face.Expression.TearMode))
+            actor.SequenceRig.Controller?.SampleShimmer(true, _frame / VmdMotion.FramesPerSecond);
 
         if (reset && actor.BodyDriven)
         {

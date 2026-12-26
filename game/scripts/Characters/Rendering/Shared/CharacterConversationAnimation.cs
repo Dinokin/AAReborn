@@ -46,6 +46,17 @@ internal partial class CharacterConversationAnimation : Node
 
     internal float PhotoFrame => _timeline.Frame;
 
+    internal Transform3D PhotoOffset(string bone, Transform3D offset)
+    {
+        if (bone != CharacterModel.WaistBone)
+            return offset;
+
+        // The renderer scales the waist after applying photo adjustments.
+        var scale = new Transform3D(Basis.FromScale(_pose.WaistScale), Vector3.Zero);
+
+        return scale * offset * scale.AffineInverse();
+    }
+
     internal static CharacterConversationAnimation Create(Node3D model, PoseRig rig, Playback playback, CharacterConversationFace? face)
     {
         var animation = new CharacterConversationAnimation

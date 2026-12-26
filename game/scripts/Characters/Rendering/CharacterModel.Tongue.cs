@@ -93,25 +93,40 @@ internal sealed partial class CharacterTongue : Node3D
     private CharacterAppearanceMotion.BoneAnimation _animation = null!;
     private Transform3D _head;
     private NativeFace.TongueJoint[] _joints = [];
-    private CharacterSkeleton _rig = null!;
 
     private NativeFace.Tongue _tongue = new()
     {
         Width = 1
     };
 
-    private int _widthBone;
+    internal CharacterSkeleton Rig { get; private set; } = null!;
 
-    internal bool SupportsMotion => _widthBone >= 0;
+    internal int WidthBone { get; private set; }
+
+    internal Vector3 ExtensionTravel => _tongue.ExtensionTravel;
+    internal bool SupportsMotion => WidthBone >= 0;
+
+    internal NativeFace.JawMotion BindJaw()
+    {
+        if (!SupportsMotion || _joints[WidthBone].Track < 0)
+            return new NativeFace.JawMotion(Quaternion.Identity, Vector3.Zero);
+
+        // Match the slider's XA vowel while retaining the current tongue curl and extension.
+        CharacterFaceAnimation.Shape open = CharacterFaceAnimation.OpenVowel;
+        Transform3D closed = _animation.Sample(_joints[WidthBone].Track, 0);
+        Transform3D opened = _animation.Sample(_joints[WidthBone].Track, open.Expression * CharacterFaceAnimation.ChannelSampleCount + open.Openness);
+
+        return new NativeFace.JawMotion(opened.Basis.GetRotationQuaternion() * closed.Basis.GetRotationQuaternion().Inverse(), opened.Origin - closed.Origin);
+    }
 
     internal unsafe void Configure(CharacterSkeleton rig, CharacterAppearanceMotion.BoneAnimation animation, Dictionary<string, Transform3D> locals, Transform3D head)
     {
-        _rig = rig;
+        Rig = rig;
         _animation = animation;
         _head = head;
         int boneCount = rig.GetBoneCount();
         _joints = new NativeFace.TongueJoint[boneCount];
-        _widthBone = NoBone;
+        WidthBone = NoBone;
 
         for (var bone = 0; bone < boneCount; bone++)
         {
@@ -119,14 +134,14 @@ internal sealed partial class CharacterTongue : Node3D
             _joints[bone] = new NativeFace.TongueJoint(animation.Index(name), 0, locals[name]);
 
             if (name.EndsWith("_J_sita00", StringComparison.Ordinal))
-                _widthBone = bone;
+                WidthBone = bone;
         }
 
-        int tip = _widthBone < 0 ? NoBone : rig.FindBone(rig.GetBoneName(_widthBone).Replace("sita00", "sita06", StringComparison.Ordinal));
+        int tip = WidthBone < 0 ? NoBone : rig.FindBone(rig.GetBoneName(WidthBone).Replace("sita00", "sita06", StringComparison.Ordinal));
 
         fixed (NativeFace.TongueJoint* joints = _joints)
         {
-            var binding = new NativeFace.TongueBinding(rig.Handle, (nint)joints, _widthBone, tip);
+            var binding = new NativeFace.TongueBinding(rig.Handle, (nint)joints, WidthBone, tip);
             NativeFace.Runtime->BindTongue(ref _tongue, binding, head.Basis);
         }
     }
@@ -163,7 +178,7 @@ internal sealed partial class CharacterTongue : Node3D
 
         fixed (NativeFace.TongueJoint* joints = _joints)
         {
-            var batch = new NativeFace.TongueBatch(_rig.Handle, (nint)joints, _joints.Length, _widthBone)
+            var batch = new NativeFace.TongueBatch(Rig.Handle, (nint)joints, _joints.Length, WidthBone)
             {
                 Head = _head,
                 Mode = pose.Mode,

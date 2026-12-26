@@ -123,8 +123,10 @@ public partial class PoserScreen
         ApplyPerformance(next, picked, schedule);
     }
 
-    private void ApplyPerformance(PoserPerformance? next, PoserTrackAsset? picked = null, PlaylistSchedule? schedule = null)
+    private void ApplyPerformance(PoserPerformance? next, PoserTrackAsset? picked = null, PlaylistSchedule? schedule = null, PoserItem? still = null)
     {
+        _cancelFaceDrag?.Invoke();
+
         if (picked is null &&
             _performance is { } previous &&
             next is not null &&
@@ -161,6 +163,10 @@ public partial class PoserScreen
             _soundtrack.Stream = _playback.Sources.Sound;
 
         _playback.Prepare(next, schedule, _byId, Notice);
+
+        if (still is not null)
+            UpdateEntry(_byId[still.Id], still);
+
         UpdateEndpoint();
 
         if (_watchCamera && CameraTrack is null)
@@ -222,6 +228,8 @@ public partial class PoserScreen
 
     private void StopPerformance(bool restore = true)
     {
+        _cancelFaceDrag?.Invoke();
+
         ResetPlayers(restore);
         StopProps();
         _playing = false;
@@ -241,19 +249,22 @@ public partial class PoserScreen
         if (_lastFrame <= 0)
             return;
 
-        if (!_playing)
+        if (_playing)
         {
-            bool start = !_previewing;
-            SeekPerformance(_frame >= _lastFrame ? 0 : _frame);
+            FinishPerformance();
 
-            if (start && CameraTrack is not null)
-                WatchPerformance(true);
+            return;
         }
 
-        _playing = !_playing;
-        RefreshPausedFacePreview();
-        SetDancePhysics();
-        SyncMusic();
+        bool start = !_previewing;
+        _playing = true;
+        SeekPerformance(_frame >= _lastFrame ? 0 : _frame);
+
+        if (!start)
+            RefreshPoseTools();
+        else if (CameraTrack is not null)
+            WatchPerformance(true);
+
         RefreshTransport();
     }
 
@@ -261,7 +272,7 @@ public partial class PoserScreen
     {
         _playing = false;
         _soundtrack.Stop();
-        RefreshPausedFacePreview();
+        RefreshPoseTools();
         SetDancePhysics();
         RefreshTransport();
     }
@@ -278,6 +289,8 @@ public partial class PoserScreen
 
     private void SeekPerformance(double frame)
     {
+        _cancelFaceDrag?.Invoke();
+
         if (_performance is null)
             return;
 
@@ -301,10 +314,10 @@ public partial class PoserScreen
         DisplayFrame();
     }
 
-    private void RefreshPausedFacePreview()
+    private void RefreshPoseTools()
     {
-        Performer? preview = !_playing && _editorUi.Visible && _characterTab == CharacterTab.Face && Inspected is { } entry ? _playback.Performers.GetValueOrDefault(entry.Item.Id) : null;
-        _playback.FacePreview = preview;
+        if (Inspected?.Player is not null)
+            RefreshInspector();
     }
 
     private void RefreshPerformanceCamera()

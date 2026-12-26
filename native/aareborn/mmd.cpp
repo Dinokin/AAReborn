@@ -1,4 +1,5 @@
 #include "mmd.h"
+#include "face.h"
 #include "encounter.h"
 #include "rig.h"
 #include "scene/3d/camera_3d.h"
@@ -1943,7 +1944,7 @@ namespace
         const IrisJoint* irises;
         int lip_count, expression_count, eye_count, iris_count;
         Timeline<BoneKey> both, left, right, tongue_bone;
-        Basis gaze;
+        aa::EyeRotations gaze;
         float lip_frame, expression_frame;
         float scale, iris_scale, base_mouth, base_tongue, base_eye;
         float vowel_weight, tongue_drop, openness, tongue, eye_openness;
@@ -2091,9 +2092,9 @@ namespace
             {
                 const EyeJoint& eye = eyes[i];
                 Transform3D pose = eye.rest;
-                if (!both.count && !left.count && !right.count)
+                if (!both.count && !(eye.left ? left.count : right.count))
                 {
-                    pose.basis = gaze * pose.basis;
+                    pose.basis = (eye.left ? gaze.left : gaze.right) * pose.basis;
                 }
                 else
                 {
@@ -2107,7 +2108,7 @@ namespace
         }
     };
 
-    static_assert(sizeof(EyeJoint) == 164 && sizeof(Face) == 272);
+    static_assert(sizeof(EyeJoint) == 164 && sizeof(Face) == 304);
 
     struct EyeBinding
     {
@@ -2117,9 +2118,9 @@ namespace
         int eye_count, iris_count;
     };
 
-    void bind_eyes(const EyeBinding& binding, const Vector2& degrees, Basis& gaze)
+    void bind_eyes(const EyeBinding& binding, const aa::EyeAngles& angles, aa::EyeRotations& gaze)
     {
-        gaze = Basis::from_euler(Vector3(-Math::deg_to_rad(degrees.y), Math::deg_to_rad(degrees.x), 0));
+        gaze = aa::EyeRotations::from_degrees(angles);
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(binding.rig));
         if (!rig)
             return;

@@ -17,6 +17,7 @@ internal sealed class PoserEncounterFace
     private readonly float _tongue;
     private readonly float? _tongueSample;
     private NativeFace.PositionFace _clock;
+    private float _mouthSample;
     private EncounterEndingPhase _phase;
 
     internal PoserEncounterFace(PoserMotionSources sources, Performer player, SequenceClip clip, EncounterMotion.PositionSource source)
@@ -51,6 +52,7 @@ internal sealed class PoserEncounterFace
             {
                 EyeOpenness = limit ?? expression.EyeOpenness,
                 PhotoGazeDegrees = pose.Expression.PhotoGazeDegrees,
+                PhotoRightGazeDegrees = pose.Expression.PhotoRightGazeDegrees,
                 Mouth = _lips ? expression.Mouth : pose.Expression.Mouth,
                 MouthOpenness = _lips ? expression.MouthOpenness : pose.Expression.MouthOpenness,
                 MouthMinimum = _lips ? expression.MouthMinimum : pose.Expression.MouthMinimum,
@@ -79,6 +81,7 @@ internal sealed class PoserEncounterFace
             mouth = transition.MouthSample;
         }
 
+        _mouthSample = mouth;
         CharacterModel.MotionRig rig = actor.SequenceRig;
 
         var input = new NativeFace.ExpressionInput
@@ -94,13 +97,54 @@ internal sealed class PoserEncounterFace
 
         if (rig.Tongue is { } tongue)
         {
-            tongue.SetWidth(_clock.Width);
-
             if (_lips)
                 tongue.Apply(mouth);
             else
                 tongue.ApplyPhoto(mouth, _tongue, _tongueSample);
         }
+    }
+
+    internal PoserFaceSample.Encounter Capture()
+    {
+        ref readonly CharacterFaceExpression expression = ref _expressions[(int)_phase];
+
+        return new PoserFaceSample.Encounter
+        {
+            Eyes = expression.Eyes,
+            Brow = expression.Brow,
+            Mouth = expression.Mouth,
+            EyeLimit = expression.EyeOpenness,
+            Blink = _clock.Openness,
+            MouthLimit = expression.MouthOpenness,
+            MouthMinimum = expression.MouthMinimum,
+            MouthSample = _mouthSample,
+            Timed = expression.TimedMouthStart.HasValue
+        };
+    }
+
+    internal PhotoFaceSettings InspectorFace(PhotoFaceSettings pose)
+    {
+        ref readonly CharacterFaceExpression sampled = ref _expressions[(int)_phase];
+        const float maximum = CharacterFaceAnimation.MaximumOpenness;
+        float eyes = _clock.Openness * sampled.EyeOpenness / maximum;
+
+        return pose with
+        {
+            Expression = pose.Expression with
+            {
+                Blush = sampled.Blush,
+                BlushLines = sampled.BlushLines,
+                TearMode = sampled.TearMode == 0 && sampled.Tears ? (int)CharacterFaceEffects.TearMode.Tears : sampled.TearMode,
+                EyeHighlights = sampled.EyeHighlights,
+                Eyes = (uint)sampled.Eyes < PhotoExpression.EyeExpressions.Length ? sampled.Eyes : pose.Expression.Eyes,
+                Brow = (uint)sampled.Brow < PhotoExpression.BrowExpressionCount ? sampled.Brow : pose.Expression.Brow,
+                Mouth = (uint)sampled.Mouth < PhotoExpression.MouthExpressions.Length ? sampled.Mouth : pose.Expression.Mouth
+            },
+            LeftEye = eyes,
+            RightEye = eyes,
+            Mouth = _lips ? sampled.MouthMinimum : pose.Mouth,
+            Tongue = _lips ? 0 : pose.Tongue
+        };
     }
 
     internal unsafe void Release(PoserCharacter actor)
@@ -114,6 +158,5 @@ internal sealed class PoserEncounterFace
         };
 
         NativeFace.Runtime->SamplePositionFace(ref _clock, 0, _seed, input);
-        actor.SequenceRig.Tongue?.SetWidth(1);
     }
 }

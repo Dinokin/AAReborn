@@ -176,6 +176,9 @@ internal sealed class CharacterFaceEffects
         private readonly MotionOverlay[] _overlays;
         private readonly NativeFace.MaterialUpdate[] _updates;
         private Strengths? _applied;
+        private Strengths _basis;
+        private readonly bool _hasLeftHighlight;
+        private readonly bool _hasRightHighlight;
         private int _revision;
 
         internal MotionEffects(IEnumerable<MeshInstance3D> meshes)
@@ -236,6 +239,7 @@ internal sealed class CharacterFaceEffects
 
                     overlays.Add(new MotionOverlay(target, surface)
                     {
+                        Left = kind == Effect.Highlights && name[^2] == 'L',
                         Material = material.GetInstanceId(),
                         Simple = materials.Simple?.GetInstanceId() ?? 0,
                         NativeOpacity = nativeOpacity,
@@ -266,6 +270,11 @@ internal sealed class CharacterFaceEffects
                     case Effect.Highlights:
                         HasHighlights = true;
 
+                        if (name[^2] == 'L')
+                            _hasLeftHighlight = true;
+                        else
+                            _hasRightHighlight = true;
+
                         break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(kind));
@@ -285,9 +294,35 @@ internal sealed class CharacterFaceEffects
         internal void Apply(CharacterFaceExpression authored, Weights weights)
         {
             bool tears = TearsVisible(authored.TearMode) || ((TearMode)authored.TearMode == TearMode.None && authored.Tears);
-            var strengths = new Strengths(weights.Blush > 0 ? weights.Blush : authored.Blush, weights.BlushLines > 0 ? weights.BlushLines : authored.BlushLines, weights.Tears > 0 ? weights.Tears : tears ? 1f : 0f, weights.HideHighlights > 0 || authored.EyeHighlights ? 1f - weights.HideHighlights : 0f);
+            float highlights = weights.HideHighlights > 0 || authored.EyeHighlights ? 1f - weights.HideHighlights : 0f;
+            _basis = new Strengths(weights.Blush > 0 ? weights.Blush : authored.Blush, weights.BlushLines > 0 ? weights.BlushLines : authored.BlushLines, weights.Tears > 0 ? weights.Tears : tears ? 1f : 0f, highlights, highlights);
+            ApplyStrengths(_basis);
+        }
 
-            if (_applied is { } previous && strengths.Blush == previous.Blush && strengths.Lines == previous.Lines && strengths.Tears == previous.Tears && strengths.Highlights == previous.Highlights)
+        internal Vector2 Range(FaceAdjustment field)
+        {
+            return field switch
+            {
+                FaceAdjustment.Tears => HasTears ? new Vector2(-_basis.Tears, 1 - _basis.Tears) : default,
+                FaceAdjustment.HighlightLeft => _hasLeftHighlight ? new Vector2(-_basis.Left, 1 - _basis.Left) : default,
+                FaceAdjustment.HighlightRight => _hasRightHighlight ? new Vector2(-_basis.Right, 1 - _basis.Right) : default,
+                _ => throw new ArgumentOutOfRangeException(nameof(field))
+            };
+        }
+
+        internal void Adjust(float tears, float left, float right)
+        {
+            ApplyStrengths(_basis with
+            {
+                Tears = Math.Clamp(_basis.Tears + tears, 0, 1),
+                Left = Math.Clamp(_basis.Left + left, 0, 1),
+                Right = Math.Clamp(_basis.Right + right, 0, 1)
+            });
+        }
+
+        private void ApplyStrengths(Strengths strengths)
+        {
+            if (_applied == strengths && _revision == EncounterSimpleBody.Revision)
                 return;
 
             var count = 0;
@@ -298,9 +333,9 @@ internal sealed class CharacterFaceEffects
                 if (refresh && GodotObject.IsInstanceValid(overlay.Target.Mesh))
                     overlay.Simple = EncounterSimpleBody.SimpleMaterial(overlay.Target.Mesh, overlay.Surface)?.GetInstanceId() ?? 0;
 
-                float strength = strengths[overlay.Target.Effect];
+                float strength = strengths[overlay];
 
-                if (_applied is { } applied && applied[overlay.Target.Effect] == strength)
+                if (!refresh && _applied is { } applied && applied[overlay] == strength)
                     continue;
 
                 float opacity = overlay.NativeOpacity * strength;
@@ -324,20 +359,21 @@ internal sealed class CharacterFaceEffects
 
         internal readonly record struct Weights(float Blush, float BlushLines, float Tears, float HideHighlights);
 
-        private readonly record struct Strengths(float Blush, float Lines, float Tears, float Highlights)
+        private readonly record struct Strengths(float Blush, float Lines, float Tears, float Left, float Right)
         {
-            internal float this[Effect effect] => effect switch
+            internal float this[in MotionOverlay overlay] => overlay.Target.Effect switch
             {
                 Effect.Blush => Blush,
                 Effect.BlushLines => Lines,
                 Effect.Tears => Tears,
-                Effect.Highlights => Highlights,
-                _ => throw new ArgumentOutOfRangeException(nameof(effect))
+                Effect.Highlights => overlay.Left ? Left : Right,
+                _ => throw new ArgumentOutOfRangeException(nameof(overlay))
             };
         }
 
         private record struct MotionOverlay(Overlay Target, int Surface)
         {
+            internal bool Left { get; init; }
             internal ulong Material { get; init; }
             internal ulong Simple { get; set; }
             internal float NativeOpacity { get; init; }
