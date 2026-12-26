@@ -253,9 +253,6 @@ public partial class RosterScreen
         };
 
         Place(button, rule, new Rect2(94, 58, 108, 1));
-        Label vacancy = _bars.RoomLabel(button, "Vacancy", new Rect2(Vector2.Zero, seatSize), 22);
-        vacancy.AddThemeColorOverride("font_color", new Color("795536"));
-        vacancy.Text = "+";
 
         var outline = new Panel
         {
@@ -266,7 +263,7 @@ public partial class RosterScreen
 
         outline.AddThemeStyleboxOverride("panel", selection);
         Place(button, outline, new Rect2(Vector2.Zero, seatSize).Grow(2));
-        var seat = new RoomSeat(button, outline, portrait, badge, family, given, club, rule, vacancy);
+        var seat = new RoomSeat(button, outline, portrait, badge, family, given, club, rule);
         _roomSeats.Add(seat);
         button.MouseEntered += Highlight;
         button.MouseExited += Highlight;
@@ -290,11 +287,77 @@ public partial class RosterScreen
         }
     }
 
+    private Control CreateVacancy(Button button, bool teacher, string caption)
+    {
+        Vector2 size = button.Size;
+        if (!teacher)
+            return AddPlus(button, new Rect2(Vector2.Zero, size));
+
+        const int emblemWidth = 114;
+        float center = (_campusRoster ? size.X : emblemWidth) / 2;
+
+        var vacancy = new Control
+        {
+            Name = "Vacancy",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        Place(button, vacancy, new Rect2(Vector2.Zero, size));
+
+        var stamp = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://game/textures/svgs/teacher_stamp.svg"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        Place(vacancy, stamp, new Rect2(center - 32, 18, 64, 39));
+        Label title = _bars.RoomLabel(vacancy, "Teacher", new Rect2(center - emblemWidth / 2, 56, emblemWidth, 24), 13);
+
+        title.AddThemeFontOverride("font", new FontVariation
+        {
+            BaseFont = _bars.Lettering,
+            SpacingGlyph = 1
+        });
+
+        title.AddThemeColorOverride("font_color", new Color("775234b8"));
+        title.AddThemeColorOverride("font_shadow_color", new Color("ffe7c7ad"));
+        title.AddThemeConstantOverride("shadow_offset_x", 0);
+        title.AddThemeConstantOverride("shadow_offset_y", 2);
+        title.Uppercase = true;
+        title.Text = caption;
+
+        if (!_campusRoster)
+        {
+            const int dividerX = 111;
+
+            var divider = new ColorRect
+            {
+                Color = new Color("77523499"),
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
+            Place(vacancy, divider, new Rect2(dividerX, 26, 1, 45));
+            AddPlus(vacancy, new Rect2(dividerX, 0, size.X - dividerX, size.Y));
+        }
+
+        return vacancy;
+
+        Label AddPlus(Control parent, Rect2 bounds)
+        {
+            Label add = _bars.RoomLabel(parent, teacher ? "Add" : "Vacancy", bounds, 22);
+            add.AddThemeColorOverride("font_color", new Color("795536"));
+            add.Text = "+";
+
+            return add;
+        }
+    }
+
     private void RefreshRoomSeat(int index)
     {
         RoomSeat seat = _roomSeats[index];
         RosterMember? member = _draft?.Roster.GetValueOrDefault(index);
-        bool teacher = index == SeatPositions.Length - 1;
+        bool teacher = index == ClassData.TeacherSeat;
         bool player = member is not null && index == _draft?.PlayerSeat;
         RoomColors colors = member?.Gender == (int)CardGender.Male ? _boys : _girls;
         StyleBoxFlat paper = member is null ? _vacancy : teacher ? _teacher : colors.Paper;
@@ -350,7 +413,6 @@ public partial class RosterScreen
             seat.RemovalMarker!.Hide();
         }
 
-        seat.Vacancy.Visible = !_campusRoster && member is null;
         seat.Badge.Visible = seat.Rule.Visible = member is not null;
 
         seat.SetPortrait(member?.PortraitImage);
@@ -360,11 +422,18 @@ public partial class RosterScreen
 
         if (member is null)
         {
-            button.AccessibilityName = teacher ? RoomText("teacher", "Teacher") : $"{RoomText("empty", "Empty seat")} {index + 1}";
+            string caption = teacher ? RoomText("teacher", "Teacher") : $"{RoomText("empty", "Empty seat")} {index + 1}";
+            button.AccessibilityName = caption;
+
+            if (seat.Vacancy is not null)
+                seat.Vacancy.Show();
+            else if (teacher || !_campusRoster)
+                seat.Vacancy = CreateVacancy(button, teacher, caption);
 
             return;
         }
 
+        seat.Vacancy?.Hide();
         seat.Badge.Text = player ? RoomText("player", "PC") : Assets.Instance.Personalities.DisplayName(member.Personality);
         seat.Badge.AddThemeStyleboxOverride("normal", player ? _playerBadge : colors.Badge);
         seat.Badge.Size = new Vector2(Math.Min(BadgeWidth, _bars.Lettering.GetStringSize(seat.Badge.Text, fontSize: BadgeFontSize).X + 16), BadgeHeight);
@@ -425,7 +494,7 @@ public partial class RosterScreen
         }
 
         seat.RemovalMarker.Texture = GD.Load<Texture2D>($"res://game/textures/svgs/{icon}.svg");
-        seat.Vacancy.Hide();
+        seat.Vacancy?.Hide();
         seat.Button.AccessibilityName = label;
 
         return true;
@@ -433,10 +502,11 @@ public partial class RosterScreen
 
     private sealed record RoomColors(StyleBoxFlat Paper, StyleBoxFlat Badge);
 
-    private sealed record RoomSeat(Button Button, Panel Selection, TextureRect Portrait, Label Badge, Label Family, Label Given, Label Club, ColorRect Rule, Label Vacancy)
+    private sealed record RoomSeat(Button Button, Panel Selection, TextureRect Portrait, Label Badge, Label Family, Label Given, Label Club, ColorRect Rule)
     {
         internal float PortraitRight => Portrait.Position.X + Portrait.Size.X;
         internal Vector2 Home { get; } = Button.Position;
+        internal Control? Vacancy { get; set; }
         internal TextureRect? RemovalMarker { get; set; }
         internal RemovedClassMember? Removed { get; set; }
         internal RankDisplay? Rank { get; set; }
