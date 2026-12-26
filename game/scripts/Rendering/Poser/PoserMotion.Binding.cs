@@ -71,6 +71,7 @@ internal sealed partial class PoserMotion
         private readonly CharacterSkeleton? _character;
         private readonly PoserMotion _motion;
         private readonly NativeSequence.Target[] _tracks;
+        internal Node3D? Grip { get; }
 
         internal unsafe Binding(PoserMotion motion, PoserInstance entry)
         {
@@ -128,8 +129,16 @@ internal sealed partial class PoserMotion
                     Target target = matches.GetValueOrDefault(name) ?? throw new InvalidDataException($"Missing object joint '{name}'.");
 
                     // Root motion belongs to the grip. Only the internal mechanism animates while held.
-                    if (entry.Item.ParentBone.Length == 0 || target.Source.Parent is not null)
-                        targets.Add(target);
+                    if (target.Source.Parent is null)
+                    {
+                        if (target.Part >= 0)
+                            Grip ??= target.Spatial;
+
+                        if (entry.Item.ParentBone.Length != 0)
+                            continue;
+                    }
+
+                    targets.Add(target);
                 }
 
                 void Find(int frame)

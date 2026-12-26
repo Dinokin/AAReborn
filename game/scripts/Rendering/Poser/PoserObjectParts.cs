@@ -6,6 +6,14 @@ namespace AAReborn.Rendering.Poser;
 
 internal sealed class PoserObjectParts
 {
+    [Flags]
+    internal enum Change
+    {
+        None = 0,
+        Visibility = 1,
+        Transform = 2
+    }
+
     private readonly List<Frame> _frames = [];
 
     internal int Count => _frames.Count;
@@ -51,26 +59,42 @@ internal sealed class PoserObjectParts
         return _frames[index].Node;
     }
 
-    internal void Apply(ImmutableDictionary<int, PoserPart> parts, ImmutableDictionary<int, PoserPart>? previous = null)
+    internal Change Apply(ImmutableDictionary<int, PoserPart> parts, ImmutableDictionary<int, PoserPart>? previous = null)
     {
+        Change changes = Change.None;
+
         if (previous is not null)
-            foreach (int index in previous.Keys)
+            foreach ((int index, PoserPart part) in previous)
                 if (!parts.ContainsKey(index))
-                    Set(index, PoserPart.Identity);
+                    changes |= Set(index, part, PoserPart.Identity);
 
         foreach ((int index, PoserPart part) in parts)
-            if (previous is null || !previous.TryGetValue(index, out PoserPart before) || before != part)
-                Set(index, part);
+            changes |= Set(index, previous?.GetValueOrDefault(index, PoserPart.Identity) ?? PoserPart.Identity, part);
+
+        return changes;
     }
 
-    private void Set(int index, PoserPart part)
+    private Change Set(int index, PoserPart previous, PoserPart part)
     {
-        if ((uint)index >= _frames.Count)
-            return;
+        if ((uint)index >= _frames.Count || previous == part)
+            return Change.None;
 
         Frame frame = _frames[index];
-        frame.Node.Transform = frame.Rest * part.Offset;
-        frame.Node.Visible = frame.Visible && !part.Hidden;
+        Change changes = Change.None;
+
+        if (part.Hidden != previous.Hidden)
+        {
+            changes = Change.Visibility;
+            frame.Node.Visible = frame.Visible && !part.Hidden;
+        }
+
+        if (part.Position != previous.Position || part.Rotation != previous.Rotation || part.Scale != previous.Scale)
+        {
+            changes |= Change.Transform;
+            frame.Node.Transform = frame.Rest * part.Offset;
+        }
+
+        return changes;
     }
 
     private readonly record struct Frame(Node3D Node, string Name, Transform3D Rest, int Parent, bool Visible);

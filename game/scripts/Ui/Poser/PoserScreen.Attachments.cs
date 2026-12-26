@@ -77,15 +77,18 @@ public partial class PoserScreen
             ParentBone = bone
         };
 
-        if (entry.Item.ParentId == parent.Item.Id)
-        {
-            EditItem(item);
-            RefreshInspector();
-        }
-        else
-        {
-            CommitMove(new HierarchyDrop(entry, parent, parent.Row.GetChildCount()), item);
-        }
+        if (item != entry.Item)
+            CommitMove(new HierarchyDrop(entry, parent, parent.Row.GetChildCount()), item, snap);
+    }
+
+    private static Transform3D GripPlacement(Node3D grip, Node3D pivot)
+    {
+        Transform3D placement = grip.Transform;
+
+        for (Node3D ancestor = grip.GetParentNode3D(); ancestor != pivot; ancestor = ancestor.GetParentNode3D())
+            placement = ancestor.Transform * placement;
+
+        return placement;
     }
 
     private void DetachProp(SceneEntry entry)

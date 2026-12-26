@@ -155,12 +155,48 @@ public partial class PoserScreen
         CommitMove(drop, item);
     }
 
-    private void CommitMove(HierarchyDrop drop, PoserItem item)
+    private void CommitMove(HierarchyDrop drop, PoserItem item, bool snap = false)
     {
-        Record(new MovedBranchEdit(drop.Entry.Row.GetIndex(), drop.Index, drop.Entry.Item, item));
-        ApplyBranchMove(drop.Entry, drop.Parent, item, drop.Index);
+        SceneEntry entry = drop.Entry;
+        PoserItem previous = entry.Item;
+        int index = entry.Row.GetIndex();
+        bool sameParentAttachment = previous.ParentId == item.ParentId && item.ParentBone.Length != 0 && previous != item;
+        Node3D? grip = !snap && previous.ParentBone.Length == 0 != (item.ParentBone.Length == 0)
+            ? entry.Player?.Current?.Binding?.Grip ?? entry.Player?.BlendSource?.Grip
+            : null;
+        Transform3D before = grip is null ? default : GripPlacement(grip, entry.Pivot);
+
+        if (sameParentAttachment)
+            UpdateEntry(entry, item);
+        else
+            ApplyBranchMove(entry, drop.Parent, item, drop.Index);
+
+        if (grip is not null)
+        {
+            // Switching between sampled and resting root motion must not move the visible handle.
+            Transform3D after = GripPlacement(grip, entry.Pivot);
+
+            if (!before.IsEqualApprox(after) && after.Basis.Determinant() != 0)
+            {
+                item = item.RelativeTo(item.ParentId, item.LocalTransform * before * after.AffineInverse());
+                entry.Item = item;
+                ApplyTransform(entry);
+                RebuildPropBranch(entry);
+                RefreshPerformanceCamera();
+            }
+        }
+
+        if (sameParentAttachment)
+        {
+            Record(new SceneEdit(index, previous, item));
+            RefreshInspector();
+
+            return;
+        }
+
+        Record(new MovedBranchEdit(index, drop.Index, previous, item));
         RefreshFilteredHierarchy();
-        Select(drop.Entry);
+        Select(entry);
     }
 
     private void DissolveFromMenu()
