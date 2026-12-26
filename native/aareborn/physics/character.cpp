@@ -183,9 +183,13 @@ namespace aa
                     sheet.simulation.redrape(*sheet.redrape, sheet.inputs[sheet.current_input]);
 
                 sheet.update();
+                sheet.deform_streams();
+            }
 
-                for (auto i = 0; i < static_cast<int>(sheet.streams.size()); ++i)
-                    aa_cloth_deform(&sheet.simulation, i, sheet.positions.data(), sheet.streams[i].output());
+            void deform_streams()
+            {
+                for (auto i = 0; i < static_cast<int>(streams.size()); ++i)
+                    aa_cloth_deform(&simulation, i, positions.data(), streams[i].output());
             }
         };
 
@@ -306,6 +310,9 @@ namespace aa
             bool queued = false;
             bool warming = false;
             bool head_interpolated = false;
+            bool held = false;
+            bool resuming = false;
+            uint64_t resumed_frame = UINT64_MAX;
             simulation_modes modes;
             display_pose display;
             tty::state body;
@@ -585,15 +592,24 @@ namespace aa
             {
                 const bool springs = character.modes.running[static_cast<int>(simulation_part::body)];
                 const auto world = springs && rig.detail ? Transform3D(Basis::from_scale(frame.world.basis.get_scale()), Vector3()) : frame.world;
-                if (springs)
+                if (springs && !character.held)
                     tty::advance(character.body, rig, world, frame.seconds);
 
-                if (!garment_step(frame.actor, character, frame, rig))
+                if (!character.held && !garment_step(frame.actor, character, frame, rig))
                     return false;
 
                 const int neck = input.head ? input.head->neck : -1;
                 const auto live = neck >= 0 ? rig.get_bone_global_pose(neck) : Transform3D();
-                character.display.apply(rig, frame);
+                if (character.held)
+                {
+                    float fraction = character.display.ticks.blend();
+                    for (auto& history : rig.history())
+                        rig.set_components(history.index, fraction ? display_pose::blend(history.previous, history.current, fraction) : history.previous);
+                }
+                else
+                {
+                    character.display.apply(rig, frame);
+                }
                 if (springs)
                     tty::apply(character.body, rig, world);
 
@@ -640,7 +656,7 @@ namespace aa
                 return -1;
 
             auto* engine = Engine::get_singleton();
-            simulation_frame frame {input.actor, input.rig, node->get_global_transform(), input.seconds, engine->get_process_frames(), {}};
+            simulation_frame frame {input.actor, input.rig, node->get_global_transform(), actor->held ? 0 : input.seconds, engine->get_process_frames(), {}};
 
             // A blocking wardrobe swap can stretch the next frame enough to reset otherwise continuous motion.
             if (input.wardrobe_frame != 0 && input.wardrobe_frame == frame.frame && frame.seconds > fixed_step::maximum_delta)
@@ -650,6 +666,19 @@ namespace aa
                 frame.wind = actor->wind;
 
             bool body = frame.rig == actor->body_rig;
+            if (actor->resuming && !actor->held)
+            {
+                // A save can complete after drawing, before the engine advances its frame counter.
+                actor->resuming = false;
+                actor->display.frame = frame.frame - 1;
+                actor->garment.advanced = frame.frame - 1;
+                actor->resumed_frame = frame.frame;
+            }
+
+            // The hair rigs are published in separate calls during this same frame.
+            if (actor->resumed_frame == frame.frame)
+                frame.seconds = std::min(frame.seconds, fixed_step::maximum_delta);
+
             if (body && actor->garment.submitted && !garment_flush(frame.actor, *actor))
                 return -1;
 
@@ -840,6 +869,8 @@ namespace aa
             return character && character->warming && character->garment.submitted;
         }
 
+        #include "snapshot.inl"
+
         struct runtime_interface
         {
             decltype(&create_actor) create_character = create_actor;
@@ -852,9 +883,10 @@ namespace aa
             decltype(&prepare_springs) springs = prepare_springs;
             decltype(&set_wind) wind = set_wind;
             decltype(&warming_garment) warming = warming_garment;
+            decltype(&snapshot) transfer = snapshot;
         };
 
-        static_assert(sizeof(runtime_interface) == 80 && sizeof(chest_fit) == 44);
+        static_assert(sizeof(runtime_interface) == 88 && sizeof(chest_fit) == 44);
         static_assert(sizeof(Float3) == 12 && sizeof(surface_pose) == 416);
     }
 

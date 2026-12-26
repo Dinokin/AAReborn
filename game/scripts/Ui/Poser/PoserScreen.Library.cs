@@ -1,5 +1,4 @@
 ﻿using AAReborn.Formats.AA2U;
-using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Creator;
 using Godot;
 using FileAccess = Godot.FileAccess;
@@ -114,7 +113,7 @@ public partial class PoserScreen
 
         column.AddChild(new Label
         {
-            Text = _pinButtons[ToolPanel.Poses].Text
+            Text = _poseTarget.Text
         });
 
         column.AddChild(new TextureRect
@@ -136,7 +135,7 @@ public partial class PoserScreen
         {
             preview.QueueFree();
 
-            if (Target(ToolPanel.Poses) is { Visual: PoserCharacter { BodyDriven: false } } target)
+            if (Target(ToolPanel.Poses) is { } target && CanTransferPose(target))
                 TryFileAction(file => LoadCharacterPose(target, file), path);
         }
 
@@ -184,9 +183,7 @@ public partial class PoserScreen
             {
                 foreach (string file in Directory.EnumerateFiles(_poseFolder))
                 {
-                    string extension = Path.GetExtension(file).ToLowerInvariant();
-
-                    if (extension is ".pose" or ".scene" || (extension == ".png" && AauPhotoPose.HasEmbeddedPose(file)))
+                    if (file.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".scene", StringComparison.OrdinalIgnoreCase) || (file.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && AauPhotoPose.HasEmbeddedPose(file)))
                         _poseFiles.Add(file);
                 }
             }

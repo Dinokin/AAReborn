@@ -2251,6 +2251,35 @@ internal static partial class CharacterModel
                     : null;
 
                 Func<string, bool> isFaceFrameVisible = FaceVisibility(faceModel, bindShape is not null);
+                if (creatorPreview?.EmoteFrames is { } emotes)
+                {
+                    foreach (XxFrame frame in Frames(root))
+                    {
+                        if (frame.Name != "A00_U_emojis")
+                            continue;
+
+                        foreach (XxFrame group in frame.Children)
+                        {
+                            foreach (XxFrame part in Frames(group))
+                            {
+                                if (part.Surfaces.Length != 0)
+                                    emotes[part.Name] = group.Name;
+                            }
+                        }
+
+                        // AA2U's emotes are authored hidden. Studio needs these meshes available for toggling.
+                        Func<string, bool> visible = isFaceFrameVisible;
+                        isFaceFrameVisible = IncludeEmotes;
+
+                        break;
+
+                        bool IncludeEmotes(string name)
+                        {
+                            return emotes.ContainsKey(name) || visible(name);
+                        }
+                    }
+                }
+
                 IReadOnlyDictionary<string, Transform3D> faceLocalPose = facePose.Pose;
                 CharacterRig? faceSkinRig = temporaryRig ?? faceRenderRig;
                 Dictionary<string, Transform3D> rig = AddMeshes(meshParent, faceModel, preparedFace?.Root ?? root, head, colors, isFaceFrameVisible, pose: faceLocalPose, skinRig: faceSkinRig, blink: blink, closedPose: closedPose, created: created, faceAnimation: animation, materialSources: materialSources, skinRigidFrames: photoPosing || cardPose is not null, preparedMeshes: prepared?.Meshes(faceModel));
@@ -3309,6 +3338,7 @@ internal static partial class CharacterModel
     internal readonly record struct CreatorPreviewBinding(Action<Func<byte[], RosterMember, bool>, Action>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
     {
         internal bool SequencePlayback { get; init; }
+        internal Dictionary<string, string>? EmoteFrames { get; init; }
         internal CampusResources? CampusResources { get; init; }
         internal WardrobeOutfit? CampusOutfit { get; init; }
         internal Action<Action<CharacterFaceExpression, float?>>? BindPhotoFace { get; init; }

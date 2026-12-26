@@ -96,6 +96,7 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
             return world<true>(index);
         }
 
+        ObjectID spatial;
         std::shared_ptr<aa::campus_binding> campus;
         std::shared_ptr<aa::campus_detail> detail;
         std::shared_ptr<aa::campus_garment> pending_garment;
@@ -171,6 +172,7 @@ namespace aa
         create = 0,
         clear = 2,
         parent = 3,
+        world_pose = 4,
         pose = 5,
         global = 6,
         rest = 7,
@@ -200,7 +202,6 @@ namespace aa
         campus = 47,
         thumbnail = 52,
         bind_campus = 53,
-        parents = 54,
         chain = 55,
         joint_state = 57,
         offsets = 59,

@@ -43,7 +43,6 @@ internal static partial class PoserSceneFormat
 
     private const int MouthLiquidMask = 1 << 6;
 
-    // The original toggle occupies bit 7, so existing scenes load at light coverage.
     private const int CoverageLow = 1 << 7;
     private const int CoverageHigh = 1 << 2;
     private static readonly UTF8Encoding Encoding = new(false, true);
@@ -60,6 +59,29 @@ internal static partial class PoserSceneFormat
         long metadataStart = stream.Position;
         using var writer = new BinaryWriter(stream, Encoding, true);
         writer.Write(Signature);
+        WriteStage(writer, scene, embeddedFiles, metadataStart);
+        WriteOutfits(writer, scene.Outfits);
+        WriteSession(writer, scene);
+        writer.Write(CheckCount(scene.Album.Count, MaximumItems));
+
+        foreach (PoserPage page in scene.Album)
+        {
+            writer.Write(page.Chapter);
+            writer.Write(page.Number);
+            writer.Write(page.Delay);
+            writer.Write(page.Still.Preview.Length);
+            writer.Write(page.Still.Preview);
+            WriteStage(writer, page.Still, embeddedFiles, metadataStart);
+            WriteSession(writer, page.Still);
+        }
+
+        if (stream.Position - metadataStart > MaximumSceneBytes)
+            throw new InvalidDataException("Poser scene is too large.");
+    }
+
+    private static void WriteStage(BinaryWriter writer, PoserScene scene, IReadOnlySet<string> embeddedFiles, long metadataStart)
+    {
+        Stream stream = writer.BaseStream;
         bool hasEnvironment = scene.Environment != PoserEnvironment.Default;
         writer.Write(CheckCount(scene.Items.Count, MaximumItems) | (scene.Performance is null ? 0 : HasPerformance) | (hasEnvironment ? HasEnvironment | HasSkyControls : 0));
         var identities = new HashSet<Guid>(scene.Items.Count);
@@ -193,9 +215,6 @@ internal static partial class PoserSceneFormat
             }
 
             WriteSequence(writer, performance.Sequence);
-
-            if (stream.Position - metadataStart > MaximumSceneBytes)
-                throw new InvalidDataException("Poser scene is too large.");
         }
     }
 
@@ -360,6 +379,44 @@ internal static partial class PoserSceneFormat
         stream.ReadExactly(signature);
 
         ValidateSignature(signature);
+        PoserScene scene = ReadStage(reader, directories);
+        PoserOutfit[] outfits = ReadOutfits(reader);
+        PoserSession? session = ReadSession(reader, (PoserItem[])scene.Items, outfits.Length);
+        var pages = new PoserPage[CheckCount(reader.ReadInt32(), MaximumItems)];
+
+        for (int index = 0; index < pages.Length; index++)
+        {
+            int chapter = reader.ReadInt32();
+            int number = reader.ReadInt32();
+            float delay = reader.ReadSingle();
+
+            if (chapter is < 1 or > 9999 || number is < 1 or > 9999 || delay is not (>= .1f and <= 3600f) || (index > 0 && (pages[index - 1].Chapter > chapter || (pages[index - 1].Chapter == chapter && pages[index - 1].Number >= number))))
+                throw new InvalidDataException("Invalid album page.");
+
+            int length = CheckCount(reader.ReadInt32(), MaximumSceneBytes);
+
+            if (length < 24 || length > stream.Length - stream.Position)
+                throw new InvalidDataException("Invalid album thumbnail.");
+
+            byte[] thumbnail = reader.ReadBytes(length);
+            PoserScene still = ReadStage(reader, directories);
+            PoserSession? view = ReadSession(reader, (PoserItem[])still.Items, outfits.Length);
+
+            if (still.Performance is not null || view is not { Previewing: false, Watching: false, Physics.Count: 0 })
+                throw new InvalidDataException("An album page must be a still.");
+
+            pages[index] = new PoserPage(chapter, number, delay, still with { Preview = thumbnail, Session = view });
+        }
+
+        if (stream.Position != stream.Length)
+            throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
+
+        return scene with { Session = session, Outfits = outfits, Album = pages };
+    }
+
+    private static PoserScene ReadStage(BinaryReader reader, Directories directories)
+    {
+        Stream stream = reader.BaseStream;
 
         int countAndFlags = reader.ReadInt32();
 
@@ -478,9 +535,6 @@ internal static partial class PoserSceneFormat
 
             ValidatePerformance(performance, items);
         }
-
-        if (stream.Position != stream.Length)
-            throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
         return new PoserScene(items, environment, performance);
     }
@@ -687,7 +741,7 @@ internal static partial class PoserSceneFormat
         };
     }
 
-    private static void WritePose(BinaryWriter writer, PoserPose pose)
+    internal static void WritePose(BinaryWriter writer, PoserPose pose)
     {
         writer.Write(pose.Clip);
         writer.Write(pose.Frame);
@@ -757,7 +811,7 @@ internal static partial class PoserSceneFormat
         }
     }
 
-    private static PoserPose ReadPose(BinaryReader reader)
+    internal static PoserPose ReadPose(BinaryReader reader)
     {
         var pose = new PoserPose
         {

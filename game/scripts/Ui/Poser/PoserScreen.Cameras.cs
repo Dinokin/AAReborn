@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
@@ -16,6 +17,7 @@ public partial class PoserScreen
     private const double AnimatedPreviewInterval = 1.0 / 12;
     private const float DefaultAmbientEnergy = 0.8f;
     private const float MaximumIntensitySlider = 1000;
+    private const float InverseSquareFalloff = 2f;
 
     private const float GuideLength = 2.5f;
     private const int GuideSides = 4;
@@ -46,9 +48,10 @@ public partial class PoserScreen
     private Control? _lightPopover;
     private double _previewElapsed;
     private TextureRect? _previewImage;
-    private SampledOptics? _previewLens;
+    private CameraLens? _previewLens;
     private bool _previewPending;
     private FocusBehaviorRecursiveEnum _previousColorFocus;
+    private bool _resumeAfterCapture;
     private bool _swatchHadVisibleFocus;
 
     private void OpenLightPicker(Button swatch, ColorPicker picker)
@@ -132,7 +135,7 @@ public partial class PoserScreen
             foreach (SceneEntry entry in _byId.Values)
             {
                 if (entry.Visual is Light3D light)
-                    light.ShadowEnabled = shadows && entry.Optics.CastShadows;
+                    light.ShadowEnabled = shadows && entry.Item.CastShadows;
             }
         }
         else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
@@ -169,7 +172,7 @@ public partial class PoserScreen
         if (_drawingPreview)
         {
             _shotCamera.Transform = Inspected!.Pivot.GlobalTransform.Orthonormalized();
-            ApplyCameraLens(_shotCamera, Inspected.Optics, ref _previewLens);
+            ApplyCameraLens(_shotCamera, Inspected.Item, ref _previewLens);
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _previewPending = false;
         }
@@ -245,7 +248,15 @@ public partial class PoserScreen
         };
 
         _properties.AddChild(_previewImage);
+        ToggleField("Scene cover camera", _coverCamera == item.Id, SetCover);
         ActionButton("Take photo", TakePhoto);
+
+        void SetCover(bool enabled)
+        {
+            _coverCamera = enabled ? item.Id : Guid.Empty;
+            _savedStep = -1;
+        }
+
         UpdatePreview();
 
         void ChangeLens(double lens)
@@ -295,10 +306,10 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCameraLens(Camera3D camera, SampledOptics item, ref SampledOptics? applied)
+    private static void ApplyCameraLens(Camera3D camera, PoserItem item, ref CameraLens? applied)
     {
-        SampledOptics? previous = applied;
-        applied = item;
+        CameraLens? previous = applied;
+        applied = new CameraLens(item.Fov, item.FocusDistance, item.BlurStrength);
 
         if (previous is null)
         {
@@ -370,64 +381,93 @@ public partial class PoserScreen
 
     private async void TakePhoto()
     {
-        if (_capturing || Inspected?.Item is not { Kind: PoserItemKind.Camera } item)
+        if (_capturing || Inspected is not { Item.Kind: PoserItemKind.Camera } camera)
             return;
 
-        _capturing = true;
-        SetDancePhysics();
+        try
+        {
+            using Image image = await CaptureImage(camera, camera.Item.Output);
+            ScreenshotFile.SavedImage result = ScreenshotFile.Save(image);
+            Notice(result.Status == Error.Ok ? $"Saved photo to {result.Path}" : $"Could not save photo ({result.Status}).");
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            Notice(error.Message);
+        }
+    }
 
-        if (_playing)
+    private async Task<Image> CaptureImage(SceneEntry? camera, Vector2I size)
+    {
+        _capturing = true;
+        bool playing = _playing;
+        bool heldAtCapture = _heldPerformance;
+        var captureHolds = new List<PoserCharacter>(_sceneCharacters.Count);
+
+        if (playing)
             _soundtrack.Stop();
 
         var capture = new SubViewport
         {
             World3D = _stage.World3D,
-            Size = item.Output,
+            Size = size,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Once
         };
 
         ApplyViewportSettings(capture);
         AddChild(capture);
+        Camera3D source = _watchCamera ? _performanceCamera : _editor;
 
         _captureCamera = new Camera3D
         {
-            Transform = Inspected.Pivot.GlobalTransform.Orthonormalized(),
-            Far = _editor.Far,
+            Transform = camera?.Pivot.GlobalTransform.Orthonormalized() ?? source.GlobalTransform,
+            Far = source.Far,
+            Near = source.Near,
+            Fov = source.Fov,
+            KeepAspect = source.KeepAspect,
+            Attributes = camera is null ? source.Attributes : null,
             CullMask = CameraCullMask,
             Current = true
         };
 
-        SampledOptics? captureLens = null;
-        ApplyCameraLens(_captureCamera, Inspected.Optics, ref captureLens);
+        if (camera is not null)
+        {
+            CameraLens? captureLens = null;
+            ApplyCameraLens(_captureCamera, camera.Item, ref captureLens);
+        }
+
         capture.AddChild(_captureCamera);
 
         try
         {
+            // Editing or replacing a still can leave just that character live while playback is paused.
+            HoldPhysics(true, captureHolds);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             if (!IsInsideTree() || !IsInstanceValid(capture))
-                return;
+                throw new IOException("The scene was closed during capture.");
 
-            using Image? image = capture.GetTexture().GetImage();
+            Image? image = capture.GetTexture().GetImage();
 
             if (image is null || image.IsEmpty())
             {
-                Notice("Could not render the camera image.");
+                image?.Dispose();
 
-                return;
+                throw new IOException("Could not render the camera image.");
             }
 
-            ScreenshotFile.SavedImage result = ScreenshotFile.Save(image);
-            Notice(result.Status == Error.Ok ? $"Saved photo to {result.Path}" : $"Could not save photo ({result.Status}).");
+            return image;
         }
         finally
         {
             _captureCamera = null;
             _capturing = false;
-            SetDancePhysics();
 
-            if (_playing)
-                SyncMusic();
+            if (heldAtCapture || !_heldPerformance)
+                foreach (PoserCharacter actor in captureHolds)
+                    actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
+
+            // FramePostDraw runs before PNG encoding and file I/O. Resume audio at the next update.
+            _resumeAfterCapture = playing && _playing;
 
             if (IsInstanceValid(capture))
                 capture.QueueFree();
@@ -465,7 +505,10 @@ public partial class PoserScreen
         Node3D visual = item.LightKind switch
         {
             PoserLightKind.Directional => CreateDirectionalLight(),
-            PoserLightKind.Point => new OmniLight3D(),
+            PoserLightKind.Point => new OmniLight3D
+            {
+                OmniAttenuation = InverseSquareFalloff
+            },
             PoserLightKind.Spot => new SpotLight3D
             {
                 SpotAngle = item.Fov / 2
@@ -475,10 +518,7 @@ public partial class PoserScreen
         };
 
         if (visual is Light3D light)
-        {
-            light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
-            ApplyLight(light, SampledOptics.From(item));
-        }
+            ApplyLight(light, item);
 
         var marker = new MeshInstance3D
         {
@@ -559,12 +599,9 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCone(SpotLight3D spot, float fov, bool updateGuide = true)
+    private static void ApplyCone(SpotLight3D spot, float fov)
     {
         spot.SpotAngle = fov / 2;
-
-        if (!updateGuide)
-            return;
 
         Span<Vector3> vertices = stackalloc Vector3[ConeVertices];
         FillCone(vertices, fov);
@@ -572,11 +609,24 @@ public partial class PoserScreen
         mesh.SurfaceUpdateVertexRegion(0, ArrowVertices * 3 * sizeof(float), MemoryMarshal.AsBytes(vertices));
     }
 
-    private static void ApplyLight(Light3D light, SampledOptics item)
+    private static void ApplyLight(Light3D light, PoserItem item, PoserItem? previous = null)
     {
-        light.LightColor = item.LightColor;
-        light.LightNegative = item.Intensity < 0;
-        light.LightEnergy = Mathf.Abs(item.Intensity);
+        if (previous?.CastShadows != item.CastShadows)
+            light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
+
+        if (previous?.LightColor != item.LightColor)
+            light.LightColor = item.LightColor;
+
+        if (previous?.Intensity != item.Intensity)
+        {
+            if (previous?.Intensity < 0 != item.Intensity < 0)
+                light.LightNegative = item.Intensity < 0;
+
+            light.LightEnergy = Mathf.Abs(item.Intensity);
+        }
+
+        if (previous?.LightRange == item.LightRange)
+            return;
 
         if (light is SpotLight3D spot)
             spot.SpotRange = item.LightRange;
@@ -592,7 +642,9 @@ public partial class PoserScreen
 
         foreach (SceneEntry entry in _byId.Values)
         {
-            if (entry.Item.Kind != PoserItemKind.Light || entry.Item.LightKind != PoserLightKind.Environment)
+            PoserItem settings = entry.Item;
+
+            if (settings.Kind != PoserItemKind.Light || settings.LightKind != PoserLightKind.Environment)
                 continue;
 
             authored = true;
@@ -600,7 +652,6 @@ public partial class PoserScreen
             if (!entry.Pivot.IsVisibleInTree())
                 continue;
 
-            SampledOptics settings = entry.Optics;
             Color color = settings.LightColor.SrgbToLinear();
             red += (double)color.R * settings.Intensity;
             green += (double)color.G * settings.Intensity;
@@ -633,8 +684,9 @@ public partial class PoserScreen
         kind.Select(kind.GetItemIndex((int)item.LightKind));
         _properties.AddChild(kind);
         kind.ItemSelected += ChangeKind;
-        CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
-        SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
+        CreatorScreen.ColorControlRow lightColor = CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
+        SpinBox intensity = SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
+        AlignLightInputs(lightColor.Hex, intensity);
 
         if (item.LightKind != PoserLightKind.Environment)
         {
@@ -708,4 +760,6 @@ public partial class PoserScreen
             });
         }
     }
+
+    private readonly record struct CameraLens(float Fov, float FocusDistance, float BlurStrength);
 }

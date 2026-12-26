@@ -302,7 +302,7 @@ void fragment() {
 		vec3 share = clamp(HAIR_GLOSS_GAIN * highlight / max(color, vec3(0.00001)), vec3(0.0), vec3(1.0));
 		poser_retention = mix(poser_retention, vec3(HAIR_GLOSS_RETENTION), share);
 	}
-	poser_surface(color, ALBEDO, METALLIC, EMISSION);
+	EMISSION = poser_surface(color, POSER_FACING, ALBEDO, IRRADIANCE);
 #elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
 	ALBEDO = character_toon_color(1.0, FRAGCOORD.xy);
 #endif

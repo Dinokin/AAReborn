@@ -14,6 +14,7 @@
 #include "core/math/vector2.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace
 {
@@ -3063,6 +3064,59 @@ namespace
 
     static_assert(sizeof(EyePreview) == 88);
 
+    void pose_eyes(AACharacterRig& rig, const Eyes& eyes, const aa::EyeAngles& angles)
+    {
+        const auto rotations = aa::EyeRotations::from_degrees(angles);
+        apply_eye(rig, eyes.right, nullptr, rotations.right);
+        apply_eye(rig, eyes.left, nullptr, rotations.left);
+    }
+
+    struct EyeTarget
+    {
+        Vector3 point;
+        Vector2 limits;
+        aa::EyeAngles manual;
+    };
+
+    static_assert(sizeof(EyeTarget) == 36);
+
+    void aim_eyes(uint64_t id, const Eyes& eyes, const EyeTarget& target)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
+        auto* spatial = rig ? ObjectDB::get_instance<Node3D>(rig->spatial) : nullptr;
+        if (!spatial)
+            return;
+
+        const auto& world = spatial->get_global_transform();
+        const auto target_in_parent = [&](int parent) -> std::optional<Vector3>
+        {
+            const auto frame = parent < 0 ? world : aa::compose(world, rig->get_bone_global_pose(parent));
+            if (frame.basis.determinant() == 0)
+                return std::nullopt;
+
+            return frame.affine_inverse().xform(target.point);
+        };
+        const auto aim = [&](int observation, const std::optional<Vector3>& point, const Vector2& manual)
+        {
+            if (!point)
+                return manual;
+
+            const Vector3 local = *point - rig->rest(observation).origin;
+            if (local.is_zero_approx())
+                return manual;
+
+            // AA2 observation joints look along local +Z.
+            const float yaw = Math::atan2(local.x, local.z);
+            const float pitch = Math::atan2(local.y, Math::sqrt(local.x * local.x + local.z * local.z));
+            return Vector2(Math::rad_to_deg(yaw), Math::rad_to_deg(pitch)).clamp(-target.limits, target.limits);
+        };
+
+        const int left = rig->get_bone_parent(eyes.left.observation);
+        const int right = rig->get_bone_parent(eyes.right.observation);
+        const auto point = target_in_parent(left);
+        pose_eyes(*rig, eyes, {aim(eyes.left.observation, point, target.manual.left), aim(eyes.right.observation, left == right ? point : target_in_parent(right), target.manual.right)});
+    }
+
     void apply_eyes(uint64_t id, const Eyes& eyes, const aa::EyeAngles* angles, EyePreview* preview)
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
@@ -3091,9 +3145,7 @@ namespace
                 preview->iris = capture_pose(*rig, preview->eye.iris);
         }
 
-        const auto rotations = aa::EyeRotations::from_degrees(*angles);
-        apply_eye(*rig, eyes.right, nullptr, rotations.right);
-        apply_eye(*rig, eyes.left, nullptr, rotations.left);
+        pose_eyes(*rig, eyes, *angles);
     }
 
     using aa::CameraView;
@@ -3225,9 +3277,10 @@ const void* aa::face_api()
         decltype(&bind_jaw) bind_jaw_fn;
         decltype(&adjust_shapes) adjust_shapes_fn;
         decltype(&submit_projections) submit_projections_fn;
+        decltype(&aim_eyes) aim_eyes_fn;
     } api = {
         track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms,
-        image_buffer, add_surface, sample_position_face, adjust_face_joints, adjustment_shape, bind_lip_gap, bind_jaw, adjust_shapes, submit_projections
+        image_buffer, add_surface, sample_position_face, adjust_face_joints, adjustment_shape, bind_lip_gap, bind_jaw, adjust_shapes, submit_projections, aim_eyes
     };
 
     return &api;

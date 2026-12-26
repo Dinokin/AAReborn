@@ -17,6 +17,7 @@ internal class PoserInstance(PoserItem item, Node3D pivot)
     internal PoserItem Item = item;
     internal Performer? Player;
     internal Node3D? Visual;
+    internal PoserObjectParts? Parts;
 }
 
 internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks)
@@ -41,6 +42,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     private double? _faceDuration;
     private Transform3D[] _stillLocals = [];
     internal MmdFaceMotion? Face => Current?.Face;
+    internal bool AnimatedGaze { get; set; }
     internal bool Eligible => Tracks.Active && Tracks.HasTracks && Entry.Pivot.IsVisibleInTree();
     internal bool DrivesBody => (Tracks.Channels & MotionChannels.Body) != 0 && !Tracks.Clips.IsEmpty;
 
@@ -131,7 +133,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         {
             Blend = Face is { UsesPalette: true } motion ? motion.CaptureBlend() : null,
             Position = Current?.EncounterFace?.Capture(),
-            Joints = PoserFaceSample.CaptureJoints(Actor!.SequenceRig)
+            Joints = PoserFaceSample.CaptureJoints(Actor!.SequenceRig, AnimatedGaze)
         };
     }
 
@@ -170,12 +172,14 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
             {
                 BlendSource?.Restore();
                 Current?.Binding?.Restore();
+                Entry.Parts?.RestoreJoints(Entry.Item.PropJoints);
             }
         }
 
         _stillLocals = [];
         Actor = null;
         Current = null;
+        AnimatedGaze = false;
         Endpoint = null;
         BlendSource = null;
         Placed = false;
@@ -286,7 +290,10 @@ internal sealed class PoserPlayback
         foreach (Performer player in Performers.Values)
         {
             if (player.Actor is { } actor)
+            {
+                actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
                 actor.SetPlaybackPhysics(running && actor.BodyDriven && player.Eligible);
+            }
         }
     }
 
@@ -326,6 +333,11 @@ internal sealed class PoserPlayback
             if (player.Actor is not null)
                 SamplePlayer(player, Schedule.At(id, seconds, finished), reset);
         }
+    }
+
+    internal void Resample(Performer player, bool finished)
+    {
+        SamplePlayer(player, Schedule!.At(player.Entry.Item.Id, _frame / VmdMotion.FramesPerSecond, finished), true);
     }
 
     private void SamplePlayer(Performer player, PlaylistSchedule.Sample sample, bool reset)
@@ -442,15 +454,18 @@ internal sealed class PoserPlayback
             return;
 
         current.EncounterFace?.Apply(actor, current.Clock!.Face, changed);
+        player.AnimatedGaze = false;
 
         if (current.Face != null)
         {
             var frames = new MmdFaceMotion.Frames(Frame(PerformanceTrack.Lips), Frame(PerformanceTrack.Expression), Frame(PerformanceTrack.Gaze));
+            player.AnimatedGaze = frames.Gaze >= 0 && current.Face.HasEyeMotion && (player.Tracks.Channels & MotionChannels.Gaze) != 0;
             current.Face.Apply(frames, reset || changed);
         }
         else if (current.Model is { Vrma: true } avatar)
         {
             var channels = (PoserMotion.Channels)((int)player.Tracks.Channels >> 1);
+            player.AnimatedGaze = avatar.Gaze && (player.Tracks.Channels & MotionChannels.Gaze) != 0;
             player.AvatarTime = (float)time;
             actor.ApplySequenceFace(avatar.Face(player.AvatarTime, player.Entry.Item.Pose.Face, channels));
         }

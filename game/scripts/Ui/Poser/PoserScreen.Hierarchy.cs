@@ -1,6 +1,5 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -116,7 +115,7 @@ public partial class PoserScreen
             Visible = !item.Hidden
         };
 
-        ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
+        PivotParent(parent, item).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
 
@@ -149,9 +148,7 @@ public partial class PoserScreen
         }
 
         entry.Visual = null;
-
-        if (entry.Item.Kind == PoserItemKind.Light)
-            entry.PreviewOptics = null;
+        entry.Parts = null;
 
         entry.Error = "";
 
@@ -174,8 +171,18 @@ public partial class PoserScreen
             entry.Pivot.AddChild(entry.Visual);
             _visualOwners.Add(entry.Visual, entry);
 
-            if (!_propsActive && entry.Item.Kind == PoserItemKind.Object)
-                PoserObjectPhysics.UseVisual(entry.Visual, true);
+            if (entry.Item.Kind == PoserItemKind.Object)
+            {
+                if (!entry.Item.Parts.IsEmpty || !entry.Item.PropJoints.IsEmpty)
+                {
+                    entry.Parts = PoserObjectParts.Index(entry.Visual);
+                    entry.Parts.Apply(entry.Item.Parts);
+                    entry.Parts.RestoreJoints(entry.Item.PropJoints);
+                }
+
+                if (!_propsActive)
+                    PoserObjectPhysics.UseVisual(entry.Visual, true);
+            }
 
             if (entry.Visual is PoserCharacter actor)
             {
@@ -203,6 +210,9 @@ public partial class PoserScreen
 
             entry.Error = error.Message;
         }
+
+        if (entry.Item.Kind == PoserItemKind.Character)
+            RebindAttachments(entry);
     }
 
     private static void UpdateRow(SceneEntry entry)
@@ -360,7 +370,9 @@ public partial class PoserScreen
             RefreshInspector();
 
         entry.Row.Free();
-        entry.Pivot.GetParent().RemoveChild(entry.Pivot);
+        Node parent = entry.Pivot.GetParent();
+        parent.RemoveChild(entry.Pivot);
+        ReleaseMount(parent);
         entry.Pivot.QueueFree();
     }
 
@@ -443,14 +455,35 @@ public partial class PoserScreen
         PoserItem previous = entry.Item;
         entry.Item = item;
 
-        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
+        bool boneChanged = previous.ParentBone != item.ParentBone;
+
+        if (item.ParentId != previous.ParentId || boneChanged)
+            ReparentPivot(entry, _byId.GetValueOrDefault(item.ParentId));
+
+        bool partsChanged = previous.Parts != item.Parts;
+        PoserObjectParts.Change partChange = PoserObjectParts.Change.None;
+        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.RequiresWardrobeChange(item);
 
         if (replace)
         {
             InstallVisual(entry, replacement, previous.Source == item.Source);
         }
+        else if (partsChanged && entry.Visual is not null)
+        {
+            entry.Parts ??= PoserObjectParts.Index(entry.Visual);
+            partChange = entry.Parts.Apply(item.Parts, previous.Parts);
+        }
         else if (entry.Visual is PoserCharacter actor)
         {
+            if (previous.FaceOptions != item.FaceOptions)
+                actor.ApplyFaceVisibility(item.FaceOptions, previous.FaceOptions);
+
+            if (previous.Lighting != item.Lighting)
+                actor.ApplyLighting(item.Lighting, previous.Lighting);
+
+            if (previous.OutfitChanges != item.OutfitChanges)
+                actor.ApplyMeshVisibility(previous.CurrentOutfit, item.CurrentOutfit);
+
             if (previous.BodyEffects != item.BodyEffects)
                 actor.ApplyEffects(previous.BodyEffects, item.BodyEffects);
 
@@ -459,24 +492,17 @@ public partial class PoserScreen
         }
         else if (entry.Visual is Light3D light)
         {
-            if (previous.CastShadows != item.CastShadows)
-                light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
-
-            if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor || previous.LightRange != item.LightRange)
-                ApplyLight(light, SampledOptics.From(item));
+            ApplyLight(light, item, previous);
 
             if (light is SpotLight3D spot && item.Fov != previous.Fov)
-            {
                 ApplyCone(spot, item.Fov);
-                entry.PreviewOptics = null;
-            }
         }
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
         {
             marker.Mesh = Frustum(item);
         }
 
-        bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId;
+        bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId || boneChanged;
 
         if (moved)
             ApplyTransform(entry);
@@ -489,11 +515,27 @@ public partial class PoserScreen
         if (previous.Hidden != item.Hidden)
             entry.Pivot.Visible = !item.Hidden;
 
+        if (!replace && entry.Player is { } propPlayer && (boneChanged || (partChange & PoserObjectParts.Change.Transform) != 0))
+        {
+            propPlayer.Release(boneChanged);
+            propPlayer.Bind(_playback.Sources, Notice);
+            _playback.Resample(propPlayer, _frame >= _lastFrame);
+        }
+
         if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
             RebuildPropBranch(entry);
+        else if (partChange != PoserObjectParts.Change.None && _propsActive)
+            RefreshPartCollision(entry, partChange);
 
-        if (moved || visibilityChanged || replace || previous.Pose.Face != item.Pose.Face)
+        if ((partChange != PoserObjectParts.Change.None || boneChanged) && !replace && _pendingPartCollision != entry)
+        {
+            _clearance.Frame = double.NaN;
+            RefreshPerformanceCamera();
+        }
+        else if (moved || visibilityChanged || replace || previous.Pose.Face != item.Pose.Face)
+        {
             RefreshPerformanceBranch(entry, previous, replace);
+        }
 
         if (visibilityChanged || replace || item.Name != previous.Name)
             UpdateRow(entry);
@@ -582,7 +624,7 @@ public partial class PoserScreen
                 if (_previewing)
                     _frame = still.Frame;
 
-                ApplyPerformance(still.Previous, still: still.Before);
+                ApplyPerformance(still.Previous, stills: [still.Before!]);
             }
             else if (edit is PerformanceEdit performance)
             {
@@ -608,7 +650,7 @@ public partial class PoserScreen
             SceneEdit edit = _history[_step++];
 
             if (edit is StillEdit still)
-                ApplyPerformance(still.Next, still: still.After);
+                ApplyPerformance(still.Next, stills: [still.After!]);
             else if (edit is PerformanceEdit performance)
                 ApplyPerformance(performance.Next);
             else if (edit is EnvironmentEdit sky)
@@ -620,7 +662,23 @@ public partial class PoserScreen
 
     private void RestoreEdit(SceneEdit edit, PoserItem? state, bool undo = false)
     {
-        if (edit is DissolvedGroupEdit group)
+        if (edit is ImportedOutfitEdit import)
+        {
+            if (undo)
+                _outfits.RemoveAt(import.Current.CustomSlot);
+            else
+                _outfits.Add(import.Preset);
+        }
+
+        if (edit is AauSceneEdit scene)
+        {
+            RestoreAauScene(scene, undo);
+        }
+        else if (edit is PageEdit page)
+        {
+            ApplyPageEdit(page, undo);
+        }
+        else if (edit is DissolvedGroupEdit group)
         {
             ApplyDissolve(group, undo);
         }
@@ -674,9 +732,7 @@ public partial class PoserScreen
         internal readonly TreeItem Row = row;
         internal string Error = "";
         internal bool ExpandedForSearch;
-        internal SampledOptics? PreviewOptics;
         internal StaticBody3D? PropBody;
-        internal SampledOptics Optics => PreviewOptics ?? SampledOptics.From(Item);
     }
 
     private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)

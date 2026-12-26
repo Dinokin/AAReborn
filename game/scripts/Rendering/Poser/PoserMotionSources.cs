@@ -275,7 +275,7 @@ internal sealed class PoserMotionSources
 
         var source = new ModelTake(path, take);
         PoserMotion model = !reload && _models.TryGetValue(source, out PoserMotion? loaded) ? loaded : PoserMotion.Read(file.Read(), take);
-        model.Bind(entry.Visual);
+        model.Bind(entry);
 
         if (reload)
             _replacedSource = path;

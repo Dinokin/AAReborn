@@ -726,6 +726,47 @@ namespace
         }
     };
 
+    struct PropJoint
+    {
+        int frame, bone;
+        Transform3D pose;
+    };
+
+    static_assert(sizeof(PropJoint) == 56);
+
+    int capture_joints(const ObjectJoint& start, int frame, PropJoint* joints, int count)
+    {
+        auto* skeleton = ObjectDB::get_instance<Skeleton3D>(ObjectID(start.spatial));
+        if (!skeleton)
+            return 0;
+
+        const int end = std::min(skeleton->get_bone_count(), start.index + count);
+        int written = 0;
+        for (int bone = start.index; bone < end; ++bone)
+        {
+            const auto& pose = skeleton->get_bone_pose(bone);
+            if (!pose.is_equal_approx(skeleton->get_bone_rest(bone)))
+                joints[written++] = {frame, bone, pose};
+        }
+
+        return written;
+    }
+
+    void restore_joints(uint64_t spatial, const PropJoint* joints, int count)
+    {
+        auto* skeleton = ObjectDB::get_instance<Skeleton3D>(ObjectID(spatial));
+        if (!skeleton)
+            return;
+
+        const auto bones = static_cast<unsigned>(skeleton->get_bone_count());
+        for (int index = 0; index < count; ++index)
+        {
+            const auto& joint = joints[index];
+            if (static_cast<unsigned>(joint.bone) < bones)
+                skeleton->set_bone_pose(joint.bone, joint.pose);
+        }
+    }
+
     void sample_clip(const Clip* clip)
     {
         SampleCursor cursor;
@@ -1153,6 +1194,8 @@ namespace
         decltype(&source_frame) source = source_frame;
         decltype(&source_time) time = source_time;
         decltype(&bind_targets) bind = bind_targets;
+        decltype(&capture_joints) capture_prop = capture_joints;
+        decltype(&restore_joints) restore_prop = restore_joints;
     };
 }
 

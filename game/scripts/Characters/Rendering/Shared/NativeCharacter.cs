@@ -29,6 +29,57 @@ internal sealed unsafe class NativeCharacter
             throw new InvalidOperationException("Invalid spring chain or skeleton.");
     }
 
+    private enum SnapshotAction
+    {
+        Measure = 0,
+        Save = 1,
+        Restore = 2,
+        Hold = 3,
+        Resume = 4
+    }
+
+    internal bool Held { get; private set; }
+
+    internal void Hold(bool hold)
+    {
+        if (Held == hold)
+            return;
+
+        if (Runtime->Snapshot(_actor, hold ? SnapshotAction.Hold : SnapshotAction.Resume, null, 0) < 0)
+            throw new InvalidOperationException("Could not synchronize character physics.");
+
+        Held = hold;
+    }
+
+    internal byte[] CaptureSimulation()
+    {
+        int length = Runtime->Snapshot(_actor, SnapshotAction.Measure, null, 0);
+
+        if (length <= 0)
+            throw new InvalidDataException("Could not measure character physics.");
+
+        byte[] buffer = GC.AllocateUninitializedArray<byte>(length);
+
+        fixed (byte* bytes = buffer)
+        {
+            if (Runtime->Snapshot(_actor, SnapshotAction.Save, bytes, length) != length)
+                throw new InvalidDataException("Could not capture character physics.");
+        }
+
+        return buffer;
+    }
+
+    internal bool RestoreSimulation(byte[] buffer)
+    {
+        _physics.Cloth?.Prepare();
+        _physics.Hair.Prepare(true);
+
+        fixed (byte* bytes = buffer)
+        {
+            return Runtime->Snapshot(_actor, SnapshotAction.Restore, bytes, buffer.Length) == buffer.Length;
+        }
+    }
+
     internal void Release()
     {
         Runtime->Destroy(_actor);
@@ -138,6 +189,7 @@ internal sealed unsafe class NativeCharacter
         internal delegate* unmanaged[Cdecl]<ulong, in ChestFit, in SpringBatch, int> Springs;
         internal delegate* unmanaged[Cdecl]<in NativePlayback.Wind, int, in WindTarget, in WindTarget, void> SetWind;
         internal delegate* unmanaged[Cdecl]<ulong, int> Warming;
+        internal delegate* unmanaged[Cdecl]<ulong, SnapshotAction, byte*, int, int> Snapshot;
     }
 
     internal enum Part

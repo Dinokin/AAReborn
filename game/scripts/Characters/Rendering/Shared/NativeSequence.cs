@@ -1,5 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 using AAReborn.Formats.Mmd;
+using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
 
@@ -50,6 +51,8 @@ internal static unsafe class NativeSequence
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, float> SourceFrame;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in Timing, double, double> SourceTime;
         internal delegate* unmanaged[Cdecl]<ulong, Target*, Source*, in Ancestors, void> BindTargets;
+        internal delegate* unmanaged[Cdecl]<in ObjectJoint, int, PropJoint*, int, int> CaptureJoints;
+        internal delegate* unmanaged[Cdecl]<ulong, PropJoint*, int, void> RestoreJoints;
     }
 
     [StructLayout(LayoutKind.Sequential)]

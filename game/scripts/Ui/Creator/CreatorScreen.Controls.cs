@@ -37,11 +37,11 @@ public partial class CreatorScreen
     private const int TraitVerticalSeparation = 8;
     private static readonly string[] HairPartNames = ["Front", "Sides", "Back", "Extra"];
     private static readonly string[] PalettePartNames = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
-    private static readonly List<CreatorCatalog.Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
-    private static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")];
-    private static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
-    private static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
-    private static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
+    internal static readonly List<CreatorCatalog.Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
+    internal static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")];
+    internal static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
+    internal static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
+    internal static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
     private static readonly Vector2 ColorControlSize = new(32, 24);
     private static readonly Vector2 ColorHexSize = new(70, 24);
     private static readonly Vector2 VoiceReplaySize = new(26, 26);
@@ -1110,7 +1110,7 @@ public partial class CreatorScreen
             }
         };
 
-        return new ColorControlRow(row, DisplayColor);
+        return new ColorControlRow(row, hex, DisplayColor);
     }
 
     private void Choice(string label, List<CreatorCatalog.Choice> options, int selected, Action<int> changed, Action? replay = null)
@@ -1393,6 +1393,6 @@ public partial class CreatorScreen
         }
     }
 
-    internal readonly record struct ColorControlRow(HBoxContainer Row, Action<Color> Display);
+    internal readonly record struct ColorControlRow(HBoxContainer Row, LineEdit Hex, Action<Color> Display);
     internal readonly record struct ColorFieldBinding(string Label, Color Initial, Action<Color> Changed);
 }

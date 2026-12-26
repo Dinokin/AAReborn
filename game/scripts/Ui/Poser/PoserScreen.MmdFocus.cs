@@ -26,7 +26,7 @@ public partial class PoserScreen
 
         foreach (Performer performer in _playback.Performers.Values)
         {
-            if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter)
+            if (performer.Entry.Visual is not PoserCharacter || !performer.Eligible)
                 continue;
 
             if (solo is not null)
@@ -42,7 +42,7 @@ public partial class PoserScreen
 
     private static unsafe CameraFocus? ResolveFocus(Performer performer, Basis offsetBasis)
     {
-        if (!performer.Eligible || performer.FocusOffset is not { } local || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0)
+        if (performer.FocusOffset is not { } local || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0 || !performer.Eligible)
             return null;
 
         NativeSequence.Performer binding = performer.CameraBinding;
@@ -68,10 +68,10 @@ public partial class PoserScreen
 
         foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
         {
-            if (tracks.FocusReferencePosition is null && _byId[actor].Visual is PoserCharacter)
+            if (tracks.FocusReferencePosition is null && _byId[actor] is { Visual: PoserCharacter } entry)
                 performers = performers.SetItem(actor, tracks with
                 {
-                    FocusReferencePosition = _byId[actor].Pivot.GlobalTransform.Origin
+                    FocusReferencePosition = entry.Pivot.GlobalPosition
                 });
         }
 

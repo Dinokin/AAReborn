@@ -26,6 +26,84 @@ public partial class PoserScreen
     private Button _relinkCharacter = null!;
     private ModelRuleTool _tool;
 
+    private void VisibilityPicker(string label, IEnumerable<string> names, VisibilityActions actions)
+    {
+        var picker = new MenuButton
+        {
+            AccessibilityName = label,
+            ClipText = true,
+            Icon = CreatorIcons.Get("dropdown_1"),
+            IconAlignment = HorizontalAlignment.Right,
+            Alignment = HorizontalAlignment.Left,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            Flat = false
+        };
+
+        CreatorScreen.PhotoRow(_properties, label).AddChild(picker);
+        PopupMenu menu = picker.GetPopup();
+        menu.HideOnCheckableItemSelection = false;
+        var count = 0;
+        var selected = 0;
+        // Toggling an index twice cancels it, leaving the sole selection without querying every menu item.
+        var checkedIndexXor = 0;
+
+        foreach (string name in names)
+        {
+            menu.AddCheckItem(name);
+
+            if (actions.IsVisible(name))
+            {
+                menu.SetItemChecked(count, true);
+                checkedIndexXor ^= count;
+                selected++;
+            }
+
+            count++;
+        }
+
+        if (actions.HideAll is not null)
+        {
+            if (count != 0)
+                menu.AddSeparator();
+
+            menu.AddItem("Hide All");
+        }
+
+        UpdateCaption();
+        menu.IndexPressed += Toggle;
+
+        void Toggle(long index)
+        {
+            if (index >= count)
+            {
+                actions.HideAll!();
+
+                return;
+            }
+
+            var item = (int)index;
+            string name = menu.GetItemText(item);
+            bool visible = !menu.IsItemChecked(item);
+            menu.SetItemChecked(item, visible);
+            checkedIndexXor ^= item;
+            selected += visible ? 1 : -1;
+            UpdateCaption(visible ? name : null);
+            actions.Change(name, visible);
+        }
+
+        void UpdateCaption(string? newlyChecked = null)
+        {
+            picker.Text = selected switch
+            {
+                0 => "None",
+                1 => newlyChecked ?? menu.GetItemText(checkedIndexXor),
+                _ when selected == count => "All",
+                _ => $"{selected} selected"
+            };
+        }
+    }
+
     private HBoxContainer BuildInspector()
     {
         var body = new HBoxContainer();
@@ -121,11 +199,11 @@ public partial class PoserScreen
     private void RefreshInspector()
     {
         _cancelFaceDrag?.Invoke();
-        RefreshTools();
         Array.Clear(_transformFields);
         CloseLightPicker();
         bool wasPosing = _jointControls is not null;
         _jointControls = null;
+        RefreshTools();
         _markers.Hide();
         _previewImage = null;
 
@@ -211,6 +289,11 @@ public partial class PoserScreen
         switch (item.Kind)
         {
             case PoserItemKind.Object:
+                AttachmentInspector(entry);
+
+                if (entry.Visual is not null)
+                    PartsInspector(entry);
+
                 var collision = new CheckButton
                 {
                     Text = "Animated collision",
@@ -237,6 +320,9 @@ public partial class PoserScreen
 
                 break;
             case PoserItemKind.Character:
+                CharacterLights(item.Lighting);
+
+                break;
             case PoserItemKind.Group:
                 break;
             default:
@@ -258,7 +344,7 @@ public partial class PoserScreen
         _properties.AddChild(heading);
     }
 
-    private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates)
+    private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates, SpinBox[]? partFields = null)
     {
         var row = new HBoxContainer();
         fields.AddChild(row);
@@ -290,12 +376,14 @@ public partial class PoserScreen
 
             spin.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 2);
             row.AddChild(spin);
-            _transformFields[(int)field * 3 + axis] = spin;
+            (partFields ?? _transformFields)[(int)field * 3 + axis] = spin;
             spin.ValueChanged += Change;
 
             void Change(double amount)
             {
-                PoserItem current = VisibleTransform(Inspected!);
+                SceneEntry entry = Inspected!;
+                PoserItem item = VisibleTransform(entry);
+                PoserPart current = partFields is null ? new PoserPart(item.Position, item.Rotation, item.Scale, item.Hidden) : CurrentPart(entry);
 
                 Vector3 vector = field switch
                 {
@@ -305,7 +393,7 @@ public partial class PoserScreen
                     _ => throw new ArgumentOutOfRangeException(nameof(field))
                 };
 
-                if (field == TransformField.Scale && Mathf.IsZeroApprox((float)amount))
+                if (!float.IsFinite((float)amount) || (field == TransformField.Scale && Mathf.IsZeroApprox((float)amount)))
                 {
                     spin.SetValueNoSignal(vector[component]);
 
@@ -314,7 +402,7 @@ public partial class PoserScreen
 
                 vector[component] = (float)amount;
 
-                EditItem(field switch
+                PoserPart changed = field switch
                 {
                     TransformField.Position => current with
                     {
@@ -329,7 +417,17 @@ public partial class PoserScreen
                         Scale = vector
                     },
                     _ => throw new ArgumentOutOfRangeException(nameof(field))
-                });
+                };
+
+                if (partFields is null)
+                    EditItem(item with
+                    {
+                        Position = changed.Position,
+                        Rotation = changed.Rotation,
+                        Scale = changed.Scale
+                    });
+                else
+                    EditPart(entry, changed);
             }
         }
     }
@@ -382,7 +480,99 @@ public partial class PoserScreen
         button.Pressed += action.Invoke;
     }
 
-    private HBoxContainer SliderField(string caption, double current, NumberRange range, Action<double> change)
+    private void CharacterLights(ActorLighting? lighting)
+    {
+        SectionTitle("Lighting");
+        ToggleField("Override stage lighting", lighting is not null, Toggle);
+
+        if (lighting is null)
+            return;
+
+        Field("Ambient", lighting.Ambient, 4, Ambient);
+        Field("Shadow", lighting.Shadow, 1, Shadow);
+        Field("Rim", lighting.Rim, 4, Rim);
+        Command(_properties, "Reset lighting", () => Toggle(false));
+
+        void Toggle(bool enabled)
+        {
+            EditItem(CurrentItem with
+            {
+                Lighting = enabled ? new ActorLighting(new ActorLight(Colors.White, 1), new ActorLight(Colors.Black, 0), new ActorLight(Colors.White, 0)) : null
+            });
+
+            RefreshInspector();
+        }
+
+        void Ambient(ActorLight light)
+        {
+            EditItem(CurrentItem with
+            {
+                Lighting = CurrentItem.Lighting! with
+                {
+                    Ambient = light
+                }
+            });
+        }
+
+        void Shadow(ActorLight light)
+        {
+            EditItem(CurrentItem with
+            {
+                Lighting = CurrentItem.Lighting! with
+                {
+                    Shadow = light
+                }
+            });
+        }
+
+        void Rim(ActorLight light)
+        {
+            EditItem(CurrentItem with
+            {
+                Lighting = CurrentItem.Lighting! with
+                {
+                    Rim = light
+                }
+            });
+        }
+
+        void Field(string name, ActorLight light, int maximum, Action<ActorLight> update)
+        {
+            string colorLabel = name + " color";
+            CreatorScreen.ColorControlRow color = CreatorScreen.BuildColorField(_properties, colorLabel, new CreatorScreen.ColorFieldBinding(colorLabel, light.Tint, Tint), OpenLightPicker);
+            SpinBox strength = SliderField(name + " strength", light.Strength, new NumberRange(0, maximum, .01), Strength);
+            AlignLightInputs(color.Hex, strength);
+
+            void Tint(Color tint)
+            {
+                light = light with
+                {
+                    Tint = tint
+                };
+
+                update(light);
+            }
+
+            void Strength(double amount)
+            {
+                light = light with
+                {
+                    Strength = (float)amount
+                };
+
+                update(light);
+            }
+        }
+    }
+
+    private static void AlignLightInputs(LineEdit hex, SpinBox strength)
+    {
+        float width = Math.Max(hex.GetCombinedMinimumSize().X, strength.GetCombinedMinimumSize().X);
+        hex.CustomMinimumSize = new Vector2(width, hex.CustomMinimumSize.Y);
+        strength.CustomMinimumSize = new Vector2(width, strength.CustomMinimumSize.Y);
+    }
+
+    private SpinBox SliderField(string caption, double current, NumberRange range, Action<double> change)
     {
         _properties.AddChild(new Label
         {
@@ -400,6 +590,7 @@ public partial class PoserScreen
             Step = range.Step,
             Value = current,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.Fill,
             Scrollable = false
         };
 
@@ -420,7 +611,7 @@ public partial class PoserScreen
         slider.DragEnded += EndSlide;
         field.ValueChanged += FromField;
 
-        return row;
+        return field;
 
         void FromSlider(double amount)
         {
@@ -431,7 +622,7 @@ public partial class PoserScreen
 
         void EndSlide(bool changed)
         {
-            if (field.Value < range.Minimum || field.Value > range.Maximum)
+            if (range.UnboundedEntry && (current < range.Minimum || current > range.Maximum))
                 FromSlider(slider.Value);
         }
 
@@ -449,6 +640,8 @@ public partial class PoserScreen
             change(amount);
         }
     }
+
+    private readonly record struct VisibilityActions(Func<string, bool> IsVisible, Action<string, bool> Change, Action? HideAll = null);
 
     private readonly record struct NumberRange(double Minimum, double Maximum, double Step, bool UnboundedEntry = false);
 

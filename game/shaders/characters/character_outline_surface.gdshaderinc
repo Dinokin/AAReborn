@@ -65,7 +65,7 @@ void fragment() {
 		discard;
 #ifdef CHARACTER_STAGE_LIGHTING
 	SPECULAR = poser_response.y;
-	poser_surface(edge_color.rgb, ALBEDO, METALLIC, EMISSION);
+	EMISSION = poser_surface(edge_color.rgb, POSER_FACING, ALBEDO, IRRADIANCE);
 #else
 	ALBEDO = edge_color.rgb;
 #endif

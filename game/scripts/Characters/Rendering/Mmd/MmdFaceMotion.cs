@@ -237,6 +237,7 @@ internal sealed unsafe class MmdFaceMotion
     internal int ExpressionLastFrame { get; private set; }
     internal int GazeLastFrame { get; private set; }
 
+    internal bool HasEyeMotion => _bothEyes is not null || _leftEye is not null || _rightEye is not null;
     internal bool UsesPalette => _lipTracks.Length != 0 || _expressionTracks.Length != 0;
 
     internal static CharacterFaceAnimation.Side? GazeSide(string name)
@@ -520,7 +521,7 @@ internal sealed unsafe class MmdFaceMotion
         ReadOnlySpan<float> weights = _weights;
         CharacterFaceExpression expression = face.Expression;
 
-        if (_eyes.Length > 0 && (_bothEyes is not null || _leftEye is not null || _rightEye is not null))
+        if (HasEyeMotion)
         {
             NativeFace.EyeAngles gaze = expression.PhotoGaze;
 

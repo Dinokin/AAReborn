@@ -414,7 +414,7 @@ public partial class CreatorScreen
         return row;
     }
 
-    internal static Button ToolbarAction(HBoxContainer row, string label, string icon, Action pressed)
+    internal static Button ToolbarAction(HBoxContainer row, string label, string icon, Action? pressed = null)
     {
         var button = new Button
         {
@@ -429,7 +429,9 @@ public partial class CreatorScreen
 
         button.AddThemeConstantOverride("icon_max_width", ToolbarIconSize);
         row.AddChild(button);
-        button.Pressed += pressed.Invoke;
+
+        if (pressed is not null)
+            button.Pressed += pressed.Invoke;
 
         return button;
     }

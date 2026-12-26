@@ -386,6 +386,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<in NativePlayback.Track, NativePlayback.Key*, float, JawMotion> BindJaw;
         internal delegate* unmanaged[Cdecl]<ShapeUpdate*, int, void> AdjustShapes;
         internal delegate* unmanaged[Cdecl]<ProjectionTarget*, int, in ProjectionParameters, Transform3D*, int> SubmitProjections;
+        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in EyeTarget, void> AimEyes;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -663,6 +664,10 @@ internal static unsafe class NativeFace
     }
 
     internal readonly record struct EyeAngles(Vector2 Left, Vector2 Right);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct EyeTarget(Vector3 Point, Vector2 Limits, EyeAngles Manual);
+
     internal readonly record struct EyeRotations(Basis Left, Basis Right);
     internal readonly record struct Eyes(int Right, int RightIris, int Left, int LeftIris);
     internal readonly record struct AppearanceKey(int Time, int Available);

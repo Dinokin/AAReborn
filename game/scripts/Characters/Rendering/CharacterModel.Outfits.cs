@@ -25,7 +25,7 @@ internal static partial class CharacterModel
         if (layer.Skirt is { } skirtModel)
             bodyColors.RuleTargets?.Add(CreatorModelTargets.Defer(skirtModel, garmentTarget.Rig));
 
-        if (bodyColors.KeepHiddenMeshes)
+        if (context.Poser || bodyColors.KeepHiddenMeshes)
         {
             var meshes = new EditorOutfitMeshes
             {
@@ -131,7 +131,7 @@ internal static partial class CharacterModel
         {
             int skirtLengthIndex = bodyColors.DisplayOutfit?.LiftSkirt == true ? MaximumSkirtLength : Math.Clamp(bodyColors.DisplayOutfit?.SkirtBranch ?? result.Outfit.SkirtLength, 0, MaximumSkirtLength);
 
-            BuildSkirtGeometry(bodyColors.KeepHiddenMeshes
+            BuildSkirtGeometry(context.Poser || bodyColors.KeepHiddenMeshes
                 ? context with
                 {
                     Target = garmentTarget

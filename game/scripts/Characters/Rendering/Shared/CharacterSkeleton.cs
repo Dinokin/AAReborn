@@ -52,14 +52,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
     }
 
-    internal void ReadParents(Span<JointPose> joints)
-    {
-        fixed (JointPose* start = joints)
-        {
-            Send(Command.Parents, joints.Length, start);
-        }
-    }
-
     internal ChainPose ReadChain(int root, int middle, int end)
     {
         var request = new ChainRequest(middle, end, default);
@@ -250,6 +242,14 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     internal void ApplyHairRoot(int index, Transform3D headDelta, bool reset)
     {
         Send(Command.HairRoot, index, &headDelta, reset ? 1 : 0);
+    }
+
+    internal Transform3D GetBoneWorldPose(int index)
+    {
+        Transform3D pose;
+        Send(Command.WorldPose, index, &pose);
+
+        return pose;
     }
 
     internal Transform3D GetBoneGlobalPose(int index)
@@ -492,6 +492,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Create = 0,
         Clear = 2,
         Parent = 3,
+        WorldPose = 4,
         Pose = 5,
         Global = 6,
         Rest = 7,
@@ -521,7 +522,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Campus = 47,
         Thumbnail = 52,
         BindCampus = 53,
-        Parents = 54,
         Chain = 55,
         JointState = 57,
         Offsets = 59,

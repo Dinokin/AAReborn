@@ -36,7 +36,7 @@ void fragment() {
 		NORMAL = -NORMAL;
 	}
 	SPECULAR = poser_response.y;
-	poser_surface(clamp(tinted_rgb, minimum_rgb, maximum_rgb), ALBEDO, METALLIC, EMISSION);
+	EMISSION = poser_surface(clamp(tinted_rgb, minimum_rgb, maximum_rgb), POSER_FACING, ALBEDO, IRRADIANCE);
 #else
 	ALBEDO = clamp(tinted_rgb, minimum_rgb, maximum_rgb);
 #endif

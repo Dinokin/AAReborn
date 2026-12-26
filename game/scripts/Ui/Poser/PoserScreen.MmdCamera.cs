@@ -24,6 +24,8 @@ public partial class PoserScreen
     };
 
     private NativeSequence.Performer[] _cameraActors = [];
+    private ulong _cameraFloorProbeId;
+    private ulong _cameraSightlineId;
 
     private Vector3[] _cameraSightlinePoints = [];
 
@@ -32,6 +34,8 @@ public partial class PoserScreen
         Frame = double.NaN,
         Fraction = 1
     };
+
+    private ulong _performanceCameraId;
 
     private PoserCharacter? SoloCameraActor => _sceneCharacters.Count == 1 ? _sceneCharacters[0].Visual as PoserCharacter : null;
 
@@ -42,12 +46,11 @@ public partial class PoserScreen
         if (CameraTrack is not { } track || _performance is not { } performance)
             return;
 
-        Camera3D camera = _performanceCamera;
         float frame = PoserPlayback.SourceFrame(performance.CameraTiming, _frame);
 
         if (frame < 0)
         {
-            RestoreCamera(camera, _editor, false);
+            RestoreCamera(_performanceCamera, _editor, false);
             _clearance.Frame = double.NaN;
 
             return;
@@ -59,24 +62,23 @@ public partial class PoserScreen
             Scale = performance.CameraScale
         };
 
-        Performer? solo = FindSoloFocusPerformer();
+        int count = CollectCameraActors(ref shot);
 
-        if (solo is not null)
-            shot.Offset = solo.FocusOffset.GetValueOrDefault();
-
-        int count = solo is null || performance.AvoidObstructions ? CollectCameraActors() : 0;
+        if (count == 1)
+            shot.Offset = _cameraActors[0].Offset;
+        else
+            shot.ActorCount = count;
 
         fixed (NativeSequence.Performer* actors = _cameraActors)
         {
             shot.Actors = actors;
-            shot.ActorCount = solo is null ? count : 0;
-            Vector3? groupFocus = MmdCameraMotion.Apply(camera, track, frame, ref shot);
+            Vector3? groupFocus = MmdCameraMotion.Apply(_performanceCameraId, track, frame, ref shot);
 
             if (performance.AvoidObstructions)
             {
                 var view = new NativeSequence.Sightlines
                 {
-                    Camera = camera.GetInstanceId(),
+                    Camera = _performanceCameraId,
                     Actors = actors,
                     ActorCount = count
                 };
@@ -86,7 +88,7 @@ public partial class PoserScreen
         }
     }
 
-    private int CollectCameraActors()
+    private unsafe int CollectCameraActors(ref VmdMotion.CameraPlacement shot)
     {
         if (_cameraActors.Length < _playback.Performers.Count)
             _cameraActors = new NativeSequence.Performer[_playback.Performers.Count];
@@ -95,7 +97,7 @@ public partial class PoserScreen
 
         foreach (Performer performer in _playback.Performers.Values)
         {
-            if (!performer.Eligible || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0)
+            if (performer.Entry.Visual is not PoserCharacter actor || !performer.Eligible)
                 continue;
 
             if (performer.CameraBinding.Rig != actor.Rig.Handle)
@@ -108,6 +110,9 @@ public partial class PoserScreen
             subject.FocusGroup = performer.FocusOffset.HasValue ? VmdMotion.FocusGroup.Manual : VmdMotion.FocusGroup.Automatic;
             subject.HasReference = performer.FocusReferencePosition.HasValue ? 1 : 0;
             subject.Clearance = performer.Actor is null ? 0 : 1;
+
+            if (subject.FocusGroup == VmdMotion.FocusGroup.Manual && (subject.Bones[0] >= 0 || subject.Bones[1] >= 0))
+                shot.Group = VmdMotion.FocusGroup.Manual;
         }
 
         return count;
@@ -138,8 +143,8 @@ public partial class PoserScreen
 
             var request = new NativeSequence.CameraRequest
             {
-                Sight = _cameraSightline.GetInstanceId(),
-                Floor = _cameraFloorProbe.GetInstanceId(),
+                Sight = _cameraSightlineId,
+                Floor = _cameraFloorProbeId,
                 Frame = _frame,
                 Focus = selectedFocus.GetValueOrDefault(),
                 Selected = selectedFocus.HasValue ? 1 : 0,
