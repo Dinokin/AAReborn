@@ -26,13 +26,17 @@ internal sealed partial class CardModelOverrides
         _liveSliderTransforms = [];
     }
 
-    internal bool UpdateLiveSliders(AauSliderValue[] records)
+    internal readonly record struct SliderChanges(bool Rig, bool Garment, bool Face, bool Hair);
+
+    internal SliderChanges UpdateLiveSliders(AauSliderValue[] records, HashSet<int> changedBodyFrames)
     {
         (_sliderValues, _previousSliders) = (_previousSliders, _sliderValues);
         ApplySliderValues(records);
         var changedGroups = 0;
 
-        for (var index = 0; index < Math.Max(_previousSliders.Count, _sliderValues.Count); index++)
+        int count = Math.Max(_previousSliders.Count, _sliderValues.Count);
+
+        for (var index = 0; index < count; index++)
         {
             if (index < _previousSliders.Count && index < _sliderValues.Count && _previousSliders[index] == _sliderValues[index])
                 continue;
@@ -44,21 +48,40 @@ internal sealed partial class CardModelOverrides
                 changedGroups |= 1 << (int)_sliderValues[index].Group;
         }
 
+        if (changedGroups == 0)
+            return default;
+
         var rigChanged = false;
+        var garmentChanged = false;
+        var faceChanged = false;
+        var hairChanged = false;
 
         foreach ((ModelTransform target, Dictionary<string, AauSliderTransform> transforms) in _liveSliderTransforms!)
         {
-            if ((changedGroups & (1 << (int)target.Group)) == 0)
+            if (transforms.Count == 0 || (changedGroups & (1 << (int)target.Group)) == 0)
                 continue;
 
             _liveModifiers ??= new ModifierBatch();
             EvaluateModifiers(target, _liveModifiers);
 
+            HashSet<int>? bodyFrames = target.Group == AauModelGroup.Skeleton ? changedBodyFrames : null;
+            bool affectsGarment = target.Group is AauModelGroup.Skeleton or AauModelGroup.Body or AauModelGroup.Legs or AauModelGroup.Skirt;
+
             foreach ((string name, AauSliderTransform transform) in transforms)
-                rigChanged |= transform.Update(_liveModifiers.Pose(name));
+            {
+                if (!transform.Update(_liveModifiers.Pose(name), bodyFrames))
+                    continue;
+
+                rigChanged |= target.Target == AauTransformTarget.Frame;
+                faceChanged |= target.Group == AauModelGroup.Face;
+                hairChanged |= target.Group is >= AauModelGroup.FrontHair and <= AauModelGroup.ExtraHair;
+
+                if (!garmentChanged && affectsGarment)
+                    garmentChanged = JoltGarment.AffectsFit(name);
+            }
         }
 
-        return rigChanged;
+        return new SliderChanges(rigChanged, garmentChanged, faceChanged, hairChanged);
     }
 
     private Dictionary<string, AauSliderTransform>? GetLiveTransforms(ModelTransform model, Dictionary<string, Transform3D> modifiers)

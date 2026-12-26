@@ -41,6 +41,20 @@ internal sealed partial class JoltGarment
         if (held)
             return new Joint(Role.None, 0);
 
+        return ClassifyBody(name);
+    }
+
+    internal static bool AffectsFit(string name)
+    {
+        return name switch
+        {
+            "a01_N_Zentai_010" or "a01_J_Hip_010" or CharacterModel.WaistBone or "a01_J_Spin_020" => true,
+            _ => ClassifyBody(name).Role is Role.Waist or Role.Leg or Role.LowerLeg
+        };
+    }
+
+    private static Joint ClassifyBody(string name)
+    {
         if (name.Contains("_Leg") || name.Contains("_Foot"))
             return new Joint(Role.LowerLeg, 0);
 

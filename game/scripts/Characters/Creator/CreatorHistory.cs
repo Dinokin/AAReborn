@@ -13,6 +13,7 @@ internal sealed class CreatorHistory
 
     internal CreatorDocument Document { get; private set; } = null!;
 
+    internal bool Editing => _gesture is not null;
     internal bool CanUndo => _undo.Count > 0 || (_gesture is not null && !Same(_gesture, Document));
 
     internal bool CanRedo => _redo.Count > 0 && (_gesture is null || Same(_gesture, Document));

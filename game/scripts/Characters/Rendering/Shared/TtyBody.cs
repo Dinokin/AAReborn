@@ -102,11 +102,12 @@ internal sealed partial class TtyBody : Node
         _animated = source._animated;
 
         if (Runtime is not null)
-            Bind(preservePhysics ? Operation.Outfit : Operation.Fit);
+            Bind(preservePhysics);
     }
 
     internal unsafe void Configure(CharacterSkeleton rig, Chest chest, Dictionary<string, Transform3D> rest, byte[]? glutes)
     {
+        bool preserveMotion = _chains.Count != 0;
         _rig = rig;
         _chestRange = null;
         _chains.Clear();
@@ -134,7 +135,7 @@ internal sealed partial class TtyBody : Node
             }
 
         if (Runtime is not null)
-            Bind();
+            Bind(preserveMotion);
     }
 
     private static TtyPreset? Read(byte[]? bytes, int slots)
@@ -149,7 +150,7 @@ internal sealed partial class TtyBody : Node
         }
     }
 
-    private unsafe void Bind(Operation operation = Operation.Fit)
+    private unsafe void Bind(bool preserveMotion = false)
     {
         if (_rig is null)
             return;
@@ -160,7 +161,7 @@ internal sealed partial class TtyBody : Node
         fixed (Chain* chains = CollectionsMarshal.AsSpan(_chains))
         {
             var input = new Binding((nint)chains, _chains.Count, AnimatedSides.Glutes, _animated, animate ? (nint)(&animation) : 0);
-            Runtime!.Bind(Part.Body, _rig.Handle, (int)operation, ref input);
+            Runtime!.Bind(Part.Body, _rig.Handle, (int)(preserveMotion ? Operation.Outfit : Operation.Fit), ref input);
         }
 
         if (IsNodeReady())

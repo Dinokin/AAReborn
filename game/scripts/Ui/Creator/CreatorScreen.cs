@@ -100,6 +100,7 @@ public partial class CreatorScreen : Control
     private int _clothingState = (int)ClothingPreviewState.Dressed;
     private OptionButton _clothingStatePicker = null!;
     private bool _geometrySliderDragging;
+    private bool _previewEditPending;
     private int _hairPartIndex;
     private EditorInspector _inspectorPanel = null!;
     private CharacterPreview _preview = null!;
@@ -289,15 +290,21 @@ public partial class CreatorScreen : Control
                 break;
         }
 
-        if (_refreshDelay < 0 || _preview.IsRuleDragging)
-            return;
-
-        _refreshDelay -= delta;
-
-        if (_refreshDelay <= 0)
+        if (_refreshDelay >= 0 && !_preview.IsRuleDragging)
         {
-            _refreshDelay = -1;
-            RefreshPreview(false);
+            _refreshDelay -= delta;
+
+            if (_refreshDelay <= 0)
+            {
+                _refreshDelay = -1;
+                RefreshPreview(false);
+            }
+        }
+
+        if (_previewEditPending && _refreshDelay < 0 && !_history.Editing)
+        {
+            _previewEditPending = false;
+            _preview.FinishCreatorEdit?.Invoke();
         }
     }
 
@@ -364,7 +371,10 @@ public partial class CreatorScreen : Control
             return false;
 
         if (!ReferenceEquals(previous.EditedAauSliders, Document.EditedAauSliders) && Document.AauSliderValues() is { } sliders)
+        {
             _preview.UpdateAauSliders(sliders);
+            _previewEditPending = true;
+        }
 
         if (previous.EditedHairHighlight != Document.EditedHairHighlight)
         {
@@ -382,6 +392,7 @@ public partial class CreatorScreen : Control
         {
             CreatorPreviewUpdate update = Document.PreparePreviewUpdate(changes);
             _preview.ApplyCreatorPreviewChanges(update);
+            _previewEditPending |= changes.Shape;
 
             if (campusDetailChanged)
                 _previewMember = _previewMember with

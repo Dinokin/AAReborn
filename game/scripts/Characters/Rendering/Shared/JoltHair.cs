@@ -108,6 +108,66 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         _bodyVersion = body.GetVersion();
     }
 
+    internal bool AcceptSliderPose()
+    {
+        if (_dirty)
+            return false;
+
+        var changed = false;
+
+        foreach (HairLockModifier part in _parts)
+        {
+            ulong version = part.Rig.GetVersion();
+            changed |= part.Version != version;
+            part.Version = version;
+        }
+
+        return changed;
+    }
+
+    internal bool UsesChangedBones(HashSet<int> changed)
+    {
+        if (_dirty || _parts.Count == 0 || changed.Count == 0)
+            return false;
+
+        const int stackBoneLimit = 2048;
+        int count = body.GetBoneCount();
+        Span<int> parents = count <= stackBoneLimit ? stackalloc int[count] : new int[count];
+        body.ReadParentIndices(parents);
+
+        if (Affected("a01_J_Neck_03", parents))
+            return true;
+
+        if (Colliders is null)
+            return false;
+
+        foreach (BpsBody collider in Colliders.Bodies)
+        {
+            if (UsesCollider(collider) && Affected(collider.Name, parents))
+                return true;
+        }
+
+        return false;
+
+        bool Affected(string name, Span<int> hierarchy)
+        {
+            int bone = body.FindBone(name);
+
+            while (bone >= 0)
+            {
+                if (changed.Contains(bone))
+                    return true;
+
+                // Subsequent colliders can stop where their paths meet an already checked branch.
+                int parent = hierarchy[bone];
+                hierarchy[bone] = -1;
+                bone = parent;
+            }
+
+            return false;
+        }
+    }
+
     internal void Reset()
     {
         _nextPart = 0;

@@ -161,6 +161,8 @@ public partial class CharacterPreview : TextureRect
 
     internal Rect2? CameraInputArea { get; init; }
 
+    internal Action? FinishCreatorEdit { get; private set; }
+
     internal bool EditorInput { get; init; }
 
     internal bool WardrobeEditor { get; init; }
@@ -696,7 +698,7 @@ public partial class CharacterPreview : TextureRect
                 };
 
             CharacterModel.CreatorPreviewBinding? creatorPreview = EditorInput
-                ? new CharacterModel.CreatorPreviewBinding(update => _updateShape = update, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal))
+                ? new CharacterModel.CreatorPreviewBinding(BindCreatorShape, editorPoseNumber, _creatorTextureNames ??= new HashSet<string>(StringComparer.Ordinal))
                 {
                     BindPhotoFace = setter => _setPhotoFace = setter
                 }
@@ -769,6 +771,12 @@ public partial class CharacterPreview : TextureRect
         UpdateConversationViewport();
     }
 
+    private void BindCreatorShape(Func<byte[], RosterMember, bool> update, Action finish)
+    {
+        _updateShape = update;
+        FinishCreatorEdit = finish;
+    }
+
     private void AttachModel(CharacterModel.BuildResult built)
     {
         SetGazeTargetModel(null);
@@ -813,6 +821,7 @@ public partial class CharacterPreview : TextureRect
         _updatePalette = null;
         _changeUseCase = null;
         _updateShape = null;
+        FinishCreatorEdit = null;
         _updateAauSliders = null;
         _updateEyeTextures = null;
         UpdateHairHighlight = null;

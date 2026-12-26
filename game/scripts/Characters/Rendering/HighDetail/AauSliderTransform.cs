@@ -43,7 +43,7 @@ internal sealed class AauSliderTransform(Transform3D transform)
         _binds.Add(new CharacterSkeleton.SliderSlot(skin.GetInstanceId(), index, bind));
     }
 
-    internal bool Update(Transform3D modifier)
+    internal bool Update(Transform3D modifier, HashSet<int>? changedBodyFrames = null)
     {
         if (Transform == modifier)
             return false;
@@ -71,7 +71,12 @@ internal sealed class AauSliderTransform(Transform3D transform)
             }
 
             frames[--first] = new CharacterSkeleton.SliderSlot(skeleton.Handle, frame.Bone, frame.Origin);
-            skeleton.InvalidateSliderFrame();
+
+            // Live body sliders already refresh the pose. The animation tracks and bone indices stay bound.
+            if (changedBodyFrames is null)
+                skeleton.InvalidateSliderFrame();
+            else
+                changedBodyFrames.Add(frame.Bone);
         }
 
         int active = CharacterSkeleton.SetSliderSlots(frames[first..], CollectionsMarshal.AsSpan(_binds), modifier);
@@ -79,7 +84,7 @@ internal sealed class AauSliderTransform(Transform3D transform)
         if (active != _binds.Count)
             _binds.RemoveAll(static bind => bind.Handle == 0);
 
-        return _frames.Count > 0;
+        return HasSlots;
     }
 
     private readonly record struct FrameSlot(WeakReference<CharacterSkeleton> Skeleton, int Bone, Transform3D Origin);

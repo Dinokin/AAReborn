@@ -268,7 +268,7 @@ internal static partial class CharacterModel
 
         bool photoPosing = creatorPreview.HasValue;
         bool staged = wardrobeMode == WardrobePreviewMode.Poser;
-        Action<Func<byte[], RosterMember, bool>>? bindShape = creatorPreview?.BindShape;
+        Action<Func<byte[], RosterMember, bool>, Action>? bindShape = creatorPreview?.BindShape;
         bool liveSliders = bindShape is not null;
         List<CreatorModelTargets>? ruleTargets = liveSliders ? new List<CreatorModelTargets>() : null;
 
@@ -1063,19 +1063,40 @@ internal static partial class CharacterModel
                         bodyTargets.Add(name, bodyMesh);
                 }
 
-                Transform3D headBase = head;
                 Transform3D creatorHeadDelta = Transform3D.Identity;
+                var changedBodyFrames = new HashSet<int>();
+                var refitHair = false;
+                var refitCloth = false;
                 updateAauSliders = UpdateAauSliders;
+                bindShape(UpdateShape, FinishCreatorEdit);
 
-                bindShape((updatedCardFields, updatedMember) =>
+                void FinishCreatorEdit()
+                {
+                    if (refitHair || physics.Hair.UsesChangedBones(changedBodyFrames))
+                        physics.Hair.Refit();
+
+                    if (refitCloth)
+                        physics.Cloth?.Refit();
+
+                    changedBodyFrames.Clear();
+                    refitHair = false;
+                    refitCloth = false;
+                }
+
+                bool UpdateShape(byte[] updatedCardFields, RosterMember updatedMember)
                 {
                     using var shapeAssetContext = new Assets.CharacterAssetContext(updatedMember);
                     var changes = new OriginalCardFields.Changes(currentShape, updatedCardFields);
+                    bool faceLayersChanged = changes.FaceLayers;
+                    bool faceChanged = changes.Face;
+                    bool glassesChanged = changes.Glasses;
+                    bool chestSizeChanged = changes.ChestSize;
+                    bool bodyMeshChanged = !male && (chestSizeChanged || changes.BodyDetailSize);
                     bool hairPartsChanged = changes.HairParts;
                     bool hairLayersChanged = overrides!.EditedExtraHair != updatedMember.EditedExtraHair;
                     overrides.EditedExtraHair = updatedMember.EditedExtraHair;
 
-                    if (changes.FaceLayers)
+                    if (faceLayersChanged)
                     {
                         colors.RefreshFaceLayers(updatedCardFields);
 
@@ -1088,10 +1109,10 @@ internal static partial class CharacterModel
                         }
                     }
 
-                    if (changes.Face)
+                    if (faceChanged)
                         RebuildEditorFace(updatedCardFields);
 
-                    if (!male && (changes.ChestSize || changes.BodyDetailSize))
+                    if (bodyMeshChanged)
                     {
                         XxModel updated = ParseModelAsset(bodyName, body, overrides);
 
@@ -1108,86 +1129,85 @@ internal static partial class CharacterModel
                         ReplaceCreatorMeshes(replacements);
                     }
 
-                    bool proportionsChanged = changes.Waist || changes.ChestSize || (ribbons.HasValue && updatedCardFields[OriginalCardFields.ChestHeight] != currentShape[OriginalCardFields.ChestHeight]);
-                    bool rigChanged = changes.Head || proportionsChanged || changes.Hair || hairPartsChanged || hairLayersChanged;
+                    bool waistChanged = changes.Waist;
+                    bool ribbonChanged = ribbons.HasValue && (chestSizeChanged || updatedCardFields[OriginalCardFields.ChestHeight] != currentShape[OriginalCardFields.ChestHeight]);
+                    bool proportionsChanged = waistChanged || chestSizeChanged || ribbonChanged;
 
-                    if (rigChanged)
+                    if (proportionsChanged)
                     {
                         chest = updatedCardFields[OriginalCardFields.ChestSize];
                         waist = updatedCardFields[OriginalCardFields.Waist];
 
-                        if (playbackPose is not null && changes.Waist)
+                        if (playbackPose is not null && waistChanged)
                             playbackPose.WaistScale = WaistScale(male, figure, waist);
 
-                        Transform3D delta = NativeAnimation.FitHead(rig["a01_J_Neck_03"], updatedCardFields[OriginalCardFields.HeadSize], updatedCardFields[OriginalCardFields.HeadLength], headBase);
-                        creatorHeadDelta = delta;
-
-                        physics.RebuildForPose(() =>
+                        if (ribbonChanged)
                         {
-                            if (proportionsChanged)
-                            {
-                                if (ribbons.HasValue)
-                                {
-                                    ribbons = RibbonFit.Create(figure, updatedCardFields);
+                            ribbons = RibbonFit.Create(figure, updatedCardFields);
 
-                                    if (playbackPose is not null)
-                                        playbackPose.Ribbons = ribbons;
-                                }
+                            if (playbackPose is not null)
+                                playbackPose.Ribbons = ribbons;
+                        }
 
-                                CharacterSkeleton updatedBodySkeleton = bodyRig.Skeleton;
-                                int previewClipIndex = model.GetMeta("preview_clip").AsInt32();
-                                IReadOnlyDictionary<string, Transform3D> updatedBodyFrames = ReadPreviewRig(previewClipIndex);
-                                updatedBodySkeleton.ApplyModelPose(updatedBodyFrames);
-                            }
+                        // The editor animation writes the updated pose below. Only static previews need to read the clip.
+                        if (editorAnimation is null)
+                            bodyRig.Skeleton.ApplyModelPose(ReadPreviewRig(model.GetMeta("preview_clip").AsInt32()));
+                        else
+                            bodyRig.Skeleton.ResetBonePoses();
 
-                            if (hairPartsChanged)
-                                for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
-                                {
-                                    if (changes.HairPart(hairPartIndex))
-                                        SelectHair(hairPartIndex, updatedCardFields);
-                                }
-
-                            if (changes.Glasses)
-                                SelectGlasses(updatedCardFields[OriginalCardFields.Glasses]);
-
-                            foreach ((int hairPartIndex, CreatorHairPart part) in creatorHairParts)
-                            {
-                                byte adjustment = updatedCardFields[OriginalCardFields.HairAdjust0 + hairPartIndex];
-                                part.Update(adjustment, delta);
-                            }
-
-                            for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
-                            {
-                                if (hairLayersChanged)
-                                    SelectHairLayers(hairPartIndex);
-
-                                foreach (CreatorHairLayer layer in creatorHairLayers![hairPartIndex])
-                                    layer.Part?.Update(layer.Selection.Adjustment, delta);
-                            }
-
-                            RefreshEditorAttachments();
-                            colors.UpdateHairGlossProjections();
-                        });
+                        refitCloth |= waistChanged;
                     }
-                    else if (changes.Face || changes.Glasses)
+
+                    if (hairPartsChanged)
                     {
-                        if (changes.Glasses)
-                            SelectGlasses(updatedCardFields[OriginalCardFields.Glasses]);
-
-                        RefreshEditorAttachments();
+                        for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
+                        {
+                            if (changes.HairPart(hairPartIndex))
+                                SelectHair(hairPartIndex, updatedCardFields);
+                        }
                     }
+
+                    if (glassesChanged)
+                        SelectGlasses(updatedCardFields[OriginalCardFields.Glasses]);
+
+                    bool headChanged = changes.Head;
+                    bool hairChanged = headChanged || changes.Hair || hairPartsChanged || hairLayersChanged;
+
+                    if (headChanged)
+                        creatorHeadDelta = NativeAnimation.FitHead(rig["a01_J_Neck_03"], updatedCardFields[OriginalCardFields.HeadSize], updatedCardFields[OriginalCardFields.HeadLength], head);
+
+                    if (hairChanged)
+                    {
+                        foreach ((int hairPartIndex, CreatorHairPart part) in creatorHairParts)
+                            part.Update(updatedCardFields[OriginalCardFields.HairAdjust0 + hairPartIndex], creatorHeadDelta);
+
+                        for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
+                        {
+                            if (hairLayersChanged)
+                                SelectHairLayers(hairPartIndex);
+
+                            foreach (CreatorHairLayer layer in creatorHairLayers![hairPartIndex])
+                                layer.Part?.Update(layer.Selection.Adjustment, creatorHeadDelta);
+                        }
+
+                        refitHair |= physics.Hair.AcceptSliderPose() || headChanged;
+                    }
+
+                    if (hairChanged || faceChanged || glassesChanged)
+                        RefreshEditorAttachments();
+                    else if (proportionsChanged)
+                        editorAnimation?.RefreshPose();
+
+                    if (hairChanged || proportionsChanged)
+                        colors.UpdateHairGlossProjections();
 
                     if (!catalog && !male && figure < FigureCount && changes.ChestFit)
                         FitSprings(updatedCardFields, bodyRig, physics.Secondary, bodyColors);
 
-                    if (rigChanged || changes.Face || changes.Glasses || changes.ChestFit || changes.BodyDetailSize)
-                        physics.Refit();
-
-                    bool geometryChanged = changes.FaceLayers || changes.Face || changes.Glasses || hairPartsChanged || hairLayersChanged || (!male && (changes.ChestSize || changes.BodyDetailSize));
                     currentShape = SnapshotFields(currentShape, updatedCardFields);
 
-                    return geometryChanged;
-                });
+                    return faceLayersChanged || faceChanged || glassesChanged || hairPartsChanged || hairLayersChanged || bodyMeshChanged;
+                }
 
                 void RebuildEditorFace(byte[] cardFields)
                 {
@@ -1233,32 +1253,34 @@ internal static partial class CharacterModel
 
                 void UpdateAauSliders(AauSliderValue[] records)
                 {
-                    bool rigChanged = overrides!.UpdateLiveSliders(records);
+                    CardModelOverrides.SliderChanges changes = overrides!.UpdateLiveSliders(records, changedBodyFrames);
+                    refitCloth |= changes.Garment;
 
-                    foreach (List<MeshInstance3D> meshes in creatorGlasses.Values)
-                        UpdateGlassesOffset(meshes);
+                    bool refreshGlasses = changes.Face && creatorGlasses.Count != 0;
 
-                    if (rigChanged)
-                        physics.RebuildForPose(RefreshPose);
-                    else
-                        RefreshPose();
-
-                    colors.UpdateHairGlossProjections();
-
-                    void RefreshPose()
+                    if (refreshGlasses)
                     {
-                        if (editorAnimation is not null)
-                        {
-                            editorAnimation.RefreshPose(rigChanged, creatorGlasses.Count != 0);
+                        foreach (List<MeshInstance3D> meshes in creatorGlasses.Values)
+                            UpdateGlassesOffset(meshes);
+                    }
 
-                            return;
-                        }
-
+                    if (editorAnimation is not null)
+                    {
+                        editorAnimation.RefreshPose(changes.Rig, refreshGlasses);
+                    }
+                    else
+                    {
                         Node3D[] attachments = HeadAttachments();
                         int headBone = bodyRig.Find("a01_J_Neck_03");
                         var origin = new NativeAnimation.HeadOrigin(rig["a01_J_Neck_03"], bodyRig.Skeleton.Handle, headBone);
-                        NativeAnimation.PlaceHead(BindHead(attachments), creatorHeadDelta, rigChanged, origin);
+                        NativeAnimation.PlaceHead(BindHead(attachments), creatorHeadDelta, changes.Rig, origin);
                     }
+
+                    if (changes.Hair)
+                        refitHair |= physics.Hair.AcceptSliderPose();
+
+                    if (changes.Rig)
+                        colors.UpdateHairGlossProjections();
                 }
             }
 
@@ -3316,7 +3338,7 @@ internal static partial class CharacterModel
         internal Action<RosterMember>? DressCatalogModel { get; init; }
     }
 
-    internal readonly record struct CreatorPreviewBinding(Action<Func<byte[], RosterMember, bool>>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
+    internal readonly record struct CreatorPreviewBinding(Action<Func<byte[], RosterMember, bool>, Action>? BindShape, int PoseNumber, HashSet<string>? TextureNames)
     {
         internal bool SequencePlayback { get; init; }
         internal CampusResources? CampusResources { get; init; }
