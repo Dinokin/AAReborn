@@ -271,6 +271,19 @@ namespace aa
                 tracked_bones_ = enabled ? get_bone_count() : -1;
             }
 
+            bool restore_tracking()
+            {
+                for (const auto& entry : history_)
+                {
+                    if (static_cast<unsigned>(entry.index) >= joints_.size() || joints_[entry.index].tracked)
+                        return false;
+
+                    joints_[entry.index].tracked = true;
+                }
+
+                return true;
+            }
+
             void retire_history(size_t slot)
             {
                 joints_[history_[slot].index].tracked = false;

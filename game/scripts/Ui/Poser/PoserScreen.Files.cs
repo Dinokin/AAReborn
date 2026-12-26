@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -17,6 +17,7 @@ public partial class PoserScreen
     private string? _importedSceneName;
     private DirectoryInfo? _sceneAssets;
     private string? _scenePath;
+    private Guid _coverCamera;
 
     private void ChooseObject(Guid parent)
     {
@@ -175,6 +176,7 @@ public partial class PoserScreen
             Insert(item, -1);
 
         ApplyPerformance(scene.Performance is { } performance ? CaptureCameraFocusReferences(ResolveBodyMotions(performance)) : null);
+        RestoreSession(scene.Session);
     }
 
     private PoserPerformance ResolveBodyMotions(PoserPerformance performance)
@@ -234,21 +236,114 @@ public partial class PoserScreen
         WriteScene(path, true);
     }
 
-    private void WriteScene(string path, bool overwrite)
+    private PoserScene SnapshotSession()
     {
-        if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
-            path += PoserSceneStore.Extension;
+        var physics = new Dictionary<Guid, byte[]>();
 
-        var scene = new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance);
+        foreach ((Guid id, SceneEntry entry) in _byId)
+        {
+            if (entry.Visual is PoserCharacter actor && (actor.BodyDriven ? _playing || _heldPerformance : !entry.Item.Pose.PhysicsPaused) && actor.SequenceRig.Physics.Secondary.Runtime is { } runtime)
+                physics.Add(id, runtime.CaptureSimulation());
+        }
 
-        if (Assets.Files is AndroidInstallationFiles android)
-            AndroidPoserSceneFile.Save(android, path, scene, overwrite);
-        else
-            PoserSceneStore.Save(path, scene);
+        return new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance)
+        {
+            Session = new PoserSession(_editor.Transform, _editor.Fov, _frame, _previewing, _watchCamera, _byId.ContainsKey(_coverCamera) ? _coverCamera : Guid.Empty, _selected?.Item.Id ?? Guid.Empty, physics)
+        };
+    }
 
-        _savedStep = _step;
-        _scenePath = path;
-        Notice($"Saved {(OperatingSystem.IsAndroid() ? path : Path.GetFileName(path))}.");
+    private void RestoreSession(PoserSession? session)
+    {
+        _coverCamera = session?.Cover ?? Guid.Empty;
+
+        if (session is null)
+            return;
+
+        _editor.Transform = session.View;
+        _editor.Fov = session.Fov;
+
+        if (session.Previewing && _performance is not null)
+        {
+            SeekPerformance(session.Frame);
+            if (session.Physics.Count != 0)
+            {
+                PreparePropColliders();
+                _playback.SetPhysics(true);
+                _heldPerformance = true;
+            }
+        }
+
+        bool compatible = true;
+
+        foreach ((Guid id, byte[] simulation) in session.Physics)
+        {
+            if (!_byId.TryGetValue(id, out SceneEntry? entry) || entry.Visual is not PoserCharacter actor || actor.SequenceRig.Physics.Secondary.Runtime?.RestoreSimulation(simulation) != true)
+            {
+                compatible = false;
+                break;
+            }
+        }
+
+        if (!compatible)
+        {
+            _heldPerformance = false;
+            _playback.SetPhysics(false);
+            foreach (SceneEntry entry in _byId.Values)
+            {
+                if (entry.Visual is PoserCharacter actor)
+                {
+                    actor.SequenceRig.Physics.Refit();
+                    actor.SequenceRig.ResetSprings();
+                }
+            }
+
+            Notice("The saved simulation did not match the scene. All physics were reset.");
+        }
+
+        if (_heldPerformance)
+            _playback.HoldPhysics(true);
+
+        WatchPerformance(session.Watching);
+        Select(_byId.GetValueOrDefault(session.Selection));
+        RefreshTransport();
+    }
+
+    private async void WriteScene(string path, bool overwrite)
+    {
+        if (_capturing)
+            return;
+
+        try
+        {
+            if (!path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase))
+                path += PoserSceneStore.Extension;
+
+            PoserScene scene = SnapshotSession();
+            SceneEntry? camera = _byId.GetValueOrDefault(_coverCamera);
+            Vector2I size = camera?.Item.Output ?? _stage.Size;
+            const int longestSide = 1920;
+            int longest = Math.Max(size.X, size.Y);
+
+            if (longest > longestSide)
+                size = (Vector2I)((Vector2)size * ((float)longestSide / longest));
+
+            int step = _step;
+            using Image image = await CaptureImage(camera, size.Max(new Vector2I(2, 2)));
+            scene = scene with { Preview = image.SavePngToBuffer() };
+
+            if (Assets.Files is AndroidInstallationFiles android)
+                AndroidPoserSceneFile.Save(android, path, scene, overwrite);
+            else
+                PoserSceneStore.Save(path, scene);
+
+            _savedStep = step;
+            _scenePath = path;
+            Notice($"Saved {(OperatingSystem.IsAndroid() ? path : Path.GetFileName(path))}.");
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            Notice(error.Message);
+        }
     }
 
     private void ChooseAndroidScene(AndroidInstallationFiles files, FileDialog.FileModeEnum mode)

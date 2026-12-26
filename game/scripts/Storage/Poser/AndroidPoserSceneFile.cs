@@ -1,4 +1,4 @@
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
 using AAReborn.Storage.Installation;
 using Godot;
 using FileAccess = System.IO.FileAccess;
@@ -25,17 +25,16 @@ internal static class AndroidPoserSceneFile
     internal static LoadedPoserScene Read(PoserAssetSource source)
     {
         using Stream stream = source.OpenRead();
-        string localDirectory = ProjectSettings.GlobalizePath("user://");
 
         if (stream.CanSeek)
-            return PoserSceneStore.ReadPackage(stream, localDirectory);
+            return PoserSceneStore.ReadPackage(stream);
 
         string temporary = Path.Combine(OS.GetCacheDir(), $"{Guid.NewGuid():N}.tmp");
         using var copy = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
         stream.CopyTo(copy);
         copy.Position = 0;
 
-        return PoserSceneStore.ReadPackage(copy, localDirectory);
+        return PoserSceneStore.ReadPackage(copy);
     }
 
     internal static void Save(IInstallationFiles files, string destination, PoserScene scene, bool overwrite)

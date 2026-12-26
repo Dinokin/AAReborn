@@ -193,10 +193,12 @@ internal static partial class PoserSceneFormat
             }
 
             WriteSequence(writer, performance.Sequence);
-
-            if (stream.Position - metadataStart > MaximumSceneBytes)
-                throw new InvalidDataException("Poser scene is too large.");
         }
+
+        WriteSession(writer, scene);
+
+        if (stream.Position - metadataStart > MaximumSceneBytes)
+            throw new InvalidDataException("Poser scene is too large.");
     }
 
     private static void WriteTiming(BinaryWriter writer, AssignmentTiming? timing)
@@ -479,10 +481,12 @@ internal static partial class PoserSceneFormat
             ValidatePerformance(performance, items);
         }
 
+        PoserSession? session = ReadSession(reader, items);
+
         if (stream.Position != stream.Length)
             throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
-        return new PoserScene(items, environment, performance);
+        return new PoserScene(items, environment, performance) { Session = session };
     }
 
     private static void WriteSky(BinaryWriter writer, PoserEnvironment environment, IReadOnlySet<string> embeddedFiles)
@@ -687,7 +691,7 @@ internal static partial class PoserSceneFormat
         };
     }
 
-    private static void WritePose(BinaryWriter writer, PoserPose pose)
+    internal static void WritePose(BinaryWriter writer, PoserPose pose)
     {
         writer.Write(pose.Clip);
         writer.Write(pose.Frame);
@@ -757,7 +761,7 @@ internal static partial class PoserSceneFormat
         }
     }
 
-    private static PoserPose ReadPose(BinaryReader reader)
+    internal static PoserPose ReadPose(BinaryReader reader)
     {
         var pose = new PoserPose
         {

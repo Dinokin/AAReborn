@@ -28,6 +28,7 @@ public partial class PoserScreen
     private ulong _pelvisSupportId;
     private PoserPerformance? _performance;
     private bool _playing, _scrubbing, _watchCamera;
+    private bool _heldPerformance;
     private bool AnimationRunning => _playing && !_scrubbing && !_capturing && _frame < _lastFrame;
     private VmdMotion.CameraTrack? CameraTrack => _playback.Sources.Camera;
 
@@ -230,6 +231,7 @@ public partial class PoserScreen
     {
         _cancelFaceDrag?.Invoke();
 
+        _heldPerformance = false;
         ResetPlayers(restore);
         StopProps();
         _playing = false;
@@ -258,7 +260,16 @@ public partial class PoserScreen
 
         bool start = !_previewing;
         _playing = true;
-        SeekPerformance(_frame >= _lastFrame ? 0 : _frame);
+        if (_heldPerformance && _previewing && _frame < _lastFrame)
+        {
+            _heldPerformance = false;
+            _playback.HoldPhysics(false);
+            SyncMusic();
+        }
+        else
+        {
+            SeekPerformance(_frame >= _lastFrame ? 0 : _frame);
+        }
 
         if (!start)
             RefreshPoseTools();
@@ -272,13 +283,15 @@ public partial class PoserScreen
     {
         _playing = false;
         _soundtrack.Stop();
+        _heldPerformance = true;
+        _playback.HoldPhysics(true);
         RefreshPoseTools();
-        SetDancePhysics();
         RefreshTransport();
     }
 
     private void SetDancePhysics()
     {
+        _heldPerformance = false;
         bool advance = AnimationRunning;
 
         if (advance)

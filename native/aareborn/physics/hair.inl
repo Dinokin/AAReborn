@@ -301,6 +301,20 @@ namespace hair
             translation.SetTargetVelocityCS(velocity);
         }
 
+        void SaveState(StateRecorder& stream) const override
+        {
+            translation.SaveState(stream);
+            for (const auto& axis : axes)
+                axis.row.SaveState(stream);
+        }
+
+        void RestoreState(StateRecorder& stream) override
+        {
+            translation.RestoreState(stream);
+            for (auto& axis : axes)
+                axis.row.RestoreState(stream);
+        }
+
         void ResetWarmStart() override
         {
             translation.ResetWarmStart();

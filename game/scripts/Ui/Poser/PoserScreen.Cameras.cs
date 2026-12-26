@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Settings;
@@ -245,7 +245,15 @@ public partial class PoserScreen
         };
 
         _properties.AddChild(_previewImage);
+        ToggleField("Scene cover camera", _coverCamera == item.Id, SetCover);
         ActionButton("Take photo", TakePhoto);
+
+        void SetCover(bool enabled)
+        {
+            _coverCamera = enabled ? item.Id : Guid.Empty;
+            _savedStep = -1;
+        }
+
         UpdatePreview();
 
         void ChangeLens(double lens)
@@ -370,35 +378,60 @@ public partial class PoserScreen
 
     private async void TakePhoto()
     {
-        if (_capturing || Inspected?.Item is not { Kind: PoserItemKind.Camera } item)
+        if (_capturing || Inspected is not { Item.Kind: PoserItemKind.Camera } camera)
             return;
 
-        _capturing = true;
-        SetDancePhysics();
+        try
+        {
+            using Image image = await CaptureImage(camera, camera.Item.Output);
+            ScreenshotFile.SavedImage result = ScreenshotFile.Save(image);
+            Notice(result.Status == Error.Ok ? $"Saved photo to {result.Path}" : $"Could not save photo ({result.Status}).");
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            Notice(error.Message);
+        }
+    }
 
-        if (_playing)
+    private async Task<Image> CaptureImage(SceneEntry? camera, Vector2I size)
+    {
+        _capturing = true;
+        bool playing = _playing;
+
+        if (playing)
+        {
+            _playback.HoldPhysics(true);
             _soundtrack.Stop();
+        }
 
         var capture = new SubViewport
         {
             World3D = _stage.World3D,
-            Size = item.Output,
+            Size = size,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Once
         };
 
         ApplyViewportSettings(capture);
         AddChild(capture);
-
+        Camera3D source = _watchCamera ? _performanceCamera : _editor;
         _captureCamera = new Camera3D
         {
-            Transform = Inspected.Pivot.GlobalTransform.Orthonormalized(),
-            Far = _editor.Far,
+            Transform = camera?.Pivot.GlobalTransform.Orthonormalized() ?? source.GlobalTransform,
+            Far = source.Far,
+            Near = source.Near,
+            Fov = source.Fov,
+            KeepAspect = source.KeepAspect,
+            Attributes = camera is null ? source.Attributes : null,
             CullMask = CameraCullMask,
             Current = true
         };
 
-        SampledOptics? captureLens = null;
-        ApplyCameraLens(_captureCamera, Inspected.Optics, ref captureLens);
+        if (camera is not null)
+        {
+            SampledOptics? captureLens = null;
+            ApplyCameraLens(_captureCamera, camera.Optics, ref captureLens);
+        }
+
         capture.AddChild(_captureCamera);
 
         try
@@ -406,28 +439,28 @@ public partial class PoserScreen
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             if (!IsInsideTree() || !IsInstanceValid(capture))
-                return;
+                throw new IOException("The scene was closed during capture.");
 
-            using Image? image = capture.GetTexture().GetImage();
+            Image? image = capture.GetTexture().GetImage();
 
             if (image is null || image.IsEmpty())
             {
-                Notice("Could not render the camera image.");
-
-                return;
+                image?.Dispose();
+                throw new IOException("Could not render the camera image.");
             }
 
-            ScreenshotFile.SavedImage result = ScreenshotFile.Save(image);
-            Notice(result.Status == Error.Ok ? $"Saved photo to {result.Path}" : $"Could not save photo ({result.Status}).");
+            return image;
         }
         finally
         {
             _captureCamera = null;
             _capturing = false;
-            SetDancePhysics();
 
-            if (_playing)
+            if (playing && _playing)
+            {
+                _playback.HoldPhysics(false);
                 SyncMusic();
+            }
 
             if (IsInstanceValid(capture))
                 capture.QueueFree();

@@ -1,3 +1,5 @@
+﻿using Godot;
+
 namespace AAReborn.Poser;
 
 internal enum PoserSkyKind : byte
@@ -55,4 +57,10 @@ internal readonly record struct PoserCelestialSettings
     internal float Strength { get; init; }
 }
 
-internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null);
+internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null)
+{
+    internal byte[] Preview { get; init; } = [];
+    internal PoserSession? Session { get; init; }
+}
+
+internal sealed record PoserSession(Transform3D View, float Fov, double Frame, bool Previewing, bool Watching, Guid Cover, Guid Selection, Dictionary<Guid, byte[]> Physics);

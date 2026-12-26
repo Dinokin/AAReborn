@@ -76,7 +76,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             };
         }
 
-        return new PoserScene(items, environment, performance);
+        return scene with { Items = items, Environment = environment, Performance = performance };
     }
 
     private PoserEnvironment PackSky(PoserEnvironment environment)

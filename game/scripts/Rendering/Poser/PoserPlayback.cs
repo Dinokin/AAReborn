@@ -164,6 +164,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
             {
                 Current?.EncounterFace?.Release(actor);
                 Face?.Release();
+                actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
                 actor.RestorePose(Entry.Item.Pose);
             }
             else if (Actor is null)
@@ -279,6 +280,15 @@ internal sealed class PoserPlayback
             _propBindings = new ulong[Performers.Count];
     }
 
+    internal void HoldPhysics(bool held)
+    {
+        foreach (Performer player in Performers.Values)
+        {
+            if (player.Actor is { BodyDriven: true } actor && player.Eligible)
+                actor.SequenceRig.Physics.Secondary.Runtime?.Hold(held);
+        }
+    }
+
     internal void SetPhysics(bool running)
     {
         _running = running;
@@ -286,7 +296,10 @@ internal sealed class PoserPlayback
         foreach (Performer player in Performers.Values)
         {
             if (player.Actor is { } actor)
+            {
+                actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
                 actor.SetPlaybackPhysics(running && actor.BodyDriven && player.Eligible);
+            }
         }
     }
 
@@ -326,6 +339,11 @@ internal sealed class PoserPlayback
             if (player.Actor is not null)
                 SamplePlayer(player, Schedule.At(id, seconds, finished), reset);
         }
+    }
+
+    internal void Resample(Performer player, bool finished)
+    {
+        SamplePlayer(player, Schedule!.At(player.Entry.Item.Id, _frame / VmdMotion.FramesPerSecond, finished), true);
     }
 
     private void SamplePlayer(Performer player, PlaylistSchedule.Sample sample, bool reset)
