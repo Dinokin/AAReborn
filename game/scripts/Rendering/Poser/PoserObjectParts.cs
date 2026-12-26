@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using Godot;
 
@@ -6,14 +7,6 @@ namespace AAReborn.Rendering.Poser;
 
 internal sealed class PoserObjectParts
 {
-    [Flags]
-    internal enum Change
-    {
-        None = 0,
-        Visibility = 1,
-        Transform = 2
-    }
-
     private readonly List<Frame> _frames = [];
 
     internal int Count => _frames.Count;
@@ -32,39 +25,27 @@ internal sealed class PoserObjectParts
         // Preorder is stable across loads, even when the model has duplicate frame names.
         for (int index = 0, count = parent.GetChildCount(); index < count; index++)
         {
-            var node = parent.GetChild<Node3D>(index);
+            Node3D node = parent.GetChild<Node3D>(index);
             int frame = _frames.Count;
             _frames.Add(new Frame(node, PoserMotion.SpatialName(node), node.Transform, parentIndex, node.Visible));
             AddChildren(node, frame);
         }
     }
 
-    internal string Name(int index)
-    {
-        return _frames[index].Name;
-    }
+    internal string Name(int index) => _frames[index].Name;
 
-    internal Transform3D Rest(int index)
-    {
-        return _frames[index].Rest;
-    }
+    internal Transform3D Rest(int index) => _frames[index].Rest;
 
-    internal int Parent(int index)
-    {
-        return _frames[index].Parent;
-    }
+    internal int Parent(int index) => _frames[index].Parent;
 
-    internal Node3D Node(int index)
-    {
-        return _frames[index].Node;
-    }
+    internal Node3D Node(int index) => _frames[index].Node;
 
     internal PoserItem Capture(PoserItem item)
     {
         var parts = item.Parts.ToBuilder();
-        var joints = ImmutableArray.CreateBuilder<PropJoint>();
+        ImmutableArray<PropJoint>.Builder? joints = null;
 
-        for (int index = 0; index < _frames.Count; index++)
+        for (var index = 0; index < _frames.Count; index++)
         {
             Frame frame = _frames[index];
             Transform3D pose = frame.Node.Transform;
@@ -73,26 +54,51 @@ internal sealed class PoserObjectParts
             if (!pose.IsEqualApprox(frame.Rest * current.Offset) && frame.Rest.Basis.Determinant() != 0)
                 parts[index] = PoserPart.FromOffset(frame.Rest.AffineInverse() * pose, current.Hidden);
 
-            if (frame.Node is not Skeleton3D skeleton)
-                continue;
-
-            for (int bone = 0, count = skeleton.GetBoneCount(); bone < count; bone++)
-            {
-                Transform3D local = skeleton.GetBonePose(bone);
-
-                if (!local.IsEqualApprox(skeleton.GetBoneRest(bone)))
-                    joints.Add(new PropJoint(index, bone, local));
-            }
+            if (frame.Node is Skeleton3D skeleton)
+                CaptureJoints(skeleton, index);
         }
 
-        return item with { Parts = parts.ToImmutable(), PropJoints = joints.DrainToImmutable() };
+        return item with
+        {
+            Parts = parts.ToImmutable(),
+            PropJoints = joints?.DrainToImmutable() ?? []
+        };
+
+        unsafe void CaptureJoints(Skeleton3D skeleton, int frame)
+        {
+            const int batchSize = 64;
+            PropJoint* batch = stackalloc PropJoint[batchSize];
+            ulong spatial = skeleton.GetInstanceId();
+
+            for (int first = 0, count = skeleton.GetBoneCount(); first < count; first += batchSize)
+            {
+                int written = NativeSequence.Runtime->CaptureJoints(new NativeSequence.ObjectJoint(spatial, first), frame, batch, batchSize);
+
+                if (written == 0)
+                    continue;
+
+                joints ??= ImmutableArray.CreateBuilder<PropJoint>(written);
+                joints.AddRange();
+            }
+        }
     }
 
-    internal void RestoreJoints(ImmutableArray<PropJoint> joints)
+    internal unsafe void RestoreJoints(ImmutableArray<PropJoint> joints)
     {
-        foreach (PropJoint joint in joints)
-            if ((uint)joint.Frame < _frames.Count && _frames[joint.Frame].Node is Skeleton3D skeleton && (uint)joint.Bone < skeleton.GetBoneCount())
-                skeleton.SetBonePose(joint.Bone, joint.Pose);
+        fixed (PropJoint* poses = joints.AsSpan())
+        {
+            for (int first = 0, end; first < joints.Length; first = end)
+            {
+                int frame = poses[first].Frame;
+                end = first + 1;
+
+                while (end < joints.Length && poses[end].Frame == frame)
+                    end++;
+
+                if ((uint)frame < _frames.Count && _frames[frame].Node is Skeleton3D skeleton)
+                    NativeSequence.Runtime->RestoreJoints(skeleton.GetInstanceId(), poses + first, end - first);
+            }
+        }
     }
 
     internal Change Apply(ImmutableDictionary<int, PoserPart> parts, ImmutableDictionary<int, PoserPart>? previous = null)
@@ -101,8 +107,10 @@ internal sealed class PoserObjectParts
 
         if (previous is not null)
             foreach ((int index, PoserPart part) in previous)
+            {
                 if (!parts.ContainsKey(index))
                     changes |= Set(index, part, PoserPart.Identity);
+            }
 
         foreach ((int index, PoserPart part) in parts)
             changes |= Set(index, previous?.GetValueOrDefault(index, PoserPart.Identity) ?? PoserPart.Identity, part);
@@ -131,6 +139,14 @@ internal sealed class PoserObjectParts
         }
 
         return changes;
+    }
+
+    [Flags]
+    internal enum Change
+    {
+        None = 0,
+        Visibility = 1,
+        Transform = 2
     }
 
     private readonly record struct Frame(Node3D Node, string Name, Transform3D Rest, int Parent, bool Visible);

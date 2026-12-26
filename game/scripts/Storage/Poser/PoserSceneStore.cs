@@ -15,13 +15,13 @@ internal sealed record LoadedPoserScene(PoserScene Scene, DirectoryInfo? AssetDi
 internal static class PoserSceneStore
 {
     internal const string Extension = ".png";
-    private static ReadOnlySpan<byte> PngHeader => [137, 80, 78, 71, 13, 10, 26, 10];
-    private static ReadOnlySpan<byte> SceneTag => "AARSTAGE"u8;
     private const int MaximumFiles = 1_000_000;
     private const int MaximumPathBytes = 4096;
     private const int CopyBufferSize = 81920;
     private static readonly UTF8Encoding Encoding = new(false, true);
     private static readonly string CacheRoot = Path.GetFullPath(Path.Combine(OS.GetCacheDir(), "AAReborn", "poser-scenes"));
+    private static ReadOnlySpan<byte> PngHeader => [137, 80, 78, 71, 13, 10, 26, 10];
+    private static ReadOnlySpan<byte> SceneTag => "AARSTAGE"u8;
 
     internal static void Save(string path, PoserScene scene)
     {
@@ -48,6 +48,7 @@ internal static class PoserSceneStore
     internal static void WritePackage(FileStream stream, PoserScene scene)
     {
         using var writer = new BinaryWriter(stream, Encoding, true);
+
         if (!scene.Preview.AsSpan().StartsWith(PngHeader))
             throw new InvalidDataException("The scene preview is missing.");
 
@@ -69,33 +70,25 @@ internal static class PoserSceneStore
         stream.Flush(true);
     }
 
-    internal static LoadedPoserScene Load(string path)
-    {
-        string scene = ScenePath(path);
-        using FileStream stream = File.OpenRead(scene);
-
-        return ReadPackage(stream);
-    }
-
-    internal static LoadedPoserScene ReadPackage(Stream stream)
+    internal static bool ReadStageHeader(Stream stream)
     {
         try
         {
-            using var reader = new BinaryReader(stream, Encoding, true);
             Span<byte> header = stackalloc byte[8];
             stream.ReadExactly(header);
 
             if (!header.SequenceEqual(PngHeader))
                 throw new InvalidDataException("Choose a Poser scene PNG.");
 
-            bool first = true;
+            var first = true;
+            long fileLength = stream.Length;
 
             while (true)
             {
                 stream.ReadExactly(header);
                 uint length = BinaryPrimitives.ReadUInt32BigEndian(header);
 
-                if (length > stream.Length - stream.Position - sizeof(uint) || (first && (length != 13 || !header[4..].SequenceEqual("IHDR"u8))))
+                if (length > fileLength - stream.Position - sizeof(uint) || (first && (length != 13 || !header[4..].SequenceEqual("IHDR"u8))))
                     throw new InvalidDataException("Invalid PNG preview.");
 
                 first = false;
@@ -105,13 +98,29 @@ internal static class PoserSceneStore
                     break;
             }
 
-            if (stream.Length - stream.Position < header.Length)
+            if (fileLength - stream.Position < header.Length)
                 throw new InvalidDataException("This image has no editable Poser scene.");
 
             stream.ReadExactly(header);
 
-            if (!header.SequenceEqual(SceneTag))
-                throw new InvalidDataException("This image has no editable Poser scene.");
+            if (header.SequenceEqual(SceneTag))
+                return true;
+
+            stream.Position -= header.Length;
+
+            return false;
+        }
+        catch (EndOfStreamException error)
+        {
+            throw new InvalidDataException("The stage preview is incomplete.", error);
+        }
+    }
+
+    internal static LoadedPoserScene ReadStageBody(Stream stream)
+    {
+        try
+        {
+            using var reader = new BinaryReader(stream, Encoding, true);
 
             return ReadEmbedded(reader);
         }
@@ -128,10 +137,11 @@ internal static class PoserSceneStore
         if (count is < 0 or > MaximumFiles)
             throw new InvalidDataException("Invalid embedded file count.");
 
-        DirectoryInfo? directory = count == 0 ? null : Directory.CreateDirectory(Path.Combine(CacheRoot, Guid.NewGuid().ToString("N")));
-        var paths = new HashSet<string>(StringComparer.Ordinal);
         Stream input = reader.BaseStream;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        long fileLength = input.Length;
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        DirectoryInfo? directory = count == 0 ? null : Directory.CreateDirectory(Path.Combine(CacheRoot, Guid.NewGuid().ToString("N")));
+        byte[] buffer = count == 0 ? [] : ArrayPool<byte>.Shared.Rent(CopyBufferSize);
 
         try
         {
@@ -147,7 +157,7 @@ internal static class PoserSceneStore
                 ValidateEmbeddedPath(relative);
                 long remaining = reader.ReadInt64();
 
-                if (remaining < 0 || remaining > input.Length - input.Position || !paths.Add(relative))
+                if (remaining < 0 || remaining > fileLength - input.Position || !paths.Add(relative))
                     throw new InvalidDataException($"Invalid embedded asset '{relative}'.");
 
                 string file = Path.Combine(directory!.FullName, relative);
@@ -173,7 +183,8 @@ internal static class PoserSceneStore
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            if (count != 0)
+                ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

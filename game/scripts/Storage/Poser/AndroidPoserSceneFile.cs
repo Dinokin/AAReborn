@@ -22,19 +22,32 @@ internal static class AndroidPoserSceneFile
 
     internal static bool IsInstallationPath(string path) => !Path.IsPathRooted(path) && !path.StartsWith("user://", StringComparison.Ordinal) && !PoserItem.IsDocumentSource(path);
 
-    internal static LoadedPoserScene Read(PoserAssetSource source)
+    internal static Stream OpenRead(PoserAssetSource source)
     {
-        using Stream stream = source.OpenRead();
+        Stream stream = source.OpenRead();
 
         if (stream.CanSeek)
-            return PoserSceneStore.ReadPackage(stream);
+            return stream;
 
-        string temporary = Path.Combine(OS.GetCacheDir(), $"{Guid.NewGuid():N}.tmp");
-        using var copy = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
-        stream.CopyTo(copy);
-        copy.Position = 0;
+        using (stream)
+        {
+            string temporary = Path.Combine(OS.GetCacheDir(), $"{Guid.NewGuid():N}.tmp");
+            var copy = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
 
-        return PoserSceneStore.ReadPackage(copy);
+            try
+            {
+                stream.CopyTo(copy);
+                copy.Position = 0;
+
+                return copy;
+            }
+            catch
+            {
+                copy.Dispose();
+
+                throw;
+            }
+        }
     }
 
     internal static void Save(IInstallationFiles files, string destination, PoserScene scene, bool overwrite)

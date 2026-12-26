@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Settings;
@@ -256,7 +257,7 @@ internal sealed class UiAppearance
         }
     }
 
-    internal ImageTexture? Icon(string id, string folder = "settings")
+    internal Texture2D? Icon(string id, string folder = "settings")
     {
         if (Icons.Length == 0)
             return null;
@@ -283,20 +284,10 @@ internal sealed class UiAppearance
                 var bytes = new byte[stream.Length];
                 stream.ReadExactly(bytes);
 
-                if (png && !RosterCard.IsBoundedPng(bytes, MaximumIconDimension))
+                Texture2D? texture = LoadIcon(bytes, png);
+
+                if (texture != null)
                 {
-                    InvalidPack = true;
-
-                    return null;
-                }
-
-                using var image = new Image();
-                Error result = png ? image.LoadPngFromBuffer(bytes) : image.LoadSvgFromBuffer(bytes, 2);
-
-                if (result == Error.Ok && !image.IsEmpty() && image.GetWidth() <= MaximumIconDimension && image.GetHeight() <= MaximumIconDimension)
-                {
-                    var texture = ImageTexture.CreateFromImage(image);
-
                     if (revision > DateTime.UnixEpoch)
                         _loadedIcons[file] = new IconEntry(revision, texture);
 
@@ -310,6 +301,29 @@ internal sealed class UiAppearance
         }
 
         InvalidPack = true;
+
+        return null;
+    }
+
+    private static Texture2D? LoadIcon(byte[] bytes, bool png)
+    {
+        if (png)
+        {
+            if (!RosterCard.IsBoundedPng(bytes, MaximumIconDimension))
+                return null;
+
+            using var image = new Image();
+
+            return image.LoadPngFromBuffer(bytes) == Error.Ok && !image.IsEmpty() && image.GetWidth() <= MaximumIconDimension && image.GetHeight() <= MaximumIconDimension ? ImageTexture.CreateFromImage(image) : null;
+        }
+
+        const float svgScale = 2;
+        var texture = DpiTexture.CreateFromString(Encoding.UTF8.GetString(bytes), svgScale);
+
+        if (texture.GetWidth() is > 0 and <= MaximumIconDimension && texture.GetHeight() is > 0 and <= MaximumIconDimension)
+            return texture;
+
+        texture.Dispose();
 
         return null;
     }
@@ -333,7 +347,7 @@ internal sealed class UiAppearance
         Shortcuts.Saved();
     }
 
-    private sealed record IconEntry(DateTime Revision, ImageTexture Texture);
+    private sealed record IconEntry(DateTime Revision, Texture2D Texture);
 
     internal enum Pack
     {

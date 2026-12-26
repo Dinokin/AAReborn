@@ -2,7 +2,9 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
+using AAReborn.Ui.Creator;
 using Godot;
+using Timer = Godot.Timer;
 
 namespace AAReborn.Ui.Poser;
 
@@ -10,7 +12,7 @@ public partial class PoserScreen
 {
     private const int AlbumImageSize = 640;
     private readonly List<PoserPage> _album = [];
-    private sealed record PageEdit(int Index, PoserPage? BeforePage, PoserPage? AfterPage) : SceneEdit(Index, null, null);
+    private CardSheet? _albumSheet;
 
     private void ApplyPageEdit(PageEdit edit, bool undo)
     {
@@ -44,23 +46,32 @@ public partial class PoserScreen
                 if (entry.Player is { } player && _previewing)
                 {
                     player.CaptureJoints();
-                    item = item with { Pose = CapturePose(entry, player) };
+
+                    item = item with
+                    {
+                        Pose = CapturePose(entry, player)
+                    };
 
                     if (player.AnimatedGaze)
-                        item = item with { FaceOptions = item.FaceOptions with { Gaze = PoserGazeMode.Manual } };
+                        item = item with
+                        {
+                            FaceOptions = item.FaceOptions with
+                            {
+                                Gaze = PoserGazeMode.Manual
+                            }
+                        };
                 }
                 else if (!item.Pose.PhysicsPaused)
                 {
-                    item = item with { Pose = actor.PausePhysics(item.Pose) };
+                    item = item with
+                    {
+                        Pose = actor.PausePhysics(item.Pose)
+                    };
                 }
             }
             else if (entry.Player is not null && entry.Parts is { } parts)
             {
                 item = parts.Capture(item);
-            }
-            else if (entry.PreviewOptics is { } lens)
-            {
-                item = item with { LightColor = lens.LightColor, Intensity = lens.Intensity, LightRange = lens.LightRange, Fov = lens.Fov, FocusDistance = lens.FocusDistance, BlurStrength = lens.BlurStrength };
             }
 
             items.Add(item);
@@ -76,7 +87,12 @@ public partial class PoserScreen
 
     private void LoadPage(PoserPage page)
     {
-        PoserScene stage = page.Still with { Outfits = _outfits.ToArray(), Album = _album.ToArray() };
+        PoserScene stage = page.Still with
+        {
+            Outfits = _outfits.ToArray(),
+            Album = _album.ToArray()
+        };
+
         AdoptScene(new LoadedPoserScene(stage, _sceneAssets), _scenePath);
         _savedStep = -1;
     }
@@ -84,104 +100,205 @@ public partial class PoserScreen
     private void OpenAlbum()
     {
         EndInteraction();
-        var dialog = new ConfirmationDialog { Title = "Picture album", OkButtonText = "Load still…", CancelButtonText = "Close", Exclusive = true };
-        var panel = new VBoxContainer();
-        dialog.AddChild(panel);
-        var top = new HBoxContainer();
-        panel.AddChild(top);
-        SpinBox chapter = Field("Chapter", 9999, 1);
-        SpinBox number = Field("Page", 9999, 1);
-        SpinBox delay = Field("Delay (s)", 3600, .1);
-        delay.Value = 3;
-        Button capture = new() { Text = "Capture" };
-        top.AddChild(capture);
-        var viewer = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        panel.AddChild(viewer);
-        var list = new ItemList { CustomMinimumSize = new Vector2(128, 160) };
-        viewer.AddChild(list);
-        var preview = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        viewer.AddChild(preview);
-        var bar = new HBoxContainer();
-        panel.AddChild(bar);
-        Button previous = new() { Text = "Previous" };
-        bar.AddChild(previous);
-        Button next = new() { Text = "Next" };
-        bar.AddChild(next);
-        Button play = new() { Text = "Play" };
-        bar.AddChild(play);
-        var repeat = new CheckBox { Text = "Repeat" };
-        bar.AddChild(repeat);
-        Button timing = new() { Text = "Set delay" };
-        bar.AddChild(timing);
-        Button delete = new() { Text = "Delete" };
-        bar.AddChild(delete);
-        var timer = new Godot.Timer { OneShot = true };
-        dialog.AddChild(timer);
-        var selected = -1;
-        timer.Timeout += Advance;
-        capture.Pressed += Capture;
-        previous.Pressed += Previous;
-        next.Pressed += Next;
-        play.Pressed += Toggle;
-        timing.Pressed += SetDelay;
-        delete.Pressed += Delete;
-        list.ItemSelected += Pick;
-        dialog.Confirmed += Load;
-        dialog.Canceled += dialog.QueueFree;
-        AddChild(dialog);
-        Refresh(0);
-        dialog.PopupCenteredClamped(new Vector2I(800, 490));
+        CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Picture album", new Vector2I(800, 490), "Close"), () => _albumSheet = null);
+        _albumSheet = sheet;
+        sheet.Content.SizeFlagsVertical = SizeFlags.ExpandFill;
 
-        SpinBox Field(string label, int maximum, double step)
+        var top = new HBoxContainer();
+        top.AddThemeConstantOverride("separation", CreatorScreen.PanelHorizontalMargin);
+        sheet.Content.AddChild(top);
+        SpinBox chapter = Field(top, "Chapter", 9999, 1);
+        SpinBox number = Field(top, "Page", 9999, 1);
+
+        var capture = new Button
         {
-            top.AddChild(new Label { Text = label });
-            var field = new SpinBox { Step = step, MinValue = step, MaxValue = maximum, Value = 1 };
-            top.AddChild(field);
+            Text = "Capture",
+            Icon = CreatorIcons.Get("photo"),
+            TooltipText = "Capture the current view. If this page is taken, use the next free page."
+        };
+
+        capture.AddThemeConstantOverride("icon_max_width", CreatorScreen.ToolbarIconSize);
+        top.AddChild(capture);
+
+        top.AddChild(new Control
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        });
+
+        var delete = new Button
+        {
+            Text = "Delete page"
+        };
+
+        top.AddChild(delete);
+
+        var viewer = new HBoxContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+
+        sheet.Content.AddChild(viewer);
+
+        var list = new ItemList
+        {
+            AccessibilityName = "Album pages",
+            CustomMinimumSize = new Vector2(156, 128)
+        };
+
+        viewer.AddChild(list);
+
+        var frame = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
+        frame.AddThemeStyleboxOverride("panel", list.GetThemeStylebox("panel"));
+        viewer.AddChild(frame);
+
+        var preview = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+        };
+
+        frame.AddChild(preview);
+        Label hint = CreatorScreen.Text(frame, "Capture the current view to add the first page.");
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        hint.AddThemeColorOverride("font_color", CreatorScreen.Muted);
+
+        var timer = new Timer
+        {
+            OneShot = true
+        };
+
+        sheet.Content.AddChild(timer);
+        int selected = -1;
+
+        var bar = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
+        sheet.Actions.AddChild(bar);
+        sheet.Actions.MoveChild(bar, 0);
+        Button previous = CreatorScreen.ToolbarAction(bar, "Previous page", "previous");
+        Button play = CreatorScreen.ToolbarAction(bar, "Play", "play");
+        Button next = CreatorScreen.ToolbarAction(bar, "Next page", "next");
+
+        var repeat = new CheckBox
+        {
+            Text = "Repeat"
+        };
+
+        bar.AddChild(repeat);
+        bar.AddChild(new VSeparator());
+        SpinBox delay = Field(bar, "Delay (s)", 3600, .1);
+        delay.Value = 3;
+
+        var timing = new Button
+        {
+            Text = "Set delay"
+        };
+
+        bar.AddChild(timing);
+        Button load = CreatorScreen.DialogAction(sheet, "Load still…");
+
+        capture.Pressed += Capture;
+        delete.Pressed += Delete;
+        previous.Pressed += Previous;
+        play.Pressed += Toggle;
+        next.Pressed += Next;
+        timing.Pressed += SetDelay;
+        load.Pressed += Load;
+        timer.Timeout += Advance;
+        list.ItemSelected += Pick;
+
+        foreach (PoserPage page in _album)
+            AddPage(page);
+
+        RefreshPages(0);
+
+        static SpinBox Field(HBoxContainer row, string label, int maximum, double step)
+        {
+            CreatorScreen.Text(row, label).VerticalAlignment = VerticalAlignment.Center;
+
+            var field = new SpinBox
+            {
+                AccessibilityName = label,
+                Step = step,
+                MinValue = step,
+                MaxValue = maximum,
+                Value = 1
+            };
+
+            field.GetLineEdit().AddThemeConstantOverride("minimum_character_width", step == 1 ? 4 : 6);
+            row.AddChild(field);
 
             return field;
         }
 
-        void Refresh(int index)
-        {
-            list.Clear();
-
-            foreach (PoserPage page in _album)
-                list.AddItem($"Ch. {page.Chapter}  ·  {page.Number}");
-
-            Pick(_album.Count == 0 ? -1 : Math.Min(index, _album.Count - 1));
-        }
+        int AddPage(PoserPage page) => list.AddItem($"Ch. {page.Chapter}  ·  Page {page.Number}");
 
         void Pick(long index)
         {
             Pause();
-            Display((int)index);
+            Display((int)index, fromList: true);
         }
 
-        void Display(int index)
+        void RefreshPages(int index, Image? captured = null)
+        {
+            bool empty = _album.Count == 0;
+            list.Visible = !empty;
+            hint.Visible = empty;
+            load.Disabled = empty;
+            delete.Disabled = timing.Disabled = empty;
+            repeat.Disabled = play.Disabled = _album.Count < 2;
+            Display(Math.Min(index, _album.Count - 1), captured);
+        }
+
+        void Display(int index, Image? captured = null, bool fromList = false)
         {
             selected = index;
-            bool empty = index < 0;
-            dialog.GetOkButton().Disabled = empty;
-            delete.Disabled = timing.Disabled = empty;
             previous.Disabled = index <= 0;
             next.Disabled = index + 1 >= _album.Count;
-            play.Disabled = _album.Count < 2;
-            preview.Texture = null;
 
-            if (empty)
+            if (index < 0)
+            {
+                preview.Texture = null;
+
                 return;
+            }
+
+            if (!fromList)
+                list.Select(index);
 
             PoserPage page = _album[index];
-            list.Select(index);
             list.EnsureCurrentIsVisible();
             chapter.Value = page.Chapter;
             number.Value = page.Number;
             delay.Value = page.Delay;
+
+            if (captured is not null)
+            {
+                ShowPreview(captured);
+
+                return;
+            }
+
             byte[] thumbnail = page.Still.Preview;
             using Image image = new();
 
             if (BinaryPrimitives.ReadUInt32BigEndian(thumbnail.AsSpan(16)) <= AlbumImageSize && BinaryPrimitives.ReadUInt32BigEndian(thumbnail.AsSpan(20)) <= AlbumImageSize && image.LoadPngFromBuffer(thumbnail) == Error.Ok)
-                preview.Texture = ImageTexture.CreateFromImage(image);
+                ShowPreview(image);
+            else
+                preview.Texture = null;
+        }
+
+        void ShowPreview(Image image)
+        {
+            using var texture = ImageTexture.CreateFromImage(image);
+            preview.Texture = texture;
         }
 
         async void Capture()
@@ -190,33 +307,37 @@ public partial class PoserScreen
                 return;
 
             Pause();
-            int section = (int)chapter.Value;
-            int page = (int)number.Value;
-            float seconds = (float)delay.Value;
+            var section = (int)chapter.Value;
+            var page = (int)number.Value;
+            var seconds = (float)delay.Value;
             var index = 0;
+            int end = _album.Count;
 
-            while (index < _album.Count && (_album[index].Chapter < section || (_album[index].Chapter == section && _album[index].Number < page)))
-                index++;
-
-            if (index < _album.Count && _album[index].Chapter == section && _album[index].Number == page)
+            while (index < end)
             {
-                page = _album[index].Number;
+                int middle = (index + end) / 2;
+                PoserPage candidate = _album[middle];
 
-                do
-                {
-                    page++;
-                    index++;
-                }
-                while (index < _album.Count && _album[index].Chapter == section && _album[index].Number == page);
+                if (candidate.Chapter < section || (candidate.Chapter == section && candidate.Number < page))
+                    index = middle + 1;
+                else
+                    end = middle;
+            }
+
+            while (index < _album.Count && _album[index].Chapter == section && _album[index].Number == page)
+            {
+                page++;
+                index++;
             }
 
             if (page > number.MaxValue)
             {
-                Notice("Choose another chapter or a free page number.");
+                sheet.ShowError("Choose another chapter or a free page number.");
 
                 return;
             }
 
+            sheet.Error.Hide();
             capture.Disabled = true;
 
             try
@@ -226,37 +347,51 @@ public partial class PoserScreen
                 float scale = Math.Min(1, (float)AlbumImageSize / Math.Max(size.X, size.Y));
                 using Image image = await CaptureImage(null, ((Vector2I)((Vector2)size * scale)).Max(new Vector2I(2, 2)));
 
-                if (!IsInstanceValid(dialog) || !dialog.Visible)
+                if (_albumSheet != sheet)
                     return;
 
-                ChangePage(new PageEdit(index, null, new PoserPage(section, page, seconds, still with { Preview = image.SavePngToBuffer() })));
-                Refresh(index);
+                var captured = new PoserPage(section, page, seconds, still with
+                {
+                    Preview = image.SavePngToBuffer()
+                });
+
+                ChangePage(new PageEdit(index, null, captured));
+                int appended = AddPage(captured);
+
+                if (appended != index)
+                    list.MoveItem(appended, index);
+
+                RefreshPages(index, image);
             }
             catch (Exception error) when (IsFileError(error))
             {
-                Notice(error.Message);
+                if (_albumSheet == sheet)
+                    sheet.ShowError(error.Message);
             }
             finally
             {
-                if (IsInstanceValid(capture))
+                if (_albumSheet == sheet)
                     capture.Disabled = false;
             }
         }
 
         void Previous()
         {
-            Pick(selected - 1);
+            Pause();
+            Display(selected - 1);
         }
 
         void Next()
         {
-            Pick(selected + 1);
+            Pause();
+            Display(selected + 1);
         }
 
         void Pause()
         {
             timer.Stop();
-            play.Text = "Play";
+            play.Icon = CreatorIcons.Get("play");
+            play.TooltipText = play.AccessibilityName = "Play";
         }
 
         void Toggle()
@@ -271,7 +406,8 @@ public partial class PoserScreen
             if (selected == _album.Count - 1)
                 Display(0);
 
-            play.Text = "Pause";
+            play.Icon = CreatorIcons.Get("pause");
+            play.TooltipText = play.AccessibilityName = "Pause";
             timer.Start(_album[selected].Delay);
         }
 
@@ -290,12 +426,15 @@ public partial class PoserScreen
 
         void SetDelay()
         {
+            Pause();
             PoserPage page = _album[selected];
+            var seconds = (float)delay.Value;
 
-            if (page.Delay != (float)delay.Value)
-                ChangePage(new PageEdit(selected, page, page with { Delay = (float)delay.Value }));
-
-            Pick(selected);
+            if (page.Delay != seconds)
+                ChangePage(new PageEdit(selected, page, page with
+                {
+                    Delay = seconds
+                }));
         }
 
         void Delete()
@@ -303,32 +442,30 @@ public partial class PoserScreen
             if (_capturing)
                 return;
 
+            Pause();
             ChangePage(new PageEdit(selected, _album[selected], null));
-            Refresh(selected);
+            list.RemoveItem(selected);
+            RefreshPages(selected);
         }
 
         void Load()
         {
             Pause();
             PoserPage page = _album[selected];
-            dialog.QueueFree();
-            var warning = new ConfirmationDialog
-            {
-                Title = "Load still",
-                DialogText = "Replace the working stage, animation and undo history with this still? The album will stay available.",
-                OkButtonText = "Load still"
-            };
+            sheet.Close();
 
-            warning.Confirmed += Confirm;
-            warning.Canceled += warning.QueueFree;
-            AddChild(warning);
-            warning.PopupCentered();
+            CardSheet warning = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Load still", new Vector2I(400, 0)), () => _albumSheet = null);
+            _albumSheet = warning;
+            CreatorScreen.Text(warning.Content, "Replace the working stage, animation and undo history with this still? The album will stay available.").AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            CreatorScreen.DialogAction(warning, "Load still").Pressed += Confirm;
 
             void Confirm()
             {
-                warning.QueueFree();
+                warning.Close();
                 LoadPage(page);
             }
         }
     }
+
+    private sealed record PageEdit(int Index, PoserPage? BeforePage, PoserPage? AfterPage) : SceneEdit(Index, null, null);
 }

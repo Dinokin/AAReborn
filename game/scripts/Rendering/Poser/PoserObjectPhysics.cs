@@ -20,8 +20,8 @@ internal static unsafe class PoserObjectPhysics
                 node.RemoveFromGroup(JoltGarment.CollisionGroup);
         }
 
-        for (var i = 0; i < node.GetChildCount(); i++)
-            UseVisual(node.GetChild(i), enabled);
+        for (int index = 0, count = node.GetChildCount(); index < count; index++)
+            UseVisual(node.GetChild(index), enabled);
     }
 
     internal static StaticBody3D? Create(Node3D pivot, Node3D visual, Deformation? deformation)

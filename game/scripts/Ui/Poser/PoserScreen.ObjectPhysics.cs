@@ -9,8 +9,8 @@ public partial class PoserScreen
 {
     private bool _cameraOnlyColliders;
     private bool _draggingPropBranch;
-    private bool _propsActive;
     private SceneEntry? _pendingPartCollision;
+    private bool _propsActive;
 
     private void SetupProp(SceneEntry entry)
     {
@@ -45,17 +45,17 @@ public partial class PoserScreen
             if (_pendingPartCollision == entry)
                 return;
 
-            if (_pendingPartCollision is not null)
+            if (_pendingPartCollision is null)
+                CallDeferred(MethodName.RefreshPendingPart);
+            else
                 RefreshPendingPart();
 
             _pendingPartCollision = entry;
-            Callable.From(RefreshPendingPart).CallDeferred();
 
             return;
         }
 
-        RemoveProp(entry);
-        SetupProp(entry);
+        ApplyPartCollision(entry, change);
     }
 
     private void RefreshPendingPart()
@@ -63,10 +63,18 @@ public partial class PoserScreen
         if (_pendingPartCollision is not { } entry)
             return;
 
-        _pendingPartCollision = null;
+        ApplyPartCollision(entry, PoserObjectParts.Change.Transform);
+        _clearance.Frame = double.NaN;
+        RefreshPerformanceCamera();
+    }
 
-        if (entry.Deformation is { } deformation)
+    private void ApplyPartCollision(SceneEntry entry, PoserObjectParts.Change change)
+    {
+        if (change == PoserObjectParts.Change.Transform && entry.Deformation is { } deformation)
         {
+            if (_pendingPartCollision == entry)
+                _pendingPartCollision = null;
+
             NativeSequence.UpdateProps([deformation.Binding]);
         }
         else
@@ -74,9 +82,6 @@ public partial class PoserScreen
             RemoveProp(entry);
             SetupProp(entry);
         }
-
-        _clearance.Frame = double.NaN;
-        RefreshPerformanceCamera();
     }
 
     private void RebuildPropBranch(SceneEntry entry)

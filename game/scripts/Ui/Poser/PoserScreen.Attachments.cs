@@ -58,7 +58,7 @@ public partial class PoserScreen
     {
         EndInteraction();
         var actor = (PoserCharacter)parent.Visual!;
-        Transform3D grip = actor.Rig.GlobalTransform * actor.Rig.GetBoneGlobalPose(actor.Rig.FindBone(bone));
+        Transform3D grip = actor.Rig.GetBoneWorldPose(actor.Rig.FindBone(bone));
 
         if (grip.Basis.Determinant() == 0)
         {
@@ -68,9 +68,7 @@ public partial class PoserScreen
         }
 
         Transform3D world = entry.Pivot.GlobalTransform;
-        Transform3D local = snap
-            ? new Transform3D(Basis.FromScale(world.Basis.Scale / grip.Basis.Scale.Abs()), Vector3.Zero)
-            : grip.AffineInverse() * world;
+        Transform3D local = snap ? new Transform3D(Basis.FromScale(world.Basis.Scale / grip.Basis.Scale.Abs()), Vector3.Zero) : grip.AffineInverse() * world;
 
         PoserItem item = entry.Item.RelativeTo(parent.Item.Id, local) with
         {
@@ -104,9 +102,7 @@ public partial class PoserScreen
             return;
 
         string title = attached ? $"Attached · {PoseBone.Describe(entry.Item.ParentBone).Label}" : "Attach to bone";
-        FrameSection(title, _attachmentFolded,
-            folded => _attachmentFolded = folded,
-            panel => AttachmentFields(panel, entry));
+        FrameSection(title, _attachmentFolded, folded => _attachmentFolded = folded, panel => AttachmentFields(panel, entry));
     }
 
     private void AttachmentFields(VBoxContainer panel, SceneEntry entry)
@@ -116,7 +112,10 @@ public partial class PoserScreen
         if (attached)
         {
             if (entry.Pivot.GetParent() is not CharacterMount)
-                panel.AddChild(new Label { Text = "Attachment bone unavailable" });
+                panel.AddChild(new Label
+                {
+                    Text = "Attachment bone unavailable"
+                });
 
             Command(panel, "Detach", () => DetachProp(entry));
         }
@@ -153,8 +152,8 @@ public partial class PoserScreen
         SceneEntry parent = null!;
         PoseBone[] bones = [];
         int selectedBone = -1;
-        var search = FrameSearch(panel, "Find bone");
-        var list = FrameList(panel, "Attachment bone");
+        LineEdit search = FrameSearch(panel, "Find bone");
+        ItemList list = FrameList(panel, "Attachment bone");
         var actions = new HBoxContainer();
         panel.AddChild(actions);
         Button keep = Command(actions, "Keep Transform", () => Attach(false));

@@ -1,4 +1,5 @@
-﻿using AAReborn.Formats.AA2U;
+﻿using System.Collections.Immutable;
+using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -7,32 +8,16 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private sealed record AauSceneEdit(List<SceneEdit> Changes, AauPhotoPose.Shot? Previous, AauPhotoPose.Shot? Next) : SceneEdit(-1, null, null)
+    private void AssignScene(AauPhotoPose.Source source)
     {
-        internal PoserPerformance? BeforePlayback { get; init; }
-        internal PoserPerformance? AfterPlayback { get; init; }
-        internal bool Watching { get; init; }
-        internal double Frame { get; init; }
-    }
+        const int maximumRoles = 1024;
+        int roleCount = source.Count;
 
-    private sealed record SceneAssignments(AauPhotoPose.Source Source, SceneEntry?[] Cast, PoseSelection Selection)
-    {
-        internal bool Props { get; init; }
-        internal bool Camera { get; init; }
-        internal bool Light { get; init; }
-    }
-
-    private void ChooseAauScene()
-    {
-        PickFile("Apply AA2U scene", ["*.scene,*.png ; AA2U scenes ; image/png,application/json,application/octet-stream"], AssignScene);
-    }
-
-    private void AssignScene(string path)
-    {
-        AauPhotoPose.Source source = AauPhotoPose.ReadSource(path);
-
-        if (!source.IsScene || source.Count > 1024)
+        if (!source.IsScene || roleCount > maximumRoles)
             throw new InvalidDataException("Choose an AA2U v1 scene with up to 1024 poses.");
+
+        AauPhotoPose.Shot? shot = source.ReadShot();
+        Vector3? direction = source.ReadDirection();
 
         if (_playing)
             FinishPerformance();
@@ -47,39 +32,92 @@ public partial class PoserScreen
                 cast.Add(entry);
         }
 
-        var dialog = new ConfirmationDialog { Title = "Apply AA2U scene", OkButtonText = "Apply", Exclusive = true };
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        var dialog = new ConfirmationDialog
+        {
+            Title = "Apply AA2U scene",
+            OkButtonText = "Apply",
+            Exclusive = true
+        };
+
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+
         dialog.AddChild(scroll);
-        var panel = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+
+        var panel = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+
         scroll.AddChild(panel);
-        var roles = new OptionButton[source.Count];
-        var assigned = new SceneEntry?[source.Count];
+        var roles = new OptionButton[roleCount];
+        var assigned = new SceneEntry?[roleCount];
+        var labels = new string[cast.Count];
 
-        for (int index = 0; index < source.Count; index++)
-            AddRole(index);
+        for (var target = 0; target < cast.Count; target++)
+            labels[target] = $"{target + 1} · {cast[target].Item.Name}";
 
-        var policy = new OptionButton { AccessibilityName = "Load mode" };
+        for (var index = 0; index < roleCount; index++)
+            AddRole(index, labels);
+
+        var policy = new OptionButton
+        {
+            AccessibilityName = "Load mode"
+        };
+
         policy.AddItem("Merge");
         policy.AddItem("Replace");
         panel.AddChild(policy);
-        var categories = new GridContainer { Columns = 3 };
+
+        var categories = new GridContainer
+        {
+            Columns = 3
+        };
+
         panel.AddChild(categories);
         PoseParts parts = PoseParts.All;
 
         foreach (PoseCategory category in PoseCategories)
         {
-            var check = new CheckBox { Text = category.Title, ButtonPressed = true };
+            var check = new CheckBox
+            {
+                Text = category.Title,
+                ButtonPressed = true
+            };
+
             categories.AddChild(check);
             check.Toggled += enabled => parts = enabled ? parts | category.Part : parts & ~category.Part;
         }
 
-        var props = new CheckBox { Text = "Matching props", ButtonPressed = true };
-        var camera = new CheckBox { Text = "Viewport camera", Disabled = source.ReadShot() is null };
-        var light = new CheckBox { Text = "Main light direction", Disabled = source.ReadDirection() is null };
+        var props = new CheckBox
+        {
+            Text = "Matching props",
+            ButtonPressed = true
+        };
+
+        var camera = new CheckBox
+        {
+            Text = "Viewport camera",
+            Disabled = shot is null
+        };
+
+        var light = new CheckBox
+        {
+            Text = "Main light direction",
+            Disabled = direction is null
+        };
+
         panel.AddChild(props);
         panel.AddChild(camera);
         panel.AddChild(light);
-        var warning = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+
+        var warning = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+
         panel.AddChild(warning);
         dialog.DialogHideOnOk = false;
         dialog.Confirmed += Apply;
@@ -87,18 +125,28 @@ public partial class PoserScreen
         AddChild(dialog);
         dialog.PopupCenteredClamped(new Vector2I(490, 520));
 
-        void AddRole(int index)
+        void AddRole(int index, string[] choices)
         {
             var row = new HBoxContainer();
             panel.AddChild(row);
-            row.AddChild(new Label { Text = $"Pose {index + 1}" });
-            var choice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false };
+
+            row.AddChild(new Label
+            {
+                Text = $"Pose {index + 1}"
+            });
+
+            var choice = new OptionButton
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                FitToLongestItem = false
+            };
+
             row.AddChild(choice);
             roles[index] = choice;
             choice.AddItem("Skip");
 
-            for (int target = 0; target < cast.Count; target++)
-                choice.AddItem($"{target + 1} · {cast[target].Item.Name}");
+            foreach (string label in choices)
+                choice.AddItem(label);
 
             if (index < cast.Count)
             {
@@ -130,9 +178,10 @@ public partial class PoserScreen
                 ApplyAauScene(new SceneAssignments(source, assigned, new PoseSelection(parts, (PoseMode)policy.Selected))
                 {
                     Props = props.ButtonPressed,
-                    Camera = camera.ButtonPressed,
-                    Light = light.ButtonPressed
+                    Camera = camera.ButtonPressed ? shot : null,
+                    LightDirection = light.ButtonPressed ? direction : null
                 });
+
                 dialog.QueueFree();
             }
             catch (Exception error) when (IsFileError(error))
@@ -149,8 +198,7 @@ public partial class PoserScreen
         var models = new Dictionary<string, Queue<SceneEntry>>(StringComparer.OrdinalIgnoreCase);
         SceneEntry? sun = null;
 
-        if (request.Props || request.Light)
-        {
+        if (request.Props || request.LightDirection.HasValue)
             foreach (TreeItem row in DescendantRows(_treeRoot))
             {
                 SceneEntry entry = _byId[RowId(row)];
@@ -168,25 +216,26 @@ public partial class PoserScreen
 
                 instances.Enqueue(entry);
             }
-        }
 
         if (request.Selection.Parts != PoseParts.None)
-        {
-            for (int index = 0; index < request.Cast.Length; index++)
+            foreach (AauPhotoPose.SceneCharacter character in request.Source.Characters())
             {
-                if (request.Cast[index] is not { Visual: PoserCharacter actor } entry)
+                if (request.Cast[character.Index] is not { Visual: PoserCharacter actor } entry)
                     continue;
 
                 Performer? paused = PausedPlayer(entry);
                 paused?.CaptureJoints();
-                PoserPose pose = request.Selection.Apply(CapturePose(entry, paused), actor, request.Source.ReadCharacter(index, true));
-                PoserItem next = VisibleTransform(entry) with { Pose = pose };
+                PoserPose pose = request.Selection.Apply(CapturePose(entry, paused), actor, character.ReadPose(true));
+
+                PoserItem next = VisibleTransform(entry) with
+                {
+                    Pose = pose
+                };
+
                 changes.Add(new SceneEdit(entry.Row.GetIndex(), entry.Item, next));
             }
-        }
 
         if (request.Props)
-        {
             foreach (AauPhotoPose.Prop prop in request.Source.Props())
             {
                 string name = Path.GetFileNameWithoutExtension(prop.Name);
@@ -200,45 +249,60 @@ public partial class PoserScreen
 
                 changes.Add(new SceneEdit(entry.Row.GetIndex(), entry.Item, next));
             }
-        }
 
-        if (request.Light && request.Source.ReadDirection() is { } direction)
+        if (request.LightDirection is { } direction)
         {
-            PoserItem light = sun?.Item ?? new PoserItem { Kind = PoserItemKind.Light, Name = "Directional light" };
+            PoserItem light = sun?.Item ??
+                new PoserItem
+                {
+                    Kind = PoserItemKind.Light,
+                    Name = "Directional light"
+                };
 
             if (sun?.Pivot.GetParent() is Node3D parent)
                 direction = parent.GlobalBasis.Inverse() * direction;
 
             Vector3 up = Math.Abs(direction.Normalized().Y) > .999f ? Vector3.Right : Vector3.Up;
             Vector3 rotation = Basis.LookingAt(direction, up).GetEuler() * (180 / Mathf.Pi);
-            changes.Add(new SceneEdit(sun?.Row.GetIndex() ?? -1, sun?.Item, light with { Rotation = rotation }));
+
+            changes.Add(new SceneEdit(sun?.Row.GetIndex() ?? -1, sun?.Item, light with
+            {
+                Rotation = rotation
+            }));
         }
 
-        AauPhotoPose.Shot? shot = request.Camera ? request.Source.ReadShot() : null;
-
-        if (changes.Count != 0 || shot.HasValue)
+        if (changes.Count != 0 || request.Camera.HasValue)
         {
             PoserPerformance? playback = _performance;
 
             if (_previewing && playback is not null)
             {
-                var performers = playback.Performers;
+                ImmutableDictionary<Guid, PoserPerformerTracks> performers = playback.Performers;
 
                 foreach (SceneEdit change in changes)
+                {
                     if (change.Before is { } item && performers.TryGetValue(item.Id, out PoserPerformerTracks? tracks) && tracks.Enabled)
-                        performers = performers.SetItem(item.Id, tracks with { Enabled = false });
+                        performers = performers.SetItem(item.Id, tracks with
+                        {
+                            Enabled = false
+                        });
+                }
 
                 if (performers != playback.Performers)
-                    playback = playback with { Performers = performers };
+                    playback = playback with
+                    {
+                        Performers = performers
+                    };
             }
 
-            var edit = new AauSceneEdit(changes, shot.HasValue ? new AauPhotoPose.Shot(_editor.Transform, _editor.Fov) : null, shot)
+            var edit = new AauSceneEdit(changes, request.Camera.HasValue ? new AauPhotoPose.Shot(_editor.Transform, _editor.Fov) : null, request.Camera)
             {
                 BeforePlayback = _performance,
                 AfterPlayback = playback,
                 Frame = _frame,
                 Watching = _watchCamera
             };
+
             Record(edit);
             RestoreAauScene(edit, false);
         }
@@ -251,14 +315,14 @@ public partial class PoserScreen
     {
         PoserObjectParts frames = entry.Parts ??= PoserObjectParts.Index(entry.Visual!);
         var overrides = entry.Item.Parts.ToBuilder();
-        bool matched = false;
+        var matched = false;
 
-        for (int index = 0; index < frames.Count; index++)
+        for (var index = 0; index < frames.Count; index++)
         {
             if (!prop.Joints.TryGetValue(frames.Name(index), out Transform3D transform))
                 continue;
 
-            PoserPart part = PoserPart.FromOffset(transform, entry.Item.Parts.GetValueOrDefault(index).Hidden);
+            var part = PoserPart.FromOffset(transform, CollectionExtensions.GetValueOrDefault(entry.Item.Parts, index).Hidden);
             matched = true;
 
             if (part == PoserPart.Identity)
@@ -267,7 +331,12 @@ public partial class PoserScreen
                 overrides[index] = part;
         }
 
-        return matched ? entry.Item with { Parts = overrides.ToImmutable() } : null;
+        return matched
+            ? entry.Item with
+            {
+                Parts = overrides.ToImmutable()
+            }
+            : null;
     }
 
     private void RestoreAauScene(AauSceneEdit edit, bool undo)
@@ -279,7 +348,9 @@ public partial class PoserScreen
             PoserItem? item = undo ? change.Before : change.After;
 
             if (item is null)
+            {
                 Remove(_byId[change.After!.Id]);
+            }
             else if (_byId.TryGetValue(item.Id, out SceneEntry? entry))
             {
                 if (stills is null)
@@ -288,7 +359,9 @@ public partial class PoserScreen
                     stills.Add(item);
             }
             else
+            {
                 Insert(item, change.Index);
+            }
         }
 
         if (stills is not null)
@@ -308,5 +381,20 @@ public partial class PoserScreen
 
         RefreshInspector();
         PresentGizmo();
+    }
+
+    private sealed record AauSceneEdit(List<SceneEdit> Changes, AauPhotoPose.Shot? Previous, AauPhotoPose.Shot? Next) : SceneEdit(-1, null, null)
+    {
+        internal PoserPerformance? BeforePlayback { get; init; }
+        internal PoserPerformance? AfterPlayback { get; init; }
+        internal bool Watching { get; init; }
+        internal double Frame { get; init; }
+    }
+
+    private sealed record SceneAssignments(AauPhotoPose.Source Source, SceneEntry?[] Cast, PoseSelection Selection)
+    {
+        internal bool Props { get; init; }
+        internal AauPhotoPose.Shot? Camera { get; init; }
+        internal Vector3? LightDirection { get; init; }
     }
 }

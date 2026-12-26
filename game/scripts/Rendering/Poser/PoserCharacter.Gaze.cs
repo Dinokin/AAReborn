@@ -8,21 +8,10 @@ namespace AAReborn.Rendering.Poser;
 
 internal sealed partial class PoserCharacter
 {
-    private Vector3 _leftEyeOrigin;
-    private Vector3 _rightEyeOrigin;
-    private readonly List<Node3D> _irises = [];
     private readonly List<Node3D> _eyelids = [];
+    private readonly List<Node3D> _irises = [];
     internal Dictionary<string, List<MeshInstance3D>> Emotes { get; } = new(StringComparer.Ordinal);
     internal bool TrackingGaze { get; private set; }
-
-    private void BindEyeOrigins()
-    {
-        if (SequenceRig.Controller?.Eyes is not { Left: >= 0, Right: >= 0 } eyes)
-            return;
-
-        _leftEyeOrigin = SequenceRig.Face.GetBoneRest(eyes.Left).Origin;
-        _rightEyeOrigin = SequenceRig.Face.GetBoneRest(eyes.Right).Origin;
-    }
 
     private void BindFacePart(OrderedCharacterMesh mesh, Dictionary<string, string> emotes)
     {
@@ -72,17 +61,25 @@ internal sealed partial class PoserCharacter
         }
     }
 
-    internal void ApplyFaceVisibility(PoserFaceOptions options)
+    internal void ApplyFaceVisibility(PoserFaceOptions options, PoserFaceOptions? previous = null)
     {
-        foreach (Node3D iris in _irises)
-            iris.Visible = !options.HideIrises;
+        if (previous?.HideIrises != options.HideIrises)
+            foreach (Node3D iris in _irises)
+                iris.Visible = !options.HideIrises;
 
-        foreach (Node3D eyelid in _eyelids)
-            eyelid.Visible = !options.HideEyelids;
+        if (previous?.HideEyelids != options.HideEyelids)
+            foreach (Node3D eyelid in _eyelids)
+                eyelid.Visible = !options.HideEyelids;
+
+        if (previous?.Emotes == options.Emotes)
+            return;
 
         foreach ((string name, List<MeshInstance3D> meshes) in Emotes)
         {
             bool visible = options.Emotes.Contains(name);
+
+            if (previous?.Emotes.Contains(name) == visible)
+                continue;
 
             foreach (MeshInstance3D mesh in meshes)
                 mesh.Visible = visible;
@@ -93,7 +90,7 @@ internal sealed partial class PoserCharacter
     {
         int index = Rig.FindBone(name);
 
-        return index < 0 ? null : Rig.GlobalTransform * Rig.GetBoneGlobalPose(index);
+        return index < 0 ? null : Rig.GetBoneWorldPose(index);
     }
 
     internal Vector3? EyeCenter()
@@ -104,7 +101,7 @@ internal sealed partial class PoserCharacter
         if (center < 0)
             center = face.FindBone("S00_J_meC");
 
-        return center < 0 ? null : face.GlobalTransform * face.GetBoneGlobalPose(center).Origin;
+        return center < 0 ? null : face.GetBoneWorldPose(center).Origin;
     }
 
     internal unsafe void TrackGaze(Vector3? target, NativeFace.EyeAngles manual)
@@ -117,11 +114,7 @@ internal sealed partial class PoserCharacter
 
         if (target is { } point && eyes.Left >= 0 && eyes.Right >= 0)
         {
-            Span<CharacterSkeleton.JointPose> parents = [new(eyes.Left, default), new(eyes.Right, default)];
-            face.ReadParents(parents);
-            Transform3D world = face.GlobalTransform;
-            var angles = new NativeFace.EyeAngles(Aim(world * parents[0].Local, _leftEyeOrigin, point, manual.Left), Aim(world * parents[1].Local, _rightEyeOrigin, point, manual.Right));
-            NativeFace.Runtime->ApplyEyes(face.Handle, eyes, &angles, null);
+            NativeFace.Runtime->AimEyes(face.Handle, eyes, new NativeFace.EyeTarget(point, PhotoExpression.GazeLimitDegrees, manual));
             TrackingGaze = true;
         }
         else if (TrackingGaze)
@@ -129,22 +122,5 @@ internal sealed partial class PoserCharacter
             NativeFace.Runtime->ApplyEyes(face.Handle, eyes, &manual, null);
             TrackingGaze = false;
         }
-    }
-
-    private static Vector2 Aim(Transform3D parent, Vector3 origin, Vector3 target, Vector2 manual)
-    {
-        if (parent.Basis.Determinant() == 0)
-            return manual;
-
-        Vector3 local = parent.AffineInverse() * target - origin;
-
-        if (local.IsZeroApprox())
-            return manual;
-
-        // AA2's observation joints look along local +Z.
-        var angles = new Vector2(Mathf.Atan2(local.X, local.Z), Mathf.Atan2(local.Y, Mathf.Sqrt(local.X * local.X + local.Z * local.Z)));
-        var limits = (Vector2)PhotoExpression.GazeLimitDegrees;
-
-        return (angles * (180 / Mathf.Pi)).Clamp(-limits, limits);
     }
 }

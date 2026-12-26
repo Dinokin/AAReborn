@@ -10,6 +10,14 @@ public partial class PoserScreen
 {
     private readonly Dictionary<ToolPanel, Button> _pinButtons = [];
     private readonly Dictionary<ToolPanel, Guid> _pins = [];
+
+    private readonly Label _poseTarget = new()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
     private readonly Label _selectionLabel = new();
     private readonly Dictionary<ToolPanel, VBoxContainer> _tools = [];
 
@@ -175,10 +183,9 @@ public partial class PoserScreen
         file.AddItem("New stage");
         file.AddItem("Open stage…");
         file.AddItem("Save stage");
-        file.AddItem("Apply AA2U scene…");
         file.AddItem("Picture album…");
         file.AddItem("Return to title");
-        Action[] commands = [NewScene, ChooseScene, SaveScene, ChooseAauScene, OpenAlbum, ReturnToTitle];
+        Action[] commands = [NewScene, ChooseScene, SaveScene, OpenAlbum, ReturnToTitle];
         file.IndexPressed += index => commands[index]();
 
         _editMenu = StudioMenu(row, "Edit");
@@ -191,7 +198,6 @@ public partial class PoserScreen
         view.AddItem("Hide UI");
         view.IndexPressed += _ => HideEditorUi();
         BuildPanelMenu(row, "Panels", Enum.GetValues<ToolPanel>());
-        Command(row, "Animation", ToggleAnimation).Flat = true;
 
         row.AddChild(new Control
         {
@@ -336,17 +342,12 @@ public partial class PoserScreen
             header.AddChild(_inspectorName);
             _relinkCharacter = CreatorScreen.ToolbarAction(header, "Relink character…", "load", RelinkCharacter);
         }
-
-        Button pin = Command(header, "Pin", TogglePin);
-        _pinButtons.Add(tool, pin);
-        pin.Flat = true;
-
-        if (tool != ToolPanel.Inspector)
+        else
         {
-            pin.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            pin.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            pin.Alignment = HorizontalAlignment.Left;
+            header.AddChild(_poseTarget);
         }
+
+        _pinButtons.Add(tool, CreatorScreen.ToolbarAction(header, "Pin", "pin", TogglePin));
 
         void TogglePin()
         {
@@ -397,23 +398,22 @@ public partial class PoserScreen
                 _inspectorName.Text = target?.Item.Name ?? "";
                 _inspectorName.Visible = valid;
                 _relinkCharacter.Visible = target?.Item.Kind == PoserItemKind.Character;
-                button.Text = pinned ? "Unpin" : "Pin";
-                button.Visible = pinned || valid;
-                button.ThemeTypeVariation = pinned ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
             }
             else
             {
-                button.Text = pinned ? $"Unpin · {target?.Item.Name ?? "Missing"}" : valid ? $"Pin · {target!.Item.Name}" : "Select a character";
+                _poseTarget.Text = valid ? target!.Item.Name : pinned ? "Missing item" : "Select a character";
             }
 
-            button.Disabled = !pinned && !valid;
-            button.TooltipText = button.AccessibilityName = button.Text;
+            button.Visible = pinned || valid;
+            button.Flat = !pinned;
+            button.ThemeTypeVariation = pinned ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+            button.TooltipText = button.AccessibilityName = pinned ? "Unpin" : "Pin";
         }
 
         bool canPose = CanTransferPose(Target(ToolPanel.Poses));
         _savePose.Disabled = !canPose;
         _loadPose.Disabled = !canPose;
-        _applyPose.Disabled = !canPose || _library.GetSelectedItems().Length == 0;
+        _applyPose.Disabled = !canPose || !_library.IsAnythingSelected();
 
         foreach ((ToolPanel tool, VBoxContainer body) in _tools)
         {
@@ -455,11 +455,6 @@ public partial class PoserScreen
 
             _buildingPanel = null;
         }
-    }
-
-    private void ToggleAnimation()
-    {
-        TogglePanel(ToolPanel.Animation);
     }
 
     private enum EditAction

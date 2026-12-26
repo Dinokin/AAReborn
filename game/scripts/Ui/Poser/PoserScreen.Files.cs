@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Installation;
@@ -12,12 +13,13 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private static readonly string[] ObjectFilters = ["*.glb,*.xx,*.xxo ; 3D models"];
-    private static readonly string[] SceneFilters = [$"*{PoserSceneStore.Extension} ; Poser scene"];
+    private static readonly string[] OpenSceneFilters = [$"*{PoserSceneStore.Extension},*.scene ; Poser and AA2U scenes ; image/png,application/json,application/octet-stream"];
+    private static readonly string[] SaveSceneFilters = [$"*{PoserSceneStore.Extension} ; Poser scene"];
+    private Guid _coverCamera;
     private CardSheet? _discardSheet;
     private string? _importedSceneName;
     private DirectoryInfo? _sceneAssets;
     private string? _scenePath;
-    private Guid _coverCamera;
 
     private void ChooseObject(Guid parent)
     {
@@ -93,12 +95,13 @@ public partial class PoserScreen
         FinishDrag();
 
         if (_step == _savedStep)
-        {
             proceed();
+        else
+            ConfirmDiscard(proceed);
+    }
 
-            return;
-        }
-
+    private void ConfirmDiscard(Action proceed, Stream? pendingStage = null)
+    {
         EndInteraction();
         CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Unsaved scene", new Vector2I(300, 90), "Keep editing"), () => _discardSheet = null);
         _discardSheet = sheet;
@@ -110,10 +113,19 @@ public partial class PoserScreen
 
         CreatorScreen.DialogAction(sheet, "Discard changes").Pressed += Discard;
 
+        if (pendingStage is not null)
+            sheet.Content.TreeExiting += pendingStage.Dispose;
+
         void Discard()
         {
-            sheet.Close();
-            proceed();
+            if (pendingStage is not null)
+                sheet.Content.TreeExiting -= pendingStage.Dispose;
+
+            using (pendingStage)
+            {
+                sheet.Close();
+                proceed();
+            }
         }
     }
 
@@ -124,30 +136,70 @@ public partial class PoserScreen
 
     private void ChooseScene()
     {
-        Guard(OpenScenePicker);
-    }
-
-    private void OpenScenePicker()
-    {
         if (Assets.Files is AndroidInstallationFiles android)
             ChooseAndroidScene(android, FileDialog.FileModeEnum.OpenFile);
         else
-            PickFile("Load scene", SceneFilters, LoadScene);
+            PickFile("Open stage", OpenSceneFilters, LoadScene);
     }
 
     private void LoadScene(string path)
     {
-        if (Assets.Files is AndroidInstallationFiles android && (PoserItem.IsDocumentSource(path) || AndroidPoserSceneFile.IsInstallationPath(path)))
-        {
-            using var source = new PoserAssetSource(path);
-            string? destination = PoserItem.IsDocumentSource(path) ? android.RelativeDocumentPath(path) : path;
-            AdoptScene(AndroidPoserSceneFile.Read(source), destination?.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) == true ? destination : null);
-            _importedSceneName = source.Name;
+        using var source = new PoserAssetSource(path.StartsWith("user://", StringComparison.Ordinal) ? ProjectSettings.GlobalizePath(path) : path);
+        string? importedName = source.Virtual ? source.Name : null;
+        Stream stream = source.Virtual ? AndroidPoserSceneFile.OpenRead(source) : source.OpenRead();
+        var deferred = false;
 
-            return;
+        try
+        {
+            bool embedded = !source.Name.EndsWith(".scene", StringComparison.OrdinalIgnoreCase);
+
+            if (!embedded || !PoserSceneStore.ReadStageHeader(stream))
+            {
+                AssignScene(AauPhotoPose.ReadScene(stream, embedded));
+
+                return;
+            }
+
+            FinishDrag();
+
+            if (_step == _savedStep)
+            {
+                OpenStage(path);
+            }
+            else
+            {
+                // Keep the validated stream. Android documents may require a full copy just to seek.
+                ConfirmDiscard(ConfirmOpen, stream);
+                deferred = true;
+            }
+        }
+        finally
+        {
+            if (!deferred)
+                stream.Dispose();
         }
 
-        AdoptScene(PoserSceneStore.Load(path), path);
+        void ConfirmOpen()
+        {
+            TryFileAction(OpenStage, path);
+        }
+
+        void OpenStage(string selected)
+        {
+            string? destination = selected;
+
+            if (importedName is not null && Assets.Files is AndroidInstallationFiles android)
+            {
+                if (PoserItem.IsDocumentSource(selected))
+                    destination = android.RelativeDocumentPath(selected);
+
+                if (destination?.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) != true)
+                    destination = null;
+            }
+
+            AdoptScene(PoserSceneStore.ReadStageBody(stream), destination);
+            _importedSceneName = importedName;
+        }
     }
 
     private void AdoptScene(LoadedPoserScene loaded, string? path)
@@ -233,7 +285,7 @@ public partial class PoserScreen
         if (Assets.Files is AndroidInstallationFiles android && (_scenePath is null || !AndroidPoserSceneFile.IsInstallationPath(_scenePath)))
             ChooseAndroidScene(android, FileDialog.FileModeEnum.SaveFile);
         else if (_scenePath is null)
-            PickFile("Save scene", SceneFilters, WriteScene, FileDialog.FileModeEnum.SaveFile);
+            PickFile("Save scene", SaveSceneFilters, WriteScene, FileDialog.FileModeEnum.SaveFile);
         else
             TryFileAction(WriteScene, _scenePath);
     }
@@ -277,6 +329,7 @@ public partial class PoserScreen
         if (session.Previewing && _performance is not null)
         {
             SeekPerformance(session.Frame);
+
             if (session.Physics.Count != 0)
             {
                 PreparePropColliders();
@@ -285,13 +338,14 @@ public partial class PoserScreen
             }
         }
 
-        bool compatible = true;
+        var compatible = true;
 
         foreach ((Guid id, byte[] simulation) in session.Physics)
         {
             if (!_byId.TryGetValue(id, out SceneEntry? entry) || entry.Visual is not PoserCharacter actor || actor.SequenceRig.Physics.Secondary.Runtime?.RestoreSimulation(simulation) != true)
             {
                 compatible = false;
+
                 break;
             }
         }
@@ -300,6 +354,7 @@ public partial class PoserScreen
         {
             _heldPerformance = false;
             _playback.SetPhysics(false);
+
             foreach (SceneEntry entry in _byId.Values)
             {
                 if (entry.Visual is PoserCharacter actor)
@@ -345,7 +400,11 @@ public partial class PoserScreen
 
             int step = _step;
             using Image image = await CaptureImage(camera, size.Max(new Vector2I(2, 2)));
-            scene = scene with { Preview = image.SavePngToBuffer() };
+
+            scene = scene with
+            {
+                Preview = image.SavePngToBuffer()
+            };
 
             if (Assets.Files is AndroidInstallationFiles android)
                 AndroidPoserSceneFile.Save(android, path, scene, overwrite);
@@ -398,7 +457,7 @@ public partial class PoserScreen
         {
             foreach (string path in files.FilesIn(AndroidPoserSceneFile.Directory).Order(StringComparer.OrdinalIgnoreCase))
             {
-                if (path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                if (path.EndsWith(extension, StringComparison.OrdinalIgnoreCase) || (!saving && path.EndsWith(".scene", StringComparison.OrdinalIgnoreCase)))
                     listed.AddItem(Path.GetFileName(path));
             }
 
@@ -441,14 +500,14 @@ public partial class PoserScreen
             dialog.Hide();
             dialog.QueueFree();
 
-            PickFile("Open scene from device", SceneFilters, LoadScene);
+            PickFile("Open scene from device", OpenSceneFilters, LoadScene);
         }
 
         void BrowsePrivate()
         {
             dialog.Hide();
             dialog.QueueFree();
-            FileDialog privateDialog = CreateFileDialog("Load app-private scene", SceneFilters, FileDialog.FileModeEnum.OpenFile);
+            FileDialog privateDialog = CreateFileDialog("Load app-private scene", OpenSceneFilters, FileDialog.FileModeEnum.OpenFile);
             privateDialog.UseNativeDialog = false;
             privateDialog.Access = FileDialog.AccessEnum.Userdata;
             ShowFileDialog(privateDialog, LoadScene);

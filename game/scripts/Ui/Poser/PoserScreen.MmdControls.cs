@@ -41,10 +41,13 @@ public partial class PoserScreen
         ProcessPriority = -20;
         AddChild(_soundtrack);
         _stage.AddChild(_performanceCamera);
+        _performanceCameraId = _performanceCamera.GetInstanceId();
         _stage.AddChild(_pelvisSupport);
         _pelvisSupportId = _pelvisSupport.GetInstanceId();
         _stage.AddChild(_cameraSightline);
+        _cameraSightlineId = _cameraSightline.GetInstanceId();
         _stage.AddChild(_cameraFloorProbe);
+        _cameraFloorProbeId = _cameraFloorProbe.GetInstanceId();
         _stage.AddChild(_focusMarkers);
     }
 

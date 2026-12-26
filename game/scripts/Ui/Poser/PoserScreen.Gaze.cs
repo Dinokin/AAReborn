@@ -6,10 +6,10 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private bool _emotesFolded = true;
-
     private void UpdateGaze()
     {
+        Vector3? viewport = null;
+
         foreach (SceneEntry entry in _sceneCharacters)
         {
             if (entry.Visual is not PoserCharacter actor)
@@ -25,40 +25,40 @@ public partial class PoserScreen
 
             actor.TrackGaze(GazeTarget(options), entry.Item.Pose.Face.Expression.PhotoGaze);
         }
-    }
 
-    private Vector3? GazeTarget(PoserFaceOptions options)
-    {
-        switch (options.Gaze)
+        Vector3? GazeTarget(PoserFaceOptions options)
         {
-            case PoserGazeMode.Manual:
-                return null;
-            case PoserGazeMode.Viewport:
-                return _editor.GlobalPosition;
-            case PoserGazeMode.Camera:
-            case PoserGazeMode.Object:
-                if (!_byId.TryGetValue(options.Target, out SceneEntry? target) || target.Visual is null || target.Item.Kind != TargetKind(options.Gaze))
+            switch (options.Gaze)
+            {
+                case PoserGazeMode.Manual:
                     return null;
+                case PoserGazeMode.Viewport:
+                    return viewport ??= _editor.GlobalPosition;
+                case PoserGazeMode.Camera:
+                case PoserGazeMode.Object:
+                    if (!_byId.TryGetValue(options.Target, out SceneEntry? target) || target.Visual is null || target.Item.Kind != TargetKind(options.Gaze))
+                        return null;
 
-                Node3D? root = target.Player?.Current?.Binding?.Grip ?? target.Player?.BlendSource?.Grip;
+                    Node3D? root = target.Player?.Current?.Binding?.Grip ?? target.Player?.BlendSource?.Grip;
 
-                // Mount publication runs later in the frame. Use this sample's hand pose.
-                if (target.Item.ParentBone.Length != 0 && _byId.GetValueOrDefault(target.Item.ParentId)?.Visual is PoserCharacter holder && holder.BoneTransform(target.Item.ParentBone) is { } grip)
-                {
-                    Vector3 local = root is null ? Vector3.Zero : GripPlacement(root, target.Pivot).Origin;
+                    // Mount publication runs later in the frame. Use this sample's hand pose.
+                    if (target.Item.ParentBone.Length != 0 && _byId.GetValueOrDefault(target.Item.ParentId)?.Visual is PoserCharacter holder && holder.BoneTransform(target.Item.ParentBone) is { } grip)
+                    {
+                        Vector3 local = root is null ? Vector3.Zero : GripPlacement(root, target.Pivot).Origin;
 
-                    return grip * (target.Pivot.Transform * local);
-                }
+                        return grip * (target.Pivot.Transform * local);
+                    }
 
-                return root?.GlobalPosition ?? target.Pivot.GlobalPosition;
-            case PoserGazeMode.Character:
-            case PoserGazeMode.Bone:
-                if (_byId.GetValueOrDefault(options.Target)?.Visual is not PoserCharacter actor)
-                    return null;
+                    return root?.GlobalPosition ?? target.Pivot.GlobalPosition;
+                case PoserGazeMode.Character:
+                case PoserGazeMode.Bone:
+                    if (_byId.GetValueOrDefault(options.Target)?.Visual is not PoserCharacter actor)
+                        return null;
 
-                return options.Gaze == PoserGazeMode.Character ? actor.EyeCenter() : actor.BoneTransform(options.Bone)?.Origin;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(options));
+                    return options.Gaze == PoserGazeMode.Character ? actor.EyeCenter() : actor.BoneTransform(options.Bone)?.Origin;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(options));
+            }
         }
     }
 
@@ -76,7 +76,10 @@ public partial class PoserScreen
 
     private void EditFaceOptions(SceneEntry entry, PoserFaceOptions options)
     {
-        EditItem(entry.Item with { FaceOptions = options });
+        EditItem(entry.Item with
+        {
+            FaceOptions = options
+        });
     }
 
     private void EmoteControls(SceneEntry entry, PoserCharacter actor)
@@ -85,40 +88,43 @@ public partial class PoserScreen
         ToggleField("Hide Eyelids and Lashes", entry.Item.FaceOptions.HideEyelids, HideEyelids);
 
         if (actor.Emotes.Count != 0 || !entry.Item.FaceOptions.Emotes.IsEmpty)
-            FrameSection("Emotes", _emotesFolded, folded => _emotesFolded = folded, BuildEmotes);
+            VisibilityPicker("Emotes", actor.Emotes.Keys, new VisibilityActions(entry.Item.FaceOptions.Emotes.Contains, ShowEmote, HideAll));
 
         void HideIrises(bool hidden)
         {
-            EditFaceOptions(entry, entry.Item.FaceOptions with { HideIrises = hidden });
+            EditFaceOptions(entry, entry.Item.FaceOptions with
+            {
+                HideIrises = hidden
+            });
         }
 
         void HideEyelids(bool hidden)
         {
-            EditFaceOptions(entry, entry.Item.FaceOptions with { HideEyelids = hidden });
+            EditFaceOptions(entry, entry.Item.FaceOptions with
+            {
+                HideEyelids = hidden
+            });
         }
 
-        void BuildEmotes(VBoxContainer panel)
+        void ShowEmote(string name, bool visible)
         {
-            Command(panel, "Hide All", HideAll);
+            PoserFaceOptions options = entry.Item.FaceOptions;
 
-            foreach (string name in actor.Emotes.Keys)
+            EditFaceOptions(entry, options with
             {
-                var toggle = new CheckBox { Text = name, ButtonPressed = entry.Item.FaceOptions.Emotes.Contains(name), ClipText = true, TooltipText = name };
-                panel.AddChild(toggle);
-                toggle.Toggled += ShowEmote;
-
-                void ShowEmote(bool visible)
-                {
-                    PoserFaceOptions options = entry.Item.FaceOptions;
-                    EditFaceOptions(entry, options with { Emotes = visible ? options.Emotes.Add(name) : options.Emotes.Remove(name) });
-                }
-            }
+                Emotes = visible ? options.Emotes.Add(name) : options.Emotes.Remove(name)
+            });
         }
 
         void HideAll()
         {
             PoserFaceOptions options = entry.Item.FaceOptions;
-            EditFaceOptions(entry, options with { Emotes = options.Emotes.Clear() });
+
+            EditFaceOptions(entry, options with
+            {
+                Emotes = options.Emotes.Clear()
+            });
+
             RefreshInspector();
         }
     }
@@ -190,7 +196,13 @@ public partial class PoserScreen
 
         void ChangeMode(long index)
         {
-            EditFaceOptions(entry, entry.Item.FaceOptions with { Gaze = (PoserGazeMode)index, Target = Guid.Empty, Bone = "" });
+            EditFaceOptions(entry, entry.Item.FaceOptions with
+            {
+                Gaze = (PoserGazeMode)index,
+                Target = Guid.Empty,
+                Bone = ""
+            });
+
             RefreshInspector();
         }
 
@@ -198,7 +210,13 @@ public partial class PoserScreen
         {
             SceneEntry? selected = index == 0 ? null : choices[(int)index - 1];
             string bone = options.Gaze == PoserGazeMode.Bone && selected?.Visual is PoserCharacter actor ? actor.SelectedJoint : "";
-            EditFaceOptions(entry, entry.Item.FaceOptions with { Target = selected?.Item.Id ?? Guid.Empty, Bone = bone });
+
+            EditFaceOptions(entry, entry.Item.FaceOptions with
+            {
+                Target = selected?.Item.Id ?? Guid.Empty,
+                Bone = bone
+            });
+
             RefreshInspector();
         }
 
@@ -226,7 +244,10 @@ public partial class PoserScreen
 
         void ChooseBone(long row)
         {
-            EditFaceOptions(entry, entry.Item.FaceOptions with { Bone = bones[list.GetItemMetadata((int)row).AsInt32()].Id });
+            EditFaceOptions(entry, entry.Item.FaceOptions with
+            {
+                Bone = bones[list.GetItemMetadata((int)row).AsInt32()].Id
+            });
         }
     }
 
@@ -261,7 +282,7 @@ public partial class PoserScreen
             return;
 
         const float halfHeight = 1.5f;
-        float fov = camera?.Optics.Fov ?? _editor.Fov;
+        float fov = camera?.Item.Fov ?? _editor.Fov;
         Basis axes = (camera?.Pivot.GlobalBasis ?? _editor.GlobalBasis).Orthonormalized();
         Vector3 position = joint.Origin + axes.Z * (halfHeight / Mathf.Tan(Mathf.DegToRad(fov) / 2));
 
@@ -276,7 +297,11 @@ public partial class PoserScreen
         else
         {
             Vector3 local = camera.Pivot.GetParent() is Node3D parent ? parent.ToLocal(position) : position;
-            EditItem(camera.Item with { Position = local });
+
+            EditItem(camera.Item with
+            {
+                Position = local
+            });
         }
     }
 }

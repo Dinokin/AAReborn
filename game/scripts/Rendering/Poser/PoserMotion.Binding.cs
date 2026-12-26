@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Poser;
 using Godot;
 using Godot.Collections;
 
@@ -56,22 +57,15 @@ internal sealed partial class PoserMotion
 
     private static string BoneName(Skeleton3D skeleton, int index) => skeleton.HasBoneMeta(index, SourceJoint) ? skeleton.GetBoneMeta(index, SourceJoint).AsString() : skeleton.GetBoneName(index);
 
-    internal static string SpatialName(Node node)
-    {
-        return node.HasMeta(SourceJoint) ? node.GetMeta(SourceJoint).AsString() : node.Name;
-    }
+    internal static string SpatialName(Node node) => node.HasMeta(SourceJoint) ? node.GetMeta(SourceJoint).AsString() : node.Name;
 
-    internal Binding Bind(PoserInstance entry)
-    {
-        return new Binding(this, entry);
-    }
+    internal Binding Bind(PoserInstance entry) => new(this, entry);
 
     internal sealed class Binding
     {
         private readonly CharacterSkeleton? _character;
         private readonly PoserMotion _motion;
         private readonly NativeSequence.Target[] _tracks;
-        internal Node3D? Grip { get; }
 
         internal unsafe Binding(PoserMotion motion, PoserInstance entry)
         {
@@ -147,7 +141,7 @@ internal sealed partial class PoserMotion
 
                     if (node is Skeleton3D skeleton)
                     {
-                        for (var index = 0; index < skeleton.GetBoneCount(); index++)
+                        for (int index = 0, count = skeleton.GetBoneCount(); index < count; index++)
                         {
                             string name = BoneName(skeleton, index);
 
@@ -165,7 +159,11 @@ internal sealed partial class PoserMotion
                         if (sources.TryGetValue(name, out Joint? animated))
                         {
                             int parent = parts.Parent(frame);
-                            Add(name, new Target(animated, -1, node, parts.Rest(frame)) { Part = frame }, parent < 0 ? null : parts.Name(parent));
+
+                            Add(name, new Target(animated, -1, node, parts.Rest(frame))
+                            {
+                                Part = frame
+                            }, parent < 0 ? null : parts.Name(parent));
                         }
                     }
                 }
@@ -237,7 +235,7 @@ internal sealed partial class PoserMotion
                 if (_character is not null && source.Human == 0)
                     Validate(targets[slot], source.Parent < 0 ? null : _character.GetBoneName(source.Parent));
 
-                if (targets[slot].Part is >= 0 and var frame && entry.Item.Parts.TryGetValue(frame, out var part))
+                if (targets[slot].Part is >= 0 and var frame && entry.Item.Parts.TryGetValue(frame, out PoserPart part))
                 {
                     // Validate the unedited rest pose first, then retarget the clip onto the edited part.
                     ref NativeSequence.Target track = ref _tracks[slot];
@@ -248,6 +246,8 @@ internal sealed partial class PoserMotion
                 }
             }
         }
+
+        internal Node3D? Grip { get; }
 
         internal void AddObjects(HashSet<NativeSequence.ObjectJoint> targets)
         {

@@ -1,6 +1,5 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Settings;
 using AAReborn.Ui.Creator;
 using Godot;
 
@@ -150,9 +149,6 @@ public partial class PoserScreen
 
         entry.Visual = null;
         entry.Parts = null;
-
-        if (entry.Item.Kind == PoserItemKind.Light)
-            entry.PreviewOptics = null;
 
         entry.Error = "";
 
@@ -480,10 +476,10 @@ public partial class PoserScreen
         else if (entry.Visual is PoserCharacter actor)
         {
             if (previous.FaceOptions != item.FaceOptions)
-                actor.ApplyFaceVisibility(item.FaceOptions);
+                actor.ApplyFaceVisibility(item.FaceOptions, previous.FaceOptions);
 
             if (previous.Lighting != item.Lighting)
-                actor.ApplyLighting(item.Lighting);
+                actor.ApplyLighting(item.Lighting, previous.Lighting);
 
             if (previous.OutfitChanges != item.OutfitChanges)
                 actor.ApplyMeshVisibility(previous.CurrentOutfit, item.CurrentOutfit);
@@ -496,17 +492,10 @@ public partial class PoserScreen
         }
         else if (entry.Visual is Light3D light)
         {
-            if (previous.CastShadows != item.CastShadows)
-                light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
-
-            if (previous.Intensity != item.Intensity || previous.LightColor != item.LightColor || previous.LightRange != item.LightRange)
-                ApplyLight(light, SampledOptics.From(item));
+            ApplyLight(light, item, previous);
 
             if (light is SpotLight3D spot && item.Fov != previous.Fov)
-            {
                 ApplyCone(spot, item.Fov);
-                entry.PreviewOptics = null;
-            }
         }
         else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
         {
@@ -534,15 +523,11 @@ public partial class PoserScreen
         }
 
         if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
-        {
             RebuildPropBranch(entry);
-        }
-        else if (partsChanged && _propsActive)
-        {
+        else if (partChange != PoserObjectParts.Change.None && _propsActive)
             RefreshPartCollision(entry, partChange);
-        }
 
-        if ((partsChanged || boneChanged) && !replace)
+        if ((partChange != PoserObjectParts.Change.None || boneChanged) && !replace && _pendingPartCollision != entry)
         {
             _clearance.Frame = double.NaN;
             RefreshPerformanceCamera();
@@ -747,9 +732,7 @@ public partial class PoserScreen
         internal readonly TreeItem Row = row;
         internal string Error = "";
         internal bool ExpandedForSearch;
-        internal SampledOptics? PreviewOptics;
         internal StaticBody3D? PropBody;
-        internal SampledOptics Optics => PreviewOptics ?? SampledOptics.From(Item);
     }
 
     private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)

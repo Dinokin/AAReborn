@@ -7,10 +7,7 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private bool CanTransferPose(SceneEntry? entry)
-    {
-        return entry?.Visual is PoserCharacter && (entry.Player is null || PausedPlayer(entry) is not null);
-    }
+    private bool CanTransferPose(SceneEntry? entry) => entry?.Visual is PoserCharacter && (entry.Player is null || PausedPlayer(entry) is not null);
 
     private static PoserPose CapturePose(SceneEntry entry, Performer? paused)
     {
@@ -61,9 +58,9 @@ public partial class PoserScreen
         PoserPose displayed = start;
         AauPhotoPose? imported = null;
         byte[]? simulation = null;
-        bool previewing = false;
+        var previewing = false;
         PoseMode mode = PoseMode.Merge;
-        int character = 0;
+        var character = 0;
         const int percent = 100;
         float weight = 1;
 
@@ -99,7 +96,7 @@ public partial class PoserScreen
 
             panel.AddChild(picker);
 
-            for (int index = 0; index < source.Count; index++)
+            for (var index = 0; index < source.Count; index++)
                 picker.AddItem($"Character {index + 1}");
 
             picker.ItemSelected += ChangeCharacter;
@@ -151,10 +148,12 @@ public partial class PoserScreen
         {
             var row = new HBoxContainer();
             panel.AddChild(row);
+
             var slider = new HSlider
             {
                 AccessibilityName = "Pose blend",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.Fill,
                 MinValue = 0,
                 MaxValue = percent,
                 Step = 1,
@@ -163,6 +162,7 @@ public partial class PoserScreen
             };
 
             row.AddChild(slider);
+
             var amount = new Label
             {
                 Text = "Blend 100%",
@@ -207,7 +207,7 @@ public partial class PoserScreen
         {
             parts = scope;
 
-            for (int index = 0; index < PoseCategories.Length; index++)
+            for (var index = 0; index < PoseCategories.Length; index++)
                 categories.GetChild<CheckBox>(index).SetPressedNoSignal((scope & PoseCategories[index].Part) != 0);
 
             UpdateSelection();
@@ -224,7 +224,7 @@ public partial class PoserScreen
 
             try
             {
-                imported ??= source.ReadCharacter(character, selective: true);
+                imported ??= source.ReadCharacter(character, true);
                 end = new PoseSelection(parts, mode).Apply(start, actor, imported);
             }
             catch (Exception error) when (IsFileError(error))

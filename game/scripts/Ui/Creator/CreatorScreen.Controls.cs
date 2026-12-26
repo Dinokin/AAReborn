@@ -1110,7 +1110,7 @@ public partial class CreatorScreen
             }
         };
 
-        return new ColorControlRow(row, DisplayColor);
+        return new ColorControlRow(row, hex, DisplayColor);
     }
 
     private void Choice(string label, List<CreatorCatalog.Choice> options, int selected, Action<int> changed, Action? replay = null)
@@ -1393,6 +1393,6 @@ public partial class CreatorScreen
         }
     }
 
-    internal readonly record struct ColorControlRow(HBoxContainer Row, Action<Color> Display);
+    internal readonly record struct ColorControlRow(HBoxContainer Row, LineEdit Hex, Action<Color> Display);
     internal readonly record struct ColorFieldBinding(string Label, Color Initial, Action<Color> Changed);
 }

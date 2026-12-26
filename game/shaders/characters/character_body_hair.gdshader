@@ -27,7 +27,7 @@ void fragment() {
 		NORMAL = -NORMAL;
 	}
 	SPECULAR = poser_response.y;
-	poser_surface(hair.rgb, ALBEDO, METALLIC, EMISSION);
+	EMISSION = poser_surface(hair.rgb, POSER_FACING, ALBEDO, IRRADIANCE);
 #else
 	ALBEDO = hair.rgb;
 #endif

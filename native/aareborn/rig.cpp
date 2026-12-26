@@ -928,6 +928,7 @@ namespace aa
 
             Ref<AACharacterRig> instance;
             instance.instantiate();
+            instance->spatial = owner->get_instance_id();
             owner->set_meta(SNAME("_aa_rig"), instance);
             return instance->get_instance_id();
         }
@@ -1173,6 +1174,15 @@ namespace aa
                 break;
             case command::parent:
                 return rig->get_bone_parent(index) + 1;
+            case command::world_pose:
+            {
+                auto* spatial = ObjectDB::get_instance<Node3D>(rig->spatial);
+                if (!spatial)
+                    return -1;
+
+                *f = compose(spatial->get_global_transform(), rig->get_bone_global_pose(index));
+                break;
+            }
             case command::pose:
                 *f = rig->get_bone_pose(index);
                 break;
@@ -1205,17 +1215,6 @@ namespace aa
                 for (auto bone = 0; bone < index; ++bone)
                     static_cast<int*>(request.fields)[bone] = rig->get_bone_parent(bone);
 
-                break;
-            case command::parents:
-                for (auto i = 0; i < index; ++i)
-                {
-                    auto& joint = static_cast<joint_pose*>(request.fields)[i];
-                    if (joint.index >= rig->get_bone_count())
-                        return -1;
-
-                    int parent = joint.index < 0 ? -1 : rig->get_bone_parent(joint.index);
-                    joint.local = parent < 0 ? Transform3D() : rig->get_bone_global_pose(parent);
-                }
                 break;
             case command::chain:
             {

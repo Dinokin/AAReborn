@@ -144,9 +144,11 @@ public partial class PoserScreen
             return;
         }
 
+        CardSheet? activeSheet = _discardSheet ?? _characterSheet ?? _cubemapSheet ?? _albumSheet;
+
         if (input is InputEventKey { Keycode: Key.Print or Key.F11, Pressed: true, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false })
         {
-            if (_characterSheet is null && _discardSheet is null && _cubemapSheet is null)
+            if (activeSheet is null)
             {
                 if (Inspected?.Item.Kind == PoserItemKind.Camera)
                     TakePhoto();
@@ -159,11 +161,11 @@ public partial class PoserScreen
             return;
         }
 
-        if ((_discardSheet ?? _characterSheet ?? _cubemapSheet) is { } sheet)
+        if (activeSheet is not null)
         {
             if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false } or InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
             {
-                sheet.Close();
+                activeSheet.Close();
                 GetViewport().SetInputAsHandled();
             }
 
@@ -500,9 +502,8 @@ public partial class PoserScreen
             return;
         }
 
-        if (actor is not null && actor.Rig.FindBone(actor.SelectedJoint) is >= 0 and var bone)
+        if (actor?.BoneTransform(actor.SelectedJoint) is { } anchor)
         {
-            Transform3D anchor = actor.Rig.GlobalTransform * actor.Rig.GetBoneGlobalPose(bone);
             bool reflected = actor.JointTool == PoseTool.Rotate && anchor.Basis.Determinant() < 0;
             ModelRuleTool tool;
 

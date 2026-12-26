@@ -16,8 +16,8 @@ internal sealed partial class PoserCharacter : Node3D
     private static readonly StringName ActorAmbient = "poser_actor_ambient";
     private static readonly StringName ActorShadow = "poser_actor_shadow";
     private static readonly StringName ActorRim = "poser_actor_rim";
-    private readonly HashSet<ShaderMaterial> _stageMaterials = [];
     internal readonly Dictionary<string, Transform3D> Adjustments = new(StringComparer.Ordinal);
+    private readonly HashSet<ShaderMaterial> _stageMaterials = [];
     private Action<float, float, double> _animateFace = null!;
     private CharacterConversationAnimation _animation = null!;
     private PoserPose? _applied;
@@ -53,7 +53,6 @@ internal sealed partial class PoserCharacter : Node3D
     internal CreatorDocument Document { get; private init; } = null!;
     private ClothingPreviewState Clothing { get; set; }
     internal WardrobeOutfit Outfit { get; private set; } = null!;
-    internal readonly record struct GarmentMesh(MeshInstance3D Node, bool InitiallyVisible);
     internal Dictionary<string, GarmentMesh> OutfitMeshes { get; } = new(StringComparer.Ordinal);
 
     internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting, PoserOutfit? custom)
@@ -74,7 +73,14 @@ internal sealed partial class PoserCharacter : Node3D
             RosterMember member = document.ToMember(Path.GetFileName(item.Source));
             WardrobeOutfit outfit = custom?.Outfit ?? document.Wardrobe[(int)item.Outfit];
             OutfitEdits edits = item.CurrentOutfit;
-            actor.Outfit = edits.Garments is { } garments ? outfit with { Garments = garments } : outfit;
+
+            actor.Outfit = edits.Garments is { } garments
+                ? outfit with
+                {
+                    Garments = garments
+                }
+                : outfit;
+
             member.Wardrobe![(int)item.Outfit] = actor.Outfit;
             actor.Clothing = ResolveClothing(document, actor.Outfit, item.Clothing);
             PoserPose pose = item.Pose;
@@ -95,7 +101,6 @@ internal sealed partial class PoserCharacter : Node3D
                 actor.ApplyEffects(default, item.BodyEffects);
 
             actor.SequenceRig = built.MotionRig!;
-            actor.BindEyeOrigins();
 
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
 
@@ -116,10 +121,11 @@ internal sealed partial class PoserCharacter : Node3D
                 {
                     string source = mesh is OrderedCharacterMesh { SourceFrame.Length: > 0 } garment ? garment.SourceFrame : mesh.Name.ToString();
                     string name = source;
-                    int occurrence = 1;
+                    var occurrence = 1;
 
                     while (actor.OutfitMeshes.ContainsKey(name))
                         name = $"{source} ({++occurrence})";
+
                     actor.OutfitMeshes[name] = new GarmentMesh(mesh, mesh.Visible);
 
                     if (edits.Meshes.TryGetValue(name, out bool visible))
@@ -137,7 +143,7 @@ internal sealed partial class PoserCharacter : Node3D
                 if (CharacterModel.IsMouthLiquid(mesh))
                     continue;
 
-                for (var index = 0; index < mesh.Mesh.GetSurfaceCount(); index++)
+                for (int index = 0, count = mesh.Mesh.GetSurfaceCount(); index < count; index++)
                 {
                     Material surface = mesh.GetActiveMaterial(index);
 
@@ -165,29 +171,37 @@ internal sealed partial class PoserCharacter : Node3D
         }
     }
 
-    internal void ApplyLighting(ActorLighting? lighting)
+    internal void ApplyLighting(ActorLighting? lighting, ActorLighting? previous = null)
     {
-        Vector4 ambient = lighting?.Ambient.Uniform ?? new Vector4(0, 0, 0, -1);
-        Vector4 shadow = lighting?.Shadow.Uniform ?? default;
-        Vector4 rim = lighting?.Rim.Uniform ?? default;
+        if (previous?.Ambient != lighting?.Ambient)
+            SetLight(ActorAmbient, lighting?.Ambient.Uniform ?? new Vector4(0, 0, 0, -1));
 
-        foreach (ShaderMaterial surface in _stageMaterials)
+        if (previous?.Shadow != lighting?.Shadow)
+            SetLight(ActorShadow, lighting?.Shadow.Uniform ?? default);
+
+        if (previous?.Rim != lighting?.Rim)
+            SetLight(ActorRim, lighting?.Rim.Uniform ?? default);
+
+        void SetLight(StringName parameter, Variant uniform)
         {
-            surface.SetShaderParameter(ActorAmbient, ambient);
-            surface.SetShaderParameter(ActorShadow, shadow);
-            surface.SetShaderParameter(ActorRim, rim);
+            foreach (ShaderMaterial surface in _stageMaterials)
+                surface.SetShaderParameter(parameter, uniform);
         }
     }
 
     internal void ApplyMeshVisibility(OutfitEdits previous, OutfitEdits edits)
     {
         foreach (string removed in previous.Meshes.Keys)
+        {
             if (!edits.Meshes.ContainsKey(removed) && OutfitMeshes.TryGetValue(removed, out GarmentMesh mesh))
                 mesh.Node.Visible = mesh.InitiallyVisible;
+        }
 
         foreach ((string name, bool visible) in edits.Meshes)
-            if (OutfitMeshes.TryGetValue(name, out GarmentMesh mesh))
+        {
+            if ((!previous.Meshes.TryGetValue(name, out bool wasVisible) || wasVisible != visible) && OutfitMeshes.TryGetValue(name, out GarmentMesh mesh))
                 mesh.Node.Visible = visible;
+        }
     }
 
     internal void ApplyEffects(PoserBodyEffects previous, PoserBodyEffects effects)
@@ -484,4 +498,6 @@ internal sealed partial class PoserCharacter : Node3D
         if (BodyDriven)
             SequenceRig.MoveHead(false);
     }
+
+    internal readonly record struct GarmentMesh(MeshInstance3D Node, bool InitiallyVisible);
 }
