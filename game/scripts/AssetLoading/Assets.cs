@@ -294,7 +294,7 @@ public partial class Assets : Node
         if (_installation.Files is AndroidInstallationFiles android)
             android.ResetDirectoryCache(false);
 
-        _installation.PatternPaths = HardlinkerMap.Load(_installation.Files);
+        _installation.ResetPatternPaths();
     }
 
     internal static void ResetClassCaches(bool classActive)
@@ -802,6 +802,7 @@ public partial class Assets : Node
         private readonly bool _ownsArchiveFiles;
         private readonly PpxAssetIndex _packed;
         private readonly PpAssetIndex _retail;
+        private Lazy<Dictionary<string, string>?> _patternPaths;
 
         public Installation(IInstallationFiles files, AssetByteCache cache, CancellationToken cancellation) : this(files, cache, null, cancellation)
         {
@@ -816,7 +817,7 @@ public partial class Assets : Node
             Files = files;
             _backgroundDirectory = Path.Combine(files.GetRebornDirectory(), "Backgrounds");
             Revisions = source?.Revisions ?? new ConcurrentDictionary<CharacterDependencies.Source, Lazy<UInt128>>();
-            PatternPaths = source?.PatternPaths ?? HardlinkerMap.Load(files);
+            _patternPaths = source?._patternPaths ?? new Lazy<Dictionary<string, string>?>(LoadPatternPaths);
             Cache = cache;
             Log = source?.Log ?? new EngineLog(files);
 
@@ -861,8 +862,6 @@ public partial class Assets : Node
         internal UiAppearance Appearance { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }
 
-        internal Dictionary<string, string> PatternPaths { get; set; }
-
         public void Dispose()
         {
             if (_ownsArchiveFiles)
@@ -872,6 +871,27 @@ public partial class Assets : Node
             }
 
             _archiveFiles.Dispose();
+        }
+
+        internal void ResetPatternPaths()
+        {
+            _patternPaths = new(LoadPatternPaths);
+
+            foreach (var revision in Revisions)
+                if (revision.Key.Kind is CharacterDependencies.Kind.Skirt or CharacterDependencies.Kind.Underwear)
+                    Revisions.TryRemove(revision);
+        }
+
+        private Dictionary<string, string>? LoadPatternPaths()
+        {
+            try
+            {
+                return TextureDirectory(HardlinkerMap.TextureFolder) is null ? null : HardlinkerMap.Load(Files);
+            }
+            catch (Exception error) when (IsAssetError(error))
+            {
+                return null;
+            }
         }
 
         internal void CheckCache(bool memoryWarning)
@@ -974,25 +994,33 @@ public partial class Assets : Node
             return Recording?.RecordPacks(packPrefix, name, packs) ?? packs;
         }
 
-        private string ClothingPatternDirectory(int slot, bool skirt)
+        private string? TextureDirectory(string name)
+        {
+            string? directory = OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", name) : ResolveLoosePath(DataPath, ["texture", name]);
+
+            return directory is not null && Files.DirectoryExists(directory) ? directory : null;
+        }
+
+        private string? ClothingPatternDirectory(int slot, bool skirt)
         {
             string patternDirectoryName = ClothingPatternDirectoryName(slot, skirt);
-            var relative = $"texture/{patternDirectoryName}";
 
-            if (ResolveLoosePath(DataPath, relative) is { } original && Files.DirectoryExists(original))
+            if (TextureDirectory(patternDirectoryName) is { } original)
                 return original;
 
-            if (PatternPaths.TryGetValue(patternDirectoryName, out string? mapped))
-                return ResolveLoosePath(DataPath, mapped) ?? Path.Combine(DataPath, mapped);
+            if (_patternPaths.Value is not { } paths || !paths.TryGetValue(patternDirectoryName, out string? mapped))
+                return null;
 
-            return Path.Combine(DataPath, "texture", patternDirectoryName);
+            return OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", HardlinkerMap.TextureFolder, mapped) : ResolveLoosePath(DataPath, ["texture", HardlinkerMap.TextureFolder, mapped]);
         }
 
         private static string ClothingPatternPrefix(bool skirt) => skirt ? "スカート_" : "下着_";
 
         public AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt, bool shareBytes = false)
         {
-            string directory = ClothingPatternDirectory(slot, skirt);
+            if (ClothingPatternDirectory(slot, skirt) is not { } directory)
+                return null;
+
             var digits = pattern.ToString("D3", CultureInfo.InvariantCulture);
             string modStem = "tx_" + digits;
             string nativeStem = ClothingPatternPrefix(skirt) + digits;
@@ -1047,9 +1075,7 @@ public partial class Assets : Node
 
         public IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
         {
-            string directory = ClothingPatternDirectory(slot, skirt);
-
-            if (!Files.DirectoryExists(directory))
+            if (ClothingPatternDirectory(slot, skirt) is not { } directory)
                 return [];
 
             var ids = new SortedSet<int>();

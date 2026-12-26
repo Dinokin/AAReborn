@@ -5,8 +5,11 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.util.JsonReader
+import android.util.JsonToken
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
@@ -29,7 +32,6 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
     private companion object {
         const val CDN = "https://cdn-hardlinker.aa2d.net/"
         const val MIB = 1024L * 1024
-        const val LIST_LIMIT = 16 * MIB
         const val TIMEOUT_MS = 15000
         const val MAX_WORKERS = 4
         const val VERIFICATION_BATCH_SIZE = 32
@@ -38,15 +40,23 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         const val PART = ".aareborn-part"
         const val BACKUP = ".aareborn-backup"
         const val MAP = "pathmap.json"
+        const val TEXTURE_FOLDER = "harderlinker"
         val texturePath = Regex("[a-zA-Z0-9_-]+/[a-zA-Z0-9_ ().-]+[.]png")
         val checksum = Regex("[0-9a-fA-F]{32}")
-        val source = Regex("harderlinker/[a-zA-Z0-9_-]+")
-        val target = Regex("(skirt|sitagi)[0-9]+")
+        val source = Regex("$TEXTURE_FOLDER/[a-zA-Z0-9_-]+")
+        val target = Regex("(?:skirt|sitagi)[0-9]+")
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE)
     }
 
     private val resolver = transfer.owner.contentResolver
     private val tree = Uri.parse(transfer.tree)
+
+    private class Metadata : ByteArrayOutputStream(BUFFER_SIZE) {
+        fun reader(): JsonReader {
+            return JsonReader(ByteArrayInputStream(buf, 0, count).reader())
+        }
+    }
+
     private class Worker {
         val buffer = ByteArray(BUFFER_SIZE)
         val digest = MessageDigest.getInstance("MD5")
@@ -160,7 +170,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
     }
 
     private fun manifest(): JSONArray {
-        val files = JSONObject(workers.first().download("filelist.json", LIST_LIMIT)!!.decodeToString()).getJSONArray("files")
+        val files = JSONObject(workers.first().download("filelist.json")!!.toString(Charsets.UTF_8.name())).getJSONArray("files")
         if (files.length() == 0)
             throw IOException("Empty file list.")
 
@@ -170,7 +180,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
     fun checkUpdates(): Updates {
         val files = manifest()
         transfer.check()
-        val pack = root().existing("data")?.existing("texture")?.existing("harderlinker")
+        val pack = root().existing("data")?.existing("texture")?.existing(TEXTURE_FOLDER)
         val folders = TreeMap<String, Folder>(String.CASE_INSENSITIVE_ORDER)
         val seen = TreeSet<String>(String.CASE_INSENSITIVE_ORDER)
         val updates = Updates(files.length())
@@ -243,21 +253,43 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return updates
     }
 
-    fun sync(updates: Updates): String {
-        val mapping = workers.first().download(MAP, MIB)!!
-        val slots = JSONArray(mapping.decodeToString())
-        if (slots.length() == 0)
-            throw IOException("Empty path map.")
+    private fun downloadMap(): Metadata {
+        val mapping = workers.first().download(MAP)!!
+        mapping.reader().use { reader ->
+            reader.beginArray()
+            if (!reader.hasNext())
+                throw IOException("Empty path map.")
 
-        for (index in 0 until slots.length()) {
-            val slot = slots.getJSONObject(index)
-            if (!source.matches(slot.getString("source")) || !target.matches(slot.getString("target")))
+            while (reader.hasNext()) {
+                transfer.check()
+                reader.beginObject()
+                var validSource = false
+                var validTarget = false
+                while (reader.hasNext()) {
+                    when (reader.nextName()) {
+                        "source" -> validSource = source.matches(reader.nextString())
+                        "target" -> validTarget = target.matches(reader.nextString())
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                if (!validSource || !validTarget)
+                    throw IOException("Invalid path map.")
+            }
+
+            reader.endArray()
+            if (reader.peek() != JsonToken.END_DOCUMENT)
                 throw IOException("Invalid path map.")
         }
 
+        return mapping
+    }
+
+    fun sync(updates: Updates): String {
+        val mapping = downloadMap()
         transfer.check()
         val root = root()
-        val textures = root.directory("data").directory("texture").directory("harderlinker")
+        val textures = root.directory("data").directory("texture").directory(TEXTURE_FOLDER)
         val folders = TreeMap<String, Folder>(String.CASE_INSENSITIVE_ORDER)
         var received = 0L
         var installed = updates.count - updates.missing.size
@@ -326,10 +358,10 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         }
 
         transfer.check()
-        val cache = root.directory("AAReborn").directory("harderlinker")
+        val cache = root.directory("AAReborn").directory("hardlinker")
         val previous = cache.recover(MAP)
         val part = cache.create("application/octet-stream", MAP + PART)
-        output(part).use { it.write(mapping) }
+        output(part).use(mapping::writeTo)
         transfer.check()
         cache.publish(MAP, previous, part)
 
@@ -372,7 +404,7 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
         return resolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot write temporary file.")
     }
 
-    private fun Worker.download(path: String, limit: Long, destination: Uri? = null): ByteArray? {
+    private fun Worker.download(path: String, expectedSize: Long = 0, destination: Uri? = null): Metadata? {
         val url = URL(CDN + Uri.encode(path, "/"))
         var attempt = 0
         while (true) {
@@ -389,8 +421,10 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
                 if (code != HttpURLConnection.HTTP_OK)
                     throw IOException("Server returned $code")
 
-                digest.reset()
-                val metadata = if (destination == null) ByteArrayOutputStream() else null
+                if (destination != null)
+                    digest.reset()
+
+                val metadata = if (destination == null) Metadata() else null
                 connection.inputStream.use { input ->
                     val stream = metadata ?: output(destination!!)
                     stream.use {
@@ -401,21 +435,23 @@ internal class TextureSync(private val transfer: TransferService.Transfer) {
                                 break
 
                             checkDownload()
-                            size += count
-                            if (size > limit)
-                                throw IOException("Unexpected file size.")
+                            if (destination != null) {
+                                size += count
+                                if (size > expectedSize)
+                                    throw IOException("Unexpected file size.")
+
+                                digest.update(buffer, 0, count)
+                            }
 
                             it.write(buffer, 0, count)
-                            if (destination != null)
-                                digest.update(buffer, 0, count)
                         }
 
-                        if (destination != null && size != limit)
+                        if (destination != null && size != expectedSize)
                             throw EOFException()
                     }
                 }
 
-                return metadata?.toByteArray()
+                return metadata
             } catch (error: IOException) {
                 when (error) {
                     is SocketException, is SocketTimeoutException, is UnknownHostException, is EOFException -> waitForNetwork(error, attempt)
