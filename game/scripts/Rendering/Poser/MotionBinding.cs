@@ -96,7 +96,7 @@ internal sealed class MotionBinding
             if (_models != null && _models.TryGetValue(model, out PoserMotion.Binding? existing))
                 return existing;
 
-            PoserMotion.Binding binding = model.Bind(player.Entry.Visual!);
+            PoserMotion.Binding binding = model.Bind(player.Entry);
 
             if (player.Tracks.Clips.Length > 1)
                 (_models ??= []).Add(model, binding);

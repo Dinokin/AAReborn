@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.Shared;
 using Godot;
 using Godot.Collections;
@@ -56,9 +56,15 @@ internal sealed partial class PoserMotion
 
     private static string BoneName(Skeleton3D skeleton, int index) => skeleton.HasBoneMeta(index, SourceJoint) ? skeleton.GetBoneMeta(index, SourceJoint).AsString() : skeleton.GetBoneName(index);
 
-    private static string SpatialName(Node node) => node.HasMeta(SourceJoint) ? node.GetMeta(SourceJoint).AsString() : node.Name;
+    internal static string SpatialName(Node node)
+    {
+        return node.HasMeta(SourceJoint) ? node.GetMeta(SourceJoint).AsString() : node.Name;
+    }
 
-    internal Binding Bind(Node3D root) => new(this, root);
+    internal Binding Bind(PoserInstance entry)
+    {
+        return new Binding(this, entry);
+    }
 
     internal sealed class Binding
     {
@@ -66,8 +72,9 @@ internal sealed partial class PoserMotion
         private readonly PoserMotion _motion;
         private readonly NativeSequence.Target[] _tracks;
 
-        internal unsafe Binding(PoserMotion motion, Node3D root)
+        internal unsafe Binding(PoserMotion motion, PoserInstance entry)
         {
+            Node3D root = entry.Visual!;
             _motion = motion;
             List<Target> targets = new(motion._body.Count);
             _character = (root as PoserCharacter)?.Rig;
@@ -111,13 +118,24 @@ internal sealed partial class PoserMotion
                         throw new InvalidDataException($"Duplicate animated name '{joint.Name}'.");
                 }
 
-                Find(root);
+                PoserObjectParts parts = entry.Parts ??= PoserObjectParts.Index(root);
+
+                for (var index = 0; index < parts.Count; index++)
+                    Find(index);
 
                 foreach (string name in sources.Keys)
-                    targets.Add(matches.GetValueOrDefault(name) ?? throw new InvalidDataException($"Missing object joint '{name}'."));
-
-                void Find(Node node)
                 {
+                    Target target = matches.GetValueOrDefault(name) ?? throw new InvalidDataException($"Missing object joint '{name}'.");
+
+                    // Root motion belongs to the grip. Only the internal mechanism animates while held.
+                    if (entry.Item.ParentBone.Length == 0 || target.Source.Parent is not null)
+                        targets.Add(target);
+                }
+
+                void Find(int frame)
+                {
+                    Node3D node = parts.Node(frame);
+
                     if (node is Skeleton3D skeleton)
                     {
                         for (var index = 0; index < skeleton.GetBoneCount(); index++)
@@ -131,16 +149,16 @@ internal sealed partial class PoserMotion
                             Add(name, new Target(bone, index, skeleton, skeleton.GetBoneRest(index)), parent < 0 ? null : BoneName(skeleton, parent));
                         }
                     }
-                    else if (node != root && node is Node3D spatial)
+                    else
                     {
-                        string name = SpatialName(node);
+                        string name = parts.Name(frame);
 
                         if (sources.TryGetValue(name, out Joint? animated))
-                            Add(name, new Target(animated, -1, spatial, spatial.Transform), SpatialName(node.GetParent()));
+                        {
+                            int parent = parts.Parent(frame);
+                            Add(name, new Target(animated, -1, node, parts.Rest(frame)) { Part = frame }, parent < 0 ? null : parts.Name(parent));
+                        }
                     }
-
-                    foreach (Node child in node.GetChildren())
-                        Find(child);
                 }
 
                 void Add(string name, Target target, string? parent)
@@ -209,6 +227,16 @@ internal sealed partial class PoserMotion
 
                 if (_character is not null && source.Human == 0)
                     Validate(targets[slot], source.Parent < 0 ? null : _character.GetBoneName(source.Parent));
+
+                if (targets[slot].Part is >= 0 and var frame && entry.Item.Parts.TryGetValue(frame, out var part))
+                {
+                    // Validate the unedited rest pose first, then retarget the clip onto the edited part.
+                    ref NativeSequence.Target track = ref _tracks[slot];
+                    track.Rest *= part.Offset;
+                    track.Orientation = track.Rest.Basis.GetRotationQuaternion();
+                    track.Size = track.Rest.Basis.Scale;
+                    track.ScaleRatio = track.Size / source.Rest.Basis.Scale;
+                }
             }
         }
 
@@ -259,6 +287,9 @@ internal sealed partial class PoserMotion
             }
         }
 
-        private sealed record Target(Joint Source, int Index, Node3D? Spatial, Transform3D Rest);
+        private sealed record Target(Joint Source, int Index, Node3D? Spatial, Transform3D Rest)
+        {
+            internal int Part { get; init; } = -1;
+        }
     }
 }

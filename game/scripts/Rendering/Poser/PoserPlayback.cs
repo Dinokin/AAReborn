@@ -17,6 +17,7 @@ internal class PoserInstance(PoserItem item, Node3D pivot)
     internal PoserItem Item = item;
     internal Performer? Player;
     internal Node3D? Visual;
+    internal PoserObjectParts? Parts;
 }
 
 internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks)
@@ -164,7 +165,6 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
             {
                 Current?.EncounterFace?.Release(actor);
                 Face?.Release();
-                actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
                 actor.RestorePose(Entry.Item.Pose);
             }
             else if (Actor is null)

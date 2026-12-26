@@ -1,4 +1,4 @@
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -152,6 +152,11 @@ public partial class PoserScreen
             item = item.RelativeTo(parentId, local);
         }
 
+        CommitMove(drop, item);
+    }
+
+    private void CommitMove(HierarchyDrop drop, PoserItem item)
+    {
         Record(new MovedBranchEdit(drop.Entry.Row.GetIndex(), drop.Index, drop.Entry.Item, item));
         ApplyBranchMove(drop.Entry, drop.Parent, item, drop.Index);
         RefreshFilteredHierarchy();
@@ -211,7 +216,7 @@ public partial class PoserScreen
                     entry.Row.MoveAfter(previous);
                 }
 
-                ReparentBranch(entry, group, child.Before);
+                UpdateEntry(entry, child.Before, refreshHierarchy: false);
                 previous = entry.Row;
             }
 
@@ -221,14 +226,13 @@ public partial class PoserScreen
         else
         {
             SceneEntry group = _byId[edit.Group.Id];
-            SceneEntry? parent = _byId.GetValueOrDefault(edit.Group.ParentId);
             var selectionMoved = false;
 
             foreach (DissolvedChild child in edit.Children)
             {
                 SceneEntry entry = _byId[child.After.Id];
                 entry.Row.MoveBefore(group.Row);
-                ReparentBranch(entry, parent, child.After);
+                UpdateEntry(entry, child.After, refreshHierarchy: false);
                 selectionMoved |= _selected == entry;
             }
 
@@ -268,13 +272,7 @@ public partial class PoserScreen
         _selecting = false;
 
         if (reparent)
-            ReparentBranch(entry, parent, item);
-    }
-
-    private void ReparentBranch(SceneEntry entry, SceneEntry? parent, PoserItem item)
-    {
-        entry.Pivot.Reparent((Node?)parent?.Pivot ?? _stage, false);
-        UpdateEntry(entry, item, refreshHierarchy: false);
+            UpdateEntry(entry, item, refreshHierarchy: false);
     }
 
     private enum DropSection
