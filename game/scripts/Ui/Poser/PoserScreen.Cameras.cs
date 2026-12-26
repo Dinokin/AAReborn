@@ -1,6 +1,7 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
 using AAReborn.Ui.Creator;
@@ -40,6 +41,7 @@ public partial class PoserScreen
     private bool _ambientDirty = true;
     private Camera3D? _captureCamera;
     private bool _capturing;
+    private bool _resumeAfterCapture;
     private Button? _colorSwatch;
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
@@ -397,12 +399,11 @@ public partial class PoserScreen
     {
         _capturing = true;
         bool playing = _playing;
+        bool heldAtCapture = _heldPerformance;
+        var captureHolds = new List<PoserCharacter>(_sceneCharacters.Count);
 
         if (playing)
-        {
-            _playback.HoldPhysics(true);
             _soundtrack.Stop();
-        }
 
         var capture = new SubViewport
         {
@@ -436,6 +437,8 @@ public partial class PoserScreen
 
         try
         {
+            // Editing or replacing a still can leave just that character live while playback is paused.
+            HoldPhysics(true, captureHolds);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             if (!IsInsideTree() || !IsInstanceValid(capture))
@@ -456,11 +459,14 @@ public partial class PoserScreen
             _captureCamera = null;
             _capturing = false;
 
-            if (playing && _playing)
+            if (heldAtCapture || !_heldPerformance)
             {
-                _playback.HoldPhysics(false);
-                SyncMusic();
+                foreach (PoserCharacter actor in captureHolds)
+                    actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
             }
+
+            // FramePostDraw runs before PNG encoding and file I/O. Resume audio at the next update.
+            _resumeAfterCapture = playing && _playing;
 
             if (IsInstanceValid(capture))
                 capture.QueueFree();

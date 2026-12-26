@@ -1,4 +1,4 @@
-using AAReborn.Formats.AA2U;
+﻿using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -301,7 +301,7 @@ public partial class PoserScreen
                     Notice("The simulation changed during preview and was reset.");
                 }
 
-                if (_heldPerformance && paused is not null && actor.BodyDriven)
+                if (_heldPerformance && (actor.BodyDriven || !start.PhysicsPaused))
                     runtime.Hold(true);
             }
 

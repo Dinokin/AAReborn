@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using AAReborn.Characters.Rendering.Shared;
 using Godot;
 using Godot.Collections;

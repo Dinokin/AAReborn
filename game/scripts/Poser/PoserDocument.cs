@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using Godot;
 
@@ -48,9 +48,23 @@ internal sealed record OutfitEdits
     internal ImmutableDictionary<string, bool> Meshes { get; init; } = ImmutableDictionary<string, bool>.Empty;
 }
 
+internal readonly record struct PropJoint(int Frame, int Bone, Transform3D Pose);
+
 internal readonly record struct PoserPart(Vector3 Position, Vector3 Rotation, Vector3 Scale, bool Hidden)
 {
     internal static readonly PoserPart Identity = new(Vector3.Zero, Vector3.Zero, Vector3.One, false);
+    internal static PoserPart FromOffset(Transform3D offset, bool hidden)
+    {
+        Vector3 scale = offset.Basis.Scale;
+
+        if (!offset.IsFinite() || scale.X == 0 || scale.Y == 0 || scale.Z == 0)
+            throw new InvalidDataException("Invalid prop transform.");
+
+        Basis rotation = offset.Basis * Basis.FromScale(Vector3.One / scale);
+
+        return new PoserPart(offset.Origin, rotation.GetEuler() * (180 / Mathf.Pi), scale, hidden);
+    }
+
     internal Transform3D Offset => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * Basis.FromScale(Scale), Position);
 }
 
@@ -83,6 +97,7 @@ internal sealed record PoserItem
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }
     internal string ParentBone { get; init; } = "";
+    internal ImmutableArray<PropJoint> PropJoints { get; init; } = [];
     internal ImmutableDictionary<int, PoserPart> Parts { get; init; } = ImmutableDictionary<int, PoserPart>.Empty;
     internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }

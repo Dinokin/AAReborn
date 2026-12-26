@@ -62,6 +62,13 @@ public partial class PoserScreen
         if (!_playing || _scrubbing || _capturing)
             return;
 
+        if (_resumeAfterCapture)
+        {
+            _resumeAfterCapture = false;
+            SyncMusic();
+            delta = Math.Min(delta, .1);
+        }
+
         double seconds = Seconds;
         double speed = Sequence.Speed;
         double next = seconds + delta * speed;

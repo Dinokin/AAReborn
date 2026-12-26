@@ -12,6 +12,7 @@ public partial class PoserScreen
         internal PoserPerformance? BeforePlayback { get; init; }
         internal PoserPerformance? AfterPlayback { get; init; }
         internal bool Watching { get; init; }
+        internal double Frame { get; init; }
     }
 
     private sealed record SceneAssignments(AauPhotoPose.Source Source, SceneEntry?[] Cast, PoseSelection Selection)
@@ -235,6 +236,7 @@ public partial class PoserScreen
             {
                 BeforePlayback = _performance,
                 AfterPlayback = playback,
+                Frame = _frame,
                 Watching = _watchCamera
             };
             Record(edit);
@@ -256,12 +258,7 @@ public partial class PoserScreen
             if (!prop.Joints.TryGetValue(frames.Name(index), out Transform3D transform))
                 continue;
 
-            Vector3 scale = transform.Basis.Scale;
-
-            if (scale.X == 0 || scale.Y == 0 || scale.Z == 0)
-                throw new InvalidDataException($"Invalid scale in {prop.Name}.");
-
-            var part = new PoserPart(transform.Origin, transform.Basis.Orthonormalized().GetEuler() * (180 / Mathf.Pi), scale, entry.Item.Parts.GetValueOrDefault(index).Hidden);
+            PoserPart part = PoserPart.FromOffset(transform, entry.Item.Parts.GetValueOrDefault(index).Hidden);
             matched = true;
 
             if (part == PoserPart.Identity)
@@ -275,8 +272,7 @@ public partial class PoserScreen
 
     private void RestoreAauScene(AauSceneEdit edit, bool undo)
     {
-        if (!undo && edit.BeforePlayback != edit.AfterPlayback)
-            ApplyPerformance(edit.AfterPlayback);
+        List<PoserItem>? stills = edit.BeforePlayback != edit.AfterPlayback ? new List<PoserItem>(edit.Changes.Count) : null;
 
         foreach (SceneEdit change in edit.Changes)
         {
@@ -285,13 +281,23 @@ public partial class PoserScreen
             if (item is null)
                 Remove(_byId[change.After!.Id]);
             else if (_byId.TryGetValue(item.Id, out SceneEntry? entry))
-                UpdateEntry(entry, item);
+            {
+                if (stills is null)
+                    UpdateEntry(entry, item);
+                else
+                    stills.Add(item);
+            }
             else
                 Insert(item, change.Index);
         }
 
-        if (undo && edit.BeforePlayback != edit.AfterPlayback)
-            ApplyPerformance(edit.BeforePlayback);
+        if (stills is not null)
+        {
+            if (_previewing && undo)
+                _frame = edit.Frame;
+
+            ApplyPerformance(undo ? edit.BeforePlayback : edit.AfterPlayback, stills: stills);
+        }
 
         if ((undo ? edit.Previous : edit.Next) is { } shot)
         {

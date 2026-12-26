@@ -40,11 +40,17 @@ public partial class PoserScreen
                 if (!_byId.TryGetValue(options.Target, out SceneEntry? target) || target.Visual is null || target.Item.Kind != TargetKind(options.Gaze))
                     return null;
 
+                Node3D? root = target.Player?.Current?.Binding?.Grip ?? target.Player?.BlendSource?.Grip;
+
                 // Mount publication runs later in the frame. Use this sample's hand pose.
                 if (target.Item.ParentBone.Length != 0 && _byId.GetValueOrDefault(target.Item.ParentId)?.Visual is PoserCharacter holder && holder.BoneTransform(target.Item.ParentBone) is { } grip)
-                    return grip * target.Pivot.Position;
+                {
+                    Vector3 local = root is null ? Vector3.Zero : GripPlacement(root, target.Pivot).Origin;
 
-                return target.Pivot.GlobalPosition;
+                    return grip * (target.Pivot.Transform * local);
+                }
+
+                return root?.GlobalPosition ?? target.Pivot.GlobalPosition;
             case PoserGazeMode.Character:
             case PoserGazeMode.Bone:
                 if (_byId.GetValueOrDefault(options.Target)?.Visual is not PoserCharacter actor)

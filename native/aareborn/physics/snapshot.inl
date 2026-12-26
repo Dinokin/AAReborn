@@ -226,7 +226,37 @@ struct pose_archive final : StateRecorder
         samples(chains.targets);
         samples(chains.forces);
         samples(chains.translations);
-        samples(chains.rotations);
+        // Output is sorted by live rig ID. Resolve each saved rotation by its persistent segment index.
+        expect(static_cast<int>(chains.output.size()));
+        std::vector<int> slots;
+        if (reading)
+        {
+            slots.resize(chains.segments.size(), -1);
+            for (int i = 0; i < static_cast<int>(chains.output.size()); ++i)
+                slots[chains.output[i].index] = i;
+        }
+
+        for (size_t i = 0; i < chains.output.size(); ++i)
+        {
+            int segment = chains.output[i].index;
+            field(segment);
+            if (reading)
+            {
+                if (!valid || static_cast<size_t>(segment) >= slots.size() || slots[segment] < 0)
+                {
+                    valid = false;
+                    return;
+                }
+
+                field(chains.rotations[slots[segment]]);
+                slots[segment] = -1;
+            }
+            else
+            {
+                field(chains.rotations[i]);
+            }
+        }
+
         expect(static_cast<int>(chains.segments.size()));
         auto& bodies = chains.physics.GetBodyInterfaceNoLock();
         for (const auto& segment : chains.segments)
@@ -282,7 +312,7 @@ struct pose_archive final : StateRecorder
 
     bool transfer(handle actor, character_state& character, AACharacterRig& rig)
     {
-        constexpr int layout = 2;
+        constexpr int layout = 3;
         expect(layout);
         expect(rig.get_bone_count());
         phase(character.display.ticks);
@@ -382,9 +412,7 @@ int snapshot(handle actor, snapshot_action action, uint8_t* bytes, int length)
         case snapshot_action::resume:
             if (character->held)
             {
-                auto previous = Engine::get_singleton()->get_process_frames() - 1;
-                character->display.frame = previous;
-                character->garment.advanced = previous;
+                character->resuming = true;
                 character->held = false;
             }
             return 0;

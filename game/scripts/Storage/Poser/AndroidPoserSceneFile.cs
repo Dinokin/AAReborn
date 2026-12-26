@@ -1,4 +1,4 @@
-﻿using AAReborn.Poser;
+using AAReborn.Poser;
 using AAReborn.Storage.Installation;
 using Godot;
 using FileAccess = System.IO.FileAccess;

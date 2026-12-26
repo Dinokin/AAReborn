@@ -1,4 +1,4 @@
-﻿using AAReborn.Poser;
+using AAReborn.Poser;
 using Godot;
 
 namespace AAReborn.Ui.Poser;

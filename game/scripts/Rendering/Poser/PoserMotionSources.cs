@@ -1,4 +1,4 @@
-﻿using AAReborn.AssetLoading;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Content.Original;

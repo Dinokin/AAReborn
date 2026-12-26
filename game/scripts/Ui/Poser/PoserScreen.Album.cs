@@ -45,11 +45,18 @@ public partial class PoserScreen
                 {
                     player.CaptureJoints();
                     item = item with { Pose = CapturePose(entry, player) };
+
+                    if (player.AnimatedGaze)
+                        item = item with { FaceOptions = item.FaceOptions with { Gaze = PoserGazeMode.Manual } };
                 }
                 else if (!item.Pose.PhysicsPaused)
                 {
                     item = item with { Pose = actor.PausePhysics(item.Pose) };
                 }
+            }
+            else if (entry.Player is not null && entry.Parts is { } parts)
+            {
+                item = parts.Capture(item);
             }
             else if (entry.PreviewOptics is { } lens)
             {

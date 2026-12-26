@@ -42,7 +42,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     private double? _faceDuration;
     private Transform3D[] _stillLocals = [];
     internal MmdFaceMotion? Face => Current?.Face;
-    internal bool AnimatedGaze => (Tracks.Channels & MotionChannels.Gaze) != 0 && (Face?.HasEyeMotion ?? Current?.Model is { Vrma: true, Gaze: true });
+    internal bool AnimatedGaze { get; set; }
     internal bool Eligible => Tracks.Active && Tracks.HasTracks && Entry.Pivot.IsVisibleInTree();
     internal bool DrivesBody => (Tracks.Channels & MotionChannels.Body) != 0 && !Tracks.Clips.IsEmpty;
 
@@ -172,12 +172,14 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
             {
                 BlendSource?.Restore();
                 Current?.Binding?.Restore();
+                Entry.Parts?.RestoreJoints(Entry.Item.PropJoints);
             }
         }
 
         _stillLocals = [];
         Actor = null;
         Current = null;
+        AnimatedGaze = false;
         Endpoint = null;
         BlendSource = null;
         Placed = false;
@@ -279,15 +281,6 @@ internal sealed class PoserPlayback
 
         if (_propBindings.Length < Performers.Count)
             _propBindings = new ulong[Performers.Count];
-    }
-
-    internal void HoldPhysics(bool held)
-    {
-        foreach (Performer player in Performers.Values)
-        {
-            if (player.Actor is { BodyDriven: true } actor && player.Eligible)
-                actor.SequenceRig.Physics.Secondary.Runtime?.Hold(held);
-        }
     }
 
     internal void SetPhysics(bool running)
@@ -461,15 +454,18 @@ internal sealed class PoserPlayback
             return;
 
         current.EncounterFace?.Apply(actor, current.Clock!.Face, changed);
+        player.AnimatedGaze = false;
 
         if (current.Face != null)
         {
             var frames = new MmdFaceMotion.Frames(Frame(PerformanceTrack.Lips), Frame(PerformanceTrack.Expression), Frame(PerformanceTrack.Gaze));
+            player.AnimatedGaze = frames.Gaze >= 0 && current.Face.HasEyeMotion && (player.Tracks.Channels & MotionChannels.Gaze) != 0;
             current.Face.Apply(frames, reset || changed);
         }
         else if (current.Model is { Vrma: true } avatar)
         {
             var channels = (PoserMotion.Channels)((int)player.Tracks.Channels >> 1);
+            player.AnimatedGaze = avatar.Gaze && (player.Tracks.Channels & MotionChannels.Gaze) != 0;
             player.AvatarTime = (float)time;
             actor.ApplySequenceFace(avatar.Face(player.AvatarTime, player.Entry.Item.Pose.Face, channels));
         }

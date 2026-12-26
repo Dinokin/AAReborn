@@ -59,6 +59,42 @@ internal sealed class PoserObjectParts
         return _frames[index].Node;
     }
 
+    internal PoserItem Capture(PoserItem item)
+    {
+        var parts = item.Parts.ToBuilder();
+        var joints = ImmutableArray.CreateBuilder<PropJoint>();
+
+        for (int index = 0; index < _frames.Count; index++)
+        {
+            Frame frame = _frames[index];
+            Transform3D pose = frame.Node.Transform;
+            PoserPart current = item.Parts.GetValueOrDefault(index, PoserPart.Identity);
+
+            if (!pose.IsEqualApprox(frame.Rest * current.Offset) && frame.Rest.Basis.Determinant() != 0)
+                parts[index] = PoserPart.FromOffset(frame.Rest.AffineInverse() * pose, current.Hidden);
+
+            if (frame.Node is not Skeleton3D skeleton)
+                continue;
+
+            for (int bone = 0, count = skeleton.GetBoneCount(); bone < count; bone++)
+            {
+                Transform3D local = skeleton.GetBonePose(bone);
+
+                if (!local.IsEqualApprox(skeleton.GetBoneRest(bone)))
+                    joints.Add(new PropJoint(index, bone, local));
+            }
+        }
+
+        return item with { Parts = parts.ToImmutable(), PropJoints = joints.DrainToImmutable() };
+    }
+
+    internal void RestoreJoints(ImmutableArray<PropJoint> joints)
+    {
+        foreach (PropJoint joint in joints)
+            if ((uint)joint.Frame < _frames.Count && _frames[joint.Frame].Node is Skeleton3D skeleton && (uint)joint.Bone < skeleton.GetBoneCount())
+                skeleton.SetBonePose(joint.Bone, joint.Pose);
+    }
+
     internal Change Apply(ImmutableDictionary<int, PoserPart> parts, ImmutableDictionary<int, PoserPart>? previous = null)
     {
         Change changes = Change.None;

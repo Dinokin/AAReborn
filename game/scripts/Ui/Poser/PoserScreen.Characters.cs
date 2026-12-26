@@ -1,4 +1,4 @@
-﻿using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
@@ -639,7 +639,7 @@ public partial class PoserScreen
         };
 
         Record(edit);
-        ApplyPerformance(after, still: still);
+        ApplyPerformance(after, stills: [still]);
     }
 
     private void ChoosePose()

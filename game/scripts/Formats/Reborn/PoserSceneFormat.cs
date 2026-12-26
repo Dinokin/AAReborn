@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -43,7 +43,6 @@ internal static partial class PoserSceneFormat
 
     private const int MouthLiquidMask = 1 << 6;
 
-    // The original toggle occupies bit 7, so existing scenes load at light coverage.
     private const int CoverageLow = 1 << 7;
     private const int CoverageHigh = 1 << 2;
     private static readonly UTF8Encoding Encoding = new(false, true);
@@ -217,7 +216,6 @@ internal static partial class PoserSceneFormat
 
             WriteSequence(writer, performance.Sequence);
         }
-
     }
 
     private static void WriteTiming(BinaryWriter writer, AssignmentTiming? timing)

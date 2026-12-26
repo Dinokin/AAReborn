@@ -1,4 +1,4 @@
-﻿using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Creator;

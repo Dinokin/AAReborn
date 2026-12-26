@@ -1,4 +1,4 @@
-﻿using AAReborn.Poser;
+using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Ui.Creator;
@@ -177,10 +177,11 @@ public partial class PoserScreen
 
             if (entry.Item.Kind == PoserItemKind.Object)
             {
-                if (!entry.Item.Parts.IsEmpty)
+                if (!entry.Item.Parts.IsEmpty || !entry.Item.PropJoints.IsEmpty)
                 {
                     entry.Parts = PoserObjectParts.Index(entry.Visual);
                     entry.Parts.Apply(entry.Item.Parts);
+                    entry.Parts.RestoreJoints(entry.Item.PropJoints);
                 }
 
                 if (!_propsActive)
@@ -638,7 +639,7 @@ public partial class PoserScreen
                 if (_previewing)
                     _frame = still.Frame;
 
-                ApplyPerformance(still.Previous, still: still.Before);
+                ApplyPerformance(still.Previous, stills: [still.Before!]);
             }
             else if (edit is PerformanceEdit performance)
             {
@@ -664,7 +665,7 @@ public partial class PoserScreen
             SceneEdit edit = _history[_step++];
 
             if (edit is StillEdit still)
-                ApplyPerformance(still.Next, still: still.After);
+                ApplyPerformance(still.Next, stills: [still.After!]);
             else if (edit is PerformanceEdit performance)
                 ApplyPerformance(performance.Next);
             else if (edit is EnvironmentEdit sky)

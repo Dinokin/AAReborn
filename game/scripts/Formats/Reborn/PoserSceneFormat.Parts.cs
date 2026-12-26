@@ -18,6 +18,32 @@ internal static partial class PoserSceneFormat
             WriteVector(writer, part.Scale);
             writer.Write(part.Hidden);
         }
+
+        writer.Write(CheckCount(item.PropJoints.Length, MaximumItems));
+
+        foreach (PropJoint joint in item.PropJoints)
+        {
+            writer.Write(joint.Frame);
+            writer.Write(joint.Bone);
+            WriteTransform(writer, joint.Pose);
+        }
+    }
+
+    private static ImmutableArray<PropJoint> ReadJoints(BinaryReader reader, int count)
+    {
+        var joints = ImmutableArray.CreateBuilder<PropJoint>(count);
+
+        for (int index = 0; index < count; index++)
+        {
+            var joint = new PropJoint(reader.ReadInt32(), reader.ReadInt32(), ReadTransform(reader));
+
+            if (joint.Frame < 0 || joint.Bone < 0 || !joint.Pose.IsFinite())
+                throw new InvalidDataException("Invalid prop joint.");
+
+            joints.Add(joint);
+        }
+
+        return joints.MoveToImmutable();
     }
 
     private static PoserItem ReadParts(BinaryReader reader, PoserItem item)
@@ -30,7 +56,11 @@ internal static partial class PoserSceneFormat
         int count = CheckCount(reader.ReadInt32(), MaximumItems);
 
         if (count == 0 && bone.Length == 0)
-            return item;
+        {
+            int jointCount = CheckCount(reader.ReadInt32(), MaximumItems);
+
+            return jointCount == 0 ? item : item with { PropJoints = ReadJoints(reader, jointCount) };
+        }
 
         var parts = ImmutableDictionary.CreateBuilder<int, PoserPart>();
 
@@ -46,7 +76,8 @@ internal static partial class PoserSceneFormat
         return item with
         {
             ParentBone = bone,
-            Parts = parts.ToImmutable()
+            Parts = parts.ToImmutable(),
+            PropJoints = ReadJoints(reader, CheckCount(reader.ReadInt32(), MaximumItems))
         };
     }
 }

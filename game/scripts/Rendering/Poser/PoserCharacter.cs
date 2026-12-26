@@ -322,6 +322,9 @@ internal sealed partial class PoserCharacter : Node3D
             return;
         }
 
+        if (_applied != pose && SequenceRig.Physics.Secondary.Runtime is { Held: true } runtime)
+            runtime.Hold(false);
+
         bool jointsChanged = _applied?.Joints != pose.Joints;
 
         if (jointsChanged)

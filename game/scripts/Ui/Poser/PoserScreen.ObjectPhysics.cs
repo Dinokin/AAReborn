@@ -1,4 +1,4 @@
-﻿using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;

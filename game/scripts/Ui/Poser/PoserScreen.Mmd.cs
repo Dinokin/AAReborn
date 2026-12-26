@@ -124,7 +124,7 @@ public partial class PoserScreen
         ApplyPerformance(next, picked, schedule);
     }
 
-    private void ApplyPerformance(PoserPerformance? next, PoserTrackAsset? picked = null, PlaylistSchedule? schedule = null, PoserItem? still = null)
+    private void ApplyPerformance(PoserPerformance? next, PoserTrackAsset? picked = null, PlaylistSchedule? schedule = null, IReadOnlyList<PoserItem>? stills = null)
     {
         _cancelFaceDrag?.Invoke();
 
@@ -165,23 +165,31 @@ public partial class PoserScreen
 
         _playback.Prepare(next, schedule, _byId, Notice);
 
-        if (still is not null)
-            UpdateEntry(_byId[still.Id], still);
+        if (stills is not null)
+            foreach (PoserItem still in stills)
+                UpdateEntry(_byId[still.Id], still);
 
         UpdateEndpoint();
 
         if (_watchCamera && CameraTrack is null)
             WatchPerformance(false);
 
-        if (preview && next is not null && _heldPerformance && still is not null)
+        if (preview && next is not null && _heldPerformance && stills is not null)
         {
             _previewing = true;
-            if (_playback.Performers.TryGetValue(still.Id, out Performer? changed) && changed.Eligible)
+
+            foreach (PoserItem still in stills)
             {
+                if (!_playback.Performers.TryGetValue(still.Id, out Performer? changed) || !changed.Eligible)
+                    continue;
+
                 changed.Bind(_playback.Sources, Notice);
-                _playback.Resample(changed, _frame >= _lastFrame);
-                changed.Actor?.SequenceRig.Physics.Secondary.Runtime?.Hold(true);
+
+                if (changed.Bindings.Length != 0)
+                    _playback.Resample(changed, _frame >= _lastFrame);
             }
+
+            HoldPhysics(true);
 
             RefreshInspector();
             DisplayFrame();
@@ -253,11 +261,30 @@ public partial class PoserScreen
             SampleScene(true);
     }
 
+    private void HoldPhysics(bool held, List<PoserCharacter>? changed = null)
+    {
+        foreach (SceneEntry entry in _sceneCharacters)
+        {
+            if (entry.Visual is not PoserCharacter actor || (held && !actor.BodyDriven && entry.Item.Pose.PhysicsPaused))
+                continue;
+
+            if (actor.SequenceRig.Physics.Secondary.Runtime is { } runtime && runtime.Held != held)
+            {
+                runtime.Hold(held);
+                changed?.Add(actor);
+            }
+        }
+    }
+
     private void StopPerformance(bool restore = true)
     {
         _cancelFaceDrag?.Invoke();
 
+        if (_heldPerformance)
+            HoldPhysics(false);
+
         _heldPerformance = false;
+        _resumeAfterCapture = false;
         ResetPlayers(restore);
         StopProps();
         _playing = false;
@@ -289,7 +316,7 @@ public partial class PoserScreen
         if (_heldPerformance && _previewing && _frame < _lastFrame)
         {
             _heldPerformance = false;
-            _playback.HoldPhysics(false);
+            HoldPhysics(false);
             SyncMusic();
         }
         else
@@ -310,13 +337,16 @@ public partial class PoserScreen
         _playing = false;
         _soundtrack.Stop();
         _heldPerformance = true;
-        _playback.HoldPhysics(true);
+        HoldPhysics(true);
         RefreshPoseTools();
         RefreshTransport();
     }
 
     private void SetDancePhysics()
     {
+        if (_heldPerformance)
+            HoldPhysics(false);
+
         _heldPerformance = false;
         bool advance = AnimationRunning;
 

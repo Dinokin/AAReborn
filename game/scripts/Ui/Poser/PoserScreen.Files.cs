@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -163,6 +163,7 @@ public partial class PoserScreen
             Remove(_byId[RowId(row)]);
 
         _history.Clear();
+
         if (_sceneAssets != loaded.AssetDirectory)
             _sceneAssets?.Delete(true);
 
@@ -312,7 +313,7 @@ public partial class PoserScreen
         }
 
         if (_heldPerformance)
-            _playback.HoldPhysics(true);
+            HoldPhysics(true);
 
         _clearance.Frame = session.Recovery.Frame;
         _clearance.Obstructed = session.Recovery.Obstructed;
