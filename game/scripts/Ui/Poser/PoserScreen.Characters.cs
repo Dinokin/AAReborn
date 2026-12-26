@@ -79,12 +79,14 @@ public partial class PoserScreen
         }
     }
 
-    private void ReplaceCharacter(SceneEntry entry, PoserItem item, CreatorDocument? document)
+    private void ReplaceCharacter(SceneEntry entry, PoserItem item, CreatorDocument? document, PoserOutfit? imported = null)
     {
         PoserCharacter actor = BuildCharacter(item, document);
         item = actor.ResolveAppearance(item);
 
-        if (entry.Item != item)
+        if (imported is not null)
+            Record(new ImportedOutfitEdit(entry.Row.GetIndex(), entry.Item, item, imported));
+        else if (entry.Item != item)
             Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
 
         UpdateEntry(entry, item, actor);
@@ -264,6 +266,7 @@ public partial class PoserScreen
         Performer? paused = PausedPlayer(Inspected!);
         paused?.CaptureJoints();
         BuildSkeleton(actor, paused);
+        SnapControls(actor);
 
         var actions = CreatorScreen.ToolbarRow(_properties);
         CreatorScreen.ToolbarAction(actions, "Load pose…", "load", ChoosePose);
@@ -330,6 +333,7 @@ public partial class PoserScreen
         PhotoFaceSettings initial = paused?.PausedFace() ?? entry.Item.Pose.Face;
         var dragging = false;
         PhotoFaceSettings? pendingFace = null;
+        EmoteControls(entry, actor);
         PhotoCharacterControls.BuildFace(_properties, initial, ChangeFace, new PhotoFaceBindings(entry.Player is not null || entry.Item.Pose.FaceSample?.Blend is not null ? BindFaceSlider : null, MaximumEyeOpening: CharacterFaceAnimation.MaximumOpenness, Adjustments: AddAdjustments));
 
         if (paused is not null)
@@ -390,6 +394,7 @@ public partial class PoserScreen
                     AddAdjustment(FaceAdjustment.SquintRight, "Right squint");
                     AddAdjustment(FaceAdjustment.IrisLeft, "Left iris size");
                     AddAdjustment(FaceAdjustment.IrisRight, "Right iris size");
+                    GazeControls(entry);
 
                     break;
                 case PhotoFaceSection.Brows:

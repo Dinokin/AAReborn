@@ -1,4 +1,6 @@
-﻿using AAReborn.Characters.Appearance;
+﻿using AAReborn.AssetLoading;
+using AAReborn.Content.Original;
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Reborn;
@@ -12,6 +14,8 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private sealed record ImportedOutfitEdit(int Index, PoserItem Previous, PoserItem Current, PoserOutfit Preset) : SceneEdit(Index, Previous, Current);
+
     private bool _showOutfitMeshes;
     private bool _showRegions;
 
@@ -78,13 +82,16 @@ public partial class PoserScreen
             if (stream.ReadByte() != -1 || ClothingPresetFormat.Decode(packed, gender) is not { } outfit)
                 throw new InvalidDataException("Choose a compatible clothing preset for this character.");
 
-            var preset = new PoserOutfit(Path.GetFileNameWithoutExtension(asset.Name), gender, outfit.ApplyPresetCompatibility(gender));
+            if (!OriginalWardrobeCatalog.Styles(gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).Exists(style => style.Id == outfit.Style))
+                throw new InvalidDataException("This clothing style is not installed.");
+
+            var preset = new PoserOutfit(Path.GetFileNameWithoutExtension(asset.Name), gender, WardrobePatterns.MatchAvailablePatterns(outfit.ApplyPresetCompatibility(gender)));
             int slot = _outfits.Count;
             _outfits.Add(preset);
 
             try
             {
-                ReplaceCharacter(entry, entry.Item with { Outfit = WardrobeSlot.Uniform, CustomSlot = slot, Clothing = ClothingPreviewState.Dressed }, actor.Document);
+                ReplaceCharacter(entry, entry.Item with { Outfit = WardrobeSlot.Uniform, CustomSlot = slot, Clothing = ClothingPreviewState.Dressed }, actor.Document, preset);
             }
             catch
             {

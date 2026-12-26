@@ -57,8 +57,11 @@ internal readonly record struct PoserCelestialSettings
     internal float Strength { get; init; }
 }
 
+internal sealed record PoserPage(int Chapter, int Number, float Delay, PoserScene Still);
+
 internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null)
 {
+    internal IReadOnlyList<PoserPage> Album { get; init; } = [];
     internal IReadOnlyList<PoserOutfit> Outfits { get; init; } = [];
     internal byte[] Preview { get; init; } = [];
     internal PoserSession? Session { get; init; }

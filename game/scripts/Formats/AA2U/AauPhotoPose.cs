@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Text.Json;
 using Godot;
 using FileAccess = Godot.FileAccess;
@@ -92,15 +92,15 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
         if (characters.ValueKind != JsonValueKind.Array || characters.GetArrayLength() == 0)
             throw new InvalidDataException("This AA2U scene contains no character poses.");
 
-        return new Source(characters);
+        return new Source(characters, root);
     }
 
-    private static AauPhotoPose ParsePose(JsonElement root, bool selective)
+    private static AauPhotoPose ParsePose(JsonElement root, bool selective, bool prop = false)
     {
         if (root.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Choose an AA2U pose.");
 
-        int number = 1;
+        int number = prop ? 2 : 1;
 
         if (root.TryGetProperty("_VERSION_", out JsonElement version) && (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out number)))
             throw new InvalidDataException("Invalid AA2U pose version.");
@@ -289,9 +289,59 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
         }
     }
 
-    internal sealed class Source(JsonElement poses)
+    internal readonly record struct Shot(Transform3D View, float Fov);
+    internal sealed record Prop(string Name, Dictionary<string, Transform3D> Joints);
+
+    internal sealed class Source(JsonElement poses, JsonElement scene = default)
     {
         internal int Count => poses.ValueKind == JsonValueKind.Array ? poses.GetArrayLength() : 1;
+
+        internal bool IsScene => scene.ValueKind == JsonValueKind.Object;
+
+        internal IEnumerable<Prop> Props()
+        {
+            if (!scene.TryGetProperty("props", out JsonElement props) || (props.ValueKind == JsonValueKind.Object && !props.EnumerateObject().Any()))
+                yield break;
+
+            if (props.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("Invalid AA2U prop list.");
+
+            foreach (JsonElement prop in props.EnumerateArray())
+            {
+                if (prop.ValueKind != JsonValueKind.Object || !prop.TryGetProperty("name", out JsonElement name) || name.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(name.GetString()))
+                    throw new InvalidDataException("Invalid AA2U prop name.");
+
+                yield return new Prop(name.GetString()!, ParsePose(prop, true, true).Joints);
+            }
+        }
+
+        internal Shot? ReadShot()
+        {
+            if (!scene.TryGetProperty("camera", out JsonElement camera) || camera.ValueKind != JsonValueKind.Object)
+                return null;
+
+            Basis rotation = Basis.FromEuler(new Vector3(Field(camera, "rotx", 0), Field(camera, "roty", 0), Field(camera, "rotz", 0)));
+            // AA2U's Snap Camera maps matrix translation X/Y/Z to shiftz/shifty/shiftx.
+            var focus = new Vector3(Field(camera, "shiftz", 0), Field(camera, "shifty", 0), Field(camera, "shiftx", 0));
+            Vector3 position = focus + rotation.Z * Field(camera, "dist_to_mid", 0);
+            float fov = Mathf.RadToDeg(Field(camera, "fov", 0));
+
+            if (!position.IsFinite() || fov is not (> 0 and < 180))
+                return null;
+
+            return new Shot(new Transform3D(rotation, position), fov);
+        }
+
+        internal Vector3? ReadDirection()
+        {
+            if (!scene.TryGetProperty("light", out JsonElement light) || light.ValueKind != JsonValueKind.Object || !light.TryGetProperty("direction", out JsonElement direction) || direction.ValueKind != JsonValueKind.Array || direction.GetArrayLength() != 4)
+                return null;
+
+            // AA2U reads row 2 of the light matrix, including its homogeneous component.
+            var axis = new Vector3(Number(direction[0]), Number(direction[1]), Number(direction[2]));
+
+            return axis.IsZeroApprox() ? null : axis.Normalized();
+        }
 
         internal AauPhotoPose ReadCharacter(int index, bool selective = false)
         {

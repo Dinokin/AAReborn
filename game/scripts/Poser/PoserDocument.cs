@@ -54,6 +54,21 @@ internal readonly record struct PoserPart(Vector3 Position, Vector3 Rotation, Ve
     internal Transform3D Offset => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * Basis.FromScale(Scale), Position);
 }
 
+internal readonly record struct ActorLight(Color Tint, float Strength)
+{
+    internal Vector4 Uniform
+    {
+        get
+        {
+            Color linear = Tint.SrgbToLinear();
+
+            return new Vector4(linear.R, linear.G, linear.B, Strength);
+        }
+    }
+}
+
+internal sealed record ActorLighting(ActorLight Ambient, ActorLight Shadow, ActorLight Rim);
+
 internal sealed record PoserItem
 {
     internal const int MinimumOutputDimension = 2;
@@ -81,6 +96,8 @@ internal sealed record PoserItem
     internal string Source { get; init; } = "";
     internal string HostSource { get; init; } = "";
     internal PoserPose Pose { get; init; } = new();
+    internal ActorLighting? Lighting { get; init; }
+    internal PoserFaceOptions FaceOptions { get; init; } = PoserFaceOptions.Default;
     internal PoserBodyEffects BodyEffects { get; init; }
     internal int CustomSlot { get; init; } = -1;
     internal int OutfitKey => CustomSlot < 0 ? (int)Outfit : CharacterAppearanceState.OutfitSlotCount + CustomSlot;

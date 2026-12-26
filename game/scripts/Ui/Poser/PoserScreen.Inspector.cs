@@ -242,6 +242,9 @@ public partial class PoserScreen
 
                 break;
             case PoserItemKind.Character:
+                CharacterLights(item.Lighting);
+
+                break;
             case PoserItemKind.Group:
                 break;
             default:
@@ -401,6 +404,59 @@ public partial class PoserScreen
 
         _properties.AddChild(button);
         button.Pressed += action.Invoke;
+    }
+
+    private void CharacterLights(ActorLighting? lighting)
+    {
+        SectionTitle("Lighting");
+        ToggleField("Override stage lighting", lighting is not null, Toggle);
+
+        if (lighting is null)
+            return;
+
+        Field("Ambient", lighting.Ambient, 4, Ambient);
+        Field("Shadow", lighting.Shadow, 1, Shadow);
+        Field("Rim", lighting.Rim, 4, Rim);
+        Command(_properties, "Reset lighting", () => Toggle(false));
+
+        void Toggle(bool enabled)
+        {
+            EditItem(CurrentItem with { Lighting = enabled ? new ActorLighting(new ActorLight(Colors.White, 1), new ActorLight(Colors.Black, 0), new ActorLight(Colors.White, 0)) : null });
+            RefreshInspector();
+        }
+
+        void Ambient(ActorLight light)
+        {
+            EditItem(CurrentItem with { Lighting = CurrentItem.Lighting! with { Ambient = light } });
+        }
+
+        void Shadow(ActorLight light)
+        {
+            EditItem(CurrentItem with { Lighting = CurrentItem.Lighting! with { Shadow = light } });
+        }
+
+        void Rim(ActorLight light)
+        {
+            EditItem(CurrentItem with { Lighting = CurrentItem.Lighting! with { Rim = light } });
+        }
+
+        void Field(string name, ActorLight light, int maximum, Action<ActorLight> update)
+        {
+            CreatorScreen.BuildColorField(_properties, name, new CreatorScreen.ColorFieldBinding(name, light.Tint, Tint), OpenLightPicker);
+            SliderField(name + " strength", light.Strength, new NumberRange(0, maximum, .01), Strength);
+
+            void Tint(Color tint)
+            {
+                light = light with { Tint = tint };
+                update(light);
+            }
+
+            void Strength(double amount)
+            {
+                light = light with { Strength = (float)amount };
+                update(light);
+            }
+        }
     }
 
     private HBoxContainer SliderField(string caption, double current, NumberRange range, Action<double> change)

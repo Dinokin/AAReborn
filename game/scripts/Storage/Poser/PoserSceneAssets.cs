@@ -13,6 +13,22 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
 
     internal PoserScene Pack(PoserScene scene)
     {
+        if (scene.Album.Count == 0)
+            return PackStage(scene);
+
+        var pages = new PoserPage[scene.Album.Count];
+
+        for (int index = 0; index < pages.Length; index++)
+        {
+            PoserPage page = scene.Album[index];
+            pages[index] = page with { Still = PackStage(page.Still) };
+        }
+
+        return PackStage(scene) with { Album = pages };
+    }
+
+    private PoserScene PackStage(PoserScene scene)
+    {
         var items = new PoserItem[scene.Items.Count];
 
         for (var index = 0; index < items.Length; index++)

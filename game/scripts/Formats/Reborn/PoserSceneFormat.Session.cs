@@ -37,6 +37,16 @@ internal static partial class PoserSceneFormat
                 continue;
 
             WriteClothing(writer, item);
+            WriteFaceOptions(writer, item);
+            writer.Write(item.Lighting is not null);
+
+            if (item.Lighting is { } lighting)
+            {
+                WriteLight(writer, lighting.Ambient);
+                WriteLight(writer, lighting.Shadow);
+                WriteLight(writer, lighting.Rim);
+            }
+
             writer.Write(CheckCount(item.Pose.LockedBones.Count, MaximumJoints));
 
             foreach (string bone in item.Pose.LockedBones)
@@ -53,6 +63,23 @@ internal static partial class PoserSceneFormat
                 writer.Write(0);
             }
         }
+    }
+
+    private static void WriteLight(BinaryWriter writer, ActorLight light)
+    {
+        WriteVector(writer, new Vector3(light.Tint.R, light.Tint.G, light.Tint.B));
+        writer.Write(light.Strength);
+    }
+
+    private static ActorLight ReadLight(BinaryReader reader, int maximum)
+    {
+        Vector3 tint = ReadVector(reader);
+        float strength = reader.ReadSingle();
+
+        if (!tint.IsFinite() || tint.Clamp(Vector3.Zero, Vector3.One) != tint || !(strength >= 0 && strength <= maximum))
+            throw new InvalidDataException("Invalid character lighting.");
+
+        return new ActorLight(new Color(tint.X, tint.Y, tint.Z), strength);
     }
 
     private static PoserSession? ReadSession(BinaryReader reader, PoserItem[] items, int outfits)
@@ -90,6 +117,10 @@ internal static partial class PoserSceneFormat
                 continue;
 
             item = ReadClothing(reader, item, outfits);
+            item = ReadFaceOptions(reader, item);
+            if (reader.ReadBoolean())
+                item = item with { Lighting = new ActorLighting(ReadLight(reader, 4), ReadLight(reader, 1), ReadLight(reader, 4)) };
+
             items[index] = item;
             int count = CheckCount(reader.ReadInt32(), MaximumJoints);
 

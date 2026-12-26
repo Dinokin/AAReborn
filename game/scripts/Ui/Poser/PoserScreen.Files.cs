@@ -163,7 +163,11 @@ public partial class PoserScreen
             Remove(_byId[RowId(row)]);
 
         _history.Clear();
-        _sceneAssets?.Delete(true);
+        if (_sceneAssets != loaded.AssetDirectory)
+            _sceneAssets?.Delete(true);
+
+        _album.Clear();
+        _album.AddRange(loaded.Scene.Album);
         _sceneAssets = loaded.AssetDirectory;
         PoserScene scene = loaded.Scene;
         _outfits.Clear();
@@ -250,6 +254,7 @@ public partial class PoserScreen
 
         return new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance)
         {
+            Album = _album.ToArray(),
             Outfits = _outfits.ToArray(),
             Session = new PoserSession(_editor.Transform, _editor.Fov, _frame, _previewing, _watchCamera, _byId.ContainsKey(_coverCamera) ? _coverCamera : Guid.Empty, _selected?.Item.Id ?? Guid.Empty, physics)
             {

@@ -13,6 +13,10 @@ internal sealed partial class PoserCharacter : Node3D
 {
     // XA's reference pose supplies the joint spacing for motion retargeting. Apply the saved still after binding.
     private const int ReferenceClip = 0;
+    private static readonly StringName ActorAmbient = "poser_actor_ambient";
+    private static readonly StringName ActorShadow = "poser_actor_shadow";
+    private static readonly StringName ActorRim = "poser_actor_rim";
+    private readonly HashSet<ShaderMaterial> _stageMaterials = [];
     internal readonly Dictionary<string, Transform3D> Adjustments = new(StringComparer.Ordinal);
     private Action<float, float, double> _animateFace = null!;
     private CharacterConversationAnimation _animation = null!;
@@ -80,6 +84,7 @@ internal sealed partial class PoserCharacter : Node3D
             var controls = new CharacterModel.CreatorPreviewBinding(null, ReferenceClip, null)
             {
                 BindPhotoFace = setter => actor._setFace = setter,
+                EmoteFrames = new Dictionary<string, string>(StringComparer.Ordinal),
                 SequencePlayback = true
             };
 
@@ -90,6 +95,7 @@ internal sealed partial class PoserCharacter : Node3D
                 actor.ApplyEffects(default, item.BodyEffects);
 
             actor.SequenceRig = built.MotionRig!;
+            actor.BindEyeOrigins();
 
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
 
@@ -108,7 +114,12 @@ internal sealed partial class PoserCharacter : Node3D
             {
                 if (mesh.GetParent() is CharacterModel.EditorOutfitMeshes)
                 {
-                    string name = mesh.Name;
+                    string source = mesh is OrderedCharacterMesh { SourceFrame.Length: > 0 } garment ? garment.SourceFrame : mesh.Name.ToString();
+                    string name = source;
+                    int occurrence = 1;
+
+                    while (actor.OutfitMeshes.ContainsKey(name))
+                        name = $"{source} ({++occurrence})";
                     actor.OutfitMeshes[name] = new GarmentMesh(mesh, mesh.Visible);
 
                     if (edits.Meshes.TryGetValue(name, out bool visible))
@@ -116,8 +127,11 @@ internal sealed partial class PoserCharacter : Node3D
                 }
 
                 // Ordered color draws have their own instances. Keep the source out of the shared light lists from the start.
-                if (mesh is OrderedCharacterMesh)
+                if (mesh is OrderedCharacterMesh ordered)
+                {
                     mesh.Layers = 0;
+                    actor.BindFacePart(ordered, controls.EmoteFrames);
+                }
 
                 // Keep the original unshaded mouth and tongue highlights under stage lights.
                 if (CharacterModel.IsMouthLiquid(mesh))
@@ -127,13 +141,18 @@ internal sealed partial class PoserCharacter : Node3D
                 {
                     Material surface = mesh.GetActiveMaterial(index);
 
-                    if (surface is ShaderMaterial material)
+                    if (surface is ShaderMaterial material && actor._stageMaterials.Add(material))
                         CharacterStencil.EnableStageLighting(material);
 
-                    if (OrderedCharacterMesh.Outline(surface) is { } outline)
+                    if (OrderedCharacterMesh.Outline(surface) is { } outline && actor._stageMaterials.Add(outline))
                         CharacterStencil.EnableStageLighting(outline);
                 }
             }
+
+            actor.ApplyFaceVisibility(item.FaceOptions);
+
+            if (item.Lighting is not null)
+                actor.ApplyLighting(item.Lighting);
 
             return actor;
         }
@@ -146,10 +165,29 @@ internal sealed partial class PoserCharacter : Node3D
         }
     }
 
-    internal void ApplyMeshVisibility(OutfitEdits edits)
+    internal void ApplyLighting(ActorLighting? lighting)
     {
-        foreach ((string name, GarmentMesh mesh) in OutfitMeshes)
-            mesh.Node.Visible = edits.Meshes.GetValueOrDefault(name, mesh.InitiallyVisible);
+        Vector4 ambient = lighting?.Ambient.Uniform ?? new Vector4(0, 0, 0, -1);
+        Vector4 shadow = lighting?.Shadow.Uniform ?? default;
+        Vector4 rim = lighting?.Rim.Uniform ?? default;
+
+        foreach (ShaderMaterial surface in _stageMaterials)
+        {
+            surface.SetShaderParameter(ActorAmbient, ambient);
+            surface.SetShaderParameter(ActorShadow, shadow);
+            surface.SetShaderParameter(ActorRim, rim);
+        }
+    }
+
+    internal void ApplyMeshVisibility(OutfitEdits previous, OutfitEdits edits)
+    {
+        foreach (string removed in previous.Meshes.Keys)
+            if (!edits.Meshes.ContainsKey(removed) && OutfitMeshes.TryGetValue(removed, out GarmentMesh mesh))
+                mesh.Node.Visible = mesh.InitiallyVisible;
+
+        foreach ((string name, bool visible) in edits.Meshes)
+            if (OutfitMeshes.TryGetValue(name, out GarmentMesh mesh))
+                mesh.Node.Visible = visible;
     }
 
     internal void ApplyEffects(PoserBodyEffects previous, PoserBodyEffects effects)

@@ -1,4 +1,4 @@
-using AAReborn.Characters.Rendering.Mmd;
+﻿using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -232,7 +232,20 @@ public partial class PoserScreen
                 UpdateEndpoint();
 
                 if (player.Actor is { } active)
-                    active.SetPlaybackPhysics(AnimationRunning && active.BodyDriven && player.Eligible);
+                    active.SetPlaybackPhysics((AnimationRunning || _heldPerformance) && active.BodyDriven && player.Eligible);
+
+                if (_heldPerformance || newVisual)
+                {
+                    if (player.Bindings.Length != 0)
+                        _playback.Resample(player, _frame >= _lastFrame);
+
+                    if (_heldPerformance && player.Actor is { BodyDriven: true } replacement && player.Eligible)
+                        replacement.SequenceRig.Physics.Secondary.Runtime?.Hold(true);
+
+                    RefreshPerformanceCamera();
+
+                    return;
+                }
             }
         }
 

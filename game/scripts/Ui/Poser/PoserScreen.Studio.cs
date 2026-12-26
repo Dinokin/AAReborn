@@ -175,8 +175,10 @@ public partial class PoserScreen
         file.AddItem("New stage");
         file.AddItem("Open stage…");
         file.AddItem("Save stage");
+        file.AddItem("Apply AA2U scene…");
+        file.AddItem("Picture album…");
         file.AddItem("Return to title");
-        Action[] commands = [NewScene, ChooseScene, SaveScene, ReturnToTitle];
+        Action[] commands = [NewScene, ChooseScene, SaveScene, ChooseAauScene, OpenAlbum, ReturnToTitle];
         file.IndexPressed += index => commands[index]();
 
         _editMenu = StudioMenu(row, "Edit");
