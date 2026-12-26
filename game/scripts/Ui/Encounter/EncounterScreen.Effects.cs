@@ -33,6 +33,11 @@ public partial class EncounterScreen
         Session.EnterRenderedFinish(style, EncounterClimaxMode.Outside);
         Session.CompleteClimax(style, initiatorWasPrimary);
         OutsideFinishEffectActive = true;
+
+        // DEVIATION: the original follows the cursor. On mobile a draggable ring supplies the aim between touches.
+        if (OS.HasFeature("mobile") && !UsesEncounterAi && emitter.Definition.Shots.Count > 0)
+            ShowAimIndicator();
+
         RefreshPreferenceHearts();
         EncounterAudioOutsideFinish();
         ReleaseEndingControls();
@@ -96,18 +101,22 @@ public partial class EncounterScreen
             for (var launchIndex = 0; launchIndex < _liquidEmitter.Definition.LaunchesPerShot; launchIndex++)
                 LaunchLiquidShot(_liquidEmitter, shot);
         }
+
+        if (_liquidShotIndex == shots.Count)
+            HideAimIndicator();
     }
 
     private void CancelOutsideFinishEffect()
     {
         OutsideFinishEffectActive = false;
+        HideAimIndicator();
     }
 
     private void LaunchLiquidShot(LiquidEmitter emitter, OriginalEncounterCatalog.LiquidShot shot)
     {
         Node3D targetModel = _liquidTarget.GetNode<Node3D>("CharacterModel");
         var viewport = (SubViewport)_camera.GetViewport();
-        Vector2 localMouse = GetLocalMousePosition() / Size * viewport.Size;
+        Vector2 aim = (_touchAim ?? GetLocalMousePosition() / Size) * viewport.Size;
         OriginalEncounterCatalog.LiquidEmitterDefinition definition = emitter.Definition;
 
         var launch = new NativePlayback.Launch
@@ -115,7 +124,7 @@ public partial class EncounterScreen
             Camera = _camera.GlobalTransform,
             Target = targetModel.GlobalTransform,
             Origin = definition.Origin,
-            Direction = _camera.ProjectRayNormal(localMouse),
+            Direction = _camera.ProjectRayNormal(aim),
             Yaw = definition.Yaw,
             YawRange = definition.YawRandom,
             Elevation = definition.Elevation,

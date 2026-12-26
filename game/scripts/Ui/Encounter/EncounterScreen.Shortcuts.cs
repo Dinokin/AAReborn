@@ -20,7 +20,7 @@ public partial class EncounterScreen
     {
         if (click.Pressed)
         {
-            _focusPointerDown = GameSettings.Instance.GetValue("system", "click_to_move_focus").AsBool() && GetViewport().GuiGetHoveredControl() == this;
+            _focusPointerDown = !_touchAim.HasValue && GameSettings.Instance.GetValue("system", "click_to_move_focus").AsBool() && GetViewport().GuiGetHoveredControl() == this;
             _focusClickStarted = Time.GetTicksMsec();
             _focusClickPosition = click.Position;
 

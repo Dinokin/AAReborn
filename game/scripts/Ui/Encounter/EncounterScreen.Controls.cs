@@ -38,6 +38,7 @@ public partial class EncounterScreen
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
     private bool _speedHighlighted;
     private ColorRect? _speedHint;
+    private Node2D? _aimIndicator;
 
     private float CategoryLeft => Size.X - _insets.Right - IconSize;
 
@@ -215,6 +216,9 @@ public partial class EncounterScreen
 
         void Refresh()
         {
+            if (_touchAim is { } aim)
+                _aimIndicator!.Position = aim * Size;
+
             drawer.Position = new Vector2(CategoryLeft, Size.Y - _insets.Bottom - IconSize);
             terminal.Position = new Vector2(CategoryLeft, (Size.Y - IconSize) / 2);
             var shown = 0;
@@ -618,6 +622,44 @@ public partial class EncounterScreen
         };
 
         button.AddChild(background);
+    }
+
+    private void ShowAimIndicator()
+    {
+        if (_aimIndicator is null)
+        {
+            _aimIndicator = new Node2D { Name = "AimIndicator" };
+            _aimIndicator.Draw += DrawAimIndicator;
+            AddChild(_aimIndicator);
+        }
+
+        Vector2 center = Vector2.One * 0.5f;
+        _touchAim = center;
+        _aimIndicator.Position = center * Size;
+        _aimIndicator.Show();
+    }
+
+    private void HideAimIndicator()
+    {
+        if (!_touchAim.HasValue)
+            return;
+
+        _aimIndicator!.Hide();
+        _touchAim = null;
+        _aimFinger = null;
+    }
+
+    private void DrawAimIndicator()
+    {
+        const float radius = 32;
+        const float stroke = 2;
+        const float dot = 2;
+        Color outline = new(0, 0, 0, .4f);
+        Color ink = new(1, 1, 1, .8f);
+        _aimIndicator!.DrawCircle(Vector2.Zero, radius, outline, false, stroke * 2, true);
+        _aimIndicator.DrawCircle(Vector2.Zero, radius, ink, false, stroke, true);
+        _aimIndicator.DrawCircle(Vector2.Zero, dot + stroke * .5f, outline, antialiased: true);
+        _aimIndicator.DrawCircle(Vector2.Zero, dot, ink, antialiased: true);
     }
 
     private void AddSpeedHint(Control layer)

@@ -36,6 +36,9 @@ public partial class EncounterScreen
     private bool _paused;
     private TouchMode _touchMode;
     private Vector2 _touchOrigin;
+    private Vector2? _touchAim;
+    private int? _aimFinger;
+    private Vector2 _aimOffset;
     private bool CanAdjustPlayback => !UsesEncounterAi && IsSpeedAdjustable;
     private bool IsSpeedAdjustable => !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
 
@@ -129,6 +132,13 @@ public partial class EncounterScreen
             return;
         }
 
+        if (_touchAim is { } aim && HandleAimTouch(inputEvent, aim))
+        {
+            AcceptEvent();
+
+            return;
+        }
+
         if (HandleCameraTouch(inputEvent))
             return;
 
@@ -149,8 +159,43 @@ public partial class EncounterScreen
             AcceptEvent();
     }
 
+    private bool HandleAimTouch(InputEvent input, Vector2 aim)
+    {
+        const float grabRadius = 56;
+
+        switch (input)
+        {
+            case InputEventMouseButton button when button.Device == InputEvent.DeviceIdEmulation:
+                return true;
+            case InputEventScreenTouch { Pressed: true, Canceled: false } touch when !_aimFinger.HasValue:
+                Vector2 offset = aim * Size - touch.Position;
+
+                if (offset.LengthSquared() > grabRadius * grabRadius)
+                    return false;
+
+                _aimFinger = touch.Index;
+                _aimOffset = offset;
+
+                return true;
+            case InputEventScreenDrag drag when drag.Index == _aimFinger:
+                Vector2 size = Size;
+                Vector2 position = (drag.Position + _aimOffset).Clamp(Vector2.Zero, size);
+                _touchAim = position / size;
+                _aimIndicator!.Position = position;
+
+                return true;
+            case InputEventScreenTouch released when released.Index == _aimFinger:
+                _aimFinger = null;
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void ResetEncounterTouch()
     {
+        _aimFinger = null;
         _touchMode = TouchMode.Camera;
         _cameraTouch.Reset();
     }
