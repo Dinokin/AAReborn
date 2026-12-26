@@ -21,6 +21,7 @@ public partial class CampusRoomView : Control
     private const float RoomCameraFar = 10000;
     private const int RecentRoomLimit = 16;
     private static readonly RoomFrame OriginalFrame = new(new Rect2(-UiLayout.Frame / 2, UiLayout.Frame), UiLayout.Frame.X);
+    private static readonly CanvasItemMaterial RoomComposite = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
     private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
     private readonly HashSet<Texture2D> _retainedBackdrops = [];
@@ -330,8 +331,8 @@ public partial class CampusRoomView : Control
             {
                 prepared.Navigation = request.Navigation ? ReadNavigation(room) : null;
 
-                if (ReadRoomModel(room, key.Evening) is { } model)
-                    prepared.Geometry = prepared.Frame.BuildGeometry(model, null, prepared.AdditiveMaterials, request.PrepareCollisions);
+                if (ReadRoomModel(room, key.Evening) is { } modelBytes)
+                    prepared.Geometry = prepared.Frame.BuildGeometry(modelBytes, null, prepared.AdditiveMaterials, request.PrepareCollisions);
             }
 
             return prepared;
@@ -768,9 +769,9 @@ public partial class CampusRoomView : Control
             geometry = prepared.Geometry;
             prepared.Geometry = null;
         }
-        else if (ReadRoomModel(room, key.Evening) is { } model)
+        else if (ReadRoomModel(room, key.Evening) is { } modelBytes)
         {
-            geometry = frame.BuildGeometry(model, additive);
+            geometry = frame.BuildGeometry(modelBytes, additive);
         }
 
         art = new RoomArt(backdrops, geometry);
@@ -780,26 +781,20 @@ public partial class CampusRoomView : Control
         return art;
     }
 
-    private static XxModel? ReadRoomModel(Room room, bool evening) => room.Model.Length > 0 && ReadVariant(room.Model, evening) is { } model ? Assets.Instance.ReadModel(model) : null;
-
-    private static bool IsRoomAssetError(Exception error) => error is IOException or ArgumentException or InvalidDataException or NotSupportedException;
-
-    private static byte[]? ReadVariant(string file, bool evening)
+    private static byte[]? ReadRoomModel(Room room, bool evening)
     {
-        byte[]? alternate = null;
+        if (room.Model.Length == 0)
+            return null;
 
-        if (evening)
-        {
-            Assets alternateAssets = Assets.Instance;
-            string variantFile = "U_" + file;
-            alternate = alternateAssets.ReadSharedMember(Artwork, variantFile, true);
-        }
+        Assets assets = Assets.Instance;
 
-        if (alternate is not null)
+        if (evening && assets.ReadSharedMember(Artwork, "U_" + room.Model, true) is { } alternate)
             return alternate;
 
-        return Assets.Instance.ReadSharedMember(Artwork, file);
+        return assets.ReadSharedMember(Artwork, room.Model);
     }
+
+    private static bool IsRoomAssetError(Exception error) => error is IOException or ArgumentException or InvalidDataException or NotSupportedException;
 
     private Texture2D? LoadBackdrop(string file, bool evening)
     {
@@ -1096,6 +1091,7 @@ public partial class CampusRoomView : Control
         var viewportImage = new TextureRect
         {
             Name = name,
+            Material = RoomComposite,
             AnchorLeft = margin.X,
             AnchorRight = 1 - margin.X,
             AnchorTop = margin.Y,
@@ -1372,13 +1368,20 @@ public partial class CampusRoomView : Control
 
         internal Vector2I PhotoSize => new(Mathf.RoundToInt(Width), FrameSize.Y);
 
-        internal Node3D BuildGeometry(XxModel model, Texture2D? additive, List<ShaderMaterial>? additiveMaterials = null, bool prepareCollisions = false) => new CampusRoomGeometry(model, additive)
+        internal Node3D BuildGeometry(byte[] modelBytes, Texture2D? additive, List<ShaderMaterial>? additiveMaterials = null, bool prepareCollisions = false)
         {
-            ArtworkFrame = Source,
-            ArtworkWidth = Width,
-            AdditiveMaterials = additiveMaterials,
-            PrepareCollisions = prepareCollisions
-        }.Build();
+            using var builtInTextures = CampusRoomGeometry.FindBuiltInTextures(modelBytes);
+            var model = Assets.Instance.ReadModel(modelBytes, skipTextures: builtInTextures is not null);
+
+            return new CampusRoomGeometry(model, additive)
+            {
+                BuiltInTextures = builtInTextures,
+                ArtworkFrame = Source,
+                ArtworkWidth = Width,
+                AdditiveMaterials = additiveMaterials,
+                PrepareCollisions = prepareCollisions
+            }.Build();
+        }
 
         internal Rect2 Fit(Vector2 canvas)
         {

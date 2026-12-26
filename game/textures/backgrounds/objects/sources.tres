@@ -1,0 +1,39 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+metadata/t2BA89A35C23A4F9F = { "mpt00_00.tga": ["MP00_00", true] }
+metadata/t6F94FD8317675317 = { "mpt02_00.tga": ["MP02_00", true] }
+metadata/tDCEE641D2AD8AA40 = { "mpt11_00.tga": ["MP11_00", true] }
+metadata/t1EA1FDA8B090BBC0 = { "mpt12_01.bmp": ["MP12_01", false], "mpt12_00.bmp": ["MP12_00", false] }
+metadata/t0AD9ABE6A24548B6 = { "mpt15_01.bmp": ["MP15_01", false], "mpt15_00.tga": ["MP15_00", true] }
+metadata/t791BF4C7B429126D = { "mpt18_00.tga": ["MP18_00", true] }
+metadata/t9B966D85593E4FA8 = { "mpt19_00.bmp": ["MP19_00", false] }
+metadata/t7D1753ED57BF33F1 = { "mpt25_01.bmp": ["MP25_01", false], "mpt25_00.tga": ["MP25_00", true] }
+metadata/t7912BA1870097235 = { "mpt28_00.tga": ["MP28_00", true] }
+metadata/tF1F64B7FE9008C8B = { "mpt34_00.bmp": ["MP34_00", false] }
+metadata/t12C41BFB587EEA2F = { "mpt35_00.bmp": ["MP35_00", false] }
+metadata/tAEC3C615E9D7A772 = { "mpt38_00.tga": ["MP38_00", true] }
+metadata/t3D0C0B3607320B54 = { "U_mpt00_00.tga": ["U_MP00_00", true] }
+metadata/t2382C143123A7D3F = { "U_mpt02_00.tga": ["U_MP02_00", true] }
+metadata/tD67FFF4C948A1494 = { "U_mpt11_00.tga": ["U_MP11_00", true] }
+metadata/t5D80EDFCEDDB1124 = { "U_mpt12_01.bmp": ["U_MP12_01", false], "U_mpt12_00.bmp": ["U_MP12_00", false] }
+metadata/tE4EBFA3FC6D093AE = { "U_mpt15_01.bmp": ["U_MP15_01", false], "U_mpt15_00.tga": ["U_MP15_00", true] }
+metadata/tF27A9985C803CF11 = { "U_mpt18_00.tga": ["U_MP18_00", true] }
+metadata/t19FBCC91A9FCC976 = { "U_mpt19_00.bmp": ["U_MP19_00", false] }
+metadata/t7C8313CF8884A95A = { "U_mpt25_00.tga": ["U_MP25_00", true], "U_mpt25_01.bmp": ["U_MP25_01", false] }
+metadata/t9F6ECFB4AC132BC5 = { "U_mpt28_00.tga": ["U_MP28_00", true] }
+metadata/tBFB06A631BD926D5 = { "U_mpt34_00.bmp": ["U_MP34_00", false] }
+metadata/t07AD3DA72EDDB61A = { "U_mpt35_00.bmp": ["U_MP35_00", false] }
+metadata/tC8C3E7338FA252BA = { "mpt38_00.tga": ["U_MP38_00", true] }
+metadata/t2021B8B11AF0C901 = { "mpt00_00.dds": ["MP00_00", true] }
+metadata/t422CE34C7A52514E = { "mpt02_00.dds": ["MP02_00", true] }
+metadata/t2532ED69D4969507 = { "mpt11_00.dds": ["MP11_00", true] }
+metadata/t9ADB6BDF2AE70042 = { "mpt12_01.dds": ["MP12_01", false], "mpt12_00.dds": ["MP12_00", false] }
+metadata/t0AED1912843C1027 = { "mpt15_01.dds": ["MP15_01", false], "mpt15_00.dds": ["MP15_00", true] }
+metadata/t76AA4D93848E973A = { "mpt18_00.dds": ["MP18_00", true] }
+metadata/t053D7E59D861CB07 = { "mpt19_00.dds": ["MP19_00", false] }
+metadata/t43E8A4412213D100 = { "mpt25_01.dds": ["MP25_01", false], "mpt25_00.dds": ["MP25_00", true] }
+metadata/t710C3DE54F356DD6 = { "mpt28_00.dds": ["MP28_00", true] }
+metadata/tFEE9878E28E45B0A = { "mpt34_00.dds": ["MP34_00", false] }
+metadata/t0E5237194D34692A = { "mpt35_00.dds": ["MP35_00", false] }
+metadata/tC0D7E0C5CB0FA59E = { "mpt38_00.dds": ["MP38_00", true] }

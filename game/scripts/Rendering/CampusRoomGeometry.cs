@@ -1,15 +1,18 @@
 using System.Buffers;
+using System.IO.Hashing;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
+using AAReborn.Settings;
 using AAReborn.Ui;
 using Godot;
 using Array = Godot.Collections.Array;
 
 namespace AAReborn.Rendering;
 
-internal readonly record struct CampusRoomTexture(ImageTexture? Texture, bool HasAlpha);
+internal readonly record struct CampusRoomTexture(Texture2D? Texture, bool HasAlpha);
 
 internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Func<XxFrame, XxSurface, XxMaterial, Texture2D?, Material>? materialFactory = null)
 {
@@ -18,14 +21,28 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     private const int AlphaBlendMode = 3;
     private const int DisableAlphaDepthWriteFlag = 0x80;
     internal static readonly Shader AdditiveShader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader");
+    private static readonly Resource ObjectSources = GD.Load<Resource>("res://game/textures/backgrounds/objects/sources.tres");
     private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, CampusRoomTexture>? _texturesWithoutMipmaps;
 
+    internal Godot.Collections.Dictionary? BuiltInTextures { get; init; }
     internal Rect2 ArtworkFrame { get; init; }
     internal float ArtworkWidth { get; init; }
     internal bool PrepareCollisions { get; init; }
     internal List<ShaderMaterial>? AdditiveMaterials { get; init; }
+
+    internal static Godot.Collections.Dictionary? FindBuiltInTextures(byte[] modelBytes)
+    {
+        if (!GameSettings.Instance.UseBuiltInBackgrounds)
+            return null;
+
+        // Identify the complete model before the reader copies its embedded textures.
+        using var key = new StringName($"t{XxHash3.HashToUInt64(modelBytes):X16}");
+        using Variant sources = ObjectSources.GetMeta(key, false);
+
+        return sources.VariantType == Variant.Type.Dictionary ? sources.AsGodotDictionary() : null;
+    }
 
     internal Node3D Build()
     {
@@ -168,7 +185,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         if (_materials.TryGetValue(materialCacheKey, out Material? material))
             return material;
 
-        (ImageTexture? texture, bool hasAlpha) = ReadTexture(native.Texture);
+        (Texture2D? texture, bool hasAlpha) = ReadTexture(native.Texture);
 
         if ((additive is not null || AdditiveMaterials is not null) && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
         {
@@ -213,13 +230,41 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
 
     internal CampusRoomTexture ReadTexture(string name, bool omitMipmaps = false)
     {
-        if (name.Length == 0 || !model.Textures.TryGetValue(name, out byte[]? textureBytes))
-            return new CampusRoomTexture(null, false);
+        if (name.Length == 0)
+            return default;
 
         Dictionary<string, CampusRoomTexture> textures = omitMipmaps ? _texturesWithoutMipmaps ??= new Dictionary<string, CampusRoomTexture>(StringComparer.OrdinalIgnoreCase) : _textures;
 
         if (textures.TryGetValue(name, out CampusRoomTexture texture))
             return texture;
+
+        texture = LoadTexture(name, omitMipmaps);
+        textures.Add(name, texture);
+
+        return texture;
+    }
+
+    private CampusRoomTexture LoadTexture(string name, bool omitMipmaps)
+    {
+        byte[]? textureBytes;
+
+        if (BuiltInTextures is not null)
+        {
+            textureBytes = Assets.Instance.ReadGlobalTexture(name);
+
+            if (textureBytes is null)
+            {
+                using Variant entry = BuiltInTextures[name];
+                using Array source = entry.AsGodotArray();
+                var path = $"res://game/textures/backgrounds/objects/{source[0].AsString()}.png";
+
+                return new CampusRoomTexture(GD.Load<CompressedTexture2D>(path), source[1].AsBool());
+            }
+        }
+        else if (!model.Textures.TryGetValue(name, out textureBytes))
+        {
+            return default;
+        }
 
         string extension = CharacterTextureFormat.Extension(name, textureBytes);
 
@@ -244,10 +289,8 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             image.GenerateMipmaps();
 
         var resource = ImageTexture.CreateFromImage(image);
-        texture = new CampusRoomTexture(resource, hasAlpha);
-        texture.Texture!.ResourceName = name;
-        textures.Add(name, texture);
+        resource.ResourceName = name;
 
-        return texture;
+        return new CampusRoomTexture(resource, hasAlpha);
     }
 }
