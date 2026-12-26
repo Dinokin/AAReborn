@@ -37,10 +37,22 @@ internal enum PhotoFaceField
     MouthExpression
 }
 
-internal readonly record struct PhotoFaceBindings(Action<Slider>? Gesture, Action<HBoxContainer, PhotoFaceField>? Key = null);
+internal readonly record struct PhotoFaceBindings(Action<Slider>? Gesture, Action<HBoxContainer, PhotoFaceField>? Key = null, int MaximumEyeOpening = PhotoFaceSettings.MaximumEyeOpening);
 
 internal static class PhotoCharacterControls
 {
+    internal static HSlider PhotoSlider(string caption, Vector2I range, double step, double initial) => new()
+    {
+        AccessibilityName = caption,
+        MinValue = range.X,
+        MaxValue = range.Y,
+        Step = step,
+        Value = initial,
+        SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        CustomMinimumSize = new Vector2(60, CreatorControlHeight),
+        Scrollable = false
+    };
+
     internal static void BuildFace(VBoxContainer page, PhotoFaceSettings initial, Action<PhotoFaceSettings> changed, PhotoFaceBindings bindings)
     {
         CharacterFaceExpression face = initial.Expression;
@@ -82,8 +94,9 @@ internal static class PhotoCharacterControls
         tears.Toggled += UpdateEffects;
         shimmer.Toggled += UpdateEffects;
         OptionButton eyePicker = Expression("Eye expression", face.Eyes, EyeExpressions);
-        Action<float> showLeftEye = Knob(PhotoFaceField.LeftEye, leftEye, new Vector2I(0, PhotoFaceSettings.MaximumEyeOpening), n => leftEye = n);
-        Action<float> showRightEye = Knob(PhotoFaceField.RightEye, rightEye, new Vector2I(0, PhotoFaceSettings.MaximumEyeOpening), n => rightEye = n);
+        var eyeRange = new Vector2I(0, bindings.MaximumEyeOpening);
+        Action<float> showLeftEye = Knob(PhotoFaceField.LeftEye, leftEye, eyeRange, n => leftEye = n);
+        Action<float> showRightEye = Knob(PhotoFaceField.RightEye, rightEye, eyeRange, n => rightEye = n);
 
         Action<float> showGazeYaw = Knob(PhotoFaceField.HorizontalGaze, face.PhotoGazeDegrees.X, new Vector2I(-GazeLimitDegrees.X, GazeLimitDegrees.X), yaw => face = face with
         {
@@ -240,17 +253,7 @@ internal static class PhotoCharacterControls
 
             HBoxContainer row = PhotoRow(page, label);
 
-            var slider = new HSlider
-            {
-                AccessibilityName = label,
-                MinValue = range.X,
-                MaxValue = range.Y,
-                Step = range.Y == 100 ? 1 : 0.1,
-                Value = initial,
-                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(60, CreatorControlHeight),
-                Scrollable = false
-            };
+            HSlider slider = PhotoSlider(label, range, range.Y == 100 ? 1 : 0.1, initial);
 
             if (range.Y == PhotoFaceSettings.MaximumEyeOpening)
             {

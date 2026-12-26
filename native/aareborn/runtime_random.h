@@ -24,9 +24,9 @@ namespace aa::runtime_random
         return minimum + int(random.rand(exclusive - minimum));
     }
 
-    inline int draw()
+    inline int draw(RandomPCG& random = generator())
     {
-        return int(next() & maximum);
+        return int(random.rand() & maximum);
     }
 
     inline float unit()

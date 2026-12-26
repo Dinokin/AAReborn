@@ -35,10 +35,14 @@ internal sealed partial class CharacterFaceAnimation
     private const float SecondTimedMouthFrame = 250;
     private const int ChannelSampleCount = 10;
     internal const int ChannelBlendShapeCount = 20;
-    private const int MaximumOpenness = 9;
+    internal const int MaximumOpenness = 9;
     private const int BrowExpressionsPerStyle = 7;
     private const int TransitionEndpointCount = 2;
+
     private const int MeshExpressionCacheLimit = 32;
+
+    // Keep both sides of a Poser clip boundary available while scrubbing.
+    private const int PoserExpressionCacheLimit = 2;
     private const int PlainOffset = 3 * ChannelBlendShapeCount;
     private readonly List<NativeFace.WeightBinding> _bindings = [];
     private readonly int _browStyle;
@@ -85,6 +89,7 @@ internal sealed partial class CharacterFaceAnimation
         SelectSamples(expression, true);
     }
 
+    internal bool CachePoserExpressions { private get; set; }
     internal byte[]? ExpressionMotion { private get; set; }
 
     private void SelectSamples(CharacterFaceExpression expression, bool initialize = false)
@@ -364,9 +369,9 @@ internal sealed partial class CharacterFaceAnimation
         {
             mesh = layout.Groups.Length == 0 ? StaticSkinnedMesh(surface, timed) : CompileSkinnedMesh(surface, layout);
 
-            if (ExpressionMotion is not null)
+            if (ExpressionMotion is not null || CachePoserExpressions)
             {
-                if (surface.Meshes.Count == MeshExpressionCacheLimit)
+                if (surface.Meshes.Count == (CachePoserExpressions ? PoserExpressionCacheLimit : MeshExpressionCacheLimit))
                     surface.Meshes.Remove(surface.CacheOrder.Dequeue());
 
                 surface.Meshes.Add(expression, mesh);

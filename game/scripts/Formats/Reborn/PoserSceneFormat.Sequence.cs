@@ -205,7 +205,12 @@ internal static partial class PoserSceneFormat
             writer.Write(clip.Take);
             clip.Link.TryWriteBytes(link);
             writer.Write(link);
-            writer.Write(clip.Secondary);
+            EncounterFlags role = clip.Secondary ? EncounterFlags.Secondary : EncounterFlags.None;
+
+            if (clip.EncounterFace)
+                role |= EncounterFlags.Face;
+
+            writer.Write((byte)role);
             writer.Write(clip.Delay);
             writer.Write(clip.Blend);
             writer.Write(clip.In);
@@ -237,12 +242,14 @@ internal static partial class PoserSceneFormat
             double duration = reader.ReadDouble();
             int take = reader.ReadInt32();
             reader.BaseStream.ReadExactly(link);
+            var role = (EncounterFlags)reader.ReadByte();
 
             var clip = new SequenceClip(kind, source, duration)
             {
                 Take = take,
                 Link = new Guid(link),
-                Secondary = reader.ReadBoolean(),
+                Secondary = (role & EncounterFlags.Secondary) != 0,
+                EncounterFace = (role & EncounterFlags.Face) != 0,
                 Delay = reader.ReadDouble(),
                 Blend = reader.ReadDouble(),
                 In = reader.ReadDouble(),
@@ -253,7 +260,7 @@ internal static partial class PoserSceneFormat
                 Gaze = ReadSource(reader, directories)
             };
 
-            if (!Enum.IsDefined(kind) || take < 0 || kind == SequenceSource.Encounter != (source.Length == 0) || (kind != SequenceSource.Encounter && (clip.Link != Guid.Empty || clip.Secondary)))
+            if (!Enum.IsDefined(kind) || take < 0 || kind == SequenceSource.Encounter != (source.Length == 0) || (role & ~(EncounterFlags.Face | EncounterFlags.Secondary)) != 0 || (kind != SequenceSource.Encounter && (clip.Link != Guid.Empty || role != EncounterFlags.None)))
                 throw new InvalidDataException("Invalid animation source.");
 
             if (!double.IsFinite(duration) || !(clip.In >= 0 && clip.Out <= duration && clip.Out - clip.In >= SequenceClip.MinimumLength - PoserSequence.TimeTolerance) || clip.Speed is not (>= .1 and <= 4) || clip.Delay is not (>= 0 and <= 86400) || clip.Blend is not (>= 0 and <= 86400))
@@ -270,6 +277,14 @@ internal static partial class PoserSceneFormat
             Delay = delay,
             Clips = clips.MoveToImmutable()
         };
+    }
+
+    [Flags]
+    private enum EncounterFlags : byte
+    {
+        None = 0,
+        Secondary = 1,
+        Face = 2
     }
 
     private readonly record struct ScheduledMotion(SequenceClip Clip, double Start, bool Repeat, MotionChannels Channels);

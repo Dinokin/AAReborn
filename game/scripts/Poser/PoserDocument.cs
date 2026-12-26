@@ -20,6 +20,16 @@ internal enum PoserLightKind : byte
     Environment = 3
 }
 
+internal enum PoserLiquidCoverage : byte
+{
+    Off = 0,
+    Light = 1,
+    Medium = 2,
+    Heavy = 3
+}
+
+internal readonly record struct PoserBodyEffects(bool Blood, bool MouthLiquid, PoserLiquidCoverage Coverage);
+
 internal sealed record PoserItem
 {
     internal const int MinimumOutputDimension = 2;
@@ -45,6 +55,7 @@ internal sealed record PoserItem
     internal string Source { get; init; } = "";
     internal string HostSource { get; init; } = "";
     internal PoserPose Pose { get; init; } = new();
+    internal PoserBodyEffects BodyEffects { get; init; }
     internal int StyleIndex { get; init; }
     internal WardrobeSlot Outfit { get; init; } = WardrobeSlot.Uniform;
     internal ClothingPreviewState Clothing { get; init; } = ClothingPreviewState.Dressed;

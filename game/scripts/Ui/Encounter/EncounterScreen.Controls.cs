@@ -29,6 +29,7 @@ public partial class EncounterScreen
     private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
     private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
+    private Node2D? _aimIndicator;
     private bool _controlsLooping;
     private int _litChevrons;
     private Control _positionChoices = null!;
@@ -38,7 +39,6 @@ public partial class EncounterScreen
     private Action<Func<bool>?>? _setEncounterTerminalChoice;
     private bool _speedHighlighted;
     private ColorRect? _speedHint;
-    private Node2D? _aimIndicator;
 
     private float CategoryLeft => Size.X - _insets.Right - IconSize;
 
@@ -628,7 +628,11 @@ public partial class EncounterScreen
     {
         if (_aimIndicator is null)
         {
-            _aimIndicator = new Node2D { Name = "AimIndicator" };
+            _aimIndicator = new Node2D
+            {
+                Name = "AimIndicator"
+            };
+
             _aimIndicator.Draw += DrawAimIndicator;
             AddChild(_aimIndicator);
         }

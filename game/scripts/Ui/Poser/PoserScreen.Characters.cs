@@ -138,6 +138,59 @@ public partial class PoserScreen
         outfits.ItemSelected += ChangeOutfit;
         states.ItemSelected += ChangeClothing;
 
+        if (document.Gender == 1)
+        {
+            SectionTitle("Effects");
+            ToggleField("Bleeding", entry.Item.BodyEffects.Blood, SetBleeding);
+            ToggleField("Tongue liquid", entry.Item.BodyEffects.MouthLiquid, SetMouthLiquid);
+
+            const string caption = "Body liquid overlay";
+            var coverage = (byte)entry.Item.BodyEffects.Coverage;
+            HBoxContainer coverageRow = CreatorScreen.PhotoRow(_properties, caption);
+            HSlider slider = PhotoCharacterControls.PhotoSlider(caption, new Vector2I(0, (byte)PoserLiquidCoverage.Heavy), 1, coverage);
+            slider.TooltipText = "0 = Off, 1 = Light, 2 = Medium, 3 = Heavy";
+            slider.TickCount = (byte)PoserLiquidCoverage.Heavy + 1;
+            coverageRow.AddChild(slider);
+            Label readout = CreatorScreen.Text(coverageRow, coverage.ToString());
+            readout.CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorRowHeight);
+            readout.VerticalAlignment = VerticalAlignment.Center;
+            slider.ValueChanged += SetCoverage;
+
+            void SetCoverage(double tier)
+            {
+                readout.Text = ((byte)tier).ToString();
+
+                SetEffects(entry.Item.BodyEffects with
+                {
+                    Coverage = (PoserLiquidCoverage)tier
+                });
+            }
+        }
+
+        void SetBleeding(bool enabled)
+        {
+            SetEffects(entry.Item.BodyEffects with
+            {
+                Blood = enabled
+            });
+        }
+
+        void SetMouthLiquid(bool enabled)
+        {
+            SetEffects(entry.Item.BodyEffects with
+            {
+                MouthLiquid = enabled
+            });
+        }
+
+        void SetEffects(PoserBodyEffects effects)
+        {
+            EditItem(entry.Item with
+            {
+                BodyEffects = effects
+            });
+        }
+
         OptionButton Picker(string label)
         {
             var column = new VBoxContainer
@@ -304,7 +357,7 @@ public partial class PoserScreen
     {
         var dragging = false;
         PhotoFaceSettings? pendingFace = null;
-        PhotoCharacterControls.BuildFace(_properties, entry.Item.Pose.Face, ChangeFace, new PhotoFaceBindings(hasMotionRig ? BindFaceSlider : null));
+        PhotoCharacterControls.BuildFace(_properties, entry.Item.Pose.Face, ChangeFace, new PhotoFaceBindings(hasMotionRig ? BindFaceSlider : null, MaximumEyeOpening: CharacterFaceAnimation.MaximumOpenness));
 
         void ChangeFace(PhotoFaceSettings face)
         {

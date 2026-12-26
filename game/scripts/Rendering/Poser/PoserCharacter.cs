@@ -18,6 +18,7 @@ internal sealed partial class PoserCharacter : Node3D
     private CharacterConversationAnimation _animation = null!;
     private PoserPose? _applied;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
+    private CharacterSkinLiquidState _skinLiquid = null!;
     internal CharacterModel.MotionRig SequenceRig { get; private set; } = null!;
     internal bool BodyDriven { get; set; }
     internal CharacterSkeleton Rig => SequenceRig.Body;
@@ -45,6 +46,8 @@ internal sealed partial class PoserCharacter : Node3D
             RosterMember member = document.ToMember(Path.GetFileName(item.Source));
             PoserPose pose = item.Pose;
 
+            actor._skinLiquid = member.Liquid.Skin;
+
             var controls = new CharacterModel.CreatorPreviewBinding(null, ReferenceClip, null)
             {
                 BindPhotoFace = setter => actor._setFace = setter,
@@ -53,7 +56,15 @@ internal sealed partial class PoserCharacter : Node3D
 
             CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
+
+            if (item.BodyEffects != default)
+                actor.ApplyEffects(default, item.BodyEffects);
+
             actor.SequenceRig = built.MotionRig!;
+
+            if (actor.SequenceRig.FaceAnimation is { } animation)
+                animation.CachePoserExpressions = true;
+
             actor._animation = built.EditorAnimation ?? throw new InvalidDataException("The character's base pose animation is missing.");
 
             if (actor._setFace is null || actor._animateFace is null)
@@ -72,6 +83,10 @@ internal sealed partial class PoserCharacter : Node3D
                 // Ordered color draws have their own instances. Keep the source out of the shared light lists from the start.
                 if (mesh is OrderedCharacterMesh)
                     mesh.Layers = 0;
+
+                // Keep the original unshaded mouth and tongue highlights under stage lights.
+                if (CharacterModel.IsMouthLiquid(mesh))
+                    continue;
 
                 for (var index = 0; index < mesh.Mesh.GetSurfaceCount(); index++)
                 {
@@ -94,6 +109,29 @@ internal sealed partial class PoserCharacter : Node3D
 
             throw;
         }
+    }
+
+    internal void ApplyEffects(PoserBodyEffects previous, PoserBodyEffects effects)
+    {
+        if (Document.Gender != 1)
+            return;
+
+        if (previous.Coverage != effects.Coverage)
+            _skinLiquid.SetBodyTier((byte)effects.Coverage);
+
+        bool bloodChanged = previous.Blood != effects.Blood;
+        bool mouthChanged = previous.MouthLiquid != effects.MouthLiquid;
+
+        if (!bloodChanged && !mouthChanged)
+            return;
+
+        Node3D model = GetChild<Node3D>(0);
+
+        if (bloodChanged)
+            CharacterBodyVisibility.SetBloodVisible(model, effects.Blood);
+
+        if (mouthChanged)
+            CharacterModel.SetMouthLiquidVisible(model, effects.MouthLiquid);
     }
 
     internal PoserItem ResolveAppearance(PoserItem item) => item.StyleIndex == Document.StyleIndex && item.Clothing == Clothing
@@ -217,6 +255,11 @@ internal sealed partial class PoserCharacter : Node3D
         {
             PhotoRightEye = face.RightEye
         }, face.Tongue);
+    }
+
+    internal void SelectEncounterFace(CharacterFaceExpression expression)
+    {
+        _setFace(expression, null);
     }
 
     internal void ApplySequenceFace(PhotoFaceSettings face)

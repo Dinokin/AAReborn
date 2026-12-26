@@ -41,6 +41,13 @@ internal sealed class CharacterSkinLiquidState
         Changed?.Invoke(region);
     }
 
+    internal void SetBodyTier(byte tier)
+    {
+        _tiers.AsSpan(0, (int)CharacterLiquidRegion.Head).Fill(tier);
+        Version++;
+        Changed?.Invoke(null);
+    }
+
     internal void Clear()
     {
         if (!HasDecals)

@@ -2,12 +2,20 @@
 using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Creator;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
     private const string LibrarySection = "@library";
+
+    private readonly LineEdit _filter = new()
+    {
+        PlaceholderText = "Find pose",
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
     private readonly ItemList _library = new()
     {
         MaxColumns = 0,
@@ -17,10 +25,9 @@ public partial class PoserScreen
         SizeFlagsVertical = SizeFlags.ExpandFill
     };
 
-    private readonly LineEdit _filter = new() { PlaceholderText = "Find pose", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private Button _savePose = null!, _loadPose = null!, _applyPose = null!;
-    private string _poseFolder = "";
     private readonly List<string> _poseFiles = [];
+    private string _poseFolder = "";
+    private Button _savePose = null!, _loadPose = null!, _applyPose = null!;
 
     private Control BuildLibrary()
     {
@@ -76,20 +83,18 @@ public partial class PoserScreen
         void CapturePreview()
         {
             RenderingServer.FramePostDraw -= CapturePreview;
+
             if (!IsInsideTree())
                 return;
 
             using Image image = _stage.GetTexture().GetImage();
-            image.Resize(160, 90, Image.Interpolation.Bilinear);
+            image.Resize(160, 90);
             image.SavePng(Thumbnail(path));
             RefreshLibrary();
         }
     }
 
-    private static string Thumbnail(string path)
-    {
-        return $"user://pose-{path.Sha256Text()}.png";
-    }
+    private static string Thumbnail(string path) => $"user://pose-{path.Sha256Text()}.png";
 
     private void PreviewPose(long index, Vector2 position, long button)
     {
@@ -97,6 +102,7 @@ public partial class PoserScreen
             return;
 
         string path = _library.GetItemMetadata((int)index).AsString();
+
         var preview = new ConfirmationDialog
         {
             Title = Path.GetFileName(path),
@@ -105,13 +111,19 @@ public partial class PoserScreen
 
         var column = new VBoxContainer();
         preview.AddChild(column);
-        column.AddChild(new Label { Text = _pinButtons[ToolPanel.Poses].Text });
+
+        column.AddChild(new Label
+        {
+            Text = _pinButtons[ToolPanel.Poses].Text
+        });
+
         column.AddChild(new TextureRect
         {
             Texture = _library.GetItemIcon((int)index),
             CustomMinimumSize = new Vector2(320, 180),
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
         });
+
         _library.AddChild(preview);
         preview.GetOkButton().Disabled = _loadPose.Disabled;
         preview.Confirmed += Apply;
@@ -123,6 +135,7 @@ public partial class PoserScreen
         void Apply()
         {
             preview.QueueFree();
+
             if (Target(ToolPanel.Poses) is { Visual: PoserCharacter { BodyDriven: false } } target)
                 TryFileAction(file => LoadCharacterPose(target, file), path);
         }
@@ -130,6 +143,7 @@ public partial class PoserScreen
         void ConfirmDelete(StringName action)
         {
             preview.QueueFree();
+
             var confirm = new ConfirmationDialog
             {
                 Title = "Delete file?",
@@ -145,9 +159,10 @@ public partial class PoserScreen
             void Delete()
             {
                 confirm.QueueFree();
+
                 if (DirAccess.RemoveAbsolute(path) == Error.Ok)
                 {
-                    if (Godot.FileAccess.FileExists(Thumbnail(path)))
+                    if (FileAccess.FileExists(Thumbnail(path)))
                         DirAccess.RemoveAbsolute(Thumbnail(path));
 
                     RefreshLibrary();
@@ -163,13 +178,14 @@ public partial class PoserScreen
     private void RefreshLibrary()
     {
         _poseFiles.Clear();
+
         if (Directory.Exists(_poseFolder))
-        {
             try
             {
                 foreach (string file in Directory.EnumerateFiles(_poseFolder))
                 {
                     string extension = Path.GetExtension(file).ToLowerInvariant();
+
                     if (extension is ".pose" or ".scene" || (extension == ".png" && AauPhotoPose.HasEmbeddedPose(file)))
                         _poseFiles.Add(file);
                 }
@@ -178,7 +194,6 @@ public partial class PoserScreen
             {
                 Notice(error.Message);
             }
-        }
 
         FilterLibrary(_filter.Text);
     }
@@ -187,17 +202,21 @@ public partial class PoserScreen
     {
         _library.Clear();
         _applyPose.Disabled = true;
+
         foreach (string file in _poseFiles)
         {
             string title = Path.GetFileNameWithoutExtension(file);
+
             if (!title.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             string thumbnail = Thumbnail(file);
             Texture2D icon = CreatorIcons.Get("Body");
-            if (Godot.FileAccess.FileExists(thumbnail))
+
+            if (FileAccess.FileExists(thumbnail))
             {
-                using Image image = Image.LoadFromFile(thumbnail);
+                using var image = Image.LoadFromFile(thumbnail);
+
                 if (image is not null)
                     icon = ImageTexture.CreateFromImage(image);
             }

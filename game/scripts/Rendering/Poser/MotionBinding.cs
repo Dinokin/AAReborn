@@ -13,6 +13,7 @@ internal sealed class MotionBinding
     internal EncounterMotion.PositionClock? Clock;
     internal MotionChannels Continuous;
     internal string[] Coverage = [];
+    internal PoserEncounterFace? EncounterFace;
     internal MmdFaceMotion? Face;
     internal PoserMotion? Model;
     internal EncounterMotion.PositionCycle? Position;
@@ -73,13 +74,21 @@ internal sealed class MotionBinding
             if (player.Actor is not { } actor)
                 return;
 
-            if (clip?.Kind == SequenceSource.Encounter && player.DrivesBody)
+            if (clip?.Kind != SequenceSource.Encounter || !player.DrivesBody)
             {
-                binding.Position = BindPosition(actor, clip);
-                binding.Clock = new EncounterMotion.PositionClock(clip.Link);
+                BindMmd(actor, binding, clip);
+
+                return;
             }
 
+            var source = EncounterMotion.PositionSource.Decode(sources.Positions, clip.Take);
+            binding.Position = BindPosition(actor, clip, source);
+            binding.Clock = new EncounterMotion.PositionClock(clip.Link);
             BindMmd(actor, binding, clip);
+
+            // VMD morphs own the entire face mesh. Gaze-only tracks can coexist with the encounter shapes.
+            if (clip.EncounterFace && (player.Tracks.Channels & MotionChannels.Expression) != 0 && binding.Face?.UsesPalette != true)
+                binding.EncounterFace = new PoserEncounterFace(sources, player, clip, source);
         }
 
         private PoserMotion.Binding BindModel(PoserMotion model)
@@ -98,9 +107,8 @@ internal sealed class MotionBinding
             return binding;
         }
 
-        private EncounterMotion.PositionCycle BindPosition(PoserCharacter actor, SequenceClip clip)
+        private EncounterMotion.PositionCycle BindPosition(PoserCharacter actor, SequenceClip clip, EncounterMotion.PositionSource source)
         {
-            var source = EncounterMotion.PositionSource.Decode(sources.Positions, clip.Take);
             var role = new EncounterRole(source.Style.Category, source.Style.Stem, source.HeightVariant, clip.Secondary);
 
             if (_positions != null && _positions.TryGetValue(role, out EncounterMotion.PositionCycle? position))

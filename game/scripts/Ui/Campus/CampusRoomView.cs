@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
@@ -6,6 +6,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using Godot;
+using Godot.Collections;
 using static AAReborn.Content.Original.OriginalCampusRooms;
 
 namespace AAReborn.Ui.Campus;
@@ -21,11 +22,16 @@ public partial class CampusRoomView : Control
     private const float RoomCameraFar = 10000;
     private const int RecentRoomLimit = 16;
     private static readonly RoomFrame OriginalFrame = new(new Rect2(-UiLayout.Frame / 2, UiLayout.Frame), UiLayout.Frame.X);
-    private static readonly CanvasItemMaterial RoomComposite = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
-    private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly CanvasItemMaterial RoomComposite = new()
+    {
+        BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha
+    };
+
+    private readonly System.Collections.Generic.Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
     private readonly HashSet<Texture2D> _retainedBackdrops = [];
-    private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
+    private readonly System.Collections.Generic.Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private SubViewport? _actorViewport;
     private bool _artChanged;
     private RoomFrame _artworkFrame = OriginalFrame;
@@ -80,7 +86,7 @@ public partial class CampusRoomView : Control
     internal Action<InputEvent>? TouchInput { get; set; }
     internal List<TouchDoor>? TouchDoors { get; private set; }
 
-    private Dictionary<int, Room> Rooms => CampusRooms.Rooms;
+    private System.Collections.Generic.Dictionary<int, Room> Rooms => CampusRooms.Rooms;
     internal CampusRoomRoutes Routes => CampusRooms.Routes;
 
     internal OriginalCampusRooms CampusRooms { get; } = new();
@@ -239,7 +245,7 @@ public partial class CampusRoomView : Control
         if (_roomArt.ContainsKey(key) || !Rooms.TryGetValue(roomId, out Room? room))
             return null;
 
-        Dictionary<string, RoomFrame?> cachedBackdrops = CachedBackdrops(room.Backdrops, evening);
+        System.Collections.Generic.Dictionary<string, RoomFrame?> cachedBackdrops = CachedBackdrops(room.Backdrops, evening);
         bool readNavigation = !CampusRooms.HasNavigation(roomId);
 
         var request = new RoomRead(room.Backdrops, room, readNavigation, GameSettings.Instance.HighPolyCampus);
@@ -260,7 +266,7 @@ public partial class CampusRoomView : Control
             return null;
         }
 
-        Dictionary<string, RoomFrame?> cached = CachedBackdrops(layers, evening);
+        System.Collections.Generic.Dictionary<string, RoomFrame?> cached = CachedBackdrops(layers, evening);
 
         foreach (Backdrop layer in layers)
         {
@@ -276,10 +282,10 @@ public partial class CampusRoomView : Control
         PreparedRoomArt? ReadLayers(CancellationToken stop) => ReadPreparedRoomArt(new RoomArtKey(roomId, evening), new RoomRead(layers, null, false), cached, stop);
     }
 
-    private Dictionary<string, RoomFrame?> CachedBackdrops(Backdrop[] layers, bool evening)
+    private System.Collections.Generic.Dictionary<string, RoomFrame?> CachedBackdrops(Backdrop[] layers, bool evening)
     {
         // A worker can outlive the live texture cache. Snapshot only the projection and availability.
-        var cachedBackdrops = new Dictionary<string, RoomFrame?>(StringComparer.OrdinalIgnoreCase);
+        var cachedBackdrops = new System.Collections.Generic.Dictionary<string, RoomFrame?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (Backdrop backdrop in layers)
         {
@@ -298,7 +304,7 @@ public partial class CampusRoomView : Control
         }
     }
 
-    private static PreparedRoomArt? ReadPreparedRoomArt(RoomArtKey key, RoomRead request, Dictionary<string, RoomFrame?> cachedBackdrops, CancellationToken cancellation = default)
+    private static PreparedRoomArt? ReadPreparedRoomArt(RoomArtKey key, RoomRead request, System.Collections.Generic.Dictionary<string, RoomFrame?> cachedBackdrops, CancellationToken cancellation = default)
     {
         var prepared = new PreparedRoomArt(key);
 
@@ -1370,8 +1376,8 @@ public partial class CampusRoomView : Control
 
         internal Node3D BuildGeometry(byte[] modelBytes, Texture2D? additive, List<ShaderMaterial>? additiveMaterials = null, bool prepareCollisions = false)
         {
-            using var builtInTextures = CampusRoomGeometry.FindBuiltInTextures(modelBytes);
-            var model = Assets.Instance.ReadModel(modelBytes, skipTextures: builtInTextures is not null);
+            using Dictionary? builtInTextures = CampusRoomGeometry.FindBuiltInTextures(modelBytes);
+            XxModel model = Assets.Instance.ReadModel(modelBytes, skipTextures: builtInTextures is not null);
 
             return new CampusRoomGeometry(model, additive)
             {
@@ -1415,10 +1421,10 @@ public partial class CampusRoomView : Control
 
     internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
     {
-        private Dictionary<int, CampusRoomNavigation>? _arrivalNavigation;
-        private Dictionary<int, Room>? _roomDefinitions;
+        private System.Collections.Generic.Dictionary<int, CampusRoomNavigation>? _arrivalNavigation;
+        private System.Collections.Generic.Dictionary<int, Room>? _roomDefinitions;
         internal RoomArtKey Key { get; } = key;
-        internal Dictionary<string, Resource?> Backdrops { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal System.Collections.Generic.Dictionary<string, Resource?> Backdrops { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal RoomFrame Frame { get; set; } = OriginalFrame;
         internal List<ShaderMaterial>? AdditiveMaterials { get; set; }
         internal Node3D? Geometry { get; set; }
@@ -1437,7 +1443,7 @@ public partial class CampusRoomView : Control
 
         internal static PreparedRoomArt? ReadInitial(int roomId, bool evening, IEnumerable<int>? arrivalRooms)
         {
-            Dictionary<int, Room> rooms = ReadRooms();
+            System.Collections.Generic.Dictionary<int, Room> rooms = ReadRooms();
 
             if (!rooms.TryGetValue(roomId, out Room? room))
                 return null;

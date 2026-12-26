@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Rendering.Shared;
 using Godot;
 
 namespace AAReborn.Poser;
@@ -8,7 +9,16 @@ internal sealed record PoserPose
 {
     internal int Clip { get; init; }
     internal float Frame { get; init; }
-    internal PhotoFaceSettings Face { get; init; } = PhotoFaceSettings.Neutral;
     internal bool PhysicsPaused { get; init; } = true;
     internal IReadOnlyDictionary<string, Transform3D> Joints { get; init; } = FrozenDictionary<string, Transform3D>.Empty;
+
+    internal PhotoFaceSettings Face
+    {
+        get;
+        init => field = value with
+        {
+            LeftEye = Math.Min(value.LeftEye, CharacterFaceAnimation.MaximumOpenness),
+            RightEye = Math.Min(value.RightEye, CharacterFaceAnimation.MaximumOpenness)
+        };
+    } = PhotoFaceSettings.Neutral;
 }

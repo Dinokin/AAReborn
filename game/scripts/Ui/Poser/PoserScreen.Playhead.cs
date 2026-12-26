@@ -9,18 +9,15 @@ public partial class PoserScreen
     private readonly SpinBox _timeInput = TimeField("Time (s)");
     private readonly SpinBox?[] _transformFields = new SpinBox?[9];
 
-    private static SpinBox TimeField(string label)
+    private static SpinBox TimeField(string label) => new()
     {
-        return new SpinBox
-        {
-            MinValue = SecondsRange.Minimum,
-            MaxValue = SecondsRange.Maximum,
-            Step = SecondsRange.Step,
-            AccessibilityName = label,
-            TooltipText = label,
-            CustomMinimumSize = new Vector2(94, 0)
-        };
-    }
+        MinValue = SecondsRange.Minimum,
+        MaxValue = SecondsRange.Maximum,
+        Step = SecondsRange.Step,
+        AccessibilityName = label,
+        TooltipText = label,
+        CustomMinimumSize = new Vector2(94, 0)
+    };
 
     private void ChangeTime(double seconds)
     {
@@ -33,10 +30,12 @@ public partial class PoserScreen
     private static PoserItem VisibleTransform(SceneEntry entry)
     {
         PoserItem item = entry.Item;
+
         if (entry.Player is null)
             return item;
 
         Transform3D transform = entry.Pivot.Transform;
+
         return transform.IsEqualApprox(item.LocalTransform) ? item : item.RelativeTo(item.ParentId, transform);
     }
 
@@ -47,6 +46,7 @@ public partial class PoserScreen
 
         Transform3D transform = Inspected.Pivot.Transform;
         Basis axes = transform.Basis.Orthonormalized();
+
         if (axes.Determinant() < 0)
             axes.X = -axes.X;
 
@@ -61,6 +61,7 @@ public partial class PoserScreen
         for (var axis = 0; axis < 3; axis++)
         {
             SpinBox? spin = _transformFields[(int)field * 3 + axis];
+
             if (spin is not null && Math.Abs(spin.Value - vector[axis]) >= .005 && !spin.GetLineEdit().HasFocus())
                 spin.SetValueNoSignal(vector[axis]);
         }

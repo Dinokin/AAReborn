@@ -370,7 +370,7 @@ namespace liquid
             physics.SetContactListener(this);
         }
 
-        ~world()
+        ~world() override
         {
             physics.SetContactListener(nullptr);
             streams.for_each([this](stream& shot)
@@ -446,7 +446,7 @@ namespace liquid
 
         static Body* create_body(BodyInterface& bodies, const body_input& input, const pose& transform, body_options options)
         {
-            JPH::RefConst<Shape> shape;
+            RefConst<Shape> shape;
             switch (input.shape)
             {
                 case shape_type::sphere:

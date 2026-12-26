@@ -159,6 +159,7 @@ public partial class PoserScreen
                 var clip = new SequenceClip(SequenceSource.Encounter, "", duration)
                 {
                     Take = source.Take,
+                    EncounterFace = true,
                     Link = Guid.NewGuid()
                 };
 

@@ -51,7 +51,7 @@ internal sealed partial class EncounterMotion
         }
     }
 
-    private readonly record struct PositionStep(int Slot, Clip Main, VariationSlots Variations, Phase Phase, double Start);
+    private readonly record struct PositionStep(int Slot, Clip Main, VariationSlots Variations, EncounterEndingPhase? Ending, double Start);
 
     private sealed class PositionPlan
     {
@@ -64,10 +64,10 @@ internal sealed partial class EncounterMotion
             if (source.Ending)
             {
                 // DEVIATION: the game waits for voices and player input. Poser plays one pass of each available phase before repeating.
-                AddPhase(0, Phase.Plain);
-                AddPhase(ClimaxMotionIndex, Phase.Plain);
-                AddPhase(CompletionMotionIndex, Phase.Completion);
-                AddPhase(RecoveryMotionIndex, Phase.Recovery);
+                AddPhase(0, EncounterEndingPhase.Initial);
+                AddPhase(ClimaxMotionIndex, EncounterEndingPhase.Climax);
+                AddPhase(CompletionMotionIndex, EncounterEndingPhase.Completion);
+                AddPhase(RecoveryMotionIndex, EncounterEndingPhase.Recovery);
             }
             else
             {
@@ -78,7 +78,7 @@ internal sealed partial class EncounterMotion
                 while (true)
                 {
                     MotionTiming motion = timing.Timing(slot);
-                    Add(slot, motion.Window, ActionVariations(slots, slot), Phase.Loop);
+                    Add(slot, motion.Window, ActionVariations(slots, slot), null);
                     visited[slot] = (ushort)Steps.Count;
 
                     if (motion.Window.Cycles == 0 || motion.NextSlot is not { } next)
@@ -103,7 +103,7 @@ internal sealed partial class EncounterMotion
             if (Duration <= 0)
                 throw new InvalidDataException($"No playable motion in {source.Suffix}.");
 
-            void AddPhase(int index, Phase phase)
+            void AddPhase(int index, EncounterEndingPhase phase)
             {
                 if (index >= slots.Length)
                     return;
@@ -118,7 +118,7 @@ internal sealed partial class EncounterMotion
             }
         }
 
-        private void Add(int slot, Clip main, VariationSlots variations, Phase phase)
+        private void Add(int slot, Clip main, VariationSlots variations, EncounterEndingPhase? phase)
         {
             if (main.Duration <= 0)
                 throw new InvalidDataException($"Unavailable encounter segment {slot}.");
@@ -142,6 +142,7 @@ internal sealed partial class EncounterMotion
             _seed = BinaryPrimitives.ReadUInt64LittleEndian(identity);
         }
 
+        internal FaceSample Face { get; set; }
         internal float Weight => _clock.Weight;
         internal float Axis => _clock.Axis;
         internal bool Second => _clock.Second;
@@ -158,6 +159,8 @@ internal sealed partial class EncounterMotion
                 _clock.Sample(seconds, _seed, new NativePlayback.VariationInput(durations, phase));
         }
     }
+
+    internal readonly record struct FaceSample(EncounterEndingPhase Phase, double Seconds, float RelativeFrame);
 
     internal sealed class PositionCycle
     {
@@ -183,9 +186,27 @@ internal sealed partial class EncounterMotion
             for (var index = 0; index < _steps.Length; index++)
             {
                 PositionStep step = plan.Steps[index];
-                BoundMotion main = Bind(animation.Read(step.Slot, step.Main, false), step.Main);
-                _steps[index] = new BoundStep(step.Start, step.Phase, main, Variation(step.Variations.First), Variation(step.Variations.Second));
+                Motion main = animation.Read(step.Slot, step.Main, false);
+                BoundMotion bound = Bind(main, step.Main);
+                BoundMotion first = Variation(step.Variations.First);
+                BoundMotion second = Variation(step.Variations.Second);
+
+                _steps[index] = new BoundStep(step.Start, step.Ending ?? EncounterEndingPhase.Initial, bound, main.MouthMotionOrigin)
+                {
+                    First = first,
+                    Second = second,
+                    PlaybackPhase = step.Ending switch
+                    {
+                        null => Phase.Loop,
+                        EncounterEndingPhase.Initial or EncounterEndingPhase.Climax => Phase.Plain,
+                        EncounterEndingPhase.Completion => Phase.Completion,
+                        EncounterEndingPhase.Recovery => Usable(first.Window) && Usable(second.Window) ? Phase.Recovery : Phase.Plain,
+                        _ => throw new InvalidOperationException("Unknown encounter phase.")
+                    }
+                };
             }
+
+            static bool Usable(Clip window) => window.Duration > 0 && window.End > window.Start;
 
             BoundMotion Variation(int? slot)
             {
@@ -250,16 +271,13 @@ internal sealed partial class EncounterMotion
             ref readonly BoundStep step = ref _steps[index];
             Clip first = step.First.Window;
             Clip second = step.Second.Window;
-            Phase phase = step.Phase;
-
-            if (phase == Phase.Recovery && (first.Duration <= 0 || second.Duration <= 0 || first.End <= first.Start || second.End <= second.Start))
-                phase = Phase.Plain;
-
-            clock.Advance(phase == Phase.Loop ? seconds : time - step.Start, phase, new Vector2(first.Duration, second.Duration));
-            bool recovery = phase == Phase.Recovery;
+            double localTime = time - step.Start;
+            double elapsed = step.PlaybackPhase == Phase.Loop ? seconds : localTime;
+            clock.Advance(elapsed, step.PlaybackPhase, new Vector2(first.Duration, second.Duration));
+            bool recovery = step.PlaybackPhase == Phase.Recovery;
             float frame = recovery ? Runtime->Frame(clock.Second ? second : first, clock.Axis) : -1;
             float axis = recovery ? clock.Second ? 0 : 1 : clock.Axis;
-            var timing = new Playback(time - step.Start, step.Main.Window, first, second, clock.Weight, axis, frame);
+            var timing = new Playback(localTime, step.Main.Window, first, second, clock.Weight, axis, frame);
 
             fixed (BoundTrack* mainTracks = step.Main.Tracks, firstTracks = step.First.Tracks, secondTracks = step.Second.Tracks)
             {
@@ -272,6 +290,7 @@ internal sealed partial class EncounterMotion
                         Main = new Layer((nint)mainTracks, (nint)mainKeys, step.Main.Tracks!.Length),
                         First = new Layer((nint)firstTracks, (nint)firstKeys, step.First.Tracks?.Length ?? 0),
                         Second = new Layer((nint)secondTracks, (nint)secondKeys, step.Second.Tracks?.Length ?? 0),
+                        MouthOrigin = step.MouthOrigin,
                         Neck = _neck,
                         NeckInverse = Transform3D.Identity,
                         Anatomy = -1
@@ -279,12 +298,20 @@ internal sealed partial class EncounterMotion
 
                     if (Runtime->Apply(&request) == 0)
                         throw new InvalidOperationException("Encounter animation rig is unavailable.");
+
+                    clock.Face = new FaceSample(step.FacePhase, elapsed, request.RelativeFrame);
                 }
             }
         }
 
         private readonly record struct RigTrack(int Index, int Bone);
         private readonly record struct BoundMotion(Clip Window, BoundTrack[]? Tracks, TransformKeyframe[]? Keys);
-        private readonly record struct BoundStep(double Start, Phase Phase, BoundMotion Main, BoundMotion First, BoundMotion Second);
+
+        private readonly record struct BoundStep(double Start, EncounterEndingPhase FacePhase, BoundMotion Main, float MouthOrigin)
+        {
+            internal Phase PlaybackPhase { get; init; }
+            internal BoundMotion First { get; init; }
+            internal BoundMotion Second { get; init; }
+        }
     }
 }

@@ -10,7 +10,11 @@ internal sealed class MmdCoverage
 
     internal void UseBody(PoserTrackAsset asset, MmdTrackLookup lookup)
     {
-        _sources.Add(asset, new Source { Assigned = MotionChannels.Body, Body = lookup });
+        _sources.Add(asset, new Source
+        {
+            Assigned = MotionChannels.Body,
+            Body = lookup
+        });
     }
 
     internal MmdTrackLookup UseFace(PoserTrackAsset asset, MotionChannels channel)
@@ -29,6 +33,7 @@ internal sealed class MmdCoverage
     internal string[] Report()
     {
         var report = new List<string>();
+
         foreach ((PoserTrackAsset asset, Source source) in _sources)
             AddCoverage(report, asset, source);
 
@@ -62,6 +67,7 @@ internal sealed class MmdCoverage
             return;
 
         string file = Path.GetFileName(asset.Source);
+
         foreach ((MmdCoverageKind kind, SortedSet<string> names) in grouped)
         {
             string label = kind switch
@@ -89,6 +95,7 @@ internal sealed class MmdCoverage
                 return;
 
             grouped ??= [];
+
             if (!grouped.TryGetValue(kind, out SortedSet<string>? names))
             {
                 names = new SortedSet<string>(StringComparer.Ordinal);

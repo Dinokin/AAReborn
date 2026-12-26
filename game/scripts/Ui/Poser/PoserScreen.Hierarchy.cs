@@ -449,9 +449,13 @@ public partial class PoserScreen
         {
             InstallVisual(entry, replacement, previous.Source == item.Source);
         }
-        else if (item.Kind == PoserItemKind.Character && previous.Pose != item.Pose && entry.Visual is not null)
+        else if (entry.Visual is PoserCharacter actor)
         {
-            ApplyCharacter(entry.Visual, item);
+            if (previous.BodyEffects != item.BodyEffects)
+                actor.ApplyEffects(previous.BodyEffects, item.BodyEffects);
+
+            if (previous.Pose != item.Pose)
+                ApplyCharacter(actor, item);
         }
         else if (entry.Visual is Light3D light)
         {

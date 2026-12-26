@@ -40,7 +40,7 @@ public partial class PoserScreen
         AddPage(CharacterTab.Properties, "Transform", "ModelEdits");
         AddPage(CharacterTab.Pose, "Pose", "Body");
         AddPage(CharacterTab.Face, "Expression", "Face");
-        AddPage(CharacterTab.Clothing, "Clothing", "Clothing");
+        AddPage(CharacterTab.Body, "Body", "Clothing");
         AddPage(CharacterTab.Animation, "Item animation", "play");
 
         return body;
@@ -164,8 +164,8 @@ public partial class PoserScreen
                 PoseInspector((PoserCharacter)entry.Visual!);
 
                 return;
-            case CharacterTab.Clothing:
-                SectionTitle("Clothing");
+            case CharacterTab.Body:
+                SectionTitle("Body");
                 CharacterAppearanceFields(entry);
 
                 return;
@@ -463,7 +463,7 @@ public partial class PoserScreen
         Properties,
         Pose,
         Face,
-        Clothing,
+        Body,
         Animation
     }
 }

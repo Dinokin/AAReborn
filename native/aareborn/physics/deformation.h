@@ -9,7 +9,11 @@ namespace
         PackedByteArray bytes;
 
         dynamic_draw() = default;
-        dynamic_draw(uint64_t target, int index, size_t size) : mesh(target), surface(index) { bytes.resize(size); }
+
+        dynamic_draw(uint64_t target, int index, size_t size) : mesh(target), surface(index)
+        {
+            bytes.resize(size);
+        }
 
         Float3* output()
         {

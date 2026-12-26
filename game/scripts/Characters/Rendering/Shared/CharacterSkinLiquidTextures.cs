@@ -19,12 +19,13 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
     private CharacterSkinLiquidState _state = null!;
     private OriginalSkinTextures _table = null!;
     private uint _version;
+    internal bool Poser { get; init; }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
             foreach (Binding binding in _bindings)
-                binding.Base.Dispose();
+                binding.Base?.Dispose();
 
         base.Dispose(disposing);
     }
@@ -81,7 +82,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         {
             case "body_00":
             case "ude_00":
-            case "kao":
+            case "kao" when !Poser:
             case "tikubi_00":
                 break;
             default:
@@ -91,12 +92,20 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
         if (FindBinding(part, source.Texture, treatment) is { } existing)
             return existing.Target;
 
+        // Generated Poser skin is private to this character. Keep a clean copy only after the first edit.
+        if (Poser && part != "tikubi_00" && source.Pixels is { } pixels && pixels.HasMipmaps() && pixels.GetFormat() == Image.Format.Rgba8)
+        {
+            _bindings.Add(new Binding(part, source.Texture, source.Texture, treatment));
+
+            return source.Texture;
+        }
+
         // The outgoing body stays live until commit. Only reuse a fully composed texture for the same decal state.
-        if (previous is not null && previous._state == _state && previous._version == _version && previous.FindBinding(part, source.Texture, treatment) is { Dirty: false } ready)
+        if (previous is not null && previous._state == _state && previous._version == _version && previous.FindBinding(part, source.Texture, treatment) is { Dirty: false, Base: { } clean } ready)
         {
             _bindings.Add(ready with
             {
-                Base = (Image)ready.Base.Duplicate()
+                Base = (Image)clean.Duplicate()
             });
 
             return ready.Target;
@@ -121,7 +130,11 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             }
 
             composedTexture.ResourceName = source.Texture.ResourceName;
-            _bindings.Add(new Binding(part, source.Texture, original, composedTexture, treatment));
+
+            _bindings.Add(new Binding(part, source.Texture, composedTexture, treatment)
+            {
+                Base = original
+            });
 
             return composedTexture;
         }
@@ -170,6 +183,13 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 continue;
 
             binding.Dirty = false;
+
+            if (binding.Base is null)
+            {
+                binding.Base = binding.Target.GetImage();
+                binding.Base.ClearMipmaps();
+            }
+
             using Image image = Compose(binding.Base, binding.Part, binding.Treatment);
             binding.Target.Update(image);
         }
@@ -300,6 +320,10 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
             for (var overlayX = 0; overlayX < targetWidth; overlayX++)
             {
                 int from = (overlayY * targetWidth + overlayX) * RgbaBytes;
+
+                if (overlay[from + 3] == 0)
+                    continue;
+
                 int to = ((overlayY + offsetY) * width + overlayX + offsetX) * RgbaBytes;
                 float alpha = overlay[from + 3] / (float)byte.MaxValue;
                 float red = overlay[from] / (float)byte.MaxValue;
@@ -345,8 +369,9 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
     private sealed record Layer(Vector2I Size, byte[] Pixels);
 
-    private sealed record Binding(string Part, ImageTexture SourceTexture, Image Base, ImageTexture Target, Treatment Treatment)
+    private sealed record Binding(string Part, ImageTexture SourceTexture, ImageTexture Target, Treatment Treatment)
     {
         internal bool Dirty;
+        internal Image? Base { get; set; }
     }
 }

@@ -441,7 +441,7 @@ internal static partial class CharacterModel
             WardrobeSlot activeUseCase = appearanceState.Outfit;
 
             bool showMouthLiquid = conversationLiquid is { MouthVisible: true };
-            CharacterSkinLiquidState? skinLiquidState = encounter is not null ? member.Liquid.Skin : conversationLiquid?.Skin ?? (conversationClip.HasValue ? member.ModuleVisuals.Decals : null);
+            CharacterSkinLiquidState? skinLiquidState = staged || encounter is not null ? member.Liquid.Skin : conversationLiquid?.Skin ?? (conversationClip.HasValue ? member.ModuleVisuals.Decals : null);
             int firstBodyNode = model.GetChildCount();
             Appearance bodyColors = null!;
             OutfitBuildContext context = null!;
@@ -449,7 +449,7 @@ internal static partial class CharacterModel
             XxModel? skirt;
             EncounterClothing? encounterClothing;
 
-            if (!male && skinLiquidState is not null && encounter?.BodyOnly != true)
+            if (!male && !staged && skinLiquidState is not null && encounter?.BodyOnly != true)
             {
                 model.TreeEntered += ActivateDecals;
                 model.TreeExiting += ReleaseDecals;
@@ -485,13 +485,17 @@ internal static partial class CharacterModel
                     RuleTargets = ruleTargets,
                     CreatorTextureNames = creatorPreview?.TextureNames,
                     IncludeStrapOn = !male && encounter?.IncludeStrapOn == true,
-                    KeepMouthLiquid = !male && (encounter is not null || conversationClip.HasValue || showMouthLiquid),
+                    KeepMouthLiquid = !male && (staged || encounter is not null || conversationClip.HasValue || showMouthLiquid),
                     KeepLip = photoPosing || cardPose is not null
                 };
 
                 if (!male && skinLiquidState is not null)
                 {
-                    var decals = new CharacterSkinLiquidTextures();
+                    var decals = new CharacterSkinLiquidTextures
+                    {
+                        Poser = staged
+                    };
+
                     decals.Configure(skinLiquidState, palette.SkinTextures, overrides);
                     owner.AddChild(decals);
                     palette.SkinLiquid = decals;
@@ -585,9 +589,13 @@ internal static partial class CharacterModel
                 if (encounter is not null && male)
                     SetEncounterAccessoryVisible(model, true, false);
 
-                if (encounter is not null && !male)
+                if (!male && (encounter is not null || staged))
                 {
-                    BloodOverlay overlay = encounter.Blood ??= prepared?.Blood ?? ReadBloodOverlay(height, overrides);
+                    BloodOverlay overlay = encounter?.Blood ?? prepared?.Blood ?? ReadBloodOverlay(height, overrides);
+
+                    if (encounter is not null)
+                        encounter.Blood = overlay;
+
                     var bloodMeshes = new List<MeshInstance3D>();
                     AddMeshes(model, overlay.Model, overlay.Model.Root, Transform3D.Identity, bodyColors, ModelVisibility(overlay.Model, overlay.Frames.Contains, overlay.Frames.Contains), rig, skinRig: bodyRig, created: bloodMeshes, preparedMeshes: prepared?.Meshes(overlay.Model));
                     CharacterBodyVisibility.InitializeBlood(bloodMeshes);

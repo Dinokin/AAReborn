@@ -8,6 +8,7 @@ using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
 using AAReborn.Ui;
 using Godot;
+using Godot.Collections;
 using Array = Godot.Collections.Array;
 
 namespace AAReborn.Rendering;
@@ -22,17 +23,17 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     private const int DisableAlphaDepthWriteFlag = 0x80;
     internal static readonly Shader AdditiveShader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader");
     private static readonly Resource ObjectSources = GD.Load<Resource>("res://game/textures/backgrounds/objects/sources.tres");
-    private readonly Dictionary<(int, bool, bool, bool), Material> _materials = [];
-    private readonly Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, CampusRoomTexture>? _texturesWithoutMipmaps;
+    private readonly System.Collections.Generic.Dictionary<(int, bool, bool, bool), Material> _materials = [];
+    private readonly System.Collections.Generic.Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private System.Collections.Generic.Dictionary<string, CampusRoomTexture>? _texturesWithoutMipmaps;
 
-    internal Godot.Collections.Dictionary? BuiltInTextures { get; init; }
+    internal Dictionary? BuiltInTextures { get; init; }
     internal Rect2 ArtworkFrame { get; init; }
     internal float ArtworkWidth { get; init; }
     internal bool PrepareCollisions { get; init; }
     internal List<ShaderMaterial>? AdditiveMaterials { get; init; }
 
-    internal static Godot.Collections.Dictionary? FindBuiltInTextures(byte[] modelBytes)
+    internal static Dictionary? FindBuiltInTextures(byte[] modelBytes)
     {
         if (!GameSettings.Instance.UseBuiltInBackgrounds)
             return null;
@@ -233,7 +234,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         if (name.Length == 0)
             return default;
 
-        Dictionary<string, CampusRoomTexture> textures = omitMipmaps ? _texturesWithoutMipmaps ??= new Dictionary<string, CampusRoomTexture>(StringComparer.OrdinalIgnoreCase) : _textures;
+        System.Collections.Generic.Dictionary<string, CampusRoomTexture> textures = omitMipmaps ? _texturesWithoutMipmaps ??= new System.Collections.Generic.Dictionary<string, CampusRoomTexture>(StringComparer.OrdinalIgnoreCase) : _textures;
 
         if (textures.TryGetValue(name, out CampusRoomTexture texture))
             return texture;

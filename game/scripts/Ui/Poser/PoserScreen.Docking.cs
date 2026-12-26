@@ -1,5 +1,7 @@
 ﻿using AAReborn.Ui.Creator;
 using Godot;
+using Godot.Collections;
+using Array = System.Array;
 
 namespace AAReborn.Ui.Poser;
 
@@ -7,12 +9,9 @@ public partial class PoserScreen
 {
     private const string LastLayout = "@last";
     private const string LayoutFile = "user://poser-layouts.cfg";
-    private readonly ConfigFile _layouts = new();
-    private readonly Dictionary<ToolPanel, Control> _pages = [];
-    private readonly Dictionary<DockSide, SplitContainer> _sides = [];
-    private readonly Dictionary<TabContainer, Window> _windows = [];
-    private readonly SplitContainer _columns = Split(false);
-    private readonly SplitContainer _dockRows = Split(true);
+
+    private const int TabTarget = 100;
+
     private readonly Control _canvas = new()
     {
         MouseFilter = MouseFilterEnum.Ignore,
@@ -21,33 +20,20 @@ public partial class PoserScreen
         SizeFlagsVertical = SizeFlags.ExpandFill
     };
 
-    private enum ToolPanel
-    {
-        Scene = 0,
-        Inspector = 1,
-        Poses = 2,
-        Animation = 6,
-        Environment = 7
-    }
+    private readonly SplitContainer _columns = Split(false);
+    private readonly SplitContainer _dockRows = Split(true);
 
-    private enum DockSide
+    private readonly ColorRect _dropHint = new()
     {
-        Left = 0,
-        Right = 1,
-        Top = 2,
-        Bottom = 3,
-        Window = 4
-    }
+        Color = new Color(CreatorScreen.Accent, .36f),
+        MouseFilter = MouseFilterEnum.Ignore,
+        Visible = false
+    };
 
-    private enum DockAction
-    {
-        Left,
-        Right,
-        Top,
-        Bottom,
-        Float,
-        Close
-    }
+    private readonly ConfigFile _layouts = new();
+    private readonly System.Collections.Generic.Dictionary<ToolPanel, Control> _pages = [];
+    private readonly System.Collections.Generic.Dictionary<DockSide, SplitContainer> _sides = [];
+    private readonly System.Collections.Generic.Dictionary<TabContainer, Window> _windows = [];
 
     private static SplitContainer Split(bool vertical)
     {
@@ -89,9 +75,17 @@ public partial class PoserScreen
         Page(ToolPanel.Scene, hierarchy);
         Page(ToolPanel.Inspector, BuildInspector());
         Page(ToolPanel.Poses, BuildLibrary());
-        foreach (ToolPanel tool in new[] { ToolPanel.Animation, ToolPanel.Environment })
+
+        foreach (ToolPanel tool in new[]
         {
-            var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            ToolPanel.Animation, ToolPanel.Environment
+        })
+        {
+            var body = new VBoxContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+
             _tools.Add(tool, body);
             Page(tool, body, true);
         }
@@ -107,13 +101,18 @@ public partial class PoserScreen
             parent.AddChild(edge);
             _sides.Add(side, edge);
             edge.SizeFlagsStretchRatio = .31f;
+
             if (!parent.Vertical)
                 edge.CustomMinimumSize = new Vector2(side == DockSide.Right ? inspectorWidth : panelWidth, 0);
         }
 
         void Page(ToolPanel tool, Control content, bool scroll = false)
         {
-            var page = new VBoxContainer { Name = tool.ToString() };
+            var page = new VBoxContainer
+            {
+                Name = tool.ToString()
+            };
+
             _pages.Add(tool, page);
 
             if (content.GetParent() is { } previous)
@@ -123,9 +122,14 @@ public partial class PoserScreen
                 BuildPin(page, tool);
 
             Container holder = page;
+
             if (scroll)
             {
-                holder = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+                holder = new ScrollContainer
+                {
+                    SizeFlagsVertical = SizeFlags.ExpandFill
+                };
+
                 page.AddChild(holder);
             }
 
@@ -229,6 +233,7 @@ public partial class PoserScreen
         {
             TabContainer target = NewDock(DockSide.Right);
             Control current = tabs.GetCurrentTabControl();
+
             while (tabs.GetTabCount() > 0)
             {
                 bool hidden = tabs.IsTabHidden(0);
@@ -244,18 +249,22 @@ public partial class PoserScreen
         void ListTargets()
         {
             const int fixedItems = 7;
+
             while (menu.ItemCount > fixedItems)
                 menu.RemoveItem(fixedItems);
 
             foreach ((ToolPanel tool, Control page) in _pages)
+            {
                 if (page.GetParent() != tabs && IsOpen(tool))
                     menu.AddItem($"Tab with {tool}", TabTarget + (int)tool);
+            }
         }
 
         void MovePanel(long id)
         {
             Control page = tabs.GetCurrentTabControl();
             ToolPanel tool = Enum.Parse<ToolPanel>(page.Name);
+
             if (id == (int)DockAction.Close)
             {
                 TogglePanel(tool);
@@ -264,12 +273,10 @@ public partial class PoserScreen
             }
 
             TabContainer target;
+
             if (id >= TabTarget)
-            {
                 target = (TabContainer)_pages[(ToolPanel)(id - TabTarget)].GetParent();
-            }
             else
-            {
                 target = NewDock((DockAction)id switch
                 {
                     DockAction.Left => DockSide.Left,
@@ -279,21 +286,12 @@ public partial class PoserScreen
                     DockAction.Float => DockSide.Window,
                     _ => throw new ArgumentOutOfRangeException(nameof(id))
                 });
-            }
 
             page.Reparent(target, false);
             target.CurrentTab = target.GetTabIdxFromControl(page);
             RefreshDocks();
         }
     }
-
-    private const int TabTarget = 100;
-    private readonly ColorRect _dropHint = new()
-    {
-        Color = new Color(CreatorScreen.Accent, .36f),
-        MouseFilter = MouseFilterEnum.Ignore,
-        Visible = false
-    };
 
     private void PrepareDockDrop()
     {
@@ -326,6 +324,7 @@ public partial class PoserScreen
         DockSide Side(Vector2 point)
         {
             Vector2 fraction = point / _view.Size - Vector2.One * .5f;
+
             if (fraction.Abs().MaxAxisIndex() == Vector2.Axis.X && Mathf.Abs(fraction.X) >= .25f)
                 return fraction.X < 0 ? DockSide.Left : DockSide.Right;
 
@@ -340,15 +339,18 @@ public partial class PoserScreen
             if (payload.VariantType != Variant.Type.Dictionary)
                 return null;
 
-            Godot.Collections.Dictionary tab = payload.AsGodotDictionary();
+            Dictionary tab = payload.AsGodotDictionary();
+
             if (!tab.TryGetValue("tab_type", out Variant kind) || kind.AsString() != "tab_container_tab")
                 return null;
 
             TabBar? bar = GetNodeOrNull<TabBar>(tab["from_path"].AsNodePath());
+
             if (bar is null || !IsAncestorOf(bar))
                 return null;
 
             Node? parent = bar.GetParent();
+
             while (parent is not null && parent != this && parent is not TabContainer)
                 parent = parent.GetParent();
 
@@ -358,6 +360,7 @@ public partial class PoserScreen
         void Drop(Vector2 point, Variant payload)
         {
             _dropHint.Hide();
+
             if (DraggedPage(payload) is not { } page)
                 return;
 
@@ -385,10 +388,13 @@ public partial class PoserScreen
 
         foreach (SplitContainer side in _sides.Values)
         {
-            bool visible = false;
+            var visible = false;
+
             foreach (Node child in side.GetChildren())
+            {
                 if (child is TabContainer tabs)
                     visible |= UpdateTabs(tabs);
+            }
 
             side.Visible = visible;
         }
@@ -400,10 +406,12 @@ public partial class PoserScreen
                 _windows.Remove(tabs);
                 window.Hide();
                 window.QueueFree();
+
                 continue;
             }
 
             window.Visible = UpdateTabs(tabs) && _editorUi.Visible;
+
             if (window.Visible)
                 window.Title = $"Poser · {tabs.GetCurrentTabControl().Name}";
         }
@@ -419,14 +427,19 @@ public partial class PoserScreen
             }
 
             int first = -1;
+
             for (var i = 0; i < tabs.GetTabCount(); i++)
+            {
                 if (!tabs.IsTabHidden(i))
                 {
                     first = i;
+
                     break;
                 }
+            }
 
             tabs.Visible = first >= 0;
+
             if (first >= 0 && (tabs.CurrentTab < 0 || tabs.IsTabHidden(tabs.CurrentTab)))
                 tabs.CurrentTab = first;
 
@@ -461,6 +474,7 @@ public partial class PoserScreen
         var tabs = (TabContainer)page.GetParent();
         int index = tabs.GetTabIdxFromControl(page);
         HideTab(tabs, index, !show);
+
         if (show)
             tabs.CurrentTab = index;
 
@@ -483,15 +497,19 @@ public partial class PoserScreen
         if (_layouts.HasSection(name))
             _layouts.EraseSection(name);
 
-        int group = 0;
+        var group = 0;
         _layouts.SetValue(name, "columns", _columns.SplitOffsets);
         _layouts.SetValue(name, "rows", _dockRows.SplitOffsets);
+
         foreach ((DockSide side, SplitContainer edge) in _sides)
         {
             _layouts.SetValue(name, side.ToString(), edge.SplitOffsets);
+
             foreach (Node child in edge.GetChildren())
+            {
                 if (child is TabContainer tabs && tabs.GetTabCount() > 0)
                     SaveGroup(side, tabs, default);
+            }
         }
 
         foreach ((TabContainer tabs, Window window) in _windows)
@@ -502,10 +520,11 @@ public partial class PoserScreen
 
         void SaveGroup(DockSide side, TabContainer tabs, Rect2I bounds)
         {
-            for (int i = 0; i < tabs.GetTabCount(); i++)
+            for (var i = 0; i < tabs.GetTabCount(); i++)
             {
                 string key = tabs.GetTabControl(i).Name;
                 _layouts.SetValue(name, key, new Vector4I((int)side, group, i, tabs.IsTabHidden(i) ? -1 : i == tabs.CurrentTab ? 1 : 0));
+
                 if (side == DockSide.Window)
                     _layouts.SetValue(name, key + "Bounds", bounds);
             }
@@ -514,21 +533,24 @@ public partial class PoserScreen
         }
     }
 
-    private readonly record struct PanelPosition(ToolPanel Tool, Vector4I Placement);
-
     private void LoadLayout(string name)
     {
         bool saved = _layouts.HasSection(name);
+
         foreach (Control page in _pages.Values)
             page.GetParent()?.RemoveChild(page);
 
         foreach (SplitContainer side in _sides.Values)
+        {
             foreach (Node child in side.GetChildren())
+            {
                 if (child is TabContainer)
                 {
                     side.RemoveChild(child);
                     child.QueueFree();
                 }
+            }
+        }
 
         foreach (Window window in _windows.Values)
         {
@@ -538,6 +560,7 @@ public partial class PoserScreen
 
         _windows.Clear();
         var positions = new List<PanelPosition>(_pages.Count);
+
         foreach (ToolPanel tool in _pages.Keys)
         {
             Vector4I position = tool switch
@@ -558,6 +581,7 @@ public partial class PoserScreen
         positions.Sort(ComparePosition);
         TabContainer? tabs = null;
         int lastGroup = -1;
+
         foreach ((ToolPanel tool, Vector4I position) in positions)
         {
             if (tabs is null || position.Y != lastGroup)
@@ -565,6 +589,7 @@ public partial class PoserScreen
                 Rect2I bounds = saved ? _layouts.GetValue(name, tool + "Bounds", new Rect2I()).AsRect2I() : default;
                 tabs = NewDock((DockSide)position.X, bounds);
                 lastGroup = position.Y;
+
                 tabs.SizeFlagsStretchRatio = tool switch
                 {
                     ToolPanel.Scene => .55f,
@@ -576,6 +601,7 @@ public partial class PoserScreen
             tabs.AddChild(_pages[tool]);
             int index = tabs.GetTabCount() - 1;
             HideTab(tabs, index, position.W < 0);
+
             if (position.W > 0)
                 tabs.CurrentTab = index;
         }
@@ -583,6 +609,7 @@ public partial class PoserScreen
         RefreshDocks();
         RestoreOffsets(_columns, "columns");
         RestoreOffsets(_dockRows, "rows");
+
         foreach ((DockSide side, SplitContainer edge) in _sides)
             RestoreOffsets(edge, side.ToString());
 
@@ -600,4 +627,34 @@ public partial class PoserScreen
             return group == 0 ? a.Placement.Z.CompareTo(b.Placement.Z) : group;
         }
     }
+
+    private enum ToolPanel
+    {
+        Scene = 0,
+        Inspector = 1,
+        Poses = 2,
+        Animation = 6,
+        Environment = 7
+    }
+
+    private enum DockSide
+    {
+        Left = 0,
+        Right = 1,
+        Top = 2,
+        Bottom = 3,
+        Window = 4
+    }
+
+    private enum DockAction
+    {
+        Left,
+        Right,
+        Top,
+        Bottom,
+        Float,
+        Close
+    }
+
+    private readonly record struct PanelPosition(ToolPanel Tool, Vector4I Placement);
 }

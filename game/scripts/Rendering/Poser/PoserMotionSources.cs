@@ -1,39 +1,44 @@
 using AAReborn.AssetLoading;
+using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Storage.Poser;
+using Godot;
 
 namespace AAReborn.Rendering.Poser;
 
 internal sealed class PoserMotionSources
 {
-    private readonly record struct TrackSlot(Guid Actor, PerformanceTrack Kind);
-    private readonly record struct ModelTake(string Source, int Take);
+    private readonly Dictionary<TrackSlot, string> _errors = [];
     private readonly Dictionary<ModelTake, PoserMotion> _models = [];
     private readonly Dictionary<string, PoserTrackAsset> _motions = [];
     private readonly HashSet<ModelTake> _usedModels = [];
     private readonly HashSet<string> _usedMotions = [];
-
-    private readonly Dictionary<TrackSlot, string> _errors = [];
     private PoserTrackAsset? _audio;
+    private EncounterExpressions? _femaleExpressions;
+    private EncounterExpressions? _maleExpressions;
     private IReadOnlyList<EncounterStyle>? _positions;
     private string? _replacedSource;
-    internal Godot.AudioStream? Sound => _audio?.Sound;
+    internal AudioStream? Sound => _audio?.Sound;
     internal double SoundLength => _audio?.SoundLength ?? 0;
     internal VmdMotion.CameraTrack? Camera { get; private set; }
     internal IReadOnlyList<EncounterStyle> Positions => _positions ??= OriginalEncounterCatalog.LoadStyles(Assets.Instance.ReadMember);
 
-    internal PoserMotion? Model(SequenceClip clip)
+    internal EncounterEyeOpenness EncounterEyes => field ??= new EncounterEyeOpenness();
+
+    internal EncounterExpressions Expressions(int gender)
     {
-        return _models.GetValueOrDefault(new ModelTake(clip.Source, clip.Take));
+        if (gender == 1)
+            return _femaleExpressions ??= new EncounterExpressions(gender, []);
+
+        return _maleExpressions ??= new EncounterExpressions(gender, []);
     }
 
-    internal PoserTrackAsset? Motion(string path)
-    {
-        return path.Length == 0 ? null : _motions.GetValueOrDefault(path);
-    }
+    internal PoserMotion? Model(SequenceClip clip) => _models.GetValueOrDefault(new ModelTake(clip.Source, clip.Take));
+
+    internal PoserTrackAsset? Motion(string path) => path.Length == 0 ? null : _motions.GetValueOrDefault(path);
 
     internal PoserTrackAsset LoadTrack(PerformanceTrack track, string path, bool reload = false)
     {
@@ -41,6 +46,7 @@ internal sealed class PoserMotionSources
             return PoserTrackAsset.LoadSound(path);
 
         PoserTrackAsset asset = !reload && _motions.TryGetValue(path, out PoserTrackAsset? cached) ? cached : PoserTrackAsset.LoadMotion(path);
+
         if (track == PerformanceTrack.Camera && asset.Motion!.Camera is null)
             throw new InvalidDataException("The VMD contains no camera keys.");
 
@@ -61,8 +67,10 @@ internal sealed class PoserMotionSources
             return false;
 
         foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+        {
             if (tracks.Source(layer) == _replacedSource)
                 return true;
+        }
 
         foreach (SequenceClip clip in tracks.Clips)
         {
@@ -70,21 +78,21 @@ internal sealed class PoserMotionSources
                 return true;
 
             foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
+            {
                 if (clip.Override(layer) == _replacedSource)
                     return true;
+            }
         }
 
         return false;
     }
 
-    internal string? Error(Guid actor, PerformanceTrack track)
-    {
-        return _errors.GetValueOrDefault(new TrackSlot(actor, track));
-    }
+    internal string? Error(Guid actor, PerformanceTrack track) => _errors.GetValueOrDefault(new TrackSlot(actor, track));
 
     internal void SyncScene(PoserPerformance? next, PoserTrackAsset? picked)
     {
         _errors.Clear();
+
         if (picked?.Motion != null)
             Remember(picked);
 
@@ -116,6 +124,7 @@ internal sealed class PoserMotionSources
     private PoserTrackAsset UseTrack(PerformanceTrack track, string path)
     {
         PoserTrackAsset asset = LoadTrack(track, path);
+
         if (asset.Motion != null && _usedMotions.Add(path))
             _motions.TryAdd(path, asset);
 
@@ -128,6 +137,7 @@ internal sealed class PoserMotionSources
         MmdTrackLookup? lookup = null;
         VmdMotion? previous = null;
         double duration = 0;
+
         foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
         {
             if ((tracks.Channels & MotionBinding.Channel(layer)) == 0 || Motion(tracks.Source(layer))?.Motion is not { } motion)
@@ -136,6 +146,7 @@ internal sealed class PoserMotionSources
             if (tracks.Timing(layer) is { } timing)
             {
                 duration = Math.Max(duration, timing.End);
+
                 continue;
             }
 
@@ -156,11 +167,13 @@ internal sealed class PoserMotionSources
     internal bool Prepare(SequenceClip clip)
     {
         bool complete;
+
         switch (clip.Kind)
         {
             case SequenceSource.Gltf:
                 var take = new ModelTake(clip.Source, clip.Take);
                 complete = _models.ContainsKey(take);
+
                 if (_usedModels.Add(take) && !complete)
                 {
                     using var file = new PoserAssetSource(clip.Source);
@@ -171,9 +184,11 @@ internal sealed class PoserMotionSources
                 break;
             case SequenceSource.Vmd:
                 complete = UseMotion(clip.Source);
+
                 break;
             case SequenceSource.Encounter:
                 complete = true;
+
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(clip));
@@ -203,12 +218,16 @@ internal sealed class PoserMotionSources
     internal void ReleaseUnused()
     {
         foreach (ModelTake take in _models.Keys)
+        {
             if (!_usedModels.Contains(take))
                 _models.Remove(take);
+        }
 
         foreach (string path in _motions.Keys)
+        {
             if (!_usedMotions.Contains(path))
                 _motions.Remove(path);
+        }
 
         _replacedSource = null;
         _usedModels.Clear();
@@ -221,7 +240,11 @@ internal sealed class PoserMotionSources
         int last = actor == null ? motion.LastFrame : new MmdBodyMotion(actor.Rig, new MmdTrackLookup(motion)).LastFrame;
         double duration = Math.Max(SequenceClip.MinimumLength, last / (double)VmdMotion.FramesPerSecond);
 
-        return clip with { Duration = duration, Out = duration };
+        return clip with
+        {
+            Duration = duration,
+            Out = duration
+        };
     }
 
     internal SequenceClip LoadClip(PoserInstance entry, string path, int take, bool reload = false)
@@ -230,6 +253,7 @@ internal sealed class PoserMotionSources
             throw new InvalidDataException("Relink the model before adding motion.");
 
         using var file = new PoserAssetSource(path);
+
         if (file.Name.EndsWith(".vmd", StringComparison.OrdinalIgnoreCase) && entry.Visual is PoserCharacter actor)
         {
             PoserTrackAsset asset = LoadTrack(PerformanceTrack.Body, path, reload);
@@ -237,6 +261,7 @@ internal sealed class PoserMotionSources
             var body = new MmdBodyMotion(actor.Rig, lookup);
             MmdFaceMotion face = MotionBinding.NewFace(actor, entry.Item);
             int last = body.BoundTrackCount > 0 ? body.LastFrame : -1;
+
             foreach (PerformanceTrack track in PoserPerformerTracks.Layers)
                 last = Math.Max(last, MotionBinding.BindChannel(face, track, lookup));
 
@@ -251,11 +276,18 @@ internal sealed class PoserMotionSources
         var source = new ModelTake(path, take);
         PoserMotion model = !reload && _models.TryGetValue(source, out PoserMotion? loaded) ? loaded : PoserMotion.Read(file.Read(), take);
         model.Bind(entry.Visual);
+
         if (reload)
             _replacedSource = path;
 
         _models[source] = model;
 
-        return new SequenceClip(SequenceSource.Gltf, path, Math.Max(model.Duration, SequenceClip.MinimumLength)) { Take = take };
+        return new SequenceClip(SequenceSource.Gltf, path, Math.Max(model.Duration, SequenceClip.MinimumLength))
+        {
+            Take = take
+        };
     }
+
+    private readonly record struct TrackSlot(Guid Actor, PerformanceTrack Kind);
+    private readonly record struct ModelTake(string Source, int Take);
 }

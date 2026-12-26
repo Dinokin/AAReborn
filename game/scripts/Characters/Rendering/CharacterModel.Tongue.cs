@@ -23,9 +23,13 @@ internal static partial class CharacterModel
         return MouthLiquidMeshes(model).Any(mesh => mesh.Visible);
     }
 
-    private static IEnumerable<MeshInstance3D> MouthLiquidMeshes(Node3D model)
+    private static IEnumerable<MeshInstance3D> MouthLiquidMeshes(Node3D model) => Meshes(model).Where(IsMouthLiquid);
+
+    internal static bool IsMouthLiquid(MeshInstance3D mesh)
     {
-        return Meshes(model).Where(mesh => mesh.Name.ToString() is MouthLiquidFrame or TongueLiquidFrame);
+        string frame = mesh is OrderedCharacterMesh ordered ? ordered.SourceFrame : mesh.Name.ToString();
+
+        return frame is MouthLiquidFrame or TongueLiquidFrame;
     }
 
     private static CharacterTongue? BuildTongue(Node3D model, string prefix, int faceSlot, Transform3D head, Appearance colors, CardModelOverrides? overrides, CharacterFaceExpression faceExpression, PreparedEncounterModels? prepared = null)

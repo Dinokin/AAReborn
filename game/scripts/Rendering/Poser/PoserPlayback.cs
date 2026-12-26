@@ -109,6 +109,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
 
             if (Actor is { } actor && Entry.Visual == actor)
             {
+                Current?.EncounterFace?.Release(actor);
                 Face?.Release();
                 actor.RestorePose(Entry.Item.Pose);
             }
@@ -316,8 +317,15 @@ internal sealed class PoserPlayback
             else
             {
                 player.Face?.Release();
-                actor.ApplySequenceFace(player.Entry.Item.Pose.Face);
-                actor.SequenceRig.Controller?.ApplyEditorGaze();
+
+                if (current.EncounterFace is null)
+                {
+                    player.Current?.EncounterFace?.Release(actor);
+                    actor.ApplySequenceFace(player.Entry.Item.Pose.Face);
+                }
+
+                if (player.Current?.EncounterFace is null)
+                    actor.SequenceRig.Controller?.ApplyEditorGaze();
             }
 
             player.Current = current;
@@ -395,6 +403,8 @@ internal sealed class PoserPlayback
 
         if (actor == null)
             return;
+
+        current.EncounterFace?.Apply(actor, current.Clock!.Face, changed);
 
         if (current.Face != null)
         {

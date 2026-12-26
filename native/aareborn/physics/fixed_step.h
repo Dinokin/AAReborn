@@ -10,15 +10,15 @@ namespace aa
     {
         static constexpr double rate = 60;
         static constexpr double seconds = 1 / rate;
-        static constexpr double maximum_delta = .1;
-        static constexpr int maximum_ticks = static_cast<int>(rate * maximum_delta);
+        static constexpr auto maximum_delta = .1;
+        static constexpr auto maximum_ticks = static_cast<int>(rate * maximum_delta);
         double phase = 0;
         double span = 0;
         int count = 0;
 
         void advance(double elapsed)
         {
-            constexpr double rounding = 1e-7;
+            constexpr auto rounding = 1e-7;
             span = std::clamp(elapsed, 0., maximum_delta) * rate;
             phase += span;
             count = static_cast<int>(phase + rounding);

@@ -265,7 +265,7 @@ namespace hair
             float x_cos = 1 - 2 * (x * x + y * y);
             float z_sin = 2 * (w * z + x * y);
             float z_cos = 1 - 2 * (y * y + z * z);
-            float pitch = JPH::ASin(2 * (w * y - z * x));
+            float pitch = ASin(2 * (w * y - z * x));
             if constexpr (PositionOnly)
                 if (x_cos > 0 && z_cos > 0 && std::abs(x_sin) < interior_x * x_cos && std::abs(z_sin) < interior_z * z_cos)
                     return Vec3(0, pitch, 0);
@@ -426,7 +426,7 @@ namespace hair
             return (a.group & b.mask) && (b.group & a.mask);
         }
 
-        ~chains()
+        ~chains() override
         {
             for (const auto& joint : constraints)
                 physics.RemoveConstraint(joint);
@@ -459,7 +459,7 @@ namespace hair
                     for (auto j = 0; j < input.count; ++j)
                     {
                         const auto& body = input.bodies[j];
-                        if (body.mass > 0 && body.rest.origin.y <= center.y && body.rest.origin.z > center.z && ShouldCollide(ObjectLayer(j), ObjectLayer(pelvis)))
+                        if (body.mass > 0 && body.rest.origin.y <= center.y && body.rest.origin.z > center.z && ShouldCollide(static_cast<ObjectLayer>(j), static_cast<ObjectLayer>(pelvis)))
                             tips.push_back(j);
                     }
 
@@ -500,7 +500,7 @@ namespace hair
 
         bool bind(const chain_input& input, AACharacterRig& skeleton)
         {
-            if (!input.bodies || !input.bones || input.count <= 0 || uint(input.count) >= cObjectLayerInvalid || input.link_count < 0 || (input.link_count && !input.links))
+            if (!input.bodies || !input.bones || input.count <= 0 || static_cast<uint>(input.count) >= cObjectLayerInvalid || input.link_count < 0 || (input.link_count && !input.links))
                 return false;
 
             if (!input.anchors || input.hair_count <= 0 || input.hair_count > input.count || input.neck < 0 || input.neck >= skeleton.get_bone_count())
@@ -536,7 +536,7 @@ namespace hair
                     wind_bodies.push_back({i, spec.linear_factor});
 
                 filters.push_back({spec.group, spec.mask});
-                Body* body = liquid::world::create_body(bodies, spec, spec.rest, {ObjectLayer(i), 0, spec.mass > 0});
+                Body* body = liquid::world::create_body(bodies, spec, spec.rest, {static_cast<ObjectLayer>(i), 0, spec.mass > 0});
                 if (!body)
                     return false;
 

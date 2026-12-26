@@ -522,28 +522,26 @@ namespace
     using Blink = aa::Blink;
     using Phase = aa::BlinkPhase;
 
-    int blink_duration()
+    int blink_duration(RandomPCG& random)
     {
         constexpr auto duration_divisor = 0x28f;
         constexpr auto minimum_duration = 150;
-        return aa::runtime_random::draw() / duration_divisor + minimum_duration;
+        return aa::runtime_random::draw(random) / duration_divisor + minimum_duration;
     }
 
-    void close_eyes(Blink* state, int now)
+    void start_blink(Blink* state, int now, RandomPCG& random)
     {
         constexpr auto repeat_divisor = 0x2aaa;
-        state->duration = blink_duration();
+        state->duration = blink_duration(random);
         state->due = static_cast<int>(static_cast<uint32_t>(now) + state->duration);
-        state->repeat = aa::runtime_random::draw() / repeat_divisor + 1;
+        state->repeat = aa::runtime_random::draw(random) / repeat_divisor + 1;
         state->phase = Phase::closing;
     }
 
-    float blink(Blink* state, double delta)
+    float blink_at(Blink* state, int now, RandomPCG& random)
     {
         constexpr auto scale = 30;
         constexpr auto wait_multiplier = 200;
-        state->clock += std::max(0., delta) * milliseconds_per_second;
-        auto now = static_cast<int>(std::min(state->clock, static_cast<double>(INT32_MAX)));
         auto remaining = static_cast<int>(static_cast<uint32_t>(state->due) - now);
         float fraction = std::max(remaining, 0) / static_cast<float>(state->duration);
         float openness = maximum_openness;
@@ -551,14 +549,14 @@ namespace
         {
             case Phase::waiting:
                 if (now > state->due)
-                    close_eyes(state, now);
+                    start_blink(state, now, random);
 
                 break;
             case Phase::opening:
                 openness *= 1 - fraction;
                 if (now > state->due)
                 {
-                    float bucket = (aa::runtime_random::draw() / (aa::runtime_random::maximum / scale)) / static_cast<float>(scale);
+                    float bucket = (aa::runtime_random::draw(random) / (aa::runtime_random::maximum / scale)) / static_cast<float>(scale);
                     state->due = static_cast<int>(static_cast<uint32_t>(now) + static_cast<int>((2 - bucket) * bucket * scale) * wait_multiplier);
                     state->phase = Phase::waiting;
                 }
@@ -568,7 +566,7 @@ namespace
                 openness *= fraction;
                 if (now > state->due && --state->repeat < 1)
                 {
-                    state->duration = blink_duration();
+                    state->duration = blink_duration(random);
                     state->due = static_cast<int>(static_cast<uint32_t>(now) + state->duration);
                     state->phase = Phase::opening;
                 }
@@ -577,6 +575,18 @@ namespace
         }
 
         return std::clamp(openness, 0.f, maximum_openness);
+    }
+
+    void close_eyes(Blink* state, int now)
+    {
+        start_blink(state, now, aa::runtime_random::generator());
+    }
+
+    float blink(Blink* state, double delta)
+    {
+        state->clock += std::max(0., delta) * milliseconds_per_second;
+        auto now = static_cast<int>(std::min(state->clock, static_cast<double>(INT32_MAX)));
+        return blink_at(state, now, aa::runtime_random::generator());
     }
 
     float preview_blink(float* clock, float delta)
@@ -607,33 +617,38 @@ namespace
         float maximum, minimum, openness;
     };
 
-    uint32_t interval()
+    uint32_t mouth_interval(RandomPCG& random)
     {
         constexpr auto interval_range = 101;
         constexpr auto minimum_interval = 100;
-        return aa::runtime_random::draw() % interval_range + minimum_interval;
+        return aa::runtime_random::draw(random) % interval_range + minimum_interval;
     }
 
-    float mouth(Mouth* state, double delta, const Width* limits)
+    uint32_t interval()
+    {
+        return mouth_interval(aa::runtime_random::generator());
+    }
+
+    float mouth(Mouth* state, uint32_t elapsed, const Width* limits, RandomPCG& random)
     {
         constexpr uint32_t transition = 50;
         constexpr float minimum_openness = 2;
         constexpr double coordinate_scale = 10;
         constexpr auto unit = .1f;
-        state->elapsed += std::min(advance(delta, state->fraction), static_cast<uint32_t>(INT32_MAX));
+        state->elapsed += elapsed;
 
         if (state->elapsed >= state->interval)
         {
             // 0x511490 discards overshoot and schedules at most one new width.
             state->elapsed = 0;
-            state->interval = interval();
+            state->interval = mouth_interval(random);
             state->previous = state->target;
             state->target = 1;
             double low = std::trunc(limits->minimum * coordinate_scale);
             double high = std::trunc(limits->maximum * coordinate_scale);
 
             if (low >= INT32_MIN && high <= INT32_MAX && high >= low && high - low < INT32_MAX)
-                state->target = (aa::runtime_random::draw() % (static_cast<int>(high - low) + 1) + static_cast<int>(low)) * unit;
+                state->target = (aa::runtime_random::draw(random) % (static_cast<int>(high - low) + 1) + static_cast<int>(low)) * unit;
         }
 
         float progress = std::min(state->elapsed, transition) * (1.f / transition);
@@ -716,7 +731,8 @@ namespace
 
     float apply_mouth(Mouth& state, double delta, Shimmer& light, ExpressionInput& input)
     {
-        const float width = mouth(&state, delta, &input.limits);
+        auto elapsed = std::min(advance(delta, state.fraction), static_cast<uint32_t>(INT32_MAX));
+        const float width = mouth(&state, elapsed, &input.limits, aa::runtime_random::generator());
         if (input.mode == HighlightMode::advance)
             input.highlight = shimmer(&light, delta);
 
@@ -724,6 +740,51 @@ namespace
             aa::apply_expression(*rig, {width, input.mode == HighlightMode::clear ? 0.f : input.highlight, input.eye_scale, 0});
 
         return width;
+    }
+
+    struct PositionFace
+    {
+        Blink eyes;
+        Mouth lips;
+        uint64_t random_state;
+        float openness, width;
+    };
+
+    static_assert(sizeof(PositionFace) == 64);
+
+    void sample_position_face(PositionFace& face, double seconds, uint64_t seed, const ExpressionInput& input)
+    {
+        auto now = static_cast<int>(std::fmod(seconds * milliseconds_per_second, INT32_MAX / 2));
+        RandomPCG random(seed);
+        if (!face.eyes.duration || now < face.eyes.clock)
+        {
+            face = {};
+            start_blink(&face.eyes, 0, random);
+            face.openness = maximum_openness;
+            face.width = 1;
+            face.lips.interval = mouth_interval(random);
+            face.lips.previous = face.lips.target = 1;
+        }
+        else
+        {
+            random.set_state(face.random_state);
+        }
+
+        // DEVIATION: seek directly between random events so frame rate and scrub history cannot change a pose.
+        auto cursor = static_cast<int>(face.eyes.clock);
+        while (cursor < now)
+        {
+            int next = std::min({now, std::max(cursor + 1, face.eyes.due + 1), cursor + static_cast<int>(face.lips.interval - face.lips.elapsed)});
+            face.openness = blink_at(&face.eyes, next, random);
+            face.width = mouth(&face.lips, next - cursor, &input.limits, random);
+            cursor = next;
+        }
+
+        face.eyes.clock = now;
+        face.random_state = random.get_state();
+        float highlight = input.mode == HighlightMode::seek ? seek_shimmer(seconds) : 0;
+        if (auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(input.rig)))
+            aa::apply_expression(*rig, {face.width, highlight, input.eye_scale, 0});
     }
 
     struct Transition
@@ -2760,9 +2821,10 @@ const void* aa::face_api()
         decltype(&update_transforms) update_transforms_fn;
         decltype(&image_buffer) image_buffer_fn;
         decltype(&add_surface) add_surface_fn;
+        decltype(&sample_position_face) position_face_fn;
     } api = {
         track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms,
-        image_buffer, add_surface
+        image_buffer, add_surface, sample_position_face
     };
 
     return &api;

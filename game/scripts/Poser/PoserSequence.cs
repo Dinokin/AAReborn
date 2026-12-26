@@ -30,6 +30,7 @@ internal sealed record SequenceClip(SequenceSource Kind, string Source, double D
     internal const double MinimumLength = .001;
     internal int Take { get; init; }
     internal Guid Link { get; init; }
+    internal bool EncounterFace { get; init; }
     internal bool Secondary { get; init; }
     internal double Delay { get; init; }
     internal double Blend { get; init; } = .25;

@@ -33,18 +33,11 @@ public partial class EncounterScreen
     {
         _eyeOpenness = new EncounterEyeOpenness();
         byte[] voices = Assets.Instance.ReadMember("jg2p09_00_00", "H_Expression_Voice.lst")!;
-        var first = new EncounterExpressions(States(initiator), voices);
-        EncounterExpressions second = initiator.Gender == recipient.Gender ? first : new EncounterExpressions(States(recipient), []);
+        var first = new EncounterExpressions(initiator.Gender, voices);
+        EncounterExpressions second = initiator.Gender == recipient.Gender ? first : new EncounterExpressions(recipient.Gender, []);
         _encounterFaces.Add(new EncounterFace(true, first));
         _encounterFaces.Add(new EncounterFace(false, second));
         RefreshEncounterFaces(EncounterExpressionState.Intro);
-
-        static byte[] States(RosterMember member)
-        {
-            string name = member.Gender == 1 ? "H_Expression_State.lst" : "H_Expression_Male.lst";
-
-            return Assets.Instance.ReadMember("jg2p09_00_00", name)!;
-        }
     }
 
     private void RefreshEncounterFaces(EncounterExpressionState state, bool clearVoice = true)
@@ -77,42 +70,21 @@ public partial class EncounterScreen
                 conditions |= EncounterExpressionCondition.Expression;
 
             EncounterExpressionAction action = EncounterExpressionAction.None;
+            EncounterExpressionState stateForRole = state;
 
             if (_style is { } style)
             {
-                string parts = style.Parts(primary);
-
-                if (parts.Contains('咥'))
-                    action = EncounterExpressionAction.Oral;
-                else if (parts.Contains('舐'))
-                    action = EncounterExpressionAction.Lick;
-                else if (parts.Contains('撫'))
-                    action = EncounterExpressionAction.Caress;
-                else if (style.AllowsKiss)
-                    action = EncounterExpressionAction.Kiss;
+                var role = new EncounterFaceRole(style, primary);
+                action = role.Action();
 
                 if (EncounterContactPain(style, primary, self))
                     conditions |= EncounterExpressionCondition.Pain;
+
+                if (state == EncounterExpressionState.Action)
+                    stateForRole = role.State(Session.EndingPhase, action);
             }
 
-            EncounterExpressionState selectedState = state;
-
-            if (state == EncounterExpressionState.Action && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax } ending)
-            {
-                string roles = ending.ClimaxRoles;
-                bool selfClimax = roles.Contains('両') || (primary ? roles.Contains('責') : roles.Contains('受'));
-
-                selectedState = Session.EndingPhase switch
-                {
-                    EncounterEndingPhase.Initial => selfClimax ? EncounterExpressionState.SelfBefore : EncounterExpressionState.PartnerBefore,
-                    EncounterEndingPhase.Climax => selfClimax ? EncounterExpressionState.Climax : action == EncounterExpressionAction.Oral ? EncounterExpressionState.Oral : EncounterExpressionState.Internal,
-                    EncounterEndingPhase.Completion => EncounterExpressionState.Recovery,
-                    EncounterEndingPhase.Recovery => EncounterExpressionState.Recovery,
-                    _ => throw new InvalidOperationException("Unknown encounter ending phase.")
-                };
-            }
-
-            face.State = face.Expressions.SelectState(selectedState, action, conditions) ?? face.State;
+            face.State = face.Expressions.SelectState(stateForRole, action, conditions) ?? face.State;
             bool receiving = receivingRoute != 0;
             bool contactPain = (conditions & EncounterExpressionCondition.Pain) != 0;
             bool specialExpression = (conditions & EncounterExpressionCondition.Expression) != 0;
@@ -166,17 +138,8 @@ public partial class EncounterScreen
             return;
         }
 
-        EncounterEyeTiming timing = style.Category < (int)EncounterStyleCategory.CaressClimax
-            ? (EncounterEyeTiming)EncounterVoiceTable.SpeedClass(_clock.Speed)
-            : Session.EndingPhase switch
-            {
-                EncounterEndingPhase.Initial => EncounterEyeTiming.BeforeClimax,
-                EncounterEndingPhase.Climax => EncounterEyeTiming.Climax,
-                EncounterEndingPhase.Completion => EncounterEyeTiming.Completion,
-                EncounterEndingPhase.Recovery => EncounterEyeTiming.Recovery,
-                _ => throw new InvalidOperationException("Unknown encounter ending phase.")
-            };
-
+        var role = new EncounterFaceRole(style, primary);
+        EncounterEyeTiming timing = role.Timing(Session.EndingPhase, _clock.Speed);
         int seat = face.Initiator ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat;
 
         EncounterEyeCondition condition = FaceMood(seat) switch
@@ -199,7 +162,7 @@ public partial class EncounterScreen
         if (specialExpression)
             condition = EncounterEyeCondition.PreferredExpression;
 
-        face.EyeOpenness = _eyeOpenness.SelectLimit(style.Stem, timing, primary, condition) ?? face.EyeOpenness;
+        face.EyeOpenness = _eyeOpenness.SelectLimit(role, timing, condition) ?? face.EyeOpenness;
     }
 
     private void RefreshEncounterActionEyeOpenness(EncounterSpeaker speaker)

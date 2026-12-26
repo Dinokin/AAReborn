@@ -26,7 +26,16 @@ internal static partial class PoserSceneFormat
     private const byte HasItemSettings = 0x10;
     private const byte LightShadowsDisabled = 0x80;
     private const int OutfitShift = 4;
-    private const int ClothingMask = (1 << OutfitShift) - 1;
+
+    private const int ClothingMask = 0b0000_0011;
+    private const int OutfitMask = 0b0011_0000;
+    private const int BloodMask = 1 << 3;
+
+    private const int MouthLiquidMask = 1 << 6;
+
+    // The original toggle occupies bit 7, so existing scenes load at light coverage.
+    private const int CoverageLow = 1 << 7;
+    private const int CoverageHigh = 1 << 2;
     private static readonly UTF8Encoding Encoding = new(false, true);
     internal static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
 
@@ -63,7 +72,7 @@ internal static partial class PoserSceneFormat
             if (item.Hidden)
                 kind |= Hidden;
 
-            if (item.AnimatedCollision || (item.Kind == PoserItemKind.Character && (item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed)) || (item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0)) || (item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange))
+            if (item.AnimatedCollision || (item.Kind == PoserItemKind.Character && (item.BodyEffects != default || item.StyleIndex != 0 || item.Outfit != WardrobeSlot.Uniform || item.Clothing != ClothingPreviewState.Dressed)) || (item.Kind == PoserItemKind.Camera && (item.FocusDistance != PoserItem.DefaultFocusDistance || item.BlurStrength != 0)) || (item.Kind == PoserItemKind.Light && item.LightKind is PoserLightKind.Point or PoserLightKind.Spot && item.LightRange != PoserItem.DefaultLightRange))
                 kind |= HasItemSettings;
 
             writer.Write(kind);
@@ -95,7 +104,7 @@ internal static partial class PoserSceneFormat
                     if ((kind & HasItemSettings) != 0)
                     {
                         writer.Write(item.StyleIndex);
-                        writer.Write((byte)(((int)item.Outfit << OutfitShift) | (int)item.Clothing));
+                        writer.Write(WardrobeByte(item));
                     }
 
                     WritePose(writer, item.Pose);
@@ -621,17 +630,48 @@ internal static partial class PoserSceneFormat
         };
     }
 
+    private static byte WardrobeByte(PoserItem item)
+    {
+        int wardrobe = ((int)item.Outfit << OutfitShift) | (int)item.Clothing;
+
+        if (item.BodyEffects.Blood)
+            wardrobe |= BloodMask;
+
+        if (item.BodyEffects.MouthLiquid)
+            wardrobe |= MouthLiquidMask;
+
+        int coverage = item.BodyEffects.Coverage switch
+        {
+            PoserLiquidCoverage.Off => 0,
+            PoserLiquidCoverage.Light => CoverageLow,
+            PoserLiquidCoverage.Medium => CoverageHigh,
+            PoserLiquidCoverage.Heavy => CoverageLow | CoverageHigh,
+            _ => throw new InvalidDataException("Invalid body liquid coverage.")
+        };
+
+        return (byte)(wardrobe | coverage);
+    }
+
     private static PoserItem ReadCharacter(PoserItem item, BinaryReader reader, Directories directories, bool hasAppearance)
     {
         string source = ReadSource(reader, directories);
         int styleIndex = hasAppearance ? reader.ReadInt32() : 0;
         byte wardrobe = hasAppearance ? reader.ReadByte() : (byte)ClothingPreviewState.Dressed;
 
+        PoserLiquidCoverage coverage = (wardrobe & (CoverageLow | CoverageHigh)) switch
+        {
+            0 => PoserLiquidCoverage.Off,
+            CoverageLow => PoserLiquidCoverage.Light,
+            CoverageHigh => PoserLiquidCoverage.Medium,
+            _ => PoserLiquidCoverage.Heavy
+        };
+
         return item with
         {
             Source = source,
             StyleIndex = styleIndex,
-            Outfit = (WardrobeSlot)(wardrobe >> OutfitShift),
+            BodyEffects = new PoserBodyEffects((wardrobe & BloodMask) != 0, (wardrobe & MouthLiquidMask) != 0, coverage),
+            Outfit = (WardrobeSlot)((wardrobe & OutfitMask) >> OutfitShift),
             Clothing = (ClothingPreviewState)(wardrobe & ClothingMask),
             Pose = ReadPose(reader)
         };

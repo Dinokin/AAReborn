@@ -72,7 +72,7 @@ internal static partial class CharacterModel
                     hiddenPreviewFrames.Add(frame.Name);
             }
 
-        HashSet<string> bloodFramesInBody = context.Encounter && !context.Male ? CharacterBodyVisibility.BloodFrames(bodyModel.Root) : [];
+        HashSet<string> bloodFramesInBody = (context.Encounter || context.Poser) && !context.Male ? CharacterBodyVisibility.BloodFrames(bodyModel.Root) : [];
         string accessoryFrame = context.Prefix + "_O_dan00";
 
         Func<string, bool> isBodyFrameVisible = ModelVisibility(bodyModel, StockBodyVisible, ReplacementBodyVisible);

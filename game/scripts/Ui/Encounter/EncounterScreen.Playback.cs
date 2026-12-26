@@ -26,6 +26,8 @@ public partial class EncounterScreen
     private const float MinimumCameraDolly = 1.5f;
     private const float MaximumCameraDolly = 200f;
     private readonly CameraTouchGestures _cameraTouch = new();
+    private int? _aimFinger;
+    private Vector2 _aimOffset;
 
     private NativePlayback.EncounterClock _clock = new()
     {
@@ -34,11 +36,9 @@ public partial class EncounterScreen
 
     private int[] _endingSlots = [];
     private bool _paused;
+    private Vector2? _touchAim;
     private TouchMode _touchMode;
     private Vector2 _touchOrigin;
-    private Vector2? _touchAim;
-    private int? _aimFinger;
-    private Vector2 _aimOffset;
     private bool CanAdjustPlayback => !UsesEncounterAi && IsSpeedAdjustable;
     private bool IsSpeedAdjustable => !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
 

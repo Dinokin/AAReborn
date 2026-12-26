@@ -285,6 +285,16 @@ public partial class PoserScreen
 
         if (clip.Kind == SequenceSource.Encounter)
         {
+            ToggleField("Encounter expressions", clip.EncounterFace, SetEncounterFace);
+
+            void SetEncounterFace(bool enabled)
+            {
+                Replace(clip with
+                {
+                    EncounterFace = enabled
+                });
+            }
+
             if (index + 1 < tracks.Clips.Length || tracks.EndBehavior != PlaylistEnd.Hold)
                 Number("Duration (s)", clip.Length, SecondsRange with
                 {

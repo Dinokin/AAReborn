@@ -8,21 +8,25 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Dictionary<ToolPanel, Guid> _pins = [];
     private readonly Dictionary<ToolPanel, Button> _pinButtons = [];
-    private readonly Dictionary<ToolPanel, VBoxContainer> _tools = [];
-    private readonly VBoxContainer _viewportRail = new() { Position = new Vector2(8, 8) };
+    private readonly Dictionary<ToolPanel, Guid> _pins = [];
     private readonly Label _selectionLabel = new();
-    private Viewport.DefaultCanvasItemTextureFilter? _windowFilter;
+    private readonly Dictionary<ToolPanel, VBoxContainer> _tools = [];
+
+    private readonly VBoxContainer _viewportRail = new()
+    {
+        Position = new Vector2(8, 8)
+    };
+
+    private VBoxContainer? _buildingPanel;
     private bool _fitPopup;
     private bool _transformFolded;
-    private VBoxContainer? _buildingPanel;
+    private Viewport.DefaultCanvasItemTextureFilter? _windowFilter;
     private SceneEntry? Inspected => Target(ToolPanel.Inspector);
 
-    private SceneEntry? Target(ToolPanel tool)
-    {
-        return _pins.TryGetValue(tool, out Guid id) ? _byId.GetValueOrDefault(id) : _selected;
-    }
+    private bool ShowFocusTools => CameraTrack is not null && _tools.TryGetValue(ToolPanel.Animation, out VBoxContainer? panel) && panel.IsVisibleInTree();
+
+    private SceneEntry? Target(ToolPanel tool) => _pins.TryGetValue(tool, out Guid id) ? _byId.GetValueOrDefault(id) : _selected;
 
     private void QueuePopupFit()
     {
@@ -42,6 +46,7 @@ public partial class PoserScreen
     {
         _fitPopup = false;
         Window window = GetWindow();
+
         if (Window.GetFocusedWindow() is not PopupMenu menu || !menu.IsEmbedded() || !IsAncestorOf(menu) || menu.GetParent().GetWindow() != window)
         {
             RestoreWindowFilter(window);
@@ -61,7 +66,7 @@ public partial class PoserScreen
         Vector2I PixelEdge(Vector2I point)
         {
             const float subpixel = 1f / 256;
-            Vector2 edge = ((Vector2)point * scale).Snapped(Vector2.One * subpixel);
+            Vector2 edge = (point * scale).Snapped(Vector2.One * subpixel);
 
             return (Vector2I)(edge - Vector2.One * .5f).Ceil();
         }
@@ -82,7 +87,10 @@ public partial class PoserScreen
         Theme.SetConstant("buttons_width", "SpinBox", stepperWidth);
         Theme.SetConstant("icon_max_width", "SpinBox", stepperIcon);
 
-        foreach (string state in new[] { "normal", "focus" })
+        foreach (string state in new[]
+        {
+            "normal", "focus"
+        })
         {
             StyleBox input = Theme.GetStylebox(state, "LineEdit");
             input.ContentMarginLeft = gap;
@@ -102,37 +110,41 @@ public partial class PoserScreen
         Theme.SetStylebox("tab_hovered", "TabContainer", tab);
         Theme.SetStylebox("tab_unselected", "TabContainer", Surface(CreatorScreen.InputFill, CreatorScreen.PanelHorizontalMargin, gap));
 
-        static StyleBoxFlat Surface(Color color, int horizontal, int vertical)
+        static StyleBoxFlat Surface(Color color, int horizontal, int vertical) => new()
         {
-            return new StyleBoxFlat
-            {
-                BgColor = color,
-                ContentMarginLeft = horizontal,
-                ContentMarginRight = horizontal,
-                ContentMarginTop = vertical,
-                ContentMarginBottom = vertical
-            };
-        }
+            BgColor = color,
+            ContentMarginLeft = horizontal,
+            ContentMarginRight = horizontal,
+            ContentMarginTop = vertical,
+            ContentMarginBottom = vertical
+        };
     }
 
     private static Button Command(Container parent, string title, Action run)
     {
-        var button = new Button { Text = title, AccessibilityName = title, TooltipText = title };
+        var button = new Button
+        {
+            Text = title,
+            AccessibilityName = title,
+            TooltipText = title
+        };
+
         parent.AddChild(button);
         button.Pressed += run.Invoke;
 
         return button;
     }
 
-    private enum EditAction
-    {
-        Undo,
-        Redo
-    }
-
     private static PopupMenu StudioMenu(HBoxContainer row, string title, string? caption = null)
     {
-        var button = new MenuButton { Text = caption ?? title, AccessibilityName = title, Flat = true, SwitchOnHover = true };
+        var button = new MenuButton
+        {
+            Text = caption ?? title,
+            AccessibilityName = title,
+            Flat = true,
+            SwitchOnHover = true
+        };
+
         // Show shortcut hints, but let _Input respect text focus and modal dialogs.
         button.SetDisableShortcuts(true);
         row.AddChild(button);
@@ -143,15 +155,16 @@ public partial class PoserScreen
     private void BuildPanelMenu(HBoxContainer row, string title, ReadOnlySpan<ToolPanel> tools)
     {
         PopupMenu menu = StudioMenu(row, title);
+
         foreach (ToolPanel tool in tools)
-            menu.AddCheckItem(tool.ToString(), (int)tool, Key.None);
+            menu.AddCheckItem(tool.ToString(), (int)tool);
 
         menu.AboutToPopup += UpdateChecks;
         menu.IdPressed += id => TogglePanel((ToolPanel)id);
 
         void UpdateChecks()
         {
-            for (int index = 0; index < menu.ItemCount; index++)
+            for (var index = 0; index < menu.ItemCount; index++)
                 menu.SetItemChecked(index, IsOpen((ToolPanel)menu.GetItemId(index)));
         }
     }
@@ -178,7 +191,11 @@ public partial class PoserScreen
         BuildPanelMenu(row, "Panels", Enum.GetValues<ToolPanel>());
         Command(row, "Animation", ToggleAnimation).Flat = true;
 
-        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        row.AddChild(new Control
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        });
+
         PopupMenu menu = StudioMenu(row, "Layout", "Layout ▾");
         menu.AboutToPopup += ListLayouts;
         menu.IndexPressed += SelectLayout;
@@ -197,9 +214,12 @@ public partial class PoserScreen
             menu.Clear();
             menu.AddItem("Reset layout");
             menu.AddItem("Save layout as…");
+
             foreach (string name in _layouts.GetSections())
+            {
                 if (name != LastLayout && name != LibrarySection)
                     menu.AddItem(name);
+            }
         }
 
         void SelectLayout(long index)
@@ -211,9 +231,20 @@ public partial class PoserScreen
                 return;
             }
 
-            var dialog = new ConfirmationDialog { Title = "Save or update layout", OkButtonText = "Save" };
+            var dialog = new ConfirmationDialog
+            {
+                Title = "Save or update layout",
+                OkButtonText = "Save"
+            };
+
             AddChild(dialog);
-            var field = new LineEdit { PlaceholderText = "Layout name", AccessibilityName = "Layout name" };
+
+            var field = new LineEdit
+            {
+                PlaceholderText = "Layout name",
+                AccessibilityName = "Layout name"
+            };
+
             dialog.AddChild(field);
             dialog.Confirmed += Save;
             dialog.Canceled += dialog.QueueFree;
@@ -223,6 +254,7 @@ public partial class PoserScreen
             void Save()
             {
                 string name = field.Text.Trim();
+
                 if (name.Length == 0 || name.StartsWith('@') || name.AsSpan().ContainsAny('[', ']', '\n'))
                     Notice("Choose a layout name without brackets or a leading @.");
                 else
@@ -236,6 +268,7 @@ public partial class PoserScreen
     private void BuildRail()
     {
         _canvas.AddChild(_viewportRail);
+
         foreach (ModelRuleTool tool in Enum.GetValues<ModelRuleTool>())
         {
             string icon = tool switch
@@ -246,7 +279,8 @@ public partial class PoserScreen
                 _ => throw new ArgumentOutOfRangeException(nameof(tool))
             };
 
-            string title = tool.ToString();
+            var title = tool.ToString();
+
             var button = new Button
             {
                 Icon = CreatorIcons.Get(icon),
@@ -284,6 +318,7 @@ public partial class PoserScreen
     {
         var header = new HBoxContainer();
         page.AddChild(header);
+
         if (tool == ToolPanel.Inspector)
         {
             header.AddChild(_inspectorKind);
@@ -294,6 +329,7 @@ public partial class PoserScreen
         Button pin = Command(header, "Pin", TogglePin);
         _pinButtons.Add(tool, pin);
         pin.Flat = true;
+
         if (tool != ToolPanel.Inspector)
         {
             pin.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -317,10 +353,11 @@ public partial class PoserScreen
             return;
 
         _selectionLabel.Text = _selected?.Item.Name ?? "";
+
         if (_tool == ModelRuleTool.Scale && _selected?.Item.CanScale != true)
             _tool = ModelRuleTool.Move;
 
-        for (int index = 0; index <= (int)ModelRuleTool.Scale; index++)
+        for (var index = 0; index <= (int)ModelRuleTool.Scale; index++)
         {
             Button toolButton = _viewportRail.GetChild<Button>(index);
             toolButton.Disabled = _selected is null || (index == (int)ModelRuleTool.Scale && !_selected.Item.CanScale);
@@ -332,6 +369,7 @@ public partial class PoserScreen
             SceneEntry? target = Target(tool);
             bool pinned = _pins.ContainsKey(tool);
             bool valid = target?.Visual is PoserCharacter;
+
             if (tool == ToolPanel.Inspector)
             {
                 valid = target is not null;
@@ -356,11 +394,13 @@ public partial class PoserScreen
         _savePose.Disabled = !canPose;
         _loadPose.Disabled = !canPose;
         _applyPose.Disabled = !canPose || _library.GetSelectedItems().Length == 0;
+
         foreach ((ToolPanel tool, VBoxContainer body) in _tools)
         {
             foreach (Node node in body.GetChildren())
             {
                 body.RemoveChild(node);
+
                 if (node == _transport)
                 {
                     AddChild(node);
@@ -376,15 +416,18 @@ public partial class PoserScreen
                 continue;
 
             _buildingPanel = body;
+
             switch (tool)
             {
                 case ToolPanel.Environment:
                     EnvironmentInspector();
+
                     break;
                 case ToolPanel.Animation:
                     _transport.Reparent(body, false);
                     _transport.Show();
                     PlayerInspector(_performance ?? new PoserPerformance());
+
                     break;
                 default:
                     throw new InvalidOperationException();
@@ -394,10 +437,14 @@ public partial class PoserScreen
         }
     }
 
-    private bool ShowFocusTools => CameraTrack is not null && _tools.TryGetValue(ToolPanel.Animation, out VBoxContainer? panel) && panel.IsVisibleInTree();
-
     private void ToggleAnimation()
     {
         TogglePanel(ToolPanel.Animation);
+    }
+
+    private enum EditAction
+    {
+        Undo,
+        Redo
     }
 }

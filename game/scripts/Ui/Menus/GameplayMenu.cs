@@ -7,22 +7,19 @@ namespace AAReborn.Ui.Menus;
 
 internal partial class GameplayMenu : Control
 {
-    private static readonly int ButtonRadius = CampusHud.FooterButtonHeight / 2;
     private const int RowHeight = 44;
     private const int Padding = 7;
     private const int SectionGap = 4;
     private const int PanelHeight = 2 * Padding + 5 * RowHeight + SectionGap;
+    private static readonly int ButtonRadius = CampusHud.FooterButtonHeight / 2;
     private readonly Panel _panel = new();
-    private Button _save = null!;
     private Button _load = null!;
+    private Button _save = null!;
 
     internal event Action<MenuAction>? Selected;
     internal event Action? Dismissed;
 
-    private static string RoomText(string key, string fallback)
-    {
-        return Assets.Instance.Strings.Get("roster." + key, fallback);
-    }
+    private static string RoomText(string key, string fallback) => Assets.Instance.Strings.Get("roster." + key, fallback);
 
     // DEVIATION: move system commands out of the roster so both gameplay screens offer direct access.
     internal static Button AddButton(Control hud, UiLayout.ControlInsets insets)

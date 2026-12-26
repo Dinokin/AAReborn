@@ -493,7 +493,7 @@ public partial class Assets : Node
     internal AudioStream? VoiceAsset(string pack, string member)
     {
         if (_classVoices is { } voices)
-            return voices.LoadClip(_installation!, new PersonalityResource(pack, member), reportMissingTo: this).Stream;
+            return voices.LoadClip(_installation!, new PersonalityResource(pack, member), this).Stream;
 
         CacheProbe<AudioStream> cached = Lookup(_menuVoices, pack, member);
 

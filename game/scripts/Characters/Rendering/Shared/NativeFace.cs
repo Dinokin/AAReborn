@@ -241,6 +241,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<DrawTransform*, int, DrawBounds*, in DrawView, int> UpdateTransforms;
         internal delegate* unmanaged[Cdecl]<ulong, ulong, ImageBuffer> GetImageBuffer;
         internal delegate* unmanaged[Cdecl]<in SurfaceInput, in MeshTarget, void> AddSurface;
+        internal delegate* unmanaged[Cdecl]<ref PositionFace, double, ulong, in ExpressionInput, void> SamplePositionFace;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -441,6 +442,16 @@ internal static unsafe class NativeFace
         Hold = 3
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PositionFace
+    {
+        private Blink _eyes;
+        private Mouth _lips;
+        private ulong _randomState;
+        internal float Openness, Width;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct ExpressionInput
     {
         internal ulong Rig;
