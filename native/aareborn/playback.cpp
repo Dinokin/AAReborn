@@ -529,7 +529,7 @@ namespace
         constexpr auto minimum_ms = 17;
         constexpr auto maximum_ms = 50;
         constexpr auto rate_scale = 0.1f;
-        const auto milliseconds = static_cast<int>(std::clamp(elapsed_ms, double(minimum_ms), double(maximum_ms)));
+        const auto milliseconds = static_cast<int>(std::clamp(elapsed_ms, static_cast<double>(minimum_ms), static_cast<double>(maximum_ms)));
         const float step = milliseconds * (1.0f / minimum_ms) * (turn.rate * rate_scale);
         turn.progress = std::clamp(step + turn.progress, 0.0f, 1.0f);
         turn.orientation = Basis(turn.from.slerp(turn.to, turn.progress));
@@ -608,7 +608,7 @@ namespace
         axis.current += (axis.target - axis.current) * std::min(1.f, axis.rate * static_cast<float>(seconds));
     }
 
-    void ending_speed(EncounterClock& clock, double seconds)
+    void ending_speed(EncounterClock& clock, double seconds, RandomPCG& random)
     {
         using namespace aa::runtime_random;
         auto& axis = clock.ending;
@@ -621,9 +621,9 @@ namespace
             constexpr float rate_range = 3;
             constexpr auto minimum_ms = 500;
             constexpr auto limit_ms = 2001;
-            axis.target = std::fmod(clock.speed + offset + fraction() * spread, wrap) + offset;
-            axis.remaining = range(minimum_ms, limit_ms) / milliseconds_per_second;
-            axis.rate = minimum_rate + fraction() * rate_range;
+            axis.target = std::fmod(clock.speed + offset + fraction(random) * spread, wrap) + offset;
+            axis.remaining = range(minimum_ms, limit_ms, random) / milliseconds_per_second;
+            axis.rate = minimum_rate + fraction(random) * rate_range;
         }
         else
         {
@@ -635,8 +635,17 @@ namespace
         clock.speed = axis.current;
     }
 
-    void variation(EncounterClock& clock, double seconds, bool completion, float speed)
+    struct VariationInput
     {
+        Vector2 durations;
+        EncounterPhase phase;
+        float minimum_speed, speed_range;
+    };
+
+    void variation(EncounterClock& clock, double seconds, const VariationInput& input, RandomPCG& random)
+    {
+        bool completion = input.phase == EncounterPhase::completion;
+        float speed = (clock.speed - input.minimum_speed) / input.speed_range;
         using namespace aa::runtime_random;
         constexpr float impulse_decay = 10;
         constexpr auto sudden_threshold = 0.75f;
@@ -675,28 +684,28 @@ namespace
         {
             if (sudden || axis.remaining <= 0)
             {
-                int duration = completion ? range(completion_minimum_ms, completion_limit_ms) : range(minimum_ms, limit_ms);
-                int speed_duration = completion ? range(completion_minimum_ms, completion_limit_ms) : range(minimum_speed_ms, limit_ms);
+                int duration = completion ? range(completion_minimum_ms, completion_limit_ms, random) : range(minimum_ms, limit_ms, random);
+                int speed_duration = completion ? range(completion_minimum_ms, completion_limit_ms, random) : range(minimum_speed_ms, limit_ms, random);
                 axis.remaining = (duration + speed_duration * (1 - speed)) / milliseconds_per_second;
-                float draw = fraction();
+                float draw = fraction(random);
 
                 if (&axis == &clock.amplitude)
                 {
                     float offset = sudden ? draw * sudden_scale : std::pow(draw, regular_exponent) * midpoint;
-                    bool high = sudden ? axis.current <= midpoint : range(0, 2) != 0;
+                    bool high = sudden ? axis.current <= midpoint : range(0, 2, random) != 0;
                     axis.target = high ? 1 - offset : offset;
                 }
                 else
                 {
                     axis.target = sudden ? draw * direction_scale + direction_offset : 1 - std::pow(draw, regular_exponent);
-                    if (!sudden && axis.target < midpoint && range(0, axis_bias_choices) != 0)
+                    if (!sudden && axis.target < midpoint && range(0, axis_bias_choices, random) != 0)
                         axis.target += midpoint;
                 }
 
                 float distance = axis.target - axis.current;
                 float minimum_rate = sudden ? minimum_sudden_rate : minimum_regular_rate;
                 float maximum_rate = sudden ? maximum_sudden_rate : (regular_rate + speed * speed_rate) * (1 - distance * distance);
-                axis.rate = minimum_rate + (maximum_rate - minimum_rate) * fraction();
+                axis.rate = minimum_rate + (maximum_rate - minimum_rate) * fraction(random);
             }
             else
             {
@@ -710,7 +719,7 @@ namespace
         update_axis(clock.direction);
     }
 
-    void recover(EncounterClock& clock, double seconds, const Vector2& durations)
+    void recover(EncounterClock& clock, double seconds, const Vector2& durations, RandomPCG& random)
     {
         using namespace aa::runtime_random;
         constexpr double decay_seconds = 60;
@@ -729,15 +738,15 @@ namespace
             float decay = recovery * recovery;
             if (decay > 0)
             {
-                clock.second = range(0, 2);
+                clock.second = range(0, 2, random);
                 float low = amplitude_scale * decay;
-                axis.target = low + (std::min(1.f, amplitude_offset + decay) - low) * fraction();
+                axis.target = low + (std::min(1.f, amplitude_offset + decay) - low) * fraction(random);
                 float slow = base_rate * (1 + decay);
-                axis.rate = slow + (base_rate + rate_scale * decay - slow) * fraction();
+                axis.rate = slow + (base_rate + rate_scale * decay - slow) * fraction(random);
                 auto cycle = static_cast<int>(durations[clock.second] / axis.rate * milliseconds_per_second + 1);
                 float wait = 1 - decay;
                 auto delay = static_cast<int>(wait * wait_range + minimum_wait);
-                axis.remaining = (cycle + delay + range(0, static_cast<int>(wait * variation_range) + 1)) / milliseconds_per_second;
+                axis.remaining = (cycle + delay + range(0, static_cast<int>(wait * variation_range) + 1, random)) / milliseconds_per_second;
                 axis.current = 0;
             }
         }
@@ -766,24 +775,77 @@ namespace
 
     static_assert(sizeof(RoleTick) == 32 && sizeof(EncounterTick) == 88);
 
-    void advance_encounter(EncounterClock& clock, double seconds, EncounterPhase phase, EncounterTick& tick)
+    void advance_variation(EncounterClock& clock, double seconds, const VariationInput& input, RandomPCG& random)
     {
-        if (phase == EncounterPhase::completion)
-            ending_speed(clock, seconds);
+        if (input.phase == EncounterPhase::completion)
+            ending_speed(clock, seconds, random);
 
         clock.elapsed += seconds * clock.speed;
-        switch (phase)
+        switch (input.phase)
         {
             case EncounterPhase::plain:
                 break;
             case EncounterPhase::loop:
             case EncounterPhase::completion:
-                variation(clock, seconds, phase == EncounterPhase::completion, (clock.speed - tick.minimum_speed) / tick.speed_range);
+                variation(clock, seconds, input, random);
                 break;
             case EncounterPhase::recovery:
-                recover(clock, seconds, tick.durations);
+                recover(clock, seconds, input.durations, random);
                 break;
         }
+    }
+
+    struct PositionClock
+    {
+        EncounterClock committed;
+        uint64_t random_state;
+        int64_t step;
+        float weight, axis;
+        int32_t second;
+    };
+
+    static_assert(sizeof(PositionClock) == 144 && sizeof(VariationInput) == 20);
+
+    void sample_position(PositionClock& position, double seconds, uint64_t seed, const VariationInput& input)
+    {
+        // DEVIATION: Poser can seek backwards. Advance a private, seeded copy of the gameplay clock at a fixed rate.
+        constexpr double frequency = 60;
+        constexpr double interval = 1 / frequency;
+        double ticks = seconds * frequency;
+        auto target = static_cast<int64_t>(ticks);
+        RandomPCG random(seed);
+        if (target < position.step)
+            position = {};
+
+        if (position.step)
+            random.set_state(position.random_state);
+
+        auto advance = [&](EncounterClock& clock, double delta)
+        {
+            clock.speed = 1;
+            advance_variation(clock, delta, input, random);
+        };
+
+        while (position.step < target)
+        {
+            advance(position.committed, interval);
+            ++position.step;
+        }
+        position.random_state = random.get_state();
+
+        // Fractional previews must not change the next whole tick or consume its random draws.
+        EncounterClock preview = position.committed;
+        if (ticks > target)
+            advance(preview, (ticks - target) * interval);
+
+        position.axis = preview.amplitude.current;
+        position.weight = input.phase == EncounterPhase::recovery ? preview.weight : preview.direction.current;
+        position.second = preview.second;
+    }
+
+    void advance_encounter(EncounterClock& clock, double seconds, EncounterPhase phase, EncounterTick& tick)
+    {
+        advance_variation(clock, seconds, {tick.durations, phase, tick.minimum_speed, tick.speed_range}, aa::runtime_random::generator());
 
         for (auto i = 0; i < tick.count; ++i)
         {
@@ -836,6 +898,7 @@ namespace
         decltype(&launch) projectile = launch;
         decltype(&seed_breath) seed = seed_breath;
         decltype(&place_item) item = place_item;
+        decltype(&sample_position) position = sample_position;
     };
 }
 

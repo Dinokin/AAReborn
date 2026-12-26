@@ -184,7 +184,8 @@ public partial class PoserScreen
 
     private void UpdateEndpoint()
     {
-        _lastFrame = (Sequence.Duration > 0 ? Sequence.Duration : _playback.Duration) * VmdMotion.FramesPerSecond;
+        bool continuous = Sequence.Duration == 0 && !Sequence.Loop && _playback.OpenEnded;
+        _lastFrame = continuous ? double.PositiveInfinity : (Sequence.Duration > 0 ? Sequence.Duration : _playback.Duration) * VmdMotion.FramesPerSecond;
         _frame = Math.Min(_frame, _lastFrame);
 
         if (_frame >= _lastFrame)
@@ -208,6 +209,7 @@ public partial class PoserScreen
             {
                 player.Release(!newVisual);
                 player.Bind(_playback.Sources, Notice);
+                UpdateEndpoint();
 
                 if (player.Actor is { } active)
                     active.SetPlaybackPhysics(AnimationRunning && active.BodyDriven && player.Eligible);
@@ -287,6 +289,8 @@ public partial class PoserScreen
 
             foreach (Performer player in _playback.Performers.Values)
                 player.Bind(_playback.Sources, Notice);
+
+            UpdateEndpoint();
         }
 
         _frame = Math.Clamp(frame, 0, _lastFrame);

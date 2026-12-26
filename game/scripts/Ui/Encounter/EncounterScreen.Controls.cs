@@ -6,6 +6,7 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Menus;
 using Godot;
+using static AAReborn.Ui.Encounter.EncounterPositionNames;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -17,22 +18,16 @@ public partial class EncounterScreen
     private const int MenuHalfHeight = 272;
     private const int PositionMenuGap = 12;
     private const int PositionGap = CampusHud.CommandGap;
-    private const int ClimaxTripletSize = 3;
     private const double PositionChoicesRevealSeconds = 0.2;
     private const int MaxVisibleRows = 10;
 
     private const int MaxColumns = 2;
 
-    // Preserve the original desktop grouping threshold independently of the visible row count.
-    private const int BaseClimaxRowLimit = 16;
     private static readonly int PositionWidth = (int)CampusHud.CommandSize.X;
     private static readonly int PositionHeight = (int)CampusHud.CommandSize.Y;
     private static readonly int PositionRowStep = PositionHeight + PositionGap;
     private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
     private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
-
-    private static readonly string[] PositionCategories = ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
-
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
     private bool _controlsLooping;
     private int _litChevrons;
@@ -59,18 +54,8 @@ public partial class EncounterScreen
         _positionChoices = positions;
         Control wardrobe = AddControlLayer(layer, "Wardrobe");
         VisibilityChanged += ResetEncounterTouch;
-        var categoryStyles = new List<EncounterStyle>[PositionCategories.Length];
-
-        for (var categoryIndex = 0; categoryIndex < categoryStyles.Length; categoryIndex++)
-            categoryStyles[categoryIndex] = [];
-
-        foreach (EncounterStyle style in styles)
-        {
-            if (style.IsAvailableForPair(Session.PairMode))
-                categoryStyles[style.Category].Add(style);
-        }
-
-        bool extended = HasClimaxTriplets(EncounterStyleCategory.VaginalClimax, categoryStyles[(int)EncounterStyleCategory.VaginalClimax]) || HasClimaxTriplets(EncounterStyleCategory.AnalClimax, categoryStyles[(int)EncounterStyleCategory.AnalClimax]);
+        List<EncounterStyle>[] categoryStyles = GroupPositions(styles, Session.PairMode);
+        bool extended = IsExtended(categoryStyles);
         var icons = new Button[PositionCategories.Length];
         var wardrobeButtons = new Button?[WardrobeLabels.Length];
         UiAppearance appearance = Assets.Instance.Appearance;
@@ -633,25 +618,6 @@ public partial class EncounterScreen
         };
 
         button.AddChild(background);
-    }
-
-    private static bool HasClimaxTriplets(EncounterStyleCategory category, IReadOnlyList<EncounterStyle> choices)
-    {
-        if (category is not (EncounterStyleCategory.VaginalClimax or EncounterStyleCategory.AnalClimax) || choices.Count <= BaseClimaxRowLimit || choices.Count % ClimaxTripletSize != 0)
-            return false;
-
-        // Check the full sequence so an expanded table with unrelated solo options can still use individual rows.
-        for (var index = 0; index < choices.Count; index += ClimaxTripletSize)
-        {
-            string first = choices[index].ClimaxRoles;
-            string second = choices[index + 1].ClimaxRoles;
-            bool soloPair = (first.StartsWith('責') && second.StartsWith('受')) || (first.StartsWith('受') && second.StartsWith('責'));
-
-            if (!soloPair || !choices[index + 2].ClimaxRoles.StartsWith('両'))
-                return false;
-        }
-
-        return true;
     }
 
     private void AddSpeedHint(Control layer)

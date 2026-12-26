@@ -1,4 +1,4 @@
-using AAReborn.Characters.Rendering.HighDetail;
+﻿using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Mmd;
@@ -8,19 +8,17 @@ namespace AAReborn.Rendering.Poser;
 
 internal sealed class MotionBinding
 {
-    internal bool HasBody => Body != null || Binding != null || Segment != null;
-    internal PoserMotion? Model;
     internal PoserMotion.Binding? Binding;
     internal MmdBodyMotion? Body;
-    internal MmdFaceMotion? Face;
+    internal EncounterMotion.PositionClock? Clock;
     internal MotionChannels Continuous;
-    internal EncounterMotion.PositionSegment? Segment;
     internal string[] Coverage = [];
+    internal MmdFaceMotion? Face;
+    internal PoserMotion? Model;
+    internal EncounterMotion.PositionCycle? Position;
+    internal bool HasBody => Body != null || Binding != null || Position != null;
 
-    internal static MmdFaceMotion NewFace(PoserCharacter actor, PoserItem item)
-    {
-        return new MmdFaceMotion(actor.SequenceRig.Face, actor.SequenceRig.FaceAnimation, item.Pose.Face, actor.SequenceRig);
-    }
+    internal static MmdFaceMotion NewFace(PoserCharacter actor, PoserItem item) => new(actor.SequenceRig.Face, actor.SequenceRig.FaceAnimation, item.Pose.Face, actor.SequenceRig);
 
     internal static MotionChannels Channel(PerformanceTrack track)
     {
@@ -53,14 +51,11 @@ internal sealed class MotionBinding
 
     internal sealed class Builder(PoserMotionSources sources, Performer player)
     {
-        private readonly record struct EncounterRole(int Take, bool Secondary);
-        private readonly record struct MmdSources(PoserTrackAsset? Body, PoserTrackAsset? Lips, PoserTrackAsset? Expression, PoserTrackAsset? Gaze);
-        private readonly record struct BoundBody(MmdBodyMotion? Body, MmdTrackLookup Lookup);
+        private Dictionary<VmdMotion, BoundBody>? _bodies;
 
         private Dictionary<PoserMotion, PoserMotion.Binding>? _models;
-        private Dictionary<EncounterRole, EncounterMotion.PositionSegment>? _segments;
-        private Dictionary<VmdMotion, BoundBody>? _bodies;
         private Dictionary<MmdSources, MotionBinding>? _motions;
+        private Dictionary<EncounterRole, EncounterMotion.PositionCycle>? _positions;
         private HashSet<NativeSequence.ObjectJoint>? _targets;
 
         internal NativeSequence.ObjectJoint[] Objects => _targets == null ? [] : [.. _targets];
@@ -70,6 +65,7 @@ internal sealed class MotionBinding
             if (clip?.Kind == SequenceSource.Gltf && sources.Model(clip) is { } model)
             {
                 binding.Model = model;
+
                 if (player.DrivesBody && model.Body)
                     binding.Binding = BindModel(model);
             }
@@ -78,7 +74,10 @@ internal sealed class MotionBinding
                 return;
 
             if (clip?.Kind == SequenceSource.Encounter && player.DrivesBody)
-                binding.Segment = BindSegment(actor, clip);
+            {
+                binding.Position = BindPosition(actor, clip);
+                binding.Clock = new EncounterMotion.PositionClock(clip.Link);
+            }
 
             BindMmd(actor, binding, clip);
         }
@@ -89,6 +88,7 @@ internal sealed class MotionBinding
                 return existing;
 
             PoserMotion.Binding binding = model.Bind(player.Entry.Visual!);
+
             if (player.Tracks.Clips.Length > 1)
                 (_models ??= []).Add(model, binding);
 
@@ -98,17 +98,20 @@ internal sealed class MotionBinding
             return binding;
         }
 
-        private EncounterMotion.PositionSegment BindSegment(PoserCharacter actor, SequenceClip clip)
+        private EncounterMotion.PositionCycle BindPosition(PoserCharacter actor, SequenceClip clip)
         {
-            var role = new EncounterRole(clip.Take, clip.Secondary);
-            if (_segments != null && _segments.TryGetValue(role, out EncounterMotion.PositionSegment? segment))
-                return segment;
+            var source = EncounterMotion.PositionSource.Decode(sources.Positions, clip.Take);
+            var role = new EncounterRole(source.Style.Category, source.Style.Stem, source.HeightVariant, clip.Secondary);
 
-            segment = EncounterMotion.PositionSource.Decode(sources.Positions, clip.Take).Bind(clip.Take, clip.Secondary ? null : actor.Rig, clip.Secondary ? actor.Rig : null);
+            if (_positions != null && _positions.TryGetValue(role, out EncounterMotion.PositionCycle? position))
+                return position;
+
+            position = new EncounterMotion.PositionCycle(actor.Rig, source, clip.Secondary);
+
             if (player.Tracks.Clips.Length > 1)
-                (_segments ??= []).Add(role, segment);
+                (_positions ??= []).Add(role, position);
 
-            return segment;
+            return position;
         }
 
         private void BindMmd(PoserCharacter actor, MotionBinding binding, SequenceClip? clip)
@@ -118,6 +121,7 @@ internal sealed class MotionBinding
 
             PoserTrackAsset? embedded = clip?.Kind == SequenceSource.Vmd ? sources.Motion(clip.Source) : null;
             var channels = new MmdSources(player.DrivesBody ? embedded : null, Resolve(PerformanceTrack.Lips), Resolve(PerformanceTrack.Expression), Resolve(PerformanceTrack.Gaze));
+
             if (channels == default)
                 return;
 
@@ -132,6 +136,7 @@ internal sealed class MotionBinding
             }
 
             var coverage = new MmdCoverage();
+
             if (channels.Body?.Motion is { } motion)
             {
                 if (_bodies == null || !_bodies.TryGetValue(motion, out BoundBody body))
@@ -139,6 +144,7 @@ internal sealed class MotionBinding
                     var lookup = new MmdTrackLookup(motion);
                     var sampled = new MmdBodyMotion(actor.Rig, lookup);
                     body = new BoundBody(sampled.BoundTrackCount > 0 ? sampled : null, lookup);
+
                     if (player.Tracks.Clips.Length > 1)
                         (_bodies ??= []).Add(motion, body);
                 }
@@ -147,20 +153,23 @@ internal sealed class MotionBinding
                 coverage.UseBody(channels.Body, body.Lookup);
             }
 
-            bool faceBound = false;
+            var faceBound = false;
             BindFace(PerformanceTrack.Lips, channels.Lips);
             BindFace(PerformanceTrack.Expression, channels.Expression);
             BindFace(PerformanceTrack.Gaze, channels.Gaze);
+
             if (!faceBound)
                 binding.Face = null;
 
             binding.Coverage = coverage.Report();
+
             if (player.Tracks.Clips.Length > 1 || (player.Tracks.HasFaceFiles && !player.Tracks.Clips.IsEmpty))
                 (_motions ??= []).Add(channels, binding);
 
             PoserTrackAsset? Resolve(PerformanceTrack track)
             {
                 MotionChannels channel = Channel(track);
+
                 if ((player.Tracks.Channels & channel) == 0)
                     return null;
 
@@ -184,5 +193,9 @@ internal sealed class MotionBinding
                 faceBound |= BindChannel(binding.Face, track, coverage.UseFace(asset, Channel(track))) >= 0;
             }
         }
+
+        private readonly record struct EncounterRole(int Category, string Stem, int HeightVariant, bool Secondary);
+        private readonly record struct MmdSources(PoserTrackAsset? Body, PoserTrackAsset? Lips, PoserTrackAsset? Expression, PoserTrackAsset? Gaze);
+        private readonly record struct BoundBody(MmdBodyMotion? Body, MmdTrackLookup Lookup);
     }
 }

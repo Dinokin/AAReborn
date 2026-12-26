@@ -19,9 +19,9 @@ namespace aa::runtime_random
         return generator().rand();
     }
 
-    inline int range(int minimum, int exclusive)
+    inline int range(int minimum, int exclusive, RandomPCG& random = generator())
     {
-        return minimum + int(generator().rand(exclusive - minimum));
+        return minimum + int(random.rand(exclusive - minimum));
     }
 
     inline int draw()
@@ -34,9 +34,9 @@ namespace aa::runtime_random
         return draw() * (1.f / maximum);
     }
 
-    inline float fraction()
+    inline float fraction(RandomPCG& random = generator())
     {
         // NextSingle excludes 1, unlike the 15-bit unit draws.
-        return float(next() >> 8) * 0x1p-24f;
+        return float(random.rand() >> 8) * 0x1p-24f;
     }
 }

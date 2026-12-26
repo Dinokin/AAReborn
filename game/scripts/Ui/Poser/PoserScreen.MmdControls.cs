@@ -1,4 +1,4 @@
-using AAReborn.Formats.Mmd;
+﻿using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
@@ -9,6 +9,8 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private const int SecondsPerMinute = 60;
+
     private readonly HSlider _scrubber = new()
     {
         Name = "PerformanceFrame",
@@ -130,16 +132,21 @@ public partial class PoserScreen
         _cameraView.Disabled = CameraTrack is null;
         _music.Disabled = _soundtrack.Stream is null;
 
-        if (_scrubber.Value > _lastFrame)
-            _scrubber.SetValueNoSignal(_lastFrame);
+        double limit = double.IsPositiveInfinity(_lastFrame) ? Math.Max(_frame, _playback.Duration * VmdMotion.FramesPerSecond) : _lastFrame;
 
-        _scrubber.MaxValue = _lastFrame;
+        if (_scrubber.Value > limit)
+            _scrubber.SetValueNoSignal(limit);
+
+        _scrubber.MaxValue = limit;
         _displayedTenth = -1;
         DisplayFrame();
     }
 
     private void DisplayFrame()
     {
+        if (double.IsPositiveInfinity(_lastFrame) && _frame > _scrubber.MaxValue)
+            _scrubber.MaxValue = _frame + VmdMotion.FramesPerSecond * SecondsPerMinute;
+
         _scrubber.SetValueNoSignal(_frame);
 
         if (!_transport.IsVisibleInTree())
@@ -154,7 +161,7 @@ public partial class PoserScreen
             return;
 
         _displayedTenth = tenths;
-        _timecode.Text = $"{tenths / 600}:{tenths / 10 % 60:00}.{tenths % 10} / {_lastFrame / VmdMotion.FramesPerSecond:0.##}s";
+        _timecode.Text = double.IsPositiveInfinity(_lastFrame) ? $"{tenths / 600}:{tenths / 10 % SecondsPerMinute:00}.{tenths % 10} / ∞" : $"{tenths / 600}:{tenths / 10 % SecondsPerMinute:00}.{tenths % 10} / {_lastFrame / VmdMotion.FramesPerSecond:0.##}s";
     }
 
     private void PickTrack(Guid target, PerformanceTrack track)

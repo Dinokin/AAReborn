@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -92,7 +92,7 @@ public partial class PoserScreen
                 AccessibilityName = "When finished"
             };
 
-            end.AddItem("Hold last pose", (int)PlaylistEnd.Hold);
+            end.AddItem(clips[^1].Kind == SequenceSource.Encounter ? "Continue position" : "Hold last pose", (int)PlaylistEnd.Hold);
             end.AddItem("Loop playlist", (int)PlaylistEnd.LoopPlaylist);
             end.AddItem("Loop last entry", (int)PlaylistEnd.LoopLast);
             end.AddItem("Restore original pose", (int)PlaylistEnd.Restore);
@@ -113,7 +113,8 @@ public partial class PoserScreen
             {
                 SequenceClip motion = clips[i];
                 string title = motion.Kind == SequenceSource.Encounter ? EncounterTitle(motion) : Path.GetFileName(motion.Source);
-                list.AddItem($"{i + 1}. {title} ({motion.Length:0.###} s)");
+                bool continuous = i == clips.Length - 1 && motion.Kind == SequenceSource.Encounter && tracks.EndBehavior == PlaylistEnd.Hold;
+                list.AddItem(continuous ? $"{i + 1}. {title} (continuous)" : $"{i + 1}. {title} ({motion.Length:0.###} s)");
             }
 
             list.Select(index);
@@ -282,22 +283,44 @@ public partial class PoserScreen
             Speed = speed
         }));
 
-        Number("Source in (s)", clip.In, SecondsRange with
+        if (clip.Kind == SequenceSource.Encounter)
         {
-            Maximum = clip.Out - SequenceClip.MinimumLength
-        }, start => Replace(clip with
+            if (index + 1 < tracks.Clips.Length || tracks.EndBehavior != PlaylistEnd.Hold)
+                Number("Duration (s)", clip.Length, SecondsRange with
+                {
+                    Minimum = Math.Max(SequenceClip.MinimumLength, SequenceClip.MinimumLength / clip.Speed)
+                }, SetDuration);
+        }
+        else
         {
-            In = start
-        }));
+            Number("Source in (s)", clip.In, SecondsRange with
+            {
+                Maximum = clip.Out - SequenceClip.MinimumLength
+            }, start => Replace(clip with
+            {
+                In = start
+            }));
 
-        Number("Source out (s)", clip.Out, SecondsRange with
+            Number("Source out (s)", clip.Out, SecondsRange with
+            {
+                Minimum = clip.In + SequenceClip.MinimumLength,
+                Maximum = clip.Duration
+            }, end => Replace(clip with
+            {
+                Out = end
+            }));
+        }
+
+        void SetDuration(double seconds)
         {
-            Minimum = clip.In + SequenceClip.MinimumLength,
-            Maximum = clip.Duration
-        }, end => Replace(clip with
-        {
-            Out = end
-        }));
+            double end = clip.In + seconds * clip.Speed;
+
+            Replace(clip with
+            {
+                Duration = end,
+                Out = end
+            });
+        }
 
         if (entry.Visual is PoserCharacter actor && !clip.IsAvatar)
         {
@@ -397,6 +420,7 @@ public partial class PoserScreen
 
                     half = half with
                     {
+                        Duration = edited.Duration,
                         In = edited.In,
                         Out = edited.Out,
                         Speed = edited.Speed

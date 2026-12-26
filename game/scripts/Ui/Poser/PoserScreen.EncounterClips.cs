@@ -1,21 +1,53 @@
 ﻿using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
+using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
+using static AAReborn.Ui.Encounter.EncounterPositionNames;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private string[]? _encounterNames;
+
+    private string EncounterName(EncounterStyle style)
+    {
+        if (_encounterNames == null)
+        {
+            IReadOnlyList<EncounterStyle> positions = _playback.Sources.Positions;
+            List<EncounterStyle>[] groups = GroupPositions(positions, null);
+            bool extended = IsExtended(groups);
+            var names = new string[positions.Count];
+
+            for (var category = 0; category < groups.Length; category++)
+            {
+                List<EncounterStyle> choices = groups[category];
+                int stride = HasClimaxTriplets((EncounterStyleCategory)category, choices) ? ClimaxTripletSize : 1;
+
+                for (var row = 0; row < choices.Count; row += stride)
+                {
+                    string caption = PositionName(choices[row + stride - 1], extended);
+
+                    for (var offset = 0; offset < stride; offset++)
+                        names[choices[row + offset].NativeOrder] = caption;
+                }
+            }
+
+            _encounterNames = names;
+        }
+
+        return $"{_encounterNames[style.NativeOrder]} · {style.Stem}";
+    }
+
     private string EncounterTitle(SequenceClip clip)
     {
         try
         {
             var source = EncounterMotion.PositionSource.Decode(_playback.Sources.Positions, clip.Take);
 
-            return $"{source.Style.Name} · XA {clip.Take % CharacterPose.ClipCount} · {source.PrimaryHeight}{source.SecondaryHeight}";
+            return EncounterName(source.Style);
         }
         catch (Exception error) when (IsFileError(error))
         {
@@ -57,20 +89,6 @@ public partial class PoserScreen
                     actors.Add(entry);
             }
 
-            var order = new Label();
-
-            var segments = new OptionButton
-            {
-                FitToLongestItem = false,
-                AccessibilityName = "Encounter segment"
-            };
-
-            var add = new Button
-            {
-                Text = "Insert segment",
-                Disabled = true
-            };
-
             OptionButton initiator = RolePicker("Initiator");
             OptionButton recipient = RolePicker("Recipient");
             initiator.Select(actors.IndexOf(owner));
@@ -84,25 +102,14 @@ public partial class PoserScreen
             picker.AddChild(style);
 
             foreach (EncounterStyle position in positions)
-                style.AddItem($"{position.Name} · {position.Stem}");
+                style.AddItem(EncounterName(position));
 
-            style.ItemSelected += ClearSegments;
-
-            var check = new Button
+            var add = new Button
             {
-                Text = "Find available segments"
+                Text = "Insert motion"
             };
 
-            picker.AddChild(check);
-            picker.AddChild(order);
-            picker.AddChild(segments);
             picker.AddChild(add);
-            SceneEntry? primary = null;
-            SceneEntry? secondary = null;
-            var initiatorPrimary = false;
-            EncounterMotion.PositionSource source = default;
-            Dictionary<int, float> durations = [];
-            check.Pressed += FindSegments;
             add.Pressed += Insert;
 
             OptionButton RolePicker(string title)
@@ -123,26 +130,16 @@ public partial class PoserScreen
                 foreach (SceneEntry? actor in actors)
                     choice.AddItem(actor?.Item.Name ?? "Unassigned");
 
-                choice.ItemSelected += ClearSegments;
-
                 return choice;
             }
 
-            void ClearSegments(long index)
-            {
-                order.Text = "";
-                segments.Clear();
-                add.Disabled = true;
-            }
-
-            void FindSegments()
+            void Insert()
             {
                 TryFileAction(Resolve, "");
             }
 
             void Resolve(string path)
             {
-                ClearSegments(0);
                 SceneEntry? first = actors[initiator.Selected];
                 SceneEntry? second = actors[recipient.Selected];
 
@@ -152,28 +149,16 @@ public partial class PoserScreen
                 EncounterStyle position = positions[style.Selected];
                 int firstGender = (first?.Visual as PoserCharacter)?.Document.Gender ?? 0;
                 int secondGender = (second?.Visual as PoserCharacter)?.Document.Gender ?? 1;
-                initiatorPrimary = firstGender == secondGender ? position.ForcedPrimaryGender != 1 : firstGender == (position.ForcedPrimaryGender ?? 0);
-                primary = initiatorPrimary ? first : second;
-                secondary = initiatorPrimary ? second : first;
-                source = new EncounterMotion.PositionSource(position, Height(primary), Height(secondary));
-                durations = source.Segments();
-                order.Text = initiatorPrimary ? "S · Initiator   U · Recipient" : "S · Recipient   U · Initiator";
-
-                foreach ((int slot, float duration) in durations)
-                    segments.AddItem($"XA {slot} · {duration:0.###} s", slot);
-
-                add.Disabled = false;
-            }
-
-            void Insert()
-            {
-                int slot = segments.GetSelectedId();
-                float duration = durations[slot];
+                bool initiatorPrimary = firstGender == secondGender ? position.ForcedPrimaryGender != 1 : firstGender == (position.ForcedPrimaryGender ?? 0);
+                SceneEntry? primary = initiatorPrimary ? first : second;
+                SceneEntry? secondary = initiatorPrimary ? second : first;
+                var source = new EncounterMotion.PositionSource(position, Height(primary), Height(secondary));
+                double duration = source.Duration();
                 PoserPerformance next = _performance ?? new PoserPerformance();
 
                 var clip = new SequenceClip(SequenceSource.Encounter, "", duration)
                 {
-                    Take = source.Take(slot),
+                    Take = source.Take,
                     Link = Guid.NewGuid()
                 };
 

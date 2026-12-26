@@ -1,21 +1,34 @@
-﻿using AAReborn.AssetLoading;
+﻿using System.Buffers.Binary;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Encounters;
 using Godot;
+using Phase = AAReborn.Characters.Rendering.Shared.NativePlayback.EncounterPhase;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
 
 internal sealed partial class EncounterMotion
 {
+    private static MotionFile Open(PositionSource source, bool secondary)
+    {
+        string member = (secondary ? "U" : "S") + source.Suffix;
+
+        return new MotionFile(Motion.ReadMember(source.Archive, member), member);
+    }
+
     internal readonly record struct PositionSource(EncounterStyle Style, int PrimaryHeight, int SecondaryHeight)
     {
         private const int HeightCount = MaximumHeight + 1;
-        private string Archive => FormattableString.Invariant($"jg2p09_{Style.Category + StyleArchiveOffset:00}_00");
-        private string Suffix => FormattableString.Invariant($"{Style.Stem}_{PrimaryHeight}{SecondaryHeight}.xa");
+        internal string Archive => FormattableString.Invariant($"jg2p09_{Style.Category + StyleArchiveOffset:00}_00");
+        internal string Suffix => FormattableString.Invariant($"{Style.Stem}_{PrimaryHeight}{SecondaryHeight}.xa");
 
-        internal int Take(int slot) => checked(((Style.NativeOrder * HeightCount + PrimaryHeight) * HeightCount + SecondaryHeight) * CharacterPose.ClipCount + slot);
+        internal bool Ending => Style.Category >= (int)EncounterStyleCategory.CaressClimax;
+        internal int HeightVariant => PrimaryHeight * HeightCount + SecondaryHeight;
+        internal int Take => checked((Style.NativeOrder * HeightCount * HeightCount + HeightVariant) * CharacterPose.ClipCount);
+
+        internal int[] MotionSlots() => OriginalEncounterCatalog.LoadMotionSlots(Ending ? "【絶頂】" : "【行為】", Assets.Instance.ReadMember);
 
         internal static PositionSource Decode(IReadOnlyList<EncounterStyle> styles, int take)
         {
@@ -28,131 +41,250 @@ internal sealed partial class EncounterMotion
             return new PositionSource(styles[style], variant / HeightCount % HeightCount, variant % HeightCount);
         }
 
-        internal Dictionary<int, float> Segments()
+        internal double Duration()
         {
-            byte[] primary = Motion.ReadMember(Archive, "S" + Suffix);
-            byte[] secondary = Motion.ReadMember(Archive, "U" + Suffix);
-            int primaryOffset = Table(primary);
-            int secondaryOffset = Table(secondary);
-            string section = Style.Category >= (int)EncounterStyleCategory.CaressClimax ? "【絶頂】" : "【行為】";
-            int[] slots = OriginalEncounterCatalog.LoadMotionSlots(section, Assets.Instance.ReadMember);
-            var durations = new Dictionary<int, float>(slots.Length);
+            int[] slots = MotionSlots();
+            var primary = new PositionPlan(this, Open(this, false), slots);
+            MotionFile secondary = Open(this, true);
 
-            foreach (int slot in slots)
-            {
-                if (!CharacterPose.IsClipIndex(slot))
-                    continue;
-
-                CharacterPose.ClipFields timing = CharacterPose.ReadClip(primary, slot, primaryOffset);
-
-                if (timing.Duration > 0 && float.IsFinite(timing.Duration) && Valid(timing) && Valid(CharacterPose.ReadClip(secondary, slot, secondaryOffset)))
-                    durations.TryAdd(slot, timing.Duration);
-            }
-
-            if (durations.Count == 0)
-                throw new InvalidDataException($"No playable segments in {Suffix}.");
-
-            return durations;
-
-            static int Table(byte[] bytes) => CharacterPose.ReadClipTableOffset(bytes) ?? throw new InvalidDataException("Invalid encounter animation table.");
-
-            static bool Valid(CharacterPose.ClipFields clip) => clip.StartFrame >= 0 && clip.EndFrame > clip.StartFrame && float.IsFinite(clip.EndFrame);
+            return Ending ? primary.Duration : Math.Max(primary.Duration, new PositionPlan(this, secondary, slots).Duration);
         }
-
-        internal PositionSegment Bind(int take, CharacterSkeleton? primary, CharacterSkeleton? secondary) => new(Archive, Suffix, take % CharacterPose.ClipCount, new PositionRigs(primary, secondary));
     }
 
-    internal readonly record struct PositionRigs(CharacterSkeleton? Primary, CharacterSkeleton? Secondary);
+    private readonly record struct PositionStep(int Slot, Clip Main, VariationSlots Variations, Phase Phase, double Start);
 
-    internal sealed class PositionSegment
+    private sealed class PositionPlan
     {
-        private readonly Clip _clock;
-        private readonly BoundRole? _primary;
-        private readonly BoundRole? _secondary;
+        internal readonly double RepeatStart;
+        internal readonly List<PositionStep> Steps = new(4);
+        internal double Duration;
 
-        internal PositionSegment(string archive, string suffix, int slot, PositionRigs rigs)
+        internal PositionPlan(PositionSource source, MotionFile timing, int[] slots)
         {
-            string member = "S" + suffix;
-            byte[] bytes = Motion.ReadMember(archive, member);
-            int offset = CharacterPose.ReadClipTableOffset(bytes) ?? throw new InvalidDataException($"Invalid animation {member}.");
-            CharacterPose.ClipFields timing = CharacterPose.ReadClip(bytes, slot, offset);
-
-            if (!(timing.Duration > 0 && timing.StartFrame >= 0 && timing.EndFrame >= timing.StartFrame && float.IsFinite(timing.Duration + timing.EndFrame)))
-                throw new InvalidDataException($"Unavailable segment {slot} in {member}.");
-
-            _clock = new Clip(timing.Duration, timing.StartFrame, timing.EndFrame, 1, timing.Reverse ? 1 : 0);
-
-            if (rigs.Primary != null)
-                _primary = new BoundRole(rigs.Primary, new MotionFile(bytes, member, false).Read(slot, followSuccessor: false));
-
-            if (rigs.Secondary != null)
+            if (source.Ending)
             {
-                string partner = "U" + suffix;
-                var window = new Motion(member, slot, timing.Duration, timing.StartFrame, timing.EndFrame, 1, timing.Reverse, []);
-                _secondary = new BoundRole(rigs.Secondary, new MotionFile(Motion.ReadMember(archive, partner), partner, false).Read(slot, window, false));
+                // DEVIATION: the game waits for voices and player input. Poser plays one pass of each available phase before repeating.
+                AddPhase(0, Phase.Plain);
+                AddPhase(ClimaxMotionIndex, Phase.Plain);
+                AddPhase(CompletionMotionIndex, Phase.Completion);
+                AddPhase(RecoveryMotionIndex, Phase.Recovery);
             }
-        }
-
-        internal void Sample(float seconds, bool primary, bool secondary)
-        {
-            var timing = new Playback(seconds, _clock, default, default, 0, 0, -1);
-
-            if (primary)
-                _primary?.Sample(timing);
-
-            if (secondary)
-                _secondary?.Sample(timing);
-        }
-
-        private sealed class BoundRole
-        {
-            private readonly ulong _handle;
-            private readonly TransformKeyframe[] _keys;
-            private readonly int _neck;
-            private readonly BoundTrack[] _tracks;
-
-            internal BoundRole(CharacterSkeleton rig, Motion motion)
+            else
             {
-                _handle = rig.Handle;
-                _neck = rig.FindBone(Neck);
-                _keys = motion.Keys;
-                var tracks = new List<BoundTrack>(motion.Tracks.Length);
+                Span<ushort> visited = stackalloc ushort[CharacterPose.ClipCount];
+                visited.Clear();
+                int slot = slots[0];
 
-                foreach (Track track in motion.Tracks)
+                while (true)
                 {
-                    int bone = rig.FindBone(track.Name);
+                    MotionTiming motion = timing.Timing(slot);
+                    Add(slot, motion.Window, ActionVariations(slots, slot), Phase.Loop);
+                    visited[slot] = (ushort)Steps.Count;
 
-                    if (bone >= 0)
-                        tracks.Add(new BoundTrack(track.Keys, bone, 0, 0));
-                }
-
-                if (_neck < 0 || tracks.Count == 0)
-                    throw new InvalidDataException($"Encounter animation {motion.Member} does not match this character.");
-
-                _tracks = tracks.ToArray();
-            }
-
-            internal unsafe void Sample(Playback timing)
-            {
-                fixed (BoundTrack* tracks = _tracks)
-                {
-                    fixed (TransformKeyframe* keys = _keys)
+                    if (motion.Window.Cycles == 0 || motion.NextSlot is not { } next)
                     {
-                        var request = new PoseRequest
-                        {
-                            Rig = _handle,
-                            Timing = timing,
-                            Main = new Layer((nint)tracks, (nint)keys, _tracks.Length),
-                            Neck = _neck,
-                            NeckInverse = Transform3D.Identity,
-                            Anatomy = -1
-                        };
+                        if (motion.Window.Cycles == 0)
+                            RepeatStart = Steps[^1].Start;
 
-                        if (Runtime->Apply(&request) == 0)
-                            throw new InvalidOperationException("Encounter animation rig is unavailable.");
+                        break;
                     }
+
+                    if (visited[next] != 0)
+                    {
+                        RepeatStart = Steps[visited[next] - 1].Start;
+
+                        break;
+                    }
+
+                    slot = next;
+                }
+            }
+
+            if (Duration <= 0)
+                throw new InvalidDataException($"No playable motion in {source.Suffix}.");
+
+            void AddPhase(int index, Phase phase)
+            {
+                if (index >= slots.Length)
+                    return;
+
+                int slot = slots[index];
+                Clip window = timing.Timing(slot, false).Window;
+
+                if (window.Duration <= 0)
+                    return;
+
+                Add(slot, window, EndingVariations(slots, index), phase);
+            }
+        }
+
+        private void Add(int slot, Clip main, VariationSlots variations, Phase phase)
+        {
+            if (main.Duration <= 0)
+                throw new InvalidDataException($"Unavailable encounter segment {slot}.");
+
+            Steps.Add(new PositionStep(slot, main, variations, phase, Duration));
+            Duration += main.Duration * Math.Max(1, main.Cycles);
+        }
+    }
+
+    internal sealed class PositionClock
+    {
+        private readonly ulong _seed;
+        private NativePlayback.PositionClock _clock;
+        private Phase _phase;
+
+        internal PositionClock(Guid link)
+        {
+            // Both roles use the same seed but keep independent playback cursors.
+            Span<byte> identity = stackalloc byte[16];
+            link.TryWriteBytes(identity);
+            _seed = BinaryPrimitives.ReadUInt64LittleEndian(identity);
+        }
+
+        internal float Weight => _clock.Weight;
+        internal float Axis => _clock.Axis;
+        internal bool Second => _clock.Second;
+
+        internal void Advance(double seconds, Phase phase, Vector2 durations)
+        {
+            if (phase != _phase)
+            {
+                _clock = default;
+                _phase = phase;
+            }
+
+            if (phase != Phase.Plain)
+                _clock.Sample(seconds, _seed, new NativePlayback.VariationInput(durations, phase));
+        }
+    }
+
+    internal sealed class PositionCycle
+    {
+        private readonly double _duration;
+        private readonly ulong _handle;
+        private readonly int _neck;
+        private readonly double _repeatStart;
+        private readonly BoundStep[] _steps;
+
+        internal PositionCycle(CharacterSkeleton rig, PositionSource source, bool secondary)
+        {
+            MotionFile animation = Open(source, secondary);
+            MotionFile timing = secondary && source.Ending ? Open(source, false) : animation;
+            var plan = new PositionPlan(source, timing, source.MotionSlots());
+            _handle = rig.Handle;
+            _neck = rig.FindBone(Neck);
+            _duration = plan.Duration;
+            _repeatStart = plan.RepeatStart;
+            _steps = new BoundStep[plan.Steps.Count];
+
+            List<RigTrack>? mapping = null;
+
+            for (var index = 0; index < _steps.Length; index++)
+            {
+                PositionStep step = plan.Steps[index];
+                BoundMotion main = Bind(animation.Read(step.Slot, step.Main, false), step.Main);
+                _steps[index] = new BoundStep(step.Start, step.Phase, main, Variation(step.Variations.First), Variation(step.Variations.Second));
+            }
+
+            BoundMotion Variation(int? slot)
+            {
+                if (slot is not { } variation)
+                    return default;
+
+                if (timing == animation)
+                    return animation.ReadVariation(variation) is { } motion ? Bind(motion, motion.Window) : default;
+
+                Clip window = timing.Timing(variation).Window;
+
+                return window.Duration == 0 && window.Start == 0 && window.End == 0 ? default : Bind(animation.Read(variation, window), window);
+            }
+
+            BoundMotion Bind(Motion motion, Clip window)
+            {
+                // All windows in an indexed XA use the same track directory.
+                if (mapping == null)
+                {
+                    mapping = new List<RigTrack>(motion.Tracks.Length);
+
+                    for (var index = 0; index < motion.Tracks.Length; index++)
+                    {
+                        int bone = rig.FindBone(motion.Tracks[index].Name);
+
+                        if (bone >= 0)
+                            mapping.Add(new RigTrack(index, bone));
+                    }
+
+                    if (_neck < 0 || mapping.Count == 0)
+                        throw new InvalidDataException($"Encounter animation {motion.Member} does not match this character.");
+                }
+
+                var tracks = new BoundTrack[mapping.Count];
+
+                for (var index = 0; index < tracks.Length; index++)
+                {
+                    RigTrack track = mapping[index];
+                    tracks[index] = new BoundTrack(motion.Tracks[track.Index].Keys, track.Bone, 0, 0);
+                }
+
+                return new BoundMotion(window, tracks, motion.Keys);
+            }
+        }
+
+        internal unsafe void Sample(double seconds, PositionClock clock)
+        {
+            double time = seconds < _duration ? seconds : _repeatStart + (seconds - _repeatStart) % (_duration - _repeatStart);
+            var index = 0;
+            int limit = _steps.Length;
+
+            while (index + 1 < limit)
+            {
+                int middle = (index + limit) / 2;
+
+                if (time < _steps[middle].Start)
+                    limit = middle;
+                else
+                    index = middle;
+            }
+
+            ref readonly BoundStep step = ref _steps[index];
+            Clip first = step.First.Window;
+            Clip second = step.Second.Window;
+            Phase phase = step.Phase;
+
+            if (phase == Phase.Recovery && (first.Duration <= 0 || second.Duration <= 0 || first.End <= first.Start || second.End <= second.Start))
+                phase = Phase.Plain;
+
+            clock.Advance(phase == Phase.Loop ? seconds : time - step.Start, phase, new Vector2(first.Duration, second.Duration));
+            bool recovery = phase == Phase.Recovery;
+            float frame = recovery ? Runtime->Frame(clock.Second ? second : first, clock.Axis) : -1;
+            float axis = recovery ? clock.Second ? 0 : 1 : clock.Axis;
+            var timing = new Playback(time - step.Start, step.Main.Window, first, second, clock.Weight, axis, frame);
+
+            fixed (BoundTrack* mainTracks = step.Main.Tracks, firstTracks = step.First.Tracks, secondTracks = step.Second.Tracks)
+            {
+                fixed (TransformKeyframe* mainKeys = step.Main.Keys, firstKeys = step.First.Keys, secondKeys = step.Second.Keys)
+                {
+                    var request = new PoseRequest
+                    {
+                        Rig = _handle,
+                        Timing = timing,
+                        Main = new Layer((nint)mainTracks, (nint)mainKeys, step.Main.Tracks!.Length),
+                        First = new Layer((nint)firstTracks, (nint)firstKeys, step.First.Tracks?.Length ?? 0),
+                        Second = new Layer((nint)secondTracks, (nint)secondKeys, step.Second.Tracks?.Length ?? 0),
+                        Neck = _neck,
+                        NeckInverse = Transform3D.Identity,
+                        Anatomy = -1
+                    };
+
+                    if (Runtime->Apply(&request) == 0)
+                        throw new InvalidOperationException("Encounter animation rig is unavailable.");
                 }
             }
         }
+
+        private readonly record struct RigTrack(int Index, int Bone);
+        private readonly record struct BoundMotion(Clip Window, BoundTrack[]? Tracks, TransformKeyframe[]? Keys);
+        private readonly record struct BoundStep(double Start, Phase Phase, BoundMotion Main, BoundMotion First, BoundMotion Second);
     }
 }

@@ -5,13 +5,12 @@ namespace AAReborn.Poser;
 internal sealed class PlaylistSchedule
 {
     private readonly Dictionary<Guid, Lane> _lanes = [];
-    internal double Duration { get; private set; }
 
     internal PlaylistSchedule(PoserPerformance performance)
     {
         var links = new Dictionary<Guid, Step>();
         var ready = new Queue<Step>();
-        int pending = 0;
+        var pending = 0;
 
         foreach ((Guid id, PoserPerformerTracks tracks) in performance.Performers)
         {
@@ -22,7 +21,7 @@ internal sealed class PlaylistSchedule
             _lanes.Add(id, lane);
             Step? previous = null;
 
-            for (int index = 0; index < tracks.Clips.Length; index++)
+            for (var index = 0; index < tracks.Clips.Length; index++)
             {
                 SequenceClip clip = tracks.Clips[index];
                 var slot = new Slot(lane, index);
@@ -35,6 +34,7 @@ internal sealed class PlaylistSchedule
 
                     step = partner;
                     step.Second = slot;
+
                     if (slot.Repeats && step.First.Repeats && slot.Paired && step.First.Paired)
                         LoopGroup.Link(lane, step.First.Lane);
                 }
@@ -56,6 +56,7 @@ internal sealed class PlaylistSchedule
         foreach (Lane lane in _lanes.Values)
         {
             Step first = lane.Steps[0];
+
             if (first.Waiting == 0 && first.First.Lane == lane)
                 ready.Enqueue(first);
         }
@@ -68,9 +69,13 @@ internal sealed class PlaylistSchedule
 
         if (pending != 0)
             foreach ((Guid id, Lane lane) in _lanes)
-                for (int i = 0; i < lane.Steps.Length; i++)
+            {
+                for (var i = 0; i < lane.Steps.Length; i++)
+                {
                     if (lane.Steps[i].Waiting != 0 && lane.Steps[i].Second.HasValue)
                         throw new PlaylistConflict(id, i);
+                }
+            }
 
         foreach (Lane lane in _lanes.Values)
         {
@@ -81,10 +86,7 @@ internal sealed class PlaylistSchedule
         }
     }
 
-    internal readonly record struct Sample(int Index, double Elapsed, bool Paired, int Previous, bool PreviousPaired)
-    {
-        internal static Sample Still => new(-1, 0, false, -1, false);
-    }
+    internal double Duration { get; }
 
     internal Sample At(Guid id, double seconds, bool final)
     {
@@ -92,6 +94,11 @@ internal sealed class PlaylistSchedule
             return Sample.Still;
 
         return lane.At(seconds, final);
+    }
+
+    internal readonly record struct Sample(int Index, double Elapsed, bool Paired, int Previous, bool PreviousPaired, double PreviousElapsed)
+    {
+        internal static Sample Still => new(-1, 0, false, -1, false, 0);
     }
 
     private sealed class Step(Slot first)
@@ -117,6 +124,7 @@ internal sealed class PlaylistSchedule
             bool paired = First.Paired && Second is { Paired: true };
             var move = new Move(First, paired ? Second : null);
             move.Schedule();
+
             if (!paired && Second is { } solo)
                 solo.SetStart(false);
 
@@ -169,6 +177,7 @@ internal sealed class PlaylistSchedule
         {
             double start = together ? shared : Ready;
             Lane.End = start + Clip.Length;
+
             if (Lane.OutputOffset >= 0)
                 Lane.Events[Lane.OutputOffset + Index] = new Event(start, Lane.End, Index, together);
         }
@@ -194,6 +203,7 @@ internal sealed class PlaylistSchedule
             {
                 LoopGroup larger = left.Group._lanes.Count >= right.Group._lanes.Count ? left.Group : right.Group;
                 LoopGroup smaller = larger == left.Group ? right.Group : left.Group;
+
                 foreach (Lane lane in smaller._lanes)
                     larger.Add(lane);
             }
@@ -219,6 +229,7 @@ internal sealed class PlaylistSchedule
             // starting point, and keep only the pass covering target on each lane.
             bool rewind = target < _checkpointTime;
             double latest = 0;
+
             foreach (Lane lane in _lanes)
             {
                 lane.Period = 0;
@@ -228,10 +239,11 @@ internal sealed class PlaylistSchedule
 
             // Checkpoint at powers of two to detect cycles without retaining
             // their history. Changing partners can make several passes alternate.
-            for (int pass = 1; ; pass++)
+            for (var pass = 1;; pass++)
             {
                 bool common = latest <= target;
                 bool checkpoint = common && BitOperations.IsPow2(pass);
+
                 if (checkpoint)
                     _checkpointTime = latest;
 
@@ -241,6 +253,7 @@ internal sealed class PlaylistSchedule
                         lane.Checkpoint = lane.End;
 
                     lane.OutputOffset = lane.End <= target ? lane.LoopLength : -1;
+
                     if (lane.OutputOffset >= 0)
                         lane.LoopStart = lane.End;
                 }
@@ -252,10 +265,12 @@ internal sealed class PlaylistSchedule
                 bool periodic = common;
                 double earliest = double.PositiveInfinity;
                 latest = 0;
+
                 foreach (Lane lane in _lanes)
                 {
                     earliest = Math.Min(earliest, lane.End);
                     latest = Math.Max(latest, lane.End);
+
                     if (Math.Abs(lane.End - lane.Checkpoint - period) > PoserSequence.TimeTolerance)
                         periodic = false;
                 }
@@ -274,6 +289,7 @@ internal sealed class PlaylistSchedule
                 if (periodic && latest + period <= target)
                 {
                     double shift = Math.Floor((target - latest) / period) * period;
+
                     foreach (Lane lane in _lanes)
                         lane.End += shift;
 
@@ -287,18 +303,16 @@ internal sealed class PlaylistSchedule
 
     private sealed class Lane
     {
-        internal readonly PoserPerformerTracks Tracks;
         internal readonly Event[] Events;
         internal readonly int RepeatFrom;
-        internal int LoopLength => Events.Length - Tracks.Clips.Length;
-        internal double FirstEnd => Events[Tracks.Clips.Length - 1].End;
-        internal Step[] Steps;
-        internal LoopGroup? Group;
-        internal double End;
+        internal readonly PoserPerformerTracks Tracks;
         internal double Checkpoint;
+        internal double End;
+        internal LoopGroup? Group;
         internal double LoopStart;
-        internal double Period;
         internal int OutputOffset;
+        internal double Period;
+        internal Step[] Steps;
 
         internal Lane(PoserPerformerTracks tracks)
         {
@@ -306,6 +320,7 @@ internal sealed class PlaylistSchedule
             End = tracks.Delay;
             int count = tracks.Clips.Length;
             Steps = new Step[count];
+
             RepeatFrom = tracks.EndBehavior switch
             {
                 PlaylistEnd.LoopPlaylist => 0,
@@ -313,18 +328,24 @@ internal sealed class PlaylistSchedule
                 PlaylistEnd.Hold or PlaylistEnd.Restore => count,
                 _ => throw new InvalidDataException("Invalid playlist end behavior.")
             };
+
             Events = new Event[tracks.Active ? count + (count - RepeatFrom) : count];
         }
+
+        internal int LoopLength => Events.Length - Tracks.Clips.Length;
+        internal double FirstEnd => Events[Tracks.Clips.Length - 1].End;
 
         internal void PrepareLoop()
         {
             Steps = [];
             Checkpoint = End;
+
             if (Group != null || LoopLength == 0)
                 return;
 
             LoopStart = End;
             OutputOffset = LoopLength;
+
             for (int index = RepeatFrom; index < Tracks.Clips.Length; index++)
                 new Slot(this, index).SetStart(false);
 
@@ -338,10 +359,11 @@ internal sealed class PlaylistSchedule
                 return Sample.Still;
 
             int count = Tracks.Clips.Length;
-            int low = 0;
+            var low = 0;
             int high = count;
-            bool repeated = false;
+            var repeated = false;
             double target = final ? Math.BitDecrement(time - PoserSequence.TimeTolerance) : time + PoserSequence.TimeTolerance;
+
             if (target >= FirstEnd)
             {
                 if (Tracks.EndBehavior == PlaylistEnd.Restore)
@@ -355,9 +377,11 @@ internal sealed class PlaylistSchedule
                     low = count;
                     high = Events.Length;
                     repeated = LoopStart > FirstEnd;
+
                     if (Period > 0 && target >= Events[^1].End)
                     {
                         double offset = (time - LoopStart) % Period;
+
                         if (offset <= PoserSequence.TimeTolerance || Period - offset <= PoserSequence.TimeTolerance)
                             time = final ? Events[^1].End : LoopStart;
                         else
@@ -369,9 +393,11 @@ internal sealed class PlaylistSchedule
             }
 
             double limit = time + PoserSequence.TimeTolerance;
+
             while (low < high)
             {
                 int mid = (low + high) / 2;
+
                 if (Events[mid].Start <= limit)
                     low = mid + 1;
                 else
@@ -379,6 +405,7 @@ internal sealed class PlaylistSchedule
             }
 
             int current = low - 1;
+
             if (final && current > 0 && Events[current].Start >= time - PoserSequence.TimeTolerance && Events[current - 1].End == Events[current].Start)
                 current--;
 
@@ -387,14 +414,17 @@ internal sealed class PlaylistSchedule
                 // A delayed restart is still holding the preceding pass. Its own predecessor may have been paired.
                 repeated = Group != null || target >= Events[^1].End + Period;
                 current = Events.Length - 1;
-                time = Events[current].End;
+                time = Tracks.Clips[Events[current].Index].Kind == SequenceSource.Encounter ? Events[current].End + time - LoopStart : Events[current].End;
             }
 
             Event active = Events[current];
             int prior = repeated && current == count ? Events.Length - 1 : current - 1;
             Event previous = prior < 0 ? default : Events[prior];
 
-            return new Sample(active.Index, Math.Clamp(time, active.Start, active.End) - active.Start, active.Paired, prior < 0 ? -1 : previous.Index, previous.Paired);
+            double elapsed = Tracks.Clips[active.Index].Kind == SequenceSource.Encounter ? Math.Max(0, time - active.Start) : Math.Clamp(time, active.Start, active.End) - active.Start;
+            double previousElapsed = repeated && current == count ? previous.End - previous.Start + active.Start - LoopStart : active.Start - previous.Start;
+
+            return new Sample(active.Index, elapsed, active.Paired, prior < 0 ? -1 : previous.Index, previous.Paired, previousElapsed);
         }
     }
 }

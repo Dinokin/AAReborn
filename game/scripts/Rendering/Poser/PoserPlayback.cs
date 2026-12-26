@@ -11,10 +11,10 @@ internal class PoserInstance(PoserItem item, Node3D pivot)
 {
     internal readonly Node3D Pivot = pivot;
     internal readonly ulong PivotId = pivot.GetInstanceId();
-    internal PoserItem Item = item;
-    internal Node3D? Visual;
     internal PoserObjectPhysics.Deformation? Deformation;
+    internal PoserItem Item = item;
     internal Performer? Player;
+    internal Node3D? Visual;
 }
 
 internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks)
@@ -24,20 +24,20 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     internal readonly PoserInstance Entry = entry;
     internal readonly PoserPerformerTracks Tracks = tracks;
     internal PoserCharacter? Actor;
+    internal MotionBinding[] Bindings = [];
+    internal PoserMotion.Binding? BlendSource;
     internal NativeSequence.Performer CameraBinding;
+    internal MotionBinding? Current;
+    internal MotionBinding? Endpoint;
     internal Vector3? FocusOffset;
     internal Vector3? FocusReferencePosition;
-    internal MotionBinding[] Bindings = [];
-    internal MotionBinding? Current;
-    internal PoserMotion.Binding? BlendSource;
-    internal MotionBinding? Endpoint;
-    internal bool Placed;
+    internal MmdFaceMotion.Frames Frames;
     internal bool NeedsRebind;
+    internal NativeSequence.ObjectJoint[] Objects = [];
+    internal bool Placed;
+    internal NativeSequence.JointPose[] Previous = [];
     private double? _faceDuration;
     internal MmdFaceMotion? Face => Current?.Face;
-    internal MmdFaceMotion.Frames Frames;
-    internal NativeSequence.ObjectJoint[] Objects = [];
-    internal NativeSequence.JointPose[] Previous = [];
     internal bool Eligible => Tracks.Active && Tracks.HasTracks && Entry.Pivot.IsVisibleInTree();
     internal bool DrivesBody => (Tracks.Channels & MotionChannels.Body) != 0 && !Tracks.Clips.IsEmpty;
 
@@ -61,6 +61,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         foreach (PerformanceTrack layer in PoserPerformerTracks.Layers)
         {
             string path = Tracks.Source(layer);
+
             if (path.Length != 0 && sources.SyncTrack(Entry.Item.Id, layer, path) == null)
                 NeedsRebind = true;
         }
@@ -77,7 +78,8 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         Entry.Player = this;
         Bindings = new MotionBinding[Tracks.Clips.Length + 1];
         var builder = new MotionBinding.Builder(sources, this);
-        for (int index = 0; index < Bindings.Length; index++)
+
+        for (var index = 0; index < Bindings.Length; index++)
         {
             SequenceClip? clip = index == 0 ? null : Tracks.Clips[index - 1];
             var binding = new MotionBinding();
@@ -100,9 +102,11 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     internal void Release(bool restore)
     {
         Entry.Player = null;
+
         if (restore && Bindings.Length != 0)
         {
             Entry.Pivot.Transform = Entry.Item.LocalTransform;
+
             if (Actor is { } actor && Entry.Visual == actor)
             {
                 Face?.Release();
@@ -128,14 +132,31 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
 internal sealed class PoserPlayback
 {
     internal readonly Dictionary<Guid, Performer> Performers = [];
+    internal readonly PoserMotionSources Sources = new();
     private readonly Dictionary<Guid, PoserInstance> _primaries = [];
-    private ulong[] _propBindings = [];
+    internal ulong SupportId;
     private double _frame;
+    private ulong[] _propBindings = [];
     private bool _running;
     internal PlaylistSchedule? Schedule { get; private set; }
-    internal readonly PoserMotionSources Sources = new();
     internal double Duration { get; private set; }
-    internal ulong SupportId;
+
+    internal bool OpenEnded
+    {
+        get
+        {
+            foreach (Performer player in Performers.Values)
+            {
+                if (!player.Tracks.Active || !player.DrivesBody || player.Tracks.EndBehavior == PlaylistEnd.Restore || player.Entry.Visual is not PoserCharacter)
+                    continue;
+
+                if (player.Bindings.Length == 0 ? player.Tracks.Clips[^1].Kind == SequenceSource.Encounter : player.Bindings[^1].Position != null)
+                    return true;
+            }
+
+            return false;
+        }
+    }
 
     internal Performer? FacePreview
     {
@@ -155,9 +176,11 @@ internal sealed class PoserPlayback
     {
         Schedule = schedule;
         _primaries.Clear();
+
         foreach ((Guid id, Performer player) in Performers)
         {
             bool present = entries.GetValueOrDefault(id) == player.Entry;
+
             if (present && !player.NeedsRebind && ReferenceEquals(player.Tracks, next?.Performers.GetValueOrDefault(id)) && !Sources.Replaced(player.Tracks))
                 continue;
 
@@ -170,8 +193,8 @@ internal sealed class PoserPlayback
 
         Duration = Math.Max(schedule?.Duration ?? 0, next?.AudioTiming?.End ?? Sources.SoundLength);
         Duration = Math.Max(Duration, next?.CameraTiming?.End ?? (Sources.Camera?.LastFrame ?? 0) / (double)VmdMotion.FramesPerSecond);
+
         if (next != null)
-        {
             foreach ((Guid id, PoserPerformerTracks tracks) in next.Performers)
             {
                 if (!entries.TryGetValue(id, out T? entry))
@@ -181,6 +204,7 @@ internal sealed class PoserPlayback
                 {
                     player = new Performer(entry, tracks);
                     Performers.Add(id, player);
+
                     if (entry.Visual is PoserCharacter actor)
                         player.BindCamera(actor.Rig);
                 }
@@ -189,6 +213,7 @@ internal sealed class PoserPlayback
                 {
                     player.FocusOffset = next.CameraFocusOffset(tracks);
                     player.FocusReferencePosition = tracks.FocusReferencePosition;
+
                     if (tracks.HasFaceFiles)
                         Duration = Math.Max(Duration, player.PrepareFace(Sources, character));
                 }
@@ -209,9 +234,9 @@ internal sealed class PoserPlayback
                     }
                 }
             }
-        }
 
         Sources.ReleaseUnused();
+
         if (_propBindings.Length < Performers.Count)
             _propBindings = new ulong[Performers.Count];
     }
@@ -219,9 +244,12 @@ internal sealed class PoserPlayback
     internal void SetPhysics(bool running)
     {
         _running = running;
+
         foreach (Performer player in Performers.Values)
+        {
             if (player.Actor is { } actor)
                 actor.SetPlaybackPhysics(running && actor.BodyDriven && player.Eligible);
+        }
     }
 
     internal static unsafe float SourceFrame(AssignmentTiming? timing, double frame)
@@ -239,13 +267,15 @@ internal sealed class PoserPlayback
 
         _frame = frame;
         double seconds = frame / VmdMotion.FramesPerSecond;
-        int count = 0;
+        var count = 0;
+
         foreach ((Guid id, Performer player) in Performers)
         {
             if (player.Bindings.Length == 0 || player.Actor is not null)
                 continue;
 
             SamplePlayer(player, Schedule.At(id, seconds, finished), reset);
+
             if (player.Entry.Deformation is { } deformation)
                 _propBindings[count++] = deformation.Binding;
         }
@@ -254,8 +284,10 @@ internal sealed class PoserPlayback
             NativeSequence.UpdateProps(_propBindings.AsSpan(0, count));
 
         foreach ((Guid id, Performer player) in Performers)
+        {
             if (player.Actor is not null)
                 SamplePlayer(player, Schedule.At(id, seconds, finished), reset);
+        }
     }
 
     private void SamplePlayer(Performer player, PlaylistSchedule.Sample sample, bool reset)
@@ -264,6 +296,7 @@ internal sealed class PoserPlayback
         SequenceClip? clip = sample.Index < 0 ? null : player.Tracks.Clips[sample.Index];
         bool changed = current != player.Current;
         PoserCharacter? actor = player.Actor;
+
         if (player.BlendSource is not null)
         {
             player.BlendSource.Restore();
@@ -290,7 +323,8 @@ internal sealed class PoserPlayback
             player.Current = current;
         }
 
-        float time = clip == null ? 0 : (float)(clip.In + sample.Elapsed * clip.Speed);
+        double time = clip == null ? 0 : clip.In + sample.Elapsed * clip.Speed;
+
         if (actor is not null && actor.BodyDriven != current.HasBody)
         {
             actor.BodyDriven = current.HasBody;
@@ -302,10 +336,12 @@ internal sealed class PoserPlayback
             double blend = sample.Previous < 0 ? 0 : Math.Min(clip!.Blend, clip.Length);
             bool blending = sample.Elapsed < blend;
             bool restart = changed || reset || blending || player.Endpoint != null;
+
             if (blending)
             {
                 SequenceClip previous = player.Tracks.Clips[sample.Previous];
                 MotionBinding outgoing = player.Bindings[sample.Previous + 1];
+
                 if (player.Endpoint != outgoing)
                 {
                     if (actor == null)
@@ -313,9 +349,11 @@ internal sealed class PoserPlayback
                     else
                         PrepareBody(player, outgoing);
 
-                    SampleBody(outgoing, previous, (float)previous.Out, true);
+                    double end = outgoing.Position == null ? previous.Out : previous.In + sample.PreviousElapsed * previous.Speed;
+                    SampleBody(outgoing, end, true);
                     SaveEndpoint(player);
                     player.Endpoint = outgoing;
+
                     if (actor == null)
                         outgoing.Binding?.Restore();
                 }
@@ -332,13 +370,15 @@ internal sealed class PoserPlayback
             if (actor != null && restart)
                 PrepareBody(player, current);
 
-            SampleBody(current, clip, time, restart);
+            SampleBody(current, time, restart);
             bool paired = sample.Paired && clip!.Secondary;
             bool moving = blending && (paired || (sample.PreviousPaired && player.Tracks.Clips[sample.Previous].Secondary));
+
             if (blending)
             {
                 float weight = Mathf.SmoothStep(0, 1, (float)(sample.Elapsed / blend));
                 NativeSequence.Transition(actor?.Rig.Handle ?? 0, player.Objects, player.Previous, weight);
+
                 if (moving)
                 {
                     Transform3D origin = Placement(player, player.Tracks.Clips[sample.Previous], sample.PreviousPaired);
@@ -364,7 +404,7 @@ internal sealed class PoserPlayback
         else if (current.Model is { Vrma: true } avatar)
         {
             var channels = (PoserMotion.Channels)((int)player.Tracks.Channels >> 1);
-            actor.ApplySequenceFace(avatar.Face(time, player.Entry.Item.Pose.Face, channels));
+            actor.ApplySequenceFace(avatar.Face((float)time, player.Entry.Item.Pose.Face, channels));
         }
 
         if (reset && actor.BodyDriven)
@@ -373,10 +413,7 @@ internal sealed class PoserPlayback
             actor.SequenceRig.Physics.Cloth?.Refit();
         }
 
-        float Frame(PerformanceTrack track)
-        {
-            return (current.Continuous & MotionBinding.Channel(track)) == 0 ? time * VmdMotion.FramesPerSecond : SourceFrame(player.Tracks.Timing(track), _frame);
-        }
+        float Frame(PerformanceTrack track) => (current.Continuous & MotionBinding.Channel(track)) == 0 ? (float)time * VmdMotion.FramesPerSecond : SourceFrame(player.Tracks.Timing(track), _frame);
     }
 
     private Transform3D Placement(Performer player, SequenceClip? clip, bool paired)
@@ -384,6 +421,7 @@ internal sealed class PoserPlayback
         if (paired && clip is { Secondary: true } && _primaries.TryGetValue(clip.Link, out PoserInstance? primary))
         {
             Transform3D origin = primary.Item.LocalTransform;
+
             if (primary.Pivot.GetParent() is Node3D parent)
                 origin = parent.GlobalTransform * origin;
 
@@ -401,17 +439,18 @@ internal sealed class PoserPlayback
             player.Actor!.ApplyStillBody(player.Entry.Item.Pose);
     }
 
-    private void SampleBody(MotionBinding binding, SequenceClip? clip, float seconds, bool reset)
+    private void SampleBody(MotionBinding binding, double seconds, bool reset)
     {
-        binding.Binding?.Sample(seconds);
-        binding.Body?.Apply(seconds * VmdMotion.FramesPerSecond, SupportId, reset: reset);
-        if (binding.Segment != null)
-            binding.Segment.Sample(seconds, !clip!.Secondary, clip.Secondary);
+        binding.Binding?.Sample((float)seconds);
+        binding.Body?.Apply((float)seconds * VmdMotion.FramesPerSecond, SupportId, reset: reset);
+
+        binding.Position?.Sample(seconds, binding.Clock!);
     }
 
     private static void SaveEndpoint(Performer player)
     {
         int count = player.Actor?.Rig.GetBoneCount() ?? player.Objects.Length;
+
         if (player.Previous.Length != count)
             player.Previous = new NativeSequence.JointPose[count];
 

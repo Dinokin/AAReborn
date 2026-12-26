@@ -1,12 +1,56 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Ui.Encounter;
 
-public partial class EncounterScreen
+internal static class EncounterPositionNames
 {
+    internal const int ClimaxTripletSize = 3;
+
+    // Preserve the original desktop grouping threshold independently of the visible row count.
+    private const int BaseClimaxRowLimit = 16;
+    internal static readonly string[] PositionCategories = ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
+
+    internal static List<EncounterStyle>[] GroupPositions(IReadOnlyList<EncounterStyle> styles, int? pairMode)
+    {
+        var categoryStyles = new List<EncounterStyle>[PositionCategories.Length];
+
+        for (var categoryIndex = 0; categoryIndex < categoryStyles.Length; categoryIndex++)
+            categoryStyles[categoryIndex] = [];
+
+        foreach (EncounterStyle style in styles)
+        {
+            if (pairMode == null || style.IsAvailableForPair(pairMode.Value))
+                categoryStyles[style.Category].Add(style);
+        }
+
+        return categoryStyles;
+    }
+
+    internal static bool IsExtended(List<EncounterStyle>[] categoryStyles) => HasClimaxTriplets(EncounterStyleCategory.VaginalClimax, categoryStyles[(int)EncounterStyleCategory.VaginalClimax]) || HasClimaxTriplets(EncounterStyleCategory.AnalClimax, categoryStyles[(int)EncounterStyleCategory.AnalClimax]);
+
+    internal static bool HasClimaxTriplets(EncounterStyleCategory category, IReadOnlyList<EncounterStyle> choices)
+    {
+        if (category is not (EncounterStyleCategory.VaginalClimax or EncounterStyleCategory.AnalClimax) || choices.Count <= BaseClimaxRowLimit || choices.Count % ClimaxTripletSize != 0)
+            return false;
+
+        // Check the full sequence so an expanded table with unrelated solo options can still use individual rows.
+        for (var index = 0; index < choices.Count; index += ClimaxTripletSize)
+        {
+            string first = choices[index].ClimaxRoles;
+            string second = choices[index + 1].ClimaxRoles;
+            bool soloPair = (first.StartsWith('責') && second.StartsWith('受')) || (first.StartsWith('受') && second.StartsWith('責'));
+
+            if (!soloPair || !choices[index + 2].ClimaxRoles.StartsWith('両'))
+                return false;
+        }
+
+        return true;
+    }
+
     // Extended tables reuse original button stems with different English captions.
-    private static string PositionName(EncounterStyle style, bool extended)
+    internal static string PositionName(EncounterStyle style, bool extended)
     {
         string name = extended ? ExtendedName(style) : OriginalName(style);
 

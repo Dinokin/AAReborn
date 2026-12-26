@@ -180,6 +180,25 @@ internal static unsafe class NativePlayback
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct PositionClock
+    {
+        private EncounterClock _committed;
+        private ulong _randomState;
+        private long _step;
+        internal float Weight;
+        internal float Axis;
+        private int _second;
+        internal readonly bool Second => _second != 0;
+
+        internal void Sample(double seconds, ulong seed, in VariationInput input)
+        {
+            Runtime->SamplePosition(ref this, seconds, seed, in input);
+        }
+    }
+
+    internal readonly record struct VariationInput(Vector2 Durations, EncounterPhase Phase, float MinimumSpeed = EncounterClock.MinimumSpeed, float SpeedRange = EncounterClock.MaximumSpeed - EncounterClock.MinimumSpeed);
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct LoopAxis
     {
         internal double Remaining;
@@ -339,5 +358,6 @@ internal static unsafe class NativePlayback
         internal delegate* unmanaged[Cdecl]<ref Launch, uint, uint> Projectile;
         internal delegate* unmanaged[Cdecl]<ref BreathClock, void> SeedBreath;
         internal delegate* unmanaged[Cdecl]<ulong, Transform3D*, Appearance*, void> PlaceItem;
+        internal delegate* unmanaged[Cdecl]<ref PositionClock, double, ulong, in VariationInput, void> SamplePosition;
     }
 }

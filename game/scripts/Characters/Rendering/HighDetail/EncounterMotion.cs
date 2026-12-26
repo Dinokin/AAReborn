@@ -298,13 +298,12 @@ internal sealed partial class EncounterMotion
         Role primary = playback.Roles.InitiatorPrimary ? _initiator : _recipient;
         Role secondary = Opposite(primary);
 
-        bool ending = style.Category >= (int)EncounterStyleCategory.CaressClimax;
-        int[] motionSlots = OriginalEncounterCatalog.LoadMotionSlots(ending ? "【絶頂】" : "【行為】", Assets.Instance.ReadMember);
+        var source = new PositionSource(style, Height(primary.Member), Height(secondary.Member));
+        bool ending = source.Ending;
+        int[] motionSlots = source.MotionSlots();
         int motionSlot = slot ?? motionSlots[0];
-        FormattableString positionArchiveFormat = $"jg2p09_{style.Category + StyleArchiveOffset:00}_00";
-        string archive = FormattableString.Invariant(positionArchiveFormat);
-        FormattableString positionMotionNameFormat = $"{style.Stem}_{Height(primary.Member)}{Height(secondary.Member)}.xa";
-        string suffix = FormattableString.Invariant(positionMotionNameFormat);
+        string archive = source.Archive;
+        string suffix = source.Suffix;
         string primaryMotionMember = "S" + suffix;
         MotionSet? primaryMotion = ReadPosition(primaryMotionMember, primary);
         string secondaryMotionMember = "U" + suffix;
@@ -387,28 +386,8 @@ internal sealed partial class EncounterMotion
             while (!sequence.Clips.ContainsKey(currentClipSlot))
             {
                 Motion clip = currentClipSlot == motionSlot ? main : animation.Read(currentClipSlot);
-                int actSlotIndex = Array.IndexOf(motionSlots, currentClipSlot);
-                bool variations = actSlotIndex is 0 or 1 && motionSlots.Length == LoopMotionSlotCount;
-                Dictionary<int, MotionSet> sequenceClipSets = sequence.Clips;
-                int sequenceClipSlot = currentClipSlot;
-                Motion? firstVariationMotion = null;
-
-                if (variations)
-                {
-                    int firstVariationSlot = motionSlots[actSlotIndex + FirstVariationSlotOffset];
-                    firstVariationMotion = animation.ReadVariation(firstVariationSlot);
-                }
-
-                Motion? secondVariationMotion = null;
-
-                if (variations)
-                {
-                    int secondVariationSlot = motionSlots[actSlotIndex + SecondVariationSlotOffset];
-                    secondVariationMotion = animation.ReadVariation(secondVariationSlot);
-                }
-
-                MotionSet sequenceMotionSet = new(clip, firstVariationMotion, secondVariationMotion, sequence);
-                sequenceClipSets.Add(sequenceClipSlot, sequenceMotionSet);
+                VariationSlots variations = ActionVariations(motionSlots, currentClipSlot);
+                sequence.Clips.Add(currentClipSlot, new MotionSet(clip, animation.ReadVariation(variations.First), animation.ReadVariation(variations.Second), sequence));
 
                 if (clip.Cycles == 0 || clip.NextSlot is not { } nextClipSlot)
                     break;
@@ -423,7 +402,7 @@ internal sealed partial class EncounterMotion
         {
             int endingIndex = Array.IndexOf(motionSlots, motionSlot);
             // 496490 clears the successor when entering the climax itself. The surrounding phases follow their XA links.
-            Motion main = animation.Read(motionSlot, primaryTiming?.Main, endingIndex != ClimaxMotionIndex);
+            Motion main = animation.Read(motionSlot, primaryTiming?.Main.Window, endingIndex != ClimaxMotionIndex);
 
             if (endingIndex == CompletionMotionIndex && main.NextSlot is null)
                 // 4967D0 restarts completion when it reaches the end of a clip without a successor.
@@ -432,9 +411,9 @@ internal sealed partial class EncounterMotion
                     Cycles = 0
                 };
 
-            bool hasVariations = endingIndex is CompletionMotionIndex or RecoveryMotionIndex;
-            Motion? first = hasVariations && (primaryTiming is null || primaryTiming.FirstVariation is not null) ? animation.ReadVariation(motionSlots[endingIndex + FirstEndingVariationOffset]) : null;
-            Motion? second = hasVariations && (primaryTiming is null || primaryTiming.SecondVariation is not null) ? animation.ReadVariation(motionSlots[endingIndex + SecondEndingVariationOffset]) : null;
+            VariationSlots variations = EndingVariations(motionSlots, endingIndex);
+            Motion? first = primaryTiming is null || primaryTiming.FirstVariation is not null ? animation.ReadVariation(variations.First) : null;
+            Motion? second = primaryTiming is null || primaryTiming.SecondVariation is not null ? animation.ReadVariation(variations.Second) : null;
             Motion timing = primaryTiming?.Main ?? main;
 
             if (timing.Cycles == 0 || timing.NextSlot is null)
@@ -451,7 +430,7 @@ internal sealed partial class EncounterMotion
                     break;
 
                 Motion? primaryClip = primaryTiming?.Sequence?.Clips[next].Main;
-                clip = animation.Read(next, primaryClip);
+                clip = animation.Read(next, primaryClip?.Window);
 
                 if (endingIndex == CompletionMotionIndex && primaryClip is null && clip.NextSlot is null && clip.Cycles > 0)
                     clip = clip with
@@ -919,6 +898,18 @@ internal sealed partial class EncounterMotion
 
         return candidates[Random.Shared.Next(candidates.Count)];
     }
+
+    private static VariationSlots ActionVariations(int[] slots, int slot)
+    {
+        if (slots.Length != LoopMotionSlotCount)
+            return default;
+
+        int index = slot == slots[0] ? 0 : slot == slots[1] ? 1 : -1;
+
+        return index >= 0 ? new VariationSlots(slots[index + FirstVariationSlotOffset], slots[index + SecondVariationSlotOffset]) : default;
+    }
+
+    private static VariationSlots EndingVariations(int[] slots, int index) => index is CompletionMotionIndex or RecoveryMotionIndex && index + SecondEndingVariationOffset < slots.Length ? new VariationSlots(slots[index + FirstEndingVariationOffset], slots[index + SecondEndingVariationOffset]) : default;
 
     internal readonly record struct WardrobeRequest(bool Initiator, EncounterWardrobeControl? Control, WardrobeChange Module = default);
 
@@ -2227,21 +2218,28 @@ internal sealed partial class EncounterMotion
         internal static Motion Read(string archive, string member, int slot) => new MotionFile(ReadMember(archive, member), member, false).Read(slot);
     }
 
+    private readonly record struct VariationSlots(int? First, int? Second);
+
+    private readonly record struct MotionTiming(Clip Window, int? NextSlot);
+
     private sealed class MotionFile(byte[] motionBytes, string member, bool indexTracks = true)
     {
         private readonly int _clipTableOffset = CharacterPose.ReadClipTableOffset(motionBytes) ?? throw new InvalidDataException($"Original encounter animation '{member}' has an unsupported format.");
 
         private IndexedTrack[]? _tracks;
 
-        internal Motion? ReadVariation(int slot)
+        internal Motion? ReadVariation(int? variation)
         {
+            if (variation is not { } slot)
+                return null;
+
             CharacterPose.ClipFields clip = CharacterPose.ReadClip(motionBytes, slot, _clipTableOffset);
             (float duration, float startFrame, float endFrame) = clip;
 
             return duration == 0 && startFrame == 0 && endFrame == 0 ? null : Read(slot);
         }
 
-        internal Motion Read(int slot, Motion? sampleWindow = null, bool followSuccessor = true)
+        internal MotionTiming Timing(int slot, bool followSuccessor = true)
         {
             if (!CharacterPose.IsClipIndex(slot))
             {
@@ -2271,7 +2269,14 @@ internal sealed partial class EncounterMotion
                 throw new InvalidDataException(invalidSuccessorMessage);
             }
 
-            var window = new SampleWindow(sampleWindow?.StartFrame ?? startFrame, sampleWindow?.EndFrame ?? endFrame);
+            return new MotionTiming(new Clip(duration, startFrame, endFrame, cycles, clip.Reverse ? 1 : 0), nextSlot);
+        }
+
+        internal Motion Read(int slot, Clip? sampleWindow = null, bool followSuccessor = true)
+        {
+            MotionTiming timing = Timing(slot, followSuccessor);
+            Clip clip = timing.Window;
+            var window = new SampleWindow(sampleWindow?.Start ?? clip.Start, sampleWindow?.End ?? clip.End);
             Track[] motionTracks;
             TransformKeyframe[] keys;
 
@@ -2302,9 +2307,7 @@ internal sealed partial class EncounterMotion
             int mouthOriginSlot = slot > 0 && (slot & 1) == 0 ? slot - 1 : slot;
             float mouthOrigin = CharacterPose.ReadClip(motionBytes, mouthOriginSlot, _clipTableOffset).StartFrame;
 
-            bool isReversed = clip.Reverse;
-
-            return new Motion(member, slot, duration, startFrame, endFrame, cycles, isReversed, motionTracks, nextSlot)
+            return new Motion(member, slot, clip.Duration, clip.Start, clip.End, clip.Cycles, clip.Reverse != 0, motionTracks, timing.NextSlot)
             {
                 MouthMotionOrigin = mouthOrigin,
                 Keys = keys
