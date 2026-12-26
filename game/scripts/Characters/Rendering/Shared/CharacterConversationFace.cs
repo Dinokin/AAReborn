@@ -148,7 +148,11 @@ internal sealed class CharacterConversationFace
     internal unsafe void ApplyEditorGaze()
     {
         RefreshBindings();
-        NativeFace.Runtime->ApplyEyes(_rig.Handle, Eyes, _editorGazeDegrees);
+
+        fixed (NativeFace.EyeAngles* gaze = &_editorGazeDegrees)
+        {
+            NativeFace.Runtime->ApplyEyes(_rig.Handle, Eyes, gaze, null);
+        }
     }
 
     internal void SelectCardEyes(CharacterFaceExpression expression)

@@ -31,7 +31,7 @@ internal static class SettingsFile
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new JsonException("Expected a settings object.");
 
-            int count = 0;
+            var count = 0;
 
             foreach (JsonProperty group in document.RootElement.EnumerateObject())
             {
@@ -78,9 +78,9 @@ internal static class SettingsFile
         }
         catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return new SavedSettings([], default, Missing: true);
+            return new SavedSettings([], default, true);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             log.Warn($"Could not read {FileName}. {error.Message}");
 
@@ -100,7 +100,11 @@ internal static class SettingsFile
 
             using (FileStream stream = files.CreateNewFile(pending))
             {
-                using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+                using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+                {
+                    Indented = true
+                });
+
                 writer.WriteStartObject();
 
                 foreach ((string group, Dictionary<string, Variant> entries) in settings)

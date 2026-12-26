@@ -39,8 +39,10 @@ internal sealed partial class GodotLog : Logger
 
         foreach (ScriptBacktrace trace in scriptBacktraces)
         {
-            if (trace.GetFrameCount() > 0)
-                log.Write(trace.Format(), subject);
+            string formatted = trace.Format();
+
+            if (formatted.Length != 0)
+                log.Write(formatted, subject);
         }
     }
 }

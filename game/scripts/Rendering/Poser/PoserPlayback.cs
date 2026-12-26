@@ -140,17 +140,15 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         if (Actor is not { BodyDriven: true } actor)
             return;
 
-        Transform3D[] rented = ArrayPool<Transform3D>.Shared.Rent(_stillLocals.Length);
+        CharacterSkeleton.JointPose[] rented = ArrayPool<CharacterSkeleton.JointPose>.Shared.Rent(_stillLocals.Length);
 
         try
         {
-            Span<Transform3D> current = rented.AsSpan(0, _stillLocals.Length);
-            actor.Rig.CopyPoses(current);
-            actor.CaptureJoints(_stillLocals, current, Entry.Item.Pose);
+            actor.CaptureJoints(_stillLocals, rented.AsSpan(0, _stillLocals.Length), Entry.Item.Pose);
         }
         finally
         {
-            ArrayPool<Transform3D>.Shared.Return(rented);
+            ArrayPool<CharacterSkeleton.JointPose>.Shared.Return(rented);
         }
     }
 

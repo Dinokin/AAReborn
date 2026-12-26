@@ -44,30 +44,28 @@ internal static class CreatorCardFile
         return document;
     }
 
-    internal static byte[] ReadBytes(string path, UInt128? revision)
+    internal static byte[] ReadBytes(string path, UInt128? revision = null)
     {
-        byte[] bytes = ReadBytes(path);
+        byte[] bytes;
+
+        if (path.StartsWith("content://", StringComparison.Ordinal))
+        {
+            bytes = FileAccess.GetFileAsBytes(path);
+        }
+        else
+        {
+            using FileStream stream = Path.IsPathFullyQualified(path) ? File.OpenRead(path) : Assets.Files.OpenRead(path);
+            long length = stream.Length;
+
+            if (length > Array.MaxLength)
+                throw new InvalidDataException("Character card is too large.");
+
+            bytes = GC.AllocateUninitializedArray<byte>((int)length);
+            stream.ReadExactly(bytes);
+        }
 
         if (revision.HasValue && XxHash128.HashToUInt128(bytes) != revision.Value)
             throw new InvalidDataException("This card changed. Reopen the card list.");
-
-        return bytes;
-    }
-
-    internal static byte[] ReadBytes(string path)
-    {
-        if (path.StartsWith("content://", StringComparison.Ordinal))
-            return FileAccess.GetFileAsBytes(path);
-
-        using FileStream stream = Path.IsPathFullyQualified(path) ? File.OpenRead(path) : Assets.Files.OpenRead(path);
-
-        long length = stream.Length;
-
-        if (length > Array.MaxLength)
-            throw new InvalidDataException("Character card is too large.");
-
-        var bytes = new byte[(int)length];
-        stream.ReadExactly(bytes);
 
         return bytes;
     }
@@ -167,6 +165,9 @@ internal static class CreatorCardFile
         }
         finally
         {
+            if (published.Count > 0)
+                Assets.CharacterDependencies.InvalidateLooseFiles();
+
             foreach (PendingAsset asset in staged)
                 Assets.Files.TryDeleteFile(asset.Temporary);
 

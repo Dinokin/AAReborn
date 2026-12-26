@@ -17,7 +17,7 @@ internal sealed record PoserFaceSample
     {
         int faceCount = rig.Face.GetBoneCount();
         int tongueCount = rig.Tongue?.Rig.GetBoneCount() ?? 0;
-        Transform3D[] transforms = ArrayPool<Transform3D>.Shared.Rent(Math.Max(faceCount, tongueCount) * 2);
+        CharacterSkeleton.JointPose[] joints = ArrayPool<CharacterSkeleton.JointPose>.Shared.Rent(Math.Max(faceCount, tongueCount));
         List<Joint> offsets = [];
 
         try
@@ -31,28 +31,20 @@ internal sealed record PoserFaceSample
         }
         finally
         {
-            ArrayPool<Transform3D>.Shared.Return(transforms);
+            ArrayPool<CharacterSkeleton.JointPose>.Shared.Return(joints);
         }
 
         void Capture(CharacterSkeleton skeleton, int count, bool tongue)
         {
-            Span<Transform3D> rests = transforms.AsSpan(0, count);
-            Span<Transform3D> poses = transforms.AsSpan(count, count);
-            skeleton.CopyRests(0, rests);
-            skeleton.CopyPoses(poses);
+            int changed = skeleton.CaptureOffsets(joints.AsSpan(0, count));
 
-            for (var bone = 0; bone < count; bone++)
+            foreach (ref readonly CharacterSkeleton.JointPose joint in joints.AsSpan(0, changed))
             {
-                ref readonly Transform3D rest = ref rests[bone];
-
-                if (poses[bone] == rest)
-                    continue;
-
-                string name = skeleton.GetBoneName(bone);
+                string name = skeleton.GetBoneName(joint.Index);
                 Region? region = tongue ? Region.Tongue : Channel(name);
 
-                if (region.HasValue && !Mathf.IsZeroApprox(rest.Basis.Determinant()))
-                    offsets.Add(new Joint(region.Value, name, rest.AffineInverse() * poses[bone]));
+                if (region.HasValue)
+                    offsets.Add(new Joint(region.Value, name, joint.Local));
             }
         }
     }

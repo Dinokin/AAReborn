@@ -4,12 +4,14 @@ using static AAReborn.Characters.Rendering.Shared.NativeCharacter;
 
 namespace AAReborn.Characters.Rendering.Shared;
 
-internal sealed partial class JoltHair(CharacterSkeleton body)
+internal sealed partial class JoltHair(CharacterSkeleton body, bool liveSliders)
 {
     private readonly List<HairLockModifier> _parts = [];
     private ulong _bodyVersion;
     private bool _dirty = true;
     private bool? _enabled;
+    private byte[] _fitBones = [];
+    private bool _fitChanged;
     private ushort _hairGroups;
     private ushort _hairMasks;
     private int _nextPart;
@@ -125,47 +127,18 @@ internal sealed partial class JoltHair(CharacterSkeleton body)
         return changed;
     }
 
-    internal bool UsesChangedBones(HashSet<int> changed)
+    internal void NoteSliderFrame(int bone)
     {
-        if (_dirty || _parts.Count == 0 || changed.Count == 0)
-            return false;
+        if ((uint)bone < (uint)_fitBones.Length && _fitBones[bone] != 0)
+            _fitChanged = true;
+    }
 
-        const int stackBoneLimit = 2048;
-        int count = body.GetBoneCount();
-        Span<int> parents = count <= stackBoneLimit ? stackalloc int[count] : new int[count];
-        body.ReadParentIndices(parents);
+    internal void FinishSliderEdit(bool refit)
+    {
+        if (refit || _fitChanged)
+            Refit();
 
-        if (Affected("a01_J_Neck_03", parents))
-            return true;
-
-        if (Colliders is null)
-            return false;
-
-        foreach (BpsBody collider in Colliders.Bodies)
-        {
-            if (UsesCollider(collider) && Affected(collider.Name, parents))
-                return true;
-        }
-
-        return false;
-
-        bool Affected(string name, Span<int> hierarchy)
-        {
-            int bone = body.FindBone(name);
-
-            while (bone >= 0)
-            {
-                if (changed.Contains(bone))
-                    return true;
-
-                // Subsequent colliders can stop where their paths meet an already checked branch.
-                int parent = hierarchy[bone];
-                hierarchy[bone] = -1;
-                bone = parent;
-            }
-
-            return false;
-        }
+        _fitChanged = false;
     }
 
     internal void Reset()

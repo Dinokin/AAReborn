@@ -8,7 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 56;
+    private const int ApiVersion = 58;
 
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
@@ -20,6 +20,8 @@ internal static unsafe class NativeAnimation
 
     internal static nint Sequence => Runtime->Sequence;
     internal static nint Simulation => Runtime->Simulation;
+
+    internal static ref readonly ZstdEncoder Encoder => ref Runtime->Encoder;
 
     private static Api* Load()
     {
@@ -47,17 +49,6 @@ internal static unsafe class NativeAnimation
                     throw new InvalidDataException("Invalid or unsupported Ogg Opus audio.");
 
                 return audio;
-            }
-        }
-    }
-
-    internal static int EncodeZstd(ReadOnlySpan<byte> plain, Span<byte> compressed)
-    {
-        fixed (byte* source = plain)
-        {
-            fixed (byte* destination = compressed)
-            {
-                return Runtime->EncodeZstd(destination, compressed.Length, source, plain.Length);
             }
         }
     }
@@ -325,6 +316,14 @@ internal static unsafe class NativeAnimation
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct ZstdEncoder
+    {
+        internal delegate* unmanaged[Cdecl]<nint> Create;
+        internal delegate* unmanaged[Cdecl]<nint, byte*, nuint, byte*, nuint, int, nuint> Compress;
+        internal delegate* unmanaged[Cdecl]<nint, nuint> Free;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct ChestRange(Transform3D First, Transform3D Last, int Present);
 
     internal readonly record struct ModelFrame(Transform3D Pose, int Parent);
@@ -392,7 +391,14 @@ internal static unsafe class NativeAnimation
 
     internal readonly record struct PoseFrames(Frame[] Frames, LocalSlot[] Locals);
 
-    internal readonly record struct HeadPiece(ulong Instance, int Bone, Transform3D Rest);
+    internal enum HeadPieceKind
+    {
+        Rig = 0,
+        Rigid = 1,
+        Glasses = 2
+    }
+
+    internal readonly record struct HeadPiece(ulong Instance, HeadPieceKind Kind, Transform3D Rest = default);
     internal readonly record struct HeadBinding(ulong Body, Transform3D InverseNeck, int Neck);
 
     internal enum PhotoPhase
@@ -428,7 +434,7 @@ internal static unsafe class NativeAnimation
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
         internal nint Simulation;
         internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, long> DecodeZstd;
-        internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, int> EncodeZstd;
+        internal ZstdEncoder Encoder;
         internal nint CampusHair;
         internal nint Face;
         internal nint Mmd;

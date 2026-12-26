@@ -134,7 +134,7 @@ internal sealed partial class CharacterFaceAnimation
         shapes.Clear();
         mesh.SurfaceSetMaterial(0, surface.Original.SurfaceGetMaterial(0));
         surface.PaletteMesh = mesh;
-        _paletteBindings.Add(new NativeFace.PaletteBinding(surface.Instance.GetInstanceId(), mesh.GetInstanceId(), firstSlot, _paletteSlots.Count - firstSlot));
+        _paletteBindings.Add(new NativeFace.PaletteBinding(surface.InstanceId, mesh.GetInstanceId(), firstSlot, _paletteSlots.Count - firstSlot));
     }
 
     private static void AppendShape(Array<Array> shapes, MorphTarget output)

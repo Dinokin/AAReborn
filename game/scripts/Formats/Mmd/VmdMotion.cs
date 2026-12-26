@@ -345,6 +345,7 @@ internal sealed unsafe class VmdMotion
         internal delegate* unmanaged[Cdecl]<ulong, void*, int> Leg;
         internal delegate* unmanaged[Cdecl]<in EyeBinding, in NativeFace.EyeAngles, NativeFace.EyeRotations*, void> BindEyes;
         internal delegate* unmanaged[Cdecl]<ulong, void*, int, void*, int> ReleaseFace;
+        internal delegate* unmanaged[Cdecl]<ulong, void*, int, ref NativeFace.EyeAngles, void> ReadGaze;
     }
 
     internal class Timeline<T> where T : unmanaged

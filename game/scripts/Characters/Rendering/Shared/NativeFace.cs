@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
 using Godot;
+using Godot.NativeInterop;
 using static AAReborn.Formats.Original.CharacterGazeFormat;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -169,10 +170,10 @@ internal static unsafe class NativeFace
     {
         private const int AdjustmentCount = (int)FaceAdjustment.HighlightRight + 1;
         private const int StockJointCount = 12;
-        private readonly List<FaceJoint> _joints = new(StockJointCount);
-        private FaceRigs _rigs;
         private readonly int _faceCount;
+        private readonly List<FaceJoint> _joints = new(StockJointCount);
         private readonly int _supported;
+        private FaceRigs _rigs;
 
         internal JointAdjustments(CharacterModel.MotionRig rig)
         {
@@ -256,7 +257,9 @@ internal static unsafe class NativeFace
                 joints = joints[.._faceCount];
 
             fixed (float* offsets = amounts)
+            {
                 Submit(joints, offsets);
+            }
         }
 
         private void Submit(Span<FaceJoint> joints, float* amounts)
@@ -265,7 +268,9 @@ internal static unsafe class NativeFace
                 return;
 
             fixed (FaceJoint* first = joints)
+            {
                 Runtime->AdjustFaceJoints(ref _rigs, first, joints.Length, amounts);
+            }
         }
     }
 
@@ -349,7 +354,7 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<in ChannelSampling, Key*, ShapeMesh*, Mapping*, void> SampleChannel;
         internal delegate* unmanaged[Cdecl]<KeyValuePair<int, Vector3>*, int, in Brow, void> ApplyBrow;
         internal delegate* unmanaged[Cdecl]<ref WeightState, ref WeightRequest, in WeightBatch, in FaceFrame, void> MorphWeights;
-        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in EyeAngles, void> ApplyEyes;
+        internal delegate* unmanaged[Cdecl]<ulong, in Eyes, EyeAngles*, EyePreview*, void> ApplyEyes;
         internal delegate* unmanaged[Cdecl]<ref Tongue, in TongueBinding, in Basis, void> BindTongue;
         internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthInput, MouthExpression*, TongueBatch*, void> ApplyTongue;
         internal delegate* unmanaged[Cdecl]<ref float, float, ulong*, int, void> PreviewBlink;
@@ -377,8 +382,25 @@ internal static unsafe class NativeFace
         internal delegate* unmanaged[Cdecl]<ref PositionFace, double, ulong, in ExpressionInput, void> SamplePositionFace;
         internal delegate* unmanaged[Cdecl]<ref FaceRigs, FaceJoint*, int, float*, void> AdjustFaceJoints;
         internal delegate* unmanaged[Cdecl]<in ShapeMesh, in AdjustmentBasis, AdjustmentResult> AdjustmentShape;
-        internal delegate* unmanaged[Cdecl]<ulong, in Godot.NativeInterop.godot_variant, Vector3*, in LipGap, void> BindLipGap;
+        internal delegate* unmanaged[Cdecl]<ulong, in godot_variant, Vector3*, in LipGap, void> BindLipGap;
+        internal delegate* unmanaged[Cdecl]<in NativePlayback.Track, NativePlayback.Key*, float, JawMotion> BindJaw;
+        internal delegate* unmanaged[Cdecl]<ShapeUpdate*, int, void> AdjustShapes;
+        internal delegate* unmanaged[Cdecl]<ProjectionTarget*, int, in ProjectionParameters, Transform3D*, int> SubmitProjections;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct ProjectionTarget(ulong Material, ulong Rig, int Bone, Vector3 Offset);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct ProjectionParameters(nint Mode, nint Reference, nint Center, nint Up, float MinimumDeterminant, int Fallback, int Projected);
+
+    [StructLayout(LayoutKind.Sequential, Size = 88)]
+    internal struct EyePreview
+    {
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct ShapeUpdate(ulong Instance, int FromEnd, float Weight);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct AdjustmentBasis(nint Positions, nint Normals, CharacterFaceAnimation.Side Side, int Corner)

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
@@ -32,9 +33,6 @@ public partial class GameSettings : Node
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
 
     internal static readonly string[] RelationshipRates = ["pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate", "npc_to_npc_love", "npc_to_npc_hate"];
-
-    private bool _dirty;
-    private bool _displayDirty;
 
     private readonly Dictionary<string, Dictionary<string, Setting>> _schema = new()
     {
@@ -122,6 +120,9 @@ public partial class GameSettings : Node
     };
 
     private readonly Dictionary<string, Dictionary<string, Variant>> _values = [];
+
+    private bool _dirty;
+    private bool _displayDirty;
 
     public static GameSettings Instance { get; private set; } = null!;
 
@@ -234,10 +235,20 @@ public partial class GameSettings : Node
 
         lock (_values)
         {
-            if (_values[group][key].Equals(normalized))
+            ref Variant current = ref CollectionsMarshal.GetValueRefOrNullRef(_values[group], key);
+
+            bool unchanged = normalized.VariantType switch
+            {
+                Variant.Type.Bool => current.AsBool() == normalized.AsBool(),
+                Variant.Type.Int => current.AsInt32() == normalized.AsInt32(),
+                Variant.Type.Float => current.AsDouble() == normalized.AsDouble(),
+                _ => throw new InvalidOperationException($"Unsupported setting {group}.{key}")
+            };
+
+            if (unchanged)
                 return true;
 
-            _values[group][key] = normalized;
+            current = normalized;
         }
 
         _dirty = true;
@@ -390,16 +401,15 @@ public partial class GameSettings : Node
         const int settingsPerChannel = 2;
         IReadOnlyList<OriginalPersonality> personalities = Assets.Instance.Personalities.Entries;
         Dictionary<string, Setting> sound = _schema["sound"];
+
         if (sound.Count > SoundChannels.Length * settingsPerChannel)
             sound.Clear();
 
         sound.EnsureCapacity((SoundChannels.Length + personalities.Count) * settingsPerChannel);
 
         if (sound.Count == 0)
-        {
             foreach (string channel in SoundChannels)
                 AddSoundPair(channel);
-        }
 
         foreach (OriginalPersonality personality in personalities)
             AddSoundPair(PersonalitySoundChannel(personality.Id));
@@ -444,7 +454,7 @@ public partial class GameSettings : Node
             if (settingInput.VariantType is not (Variant.Type.Int or Variant.Type.Float))
                 return default;
 
-            double number = settingInput.AsDouble();
+            double number = settingInput.VariantType == Variant.Type.Int ? settingInput.AsInt64() : settingInput.AsDouble();
 
             if (!double.IsFinite(number))
                 return default;

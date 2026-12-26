@@ -54,6 +54,8 @@ internal sealed class UiAppearance
     internal bool CustomColors => Theme.Length == 0 && (Primary != DefaultPrimary || Selection != DefaultSelection || Board != DefaultBoard || Header != DefaultHeader || Sidebar != DefaultSidebar);
     internal bool InvalidPack { get; private set; }
 
+    internal bool Changed => _dirty || Shortcuts.Changed;
+
     internal string[] Packs(Pack kind)
     {
         string folder = Path.Combine(_root, kind.ToString());
@@ -192,10 +194,10 @@ internal sealed class UiAppearance
 
         Color ReadColor(string key, Color fallback)
         {
-            if (!colors.TryGetProperty(key, out _))
+            if (!colors.TryGetProperty(key, out JsonElement color))
                 return fallback;
 
-            string hex = Name(colors, key);
+            string hex = ReadString(color);
 
             if (Color.HtmlIsValid(hex))
                 return Color.FromHtml(hex) with
@@ -211,12 +213,25 @@ internal sealed class UiAppearance
 
     private static string Name(JsonElement root, string key)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(key, out JsonElement property) || property.ValueKind != JsonValueKind.String)
+        if (!root.TryGetProperty(key, out JsonElement property))
             return "";
 
-        string name = property.GetString()!;
+        string name = ReadString(property);
 
         return name is "." or ".." || name.AsSpan().IndexOfAny("/\\:\0") >= 0 ? "" : name;
+    }
+
+    private static string ReadString(JsonElement property)
+    {
+        try
+        {
+            return property.ValueKind == JsonValueKind.String ? property.GetString()! : "";
+        }
+        catch (InvalidOperationException)
+        {
+            // The JSON reader defers validation of escaped surrogate pairs until decoding.
+            return "";
+        }
     }
 
     private JsonElement? Read(string path)
@@ -298,8 +313,6 @@ internal sealed class UiAppearance
 
         return null;
     }
-
-    internal bool Changed => _dirty || Shortcuts.Changed;
 
     internal void Write(Utf8JsonWriter writer)
     {

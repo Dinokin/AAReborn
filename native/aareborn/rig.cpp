@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cfloat>
 #include "rig.h"
-#include "encounter.h"
 #include "playback.h"
 #include "campus_hair.h"
 #include "pose_simd.h"
@@ -1207,20 +1206,6 @@ namespace aa
                     static_cast<int*>(request.fields)[bone] = rig->get_bone_parent(bone);
 
                 break;
-            case command::head_roots:
-            {
-                auto* roots = static_cast<HeadPiece*>(request.fields);
-                auto count = 0;
-                for (int bone = rig->get_first_root(); bone >= 0; bone = rig->get_bone_sibling(bone))
-                {
-                    if (count < index)
-                        roots[count] = {request.id, bone, rig->rest(bone)};
-
-                    ++count;
-                }
-
-                return count;
-            }
             case command::parents:
                 for (auto i = 0; i < index; ++i)
                 {
@@ -1281,6 +1266,50 @@ namespace aa
                 pose.basis *= Basis::from_euler(edit.degrees * (static_cast<float>(Math::PI) / 180));
                 rig->set_bone_pose(index, pose);
                 break;
+            }
+            case command::capture_offsets:
+            {
+                struct offset_capture
+                {
+                    joint_pose* joints;
+                    const Transform3D* baseline;
+                    int waist;
+                    Vector3 scale;
+                };
+                static_assert(sizeof(offset_capture) == 32);
+                if (index != rig->get_bone_count())
+                    return -1;
+
+                const auto& capture = *static_cast<const offset_capture*>(request.fields);
+                auto count = 0;
+                for (auto bone = 0; bone < index; ++bone)
+                {
+                    const auto& current = rig->get_bone_pose(bone);
+                    const auto& start = capture.baseline ? capture.baseline[bone] : rig->rest(bone);
+                    const bool moved = capture.baseline ? !start.is_equal_approx(current) : start != current;
+                    const bool adjusted = request.argument && capture.joints[bone].index >= 0;
+                    if (!moved && !adjusted)
+                        continue;
+
+                    Transform3D offset = adjusted ? capture.joints[bone].local : Transform3D();
+                    if (moved && !Math::is_zero_approx(start.basis.determinant()))
+                    {
+                        auto change = compose(start.affine_inverse(), current);
+                        if (bone == capture.waist)
+                        {
+                            // The renderer scales the waist after applying photo adjustments.
+                            const Transform3D scale(Basis::from_scale(capture.scale), Vector3());
+                            change = compose(compose(scale, change), scale.affine_inverse());
+                        }
+
+                        offset = adjusted ? compose(offset, change) : change;
+                    }
+
+                    if (capture.baseline ? !offset.is_equal_approx(Transform3D()) : offset != Transform3D())
+                        capture.joints[count++] = {bone, offset};
+                }
+
+                return count;
             }
             case command::offsets:
             {

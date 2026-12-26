@@ -30,6 +30,19 @@ public partial class Assets
             Record(new Source(Kind.Data, "", relative), bytes);
         }
 
+        internal static void InvalidateLooseFiles()
+        {
+            if (Instance?._installation is not { } installation)
+                return;
+
+            // Imports only add missing files. The caller's path casing can differ from a card's.
+            foreach (KeyValuePair<Source, Lazy<UInt128>> entry in installation.Revisions)
+            {
+                if (entry.Key.Kind == Kind.Data && (!entry.Value.IsValueCreated || entry.Value.Value == 0))
+                    installation.Revisions.TryRemove(entry);
+            }
+        }
+
         internal IEnumerable<string> RecordPacks(string prefix, string member, IEnumerable<string> packs)
         {
             var source = new Source(Kind.Packs, prefix, member);
@@ -56,6 +69,11 @@ public partial class Assets
                 return;
 
             revision = indexed ?? Digest(bytes);
+
+            // A file may be installed between the loose read and recording its absence.
+            if (source.Kind == Kind.Data && bytes is null)
+                return;
+
             Instance._installation!.Revisions.GetOrAdd(source, static (_, digest) => new Lazy<UInt128>(digest), revision);
         }
 

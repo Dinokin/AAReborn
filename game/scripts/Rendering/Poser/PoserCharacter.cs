@@ -167,30 +167,17 @@ internal sealed partial class PoserCharacter : Node3D
         };
     }
 
-    internal void CaptureJoints(ReadOnlySpan<Transform3D> baseline, ReadOnlySpan<Transform3D> current, PoserPose pose)
+    internal void CaptureJoints(ReadOnlySpan<Transform3D> baseline, Span<CharacterSkeleton.JointPose> joints, PoserPose pose)
     {
+        int count = Rig.CaptureOffsets(joints, baseline, _animation.PhotoWaist, pose.Joints);
         Adjustments.Clear();
 
-        for (var index = 0; index < current.Length; index++)
+        foreach (ref readonly CharacterSkeleton.JointPose joint in joints[..count])
         {
-            ref readonly Transform3D start = ref baseline[index];
-            bool moved = !start.IsEqualApprox(current[index]);
+            string name = Rig.GetBoneName(joint.Index);
 
-            if (!moved && pose.Joints.Count == 0)
-                continue;
-
-            string name = Rig.GetBoneName(index);
-
-            if (JoltGarment.IsSkirt(name))
-                continue;
-
-            Transform3D offset = pose.Joints.GetValueOrDefault(name, Transform3D.Identity);
-
-            if (moved && !Mathf.IsZeroApprox(start.Basis.Determinant()))
-                offset *= _animation.PhotoOffset(name, start.AffineInverse() * current[index]);
-
-            if (!offset.IsEqualApprox(Transform3D.Identity))
-                Adjustments.Add(name, offset);
+            if (!JoltGarment.IsSkirt(name))
+                Adjustments.Add(name, joint.Local);
         }
 
         SequenceRig.Physics.Cloth?.CapturePose(Adjustments);

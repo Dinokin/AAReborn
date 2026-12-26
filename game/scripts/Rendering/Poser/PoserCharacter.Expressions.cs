@@ -10,8 +10,8 @@ internal sealed partial class PoserCharacter
     private PoserFaceAdjustments _committedFace;
     private PoserFaceAdjustments _displayedFace;
     private NativeFace.JointAdjustments? _faceJoints;
-    private CharacterSkeleton.JointPose[]? _gazeRestore;
-    private int _gazeCount;
+    private NativeFace.EyePreview _gazeRestore;
+    private bool _previewingGaze;
 
     private NativeFace.JointAdjustments FaceJoints => _faceJoints ??= new NativeFace.JointAdjustments(SequenceRig);
 
@@ -90,33 +90,37 @@ internal sealed partial class PoserCharacter
             return;
 
         NativeFace.Eyes eyes = controller.Eyes;
-        CharacterSkeleton rig = SequenceRig.Face;
         bool left = before.Left != after.Left;
-        var selected = left ? eyes with { Right = -1 } : eyes with { Left = -1 };
 
-        if (_gazeCount == 0)
+        NativeFace.Eyes selected = left
+            ? eyes with
+            {
+                Right = -1
+            }
+            : eyes with
+            {
+                Left = -1
+            };
+
+        fixed (NativeFace.EyePreview* restore = &_gazeRestore)
         {
-            _gazeRestore ??= new CharacterSkeleton.JointPose[2];
-            Capture(left ? eyes.Left : eyes.Right);
-            Capture(left ? eyes.LeftIris : eyes.RightIris);
+            NativeFace.Runtime->ApplyEyes(SequenceRig.Face.Handle, selected, &after, _previewingGaze ? null : restore);
         }
 
-        NativeFace.Runtime->ApplyEyes(rig.Handle, selected, after);
-
-        void Capture(int index)
-        {
-            if (index >= 0)
-                _gazeRestore![_gazeCount++] = new CharacterSkeleton.JointPose(index, rig.GetBoneRest(index).AffineInverse() * rig.GetBonePose(index));
-        }
+        _previewingGaze = true;
     }
 
-    internal void EndGazePreview()
+    internal unsafe void EndGazePreview()
     {
-        if (_gazeCount == 0)
+        if (!_previewingGaze)
             return;
 
-        SequenceRig.Face.ApplyOffsets(_gazeRestore.AsSpan(0, _gazeCount));
-        _gazeCount = 0;
+        fixed (NativeFace.EyePreview* restore = &_gazeRestore)
+        {
+            NativeFace.Runtime->ApplyEyes(SequenceRig.Face.Handle, default, null, restore);
+        }
+
+        _previewingGaze = false;
     }
 
     internal void EndFacePreview()

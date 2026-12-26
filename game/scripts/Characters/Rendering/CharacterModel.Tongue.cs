@@ -113,10 +113,8 @@ internal sealed partial class CharacterTongue : Node3D
 
         // Match the slider's XA vowel while retaining the current tongue curl and extension.
         CharacterFaceAnimation.Shape open = CharacterFaceAnimation.OpenVowel;
-        Transform3D closed = _animation.Sample(_joints[WidthBone].Track, 0);
-        Transform3D opened = _animation.Sample(_joints[WidthBone].Track, open.Expression * CharacterFaceAnimation.ChannelSampleCount + open.Openness);
 
-        return new NativeFace.JawMotion(opened.Basis.GetRotationQuaternion() * closed.Basis.GetRotationQuaternion().Inverse(), opened.Origin - closed.Origin);
+        return _animation.BindJaw(_joints[WidthBone].Track, open.Expression * CharacterFaceAnimation.ChannelSampleCount + open.Openness);
     }
 
     internal unsafe void Configure(CharacterSkeleton rig, CharacterAppearanceMotion.BoneAnimation animation, Dictionary<string, Transform3D> locals, Transform3D head)

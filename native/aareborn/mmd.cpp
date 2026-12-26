@@ -2140,6 +2140,26 @@ namespace
         }
     }
 
+    void read_gaze(uint64_t id, const EyeJoint* eyes, int count, aa::EyeAngles& angles)
+    {
+        auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
+        ERR_FAIL_NULL(rig);
+        Vector2 left, right;
+        auto left_count = 0;
+        for (auto i = 0; i < count; ++i)
+        {
+            const auto& eye = eyes[i];
+            const auto rotation = (rig->get_bone_pose(eye.bone).basis * eye.rest.basis.inverse()).get_euler();
+            (eye.left ? left : right) += Vector2(rotation.y, -rotation.x);
+            left_count += eye.left;
+        }
+
+        if (left_count)
+            angles.left = left * (Math::rad_to_deg(1.f) / left_count);
+        if (count != left_count)
+            angles.right = right * (Math::rad_to_deg(1.f) / (count - left_count));
+    }
+
     struct FacePlayback
     {
         float iris_scale, openness, tongue, vowel_weight, tongue_drop;
@@ -2428,6 +2448,7 @@ namespace
         decltype(&bind_leg) leg = bind_leg;
         decltype(&bind_eyes) eye_binding = bind_eyes;
         decltype(&release_face) release = release_face;
+        decltype(&read_gaze) gaze = read_gaze;
     };
 }
 

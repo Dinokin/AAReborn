@@ -16,7 +16,8 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
             {
                 Expression = Expression with
                 {
-                    PhotoGazeDegrees = Vector2.Zero
+                    PhotoGazeDegrees = Vector2.Zero,
+                    PhotoRightGazeDegrees = null
                 }
             };
 
@@ -31,6 +32,7 @@ internal readonly record struct PhotoFaceSettings(CharacterFaceExpression Expres
             BlushLines = Math.Clamp(face.BlushLines / 9, 0, 1),
             TearMode = Math.Clamp(face.Tears, 0, (int)CharacterFaceEffects.TearMode.TearsAndShimmer),
             PhotoGazeDegrees = face.GazeDegrees.Clamp(-limit, limit),
+            PhotoRightGazeDegrees = null,
             PhotoTongueSample = face.TongueSample is { } sample ? Math.Clamp(sample, 0, 9) : null
         };
 

@@ -1707,12 +1707,12 @@ internal sealed partial class EncounterMotion
                 _animateFace = animate;
             }
 
-            void BindRig(CharacterSkeleton rig, Node3D[] attachments, Transform3D initialNeck, CharacterModel.EncounterAnatomyAttachment? anatomyAttachment)
+            void BindRig(CharacterSkeleton rig, NativeAnimation.BoundHead head, CharacterModel.EncounterAnatomyAttachment? anatomyAttachment)
             {
                 _rig = rig;
-                _neck = rig.FindBone(Neck);
-                _neckInverse = NativeAnimation.Inverse(initialNeck);
-                _attachments = CharacterModel.BindHead(attachments);
+                _neck = head.Binding.Neck;
+                _neckInverse = head.Binding.InverseNeck;
+                _attachments = head.Pieces;
                 _anatomyAttachment = anatomyAttachment;
                 _baseline = new Transform3D[rig.GetBoneCount()];
                 rig.CopyPoses(_baseline);

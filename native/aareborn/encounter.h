@@ -4,10 +4,17 @@
 
 namespace aa
 {
+    enum class HeadPieceKind : int32_t
+    {
+        Rig = 0,
+        Rigid = 1,
+        Glasses = 2
+    };
+
     struct HeadPiece
     {
         uint64_t instance;
-        int32_t bone;
+        HeadPieceKind kind;
         Transform3D rest;
     };
 

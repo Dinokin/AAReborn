@@ -56,7 +56,7 @@ internal static partial class CharacterModel
                     if (source._skin is not null)
                         // Reserve the managed copy before GetData allocates it alongside the live image.
                         foreach (PreparedSkin skin in source._skin.Values)
-                            ByteCount += skin.Cached?.Pixels.Length ?? 2 * skin.Pixels!.GetDataSize();
+                            ByteCount += skin.Cached?.Pixels.Length ?? 2 * skin.ByteCount;
 
                     return;
                 }
@@ -256,7 +256,7 @@ internal static partial class CharacterModel
                     if (texture.Pixels.Length > MaximumBytes - target._bytes)
                         continue;
 
-                    (target._skin ??= new Dictionary<string, PreparedSkin>(StringComparer.OrdinalIgnoreCase)).Add(part, new PreparedSkin(texture.Name, null)
+                    (target._skin ??= new Dictionary<string, PreparedSkin>(StringComparer.OrdinalIgnoreCase)).Add(part, new PreparedSkin(texture.Name, null, texture.Pixels.Length)
                     {
                         Cached = texture
                     });

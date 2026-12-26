@@ -496,12 +496,12 @@ internal static class CharacterAppearanceMotion
 
         internal int Index(string name) => Array.IndexOf(_names, name);
 
-        internal Transform3D Sample(int track, float coordinate)
+        internal unsafe NativeFace.JawMotion BindJaw(int track, float open)
         {
-            Span<Transform3D> pose = stackalloc Transform3D[1];
-            NativePlayback.Sample(_tracks.AsSpan(track, 1), _keys, pose, coordinate);
-
-            return pose[0];
+            fixed (NativePlayback.Key* keys = _keys)
+            {
+                return NativeFace.Runtime->BindJaw(_tracks[track], keys, open);
+            }
         }
 
         internal unsafe void ApplyTongue(ref NativeFace.Tongue tongue, NativeFace.MouthInput input, NativeFace.MouthExpression* selection, NativeFace.TongueBatch batch)

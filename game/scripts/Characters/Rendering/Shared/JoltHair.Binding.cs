@@ -168,6 +168,17 @@ internal sealed partial class JoltHair
             }
         }
 
+        if (liveSliders)
+        {
+            _fitChanged = false;
+            int boneCount = body.GetBoneCount();
+
+            if (_fitBones.Length < boneCount)
+                _fitBones = new byte[boneCount];
+            else
+                Array.Clear(_fitBones);
+        }
+
         if (!hasDynamicHair)
             return;
 
@@ -201,8 +212,11 @@ internal sealed partial class JoltHair
                 {
                     fixed (Transform3D* references = anchors)
                     {
-                        var input = new Chains((nint)shapes, (nint)bindings, (nint)joints, (nint)references, boundBodies, boundLinks, hairCount, body.FindBone("a01_J_Neck_03"));
-                        Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Chains, ref input);
+                        fixed (byte* fitBones = _fitBones)
+                        {
+                            var input = new Chains((nint)shapes, (nint)bindings, (nint)joints, (nint)references, boundBodies, boundLinks, hairCount, body.FindBone("a01_J_Neck_03"), (nint)fitBones, _fitBones.Length);
+                            Runtime!.Bind(NativeCharacter.Part.Hair, body.Handle, (int)Operation.Chains, ref input);
+                        }
                     }
                 }
             }
@@ -245,7 +259,7 @@ internal sealed partial class JoltHair
     }
 
     private readonly record struct BoneBinding(ulong Rig, int Bone, Motion Motion, Transform3D Local, float Gravity, Vector3 AngleMin, Vector3 AngleMax, Vector3 PositionMin, Vector3 PositionMax);
-    private readonly record struct Chains(nint Bodies, nint Bones, nint Links, nint Anchors, int BodyCount, int LinkCount, int HairCount, int Neck);
+    private readonly record struct Chains(nint Bodies, nint Bones, nint Links, nint Anchors, int BodyCount, int LinkCount, int HairCount, int Neck, nint FitBones, int FitCapacity);
 
     private enum Operation
     {

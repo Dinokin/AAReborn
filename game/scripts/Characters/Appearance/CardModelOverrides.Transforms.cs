@@ -26,9 +26,7 @@ internal sealed partial class CardModelOverrides
         _liveSliderTransforms = [];
     }
 
-    internal readonly record struct SliderChanges(bool Rig, bool Garment, bool Face, bool Hair);
-
-    internal SliderChanges UpdateLiveSliders(AauSliderValue[] records, HashSet<int> changedBodyFrames)
+    internal SliderChanges UpdateLiveSliders(AauSliderValue[] records, JoltHair hair)
     {
         (_sliderValues, _previousSliders) = (_previousSliders, _sliderValues);
         ApplySliderValues(records);
@@ -64,12 +62,12 @@ internal sealed partial class CardModelOverrides
             _liveModifiers ??= new ModifierBatch();
             EvaluateModifiers(target, _liveModifiers);
 
-            HashSet<int>? bodyFrames = target.Group == AauModelGroup.Skeleton ? changedBodyFrames : null;
+            JoltHair? bodyHair = target.Group == AauModelGroup.Skeleton ? hair : null;
             bool affectsGarment = target.Group is AauModelGroup.Skeleton or AauModelGroup.Body or AauModelGroup.Legs or AauModelGroup.Skirt;
 
             foreach ((string name, AauSliderTransform transform) in transforms)
             {
-                if (!transform.Update(_liveModifiers.Pose(name), bodyFrames))
+                if (!transform.Update(_liveModifiers.Pose(name), bodyHair))
                     continue;
 
                 rigChanged |= target.Target == AauTransformTarget.Frame;
@@ -420,6 +418,8 @@ internal sealed partial class CardModelOverrides
             _ => AauModelGroup.Invalid
         };
     }
+
+    internal readonly record struct SliderChanges(bool Rig, bool Garment, bool Face, bool Hair);
 
     internal readonly record struct BoneModifiers(Dictionary<string, Transform3D>? Modifiers, Dictionary<string, AauSliderTransform>? Sliders)
     {

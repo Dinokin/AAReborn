@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -24,7 +25,6 @@ internal static class CharacterCardAssets
         if (member.ImportedCardData is null && member.EmbeddedAssets.Length == 0 && !hasPackedAssets)
             return member;
 
-        AauCardMetadata.ValidateCardAssets(member.EmbeddedAssets);
         int nativePreview = RosterCard.PreviewLength(native);
         ReadOnlySpan<byte> nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
         int preview = usesNativeCard ? nativePreview : RosterCard.PreviewLength(sourceCardBytes);
@@ -66,7 +66,7 @@ internal static class CharacterCardAssets
 
     internal static ClassData InstallClass(ClassData classDetails, string directory)
     {
-        var roster = new Dictionary<int, RosterMember>();
+        var roster = new Dictionary<int, RosterMember>(classDetails.Roster.Count);
 
         foreach (KeyValuePair<int, RosterMember> entry in classDetails.Roster)
             roster.Add(entry.Key, Install(entry.Value, directory));
@@ -109,44 +109,62 @@ internal static class CharacterCardAssets
         List<AauCardMetadata.Blob>? missing = null;
 
         if (packed is not null)
-        {
             foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
             {
-                string path = AssetPath(directory, blob.Path, folders);
+                string path = ResolveAssetPath(directory, blob.Path, folders);
 
                 if (Assets.Files.FileExists(path))
                     continue;
 
                 missing ??= new List<AauCardMetadata.Blob>(packed.Blobs.Count);
-                missing.Add(blob with { Path = path });
+
+                missing.Add(blob with
+                {
+                    Path = path
+                });
             }
-        }
 
         string[] destinations = assets.Length == 0 ? [] : new string[assets.Length];
 
-        for (int index = 0; index < assets.Length; index++)
-            destinations[index] = AssetPath(directory, assets[index].Path, folders);
+        for (var index = 0; index < assets.Length; index++)
+            destinations[index] = ResolveAssetPath(directory, AauCardMetadata.ValidateCardAsset(assets[index]), folders);
 
-        if (missing is not null)
+        var installed = false;
+
+        try
         {
-            byte[] decoded = packed!.DecodedAssets;
+            if (missing is not null)
+            {
+                byte[] decoded = packed!.DecodedAssets;
 
-            if (decoded.Length == 0)
-                throw new InvalidDataException("Character card blob data is truncated.");
+                if (decoded.Length == 0)
+                    throw new InvalidDataException("Character card blob data is truncated.");
 
-            foreach (AauCardMetadata.Blob blob in missing)
-                InstallFile(blob.Path, decoded.AsSpan(blob.DecodedOffset, blob.Length));
+                foreach (AauCardMetadata.Blob blob in missing)
+                {
+                    InstallFile(blob.Path, decoded.AsSpan(blob.DecodedOffset, blob.Length));
+                    installed = true;
+                }
+            }
+
+            for (var index = 0; index < assets.Length; index++)
+            {
+                if (Assets.Files.FileExists(destinations[index]))
+                    continue;
+
+                InstallFile(destinations[index], assets[index].Bytes);
+                installed = true;
+            }
         }
-
-        for (int index = 0; index < assets.Length; index++)
-            InstallFile(destinations[index], assets[index].Bytes);
+        finally
+        {
+            if (installed)
+                Assets.CharacterDependencies.InvalidateLooseFiles();
+        }
     }
 
     private static void InstallFile(string path, ReadOnlySpan<byte> bytes)
     {
-        if (Assets.Files.FileExists(path))
-            return;
-
         string parentDirectory = Path.GetDirectoryName(path)!;
         Assets.Files.CreateDirectory(parentDirectory);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -156,23 +174,26 @@ internal static class CharacterCardAssets
             Assets.Files.WriteNewFile(temporary, bytes);
             Assets.Files.MoveFile(temporary, path);
         }
-        finally
+        catch
         {
             Assets.Files.TryDeleteFile(temporary);
+
+            throw;
         }
     }
 
-    internal static string AssetPath(string directory, string relative, Dictionary<string, Dictionary<string, string>>? folders = null)
+    internal static string AssetPath(string directory, string relative) => ResolveAssetPath(directory, AauCardMetadata.NormalizeAssetPath(relative), null);
+
+    private static string ResolveAssetPath(string directory, ReadOnlySpan<char> normalized, Dictionary<string, Dictionary<string, string>>? folders)
     {
-        string normalized = AauCardMetadata.NormalizeAssetPath(relative);
         string resolvedPath = directory;
 
-        foreach (string part in normalized.Split('/'))
+        foreach (Range segment in normalized.Split('/'))
         {
             if (Assets.Files.IsLink(resolvedPath))
                 throw new InvalidDataException("Character assets cannot use linked folders.");
 
-            string nextPath = Path.Combine(resolvedPath, part);
+            ReadOnlySpan<char> part = normalized[segment];
 
             if (folders is not null)
             {
@@ -180,28 +201,30 @@ internal static class CharacterCardAssets
                 {
                     children = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-                    if (Assets.Files.DirectoryExists(resolvedPath))
-                        foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
-                            children.TryAdd(Path.GetFileName(entry.Path), entry.Path);
+                    foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
+                        children.TryAdd(Path.GetFileName(entry.Path), entry.Path);
 
                     folders.Add(resolvedPath, children);
                 }
 
-                if (!children.TryAdd(part, nextPath))
-                    nextPath = children[part];
+                ref string? child = ref CollectionsMarshal.GetValueRefOrAddDefault(children.GetAlternateLookup<ReadOnlySpan<char>>(), part, out _);
+                resolvedPath = child ??= Path.Join(resolvedPath, part);
+
+                continue;
             }
-            else if (!OperatingSystem.IsWindows() && Assets.Files.DirectoryExists(resolvedPath))
-            {
+
+            string nextPath = Path.Join(resolvedPath, part);
+
+            if (!OperatingSystem.IsWindows())
                 foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
                 {
-                    if (!Path.GetFileName(entry.Path).Equals(part, StringComparison.OrdinalIgnoreCase))
+                    if (!Path.GetFileName(entry.Path.AsSpan()).Equals(part, StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     nextPath = entry.Path;
 
                     break;
                 }
-            }
 
             resolvedPath = nextPath;
         }

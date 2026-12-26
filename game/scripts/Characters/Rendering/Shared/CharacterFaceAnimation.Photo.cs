@@ -84,7 +84,7 @@ internal sealed partial class CharacterFaceAnimation
         foreach (SkinnedSurface surface in _skinnedSurfaces)
         {
             var offset = 0;
-            ulong instance = surface.Instance.GetInstanceId();
+            ulong instance = surface.InstanceId;
 
             MorphLayout layout = _expression.TimedMouthStart.HasValue ? surface.Timed : surface.Ordinary;
 

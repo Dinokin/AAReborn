@@ -1230,6 +1230,28 @@ namespace
         }
     }
 
+    struct JawMotion
+    {
+        Quaternion rotation;
+        Vector3 travel;
+    };
+
+    JawMotion bind_jaw(const aa::AppearanceMotion::Track& track, const aa::keyframe* keys, float open)
+    {
+        Transform3D closed, opened;
+        aa::sample_appearance({&track, keys, &closed, 1, 0});
+        aa::sample_appearance({&track, keys, &opened, 1, open});
+
+        return {opened.basis.get_rotation_quaternion() * closed.basis.get_rotation_quaternion().inverse(), opened.origin - closed.origin};
+    }
+
+    aa::pose_components capture_pose(const AACharacterRig& rig, int bone)
+    {
+        const auto& pose = rig.poses[bone];
+
+        return {pose.rotation, pose.scale, pose.local.origin};
+    }
+
     enum class FaceJointKind : int32_t
     {
         left_brow = 0,
@@ -1293,7 +1315,7 @@ namespace
         PackedFloat32Array gaps;
         gaps.resize(shapes.size());
         float* weights = gaps.ptrw();
-        for (int i = 0; i < shapes.size(); ++i)
+        for (auto i = 0; i < shapes.size(); ++i)
         {
             const Array shape = shapes[i];
             const PackedVector3Array positions = shape[Mesh::ARRAY_VERTEX];
@@ -1315,9 +1337,11 @@ namespace
 
         const PackedFloat32Array gaps = mesh->get_meta(SNAME("_aa_lip_gap"), PackedFloat32Array());
         float opening = 0;
-        for (int i = 0; i < gaps.size(); ++i)
+        for (auto i = 0; i < gaps.size(); ++i)
+        {
             if (gaps[i] != 0)
                 opening += gaps[i] * instance->get_blend_shape_value(i);
+        }
 
         return opening;
     }
@@ -1344,10 +1368,10 @@ namespace
         float drop = opening;
         if (travel > 0)
         {
-            constexpr float lip_clearance = .3f;
-            constexpr float taper_distance = .3f;
-            constexpr float taper = .28f;
-            constexpr float drop_distance = .5f;
+            constexpr auto lip_clearance = .3f;
+            constexpr auto taper_distance = .3f;
+            constexpr auto taper = .28f;
+            constexpr auto drop_distance = .5f;
             if (opening <= lip_clearance)
                 return;
 
@@ -1380,8 +1404,7 @@ namespace
             if (!amounts)
             {
                 // Keep the original components so restoring never decomposes a rounded matrix.
-                const auto& pose = rig->poses[joint.bone];
-                joint.baseline = {pose.rotation, pose.scale, pose.local.origin};
+                joint.baseline = capture_pose(*rig, joint.bone);
                 continue;
             }
 
@@ -1441,6 +1464,33 @@ namespace
     {
         if (mesh.get_blend_shape_value(slot) != weight)
             mesh.set_blend_shape_value(slot, weight);
+    }
+
+    struct ShapeUpdate
+    {
+        uint64_t instance;
+        int from_end;
+        float weight;
+    };
+
+    static_assert(sizeof(ShapeUpdate) == 16);
+
+    void adjust_shapes(const ShapeUpdate* changes, int count)
+    {
+        for (auto i = 0; i < count;)
+        {
+            const auto id = changes[i].instance;
+            auto* mesh = ObjectDB::get_instance<MeshInstance3D>(ObjectID(id));
+            ERR_FAIL_NULL(mesh);
+            const int slots = mesh->get_blend_shape_count();
+            do
+            {
+                const auto& change = changes[i++];
+                if (slots >= change.from_end)
+                    set_weight(*mesh, slots - change.from_end, change.weight);
+            }
+            while (i < count && changes[i].instance == id);
+        }
     }
 
     void set_weights(uint64_t handle, int offset, const float* weights, int count)
@@ -2849,6 +2899,63 @@ namespace
         albedo_alpha = 3
     };
 
+    struct ProjectionTarget
+    {
+        uint64_t material, rig;
+        int bone;
+        Vector3 offset;
+    };
+
+    struct ProjectionParameters
+    {
+        const char *mode, *reference, *center, *up_axis;
+        float minimum_determinant;
+        int fallback, projected;
+    };
+
+    static_assert(sizeof(ProjectionTarget) == 32 && sizeof(ProjectionParameters) == 48);
+
+    int submit_projections(ProjectionTarget* targets, int count, const ProjectionParameters& names, const Transform3D* initial)
+    {
+        const StringName mode(names.mode), reference(names.reference), center(names.center), up_axis(names.up_axis);
+        auto active = 0;
+        for (auto i = 0; i < count; ++i)
+        {
+            const auto& target = targets[i];
+            auto* material = ObjectDB::get_instance<ShaderMaterial>(ObjectID(target.material));
+            if (!material)
+                continue;
+
+            const auto* frame = initial;
+            if (!frame)
+            {
+                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(target.rig));
+                if (!rig || static_cast<unsigned>(target.bone) >= static_cast<unsigned>(rig->get_bone_count()))
+                    continue;
+
+                frame = &rig->get_bone_global_pose(target.bone);
+            }
+
+            if (active != i)
+                targets[active] = target;
+
+            ++active;
+            if (!(std::abs(frame->basis.determinant()) > names.minimum_determinant))
+            {
+                material->set_shader_parameter(mode, names.fallback);
+                continue;
+            }
+
+            const auto projection = frame->translated_local(target.offset);
+            material->set_shader_parameter(mode, names.projected);
+            material->set_shader_parameter(reference, projection.affine_inverse());
+            material->set_shader_parameter(center, projection.origin);
+            material->set_shader_parameter(up_axis, projection.basis.get_column(1).normalized());
+        }
+
+        return active;
+    }
+
     struct MaterialParameters
     {
         const char* scalar;
@@ -2948,13 +3055,43 @@ namespace
             rig.set_bone_pose(eye.iris, Transform3D(pose.basis, rig.rest(eye.iris).origin));
     }
 
-    void apply_eyes(uint64_t id, const Eyes& eyes, const aa::EyeAngles& angles)
+    struct EyePreview
+    {
+        EyeBinding eye;
+        aa::pose_components observation, iris;
+    };
+
+    static_assert(sizeof(EyePreview) == 88);
+
+    void apply_eyes(uint64_t id, const Eyes& eyes, const aa::EyeAngles* angles, EyePreview* preview)
     {
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(id));
         if (!rig)
             return;
 
-        const auto rotations = aa::EyeRotations::from_degrees(angles);
+        if (preview)
+        {
+            if (!angles)
+            {
+                if (preview->eye.observation >= 0)
+                    rig->set_components(preview->eye.observation, preview->observation);
+                if (preview->eye.iris >= 0)
+                    rig->set_components(preview->eye.iris, preview->iris);
+
+                return;
+            }
+
+            preview->eye = eyes.left.observation >= 0 ? eyes.left : eyes.right;
+            if (preview->eye.observation < 0)
+                preview->eye.iris = -1;
+
+            if (preview->eye.observation >= 0)
+                preview->observation = capture_pose(*rig, preview->eye.observation);
+            if (preview->eye.iris >= 0)
+                preview->iris = capture_pose(*rig, preview->eye.iris);
+        }
+
+        const auto rotations = aa::EyeRotations::from_degrees(*angles);
         apply_eye(*rig, eyes.right, nullptr, rotations.right);
         apply_eye(*rig, eyes.left, nullptr, rotations.left);
     }
@@ -3085,9 +3222,12 @@ const void* aa::face_api()
         decltype(&adjust_face_joints) adjust_face_joints_fn;
         decltype(&adjustment_shape) adjustment_shape_fn;
         decltype(&bind_lip_gap) bind_lip_gap_fn;
+        decltype(&bind_jaw) bind_jaw_fn;
+        decltype(&adjust_shapes) adjust_shapes_fn;
+        decltype(&submit_projections) submit_projections_fn;
     } api = {
         track_eyes, close_eyes, blink, interval, apply_mouth, apply_shimmer, select_channels_at_time, advance_expression, sample_channel, brow, apply_frame, apply_eyes, bind_tongue_rig, apply_tongue, apply_preview_blink, apply_palette, copy_weights, compose_shape, write_vertices<Vertex>, adjust, scale_hair, scale_eye, copy_geometry, prepare_surface, fit_section, sample_vertices, select_channels, select_appearance, submit_materials, brow_time, photo_mouth, sync_casters, submit_draws, update_transforms,
-        image_buffer, add_surface, sample_position_face, adjust_face_joints, adjustment_shape, bind_lip_gap
+        image_buffer, add_surface, sample_position_face, adjust_face_joints, adjustment_shape, bind_lip_gap, bind_jaw, adjust_shapes, submit_projections
     };
 
     return &api;

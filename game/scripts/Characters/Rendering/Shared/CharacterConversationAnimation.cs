@@ -11,15 +11,12 @@ internal partial class CharacterConversationAnimation : Node
     private const int AnimationPriority = -20;
     private const string BreathingSpineBone = "a01_J_Spin_020";
 
-    private Node3D[] _attachments = [];
     private NativeAnimation.Bone[] _bones = [];
     private CondomPackage? _condomPackage;
     private bool _extraJoints;
     private CharacterConversationFace? _face;
     private Transform3D _fixedSpine;
     private Transform3D _headAdjustment = Transform3D.Identity;
-    private NativeAnimation.HeadPiece[] _headPieces = [];
-    private Transform3D _initialNeckInverse;
     private PlaybackMode _mode;
     private Node3D _model = null!;
     private ulong _modelId;
@@ -46,18 +43,9 @@ internal partial class CharacterConversationAnimation : Node
 
     internal float PhotoFrame => _timeline.Frame;
 
-    internal Transform3D PhotoOffset(string bone, Transform3D offset)
-    {
-        if (bone != CharacterModel.WaistBone)
-            return offset;
+    internal NativeAnimation.Waist PhotoWaist => new(_rig.FindBone(CharacterModel.WaistBone), _pose.WaistScale);
 
-        // The renderer scales the waist after applying photo adjustments.
-        var scale = new Transform3D(Basis.FromScale(_pose.WaistScale), Vector3.Zero);
-
-        return scale * offset * scale.AffineInverse();
-    }
-
-    internal static CharacterConversationAnimation Create(Node3D model, PoseRig rig, Playback playback, CharacterConversationFace? face)
+    internal static CharacterConversationAnimation Create(Node3D model, CharacterPhysics physics, Playback playback, CharacterConversationFace? face)
     {
         var animation = new CharacterConversationAnimation
         {
@@ -66,12 +54,9 @@ internal partial class CharacterConversationAnimation : Node
             _timeline = playback.Previous?._timeline ?? new Timeline(playback.Motion, playback.Clip),
             _model = model,
             _modelId = model.GetInstanceId(),
-            _rig = rig.Body.Skeleton,
-            _attachments = rig.Attachments,
-            _headPieces = CharacterModel.BindHead(rig.Attachments),
-            _initialNeckInverse = NativeAnimation.Inverse(rig.InitialNeck),
+            _rig = physics.Hair.Body,
             _pose = playback.Pose,
-            _physics = rig.Physics,
+            _physics = physics,
             _face = face,
             _mode = playback.Mode
         };
@@ -145,18 +130,13 @@ internal partial class CharacterConversationAnimation : Node
             AdvancePose(0, false, restorePhotoPose);
     }
 
-    internal void RefreshPose(bool resetPoses = false, bool refreshOffsets = false)
+    internal void RefreshPose(bool resetPoses = false)
     {
-        if (refreshOffsets)
-            _headPieces = CharacterModel.BindHead(_attachments);
-
         AdvancePose(0, resetPoses);
     }
 
-    internal void RefreshAttachments(Node3D[] attachments, Transform3D headAdjustment)
+    internal void RefreshAttachments(Transform3D headAdjustment)
     {
-        _attachments = attachments;
-        _headPieces = CharacterModel.BindHead(attachments);
         _headAdjustment = headAdjustment;
         _Process(0);
     }
@@ -295,7 +275,7 @@ internal partial class CharacterConversationAnimation : Node
                 {
                     fixed (NativeAnimation.PhotoJoint* photo = _photoJoints)
                     {
-                        fixed (NativeAnimation.HeadPiece* pieces = _headPieces)
+                        fixed (NativeAnimation.HeadPiece* pieces = _physics.Head.Pieces)
                         {
                             var submission = new NativeAnimation.Submission
                             {
@@ -305,12 +285,12 @@ internal partial class CharacterConversationAnimation : Node
                                 Samples = samples,
                                 Photo = photo,
                                 Pieces = pieces,
-                                NeckInverse = _initialNeckInverse,
+                                NeckInverse = _physics.Head.Binding.InverseNeck,
                                 HeadAdjustment = _headAdjustment,
                                 Count = _bones.Length,
                                 SkirtCount = _skirtTracks.Length,
                                 PhotoCount = _photoCount,
-                                PieceCount = _headPieces.Length,
+                                PieceCount = _physics.Head.Pieces.Length,
                                 Neck = _neck,
                                 NeckBone = _neckBone,
                                 Reset = resetPoses ? 1 : 0
@@ -408,8 +388,6 @@ internal partial class CharacterConversationAnimation : Node
     }
 
     private sealed record CondomPackage(ulong Model, string MotionFrame, CharacterAppearanceMotion.BoneAnimation Motion, int Track);
-
-    internal sealed record PoseRig(CharacterRig Body, Node3D[] Attachments, Transform3D InitialNeck, CharacterPhysics Physics);
 
     internal enum PlaybackMode
     {

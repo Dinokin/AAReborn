@@ -814,28 +814,32 @@ internal static partial class CharacterModel
                             continue;
                         }
 
-                        (_skin ??= new Dictionary<string, PreparedSkin>(StringComparer.OrdinalIgnoreCase)).Add(part, new PreparedSkin(name, image));
+                        (_skin ??= new Dictionary<string, PreparedSkin>(StringComparer.OrdinalIgnoreCase)).Add(part, new PreparedSkin(name, image, (int)size));
                         _bytes += (int)size;
                     }
                 }
             }
         }
 
-        internal TextureData? CachedSkin(string part, string name)
+        internal PreparedSkin? FindSkin(string part, string name)
         {
             lock (_gate)
             {
-                return _skin?.TryGetValue(part, out PreparedSkin? skin) == true && skin.Name == name ? skin.Cached : null;
+                return _skin?.TryGetValue(part, out PreparedSkin? skin) == true && skin.Name == name ? skin : null;
             }
         }
 
-        internal Image? OpenSkin(string part, string name)
+        internal Image? OpenSkin(PreparedSkin skin)
         {
-            lock (_gate)
-            {
-                // The cache can close while the caller uploads. Duplicate retains the same copy-on-write buffer.
-                return _skin?.TryGetValue(part, out PreparedSkin? skin) == true && skin.Name == name && skin.Pixels is { } pixels ? (Image)pixels.Duplicate() : null;
-            }
+            if (skin.Pixels is { } pixels)
+                lock (_gate)
+                {
+                    // Clear may dispose the original between lookup and upload.
+                    if (!_closed)
+                        return (Image)pixels.Duplicate();
+                }
+
+            return skin.Cached?.Open();
         }
 
         internal void PrepareGarments(PreparedEncounterModels models, WardrobeOutfit outfit, CardModelOverrides? overrides, CancellationToken cancellation)
@@ -1118,7 +1122,7 @@ internal static partial class CharacterModel
             }
         }
 
-        private sealed record PreparedSkin(string Name, Image? Pixels)
+        internal sealed record PreparedSkin(string Name, Image? Pixels, int ByteCount)
         {
             internal TextureData? Cached { get; set; }
         }

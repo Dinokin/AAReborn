@@ -40,9 +40,11 @@ namespace hair
         const liquid::joint_source* links;
         Transform3D* anchors;
         int32_t count, link_count, hair_count, neck;
+        uint8_t* fit_bones;
+        int32_t fit_capacity;
     };
 
-    static_assert(sizeof(bone_binding) == 120 && sizeof(chain_input) == 48);
+    static_assert(sizeof(bone_binding) == 120 && sizeof(chain_input) == 64);
 
     struct strand_pose
     {
@@ -506,6 +508,9 @@ namespace hair
             if (!input.anchors || input.hair_count <= 0 || input.hair_count > input.count || input.neck < 0 || input.neck >= skeleton.get_bone_count())
                 return false;
 
+            if (input.fit_bones && input.fit_capacity < skeleton.get_bone_count())
+                return false;
+
             const auto neck = skeleton.get_bone_global_rest(input.neck);
             campus = skeleton.detail != nullptr;
             neck_bone = input.neck;
@@ -522,7 +527,7 @@ namespace hair
                 auto& spec = input.bodies[i];
                 const auto& bone = input.bones[i];
                 auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(bone.rig));
-                if (!rig || bone.bone < 0 || bone.bone >= rig->get_bone_count())
+                if (!rig || bone.bone < 0 || bone.bone >= rig->get_bone_count() || (i >= input.hair_count && rig != &skeleton))
                     return false;
 
                 // Joint anchors precede head and length adjustments. Collision shapes use fitted bones.
@@ -866,8 +871,26 @@ namespace hair
                     return false;
 
                 auto fitted = std::make_unique<chains>();
-                if (!fitted->bind(*static_cast<const chain_input*>(input.payload), *skeleton))
+                const auto& binding = *static_cast<const chain_input*>(input.payload);
+                if (!fitted->bind(binding, *skeleton))
                     return false;
+
+                if (binding.fit_bones)
+                {
+                    // Creator only needs to refit hair when an edit moves the neck or a bound collider.
+                    auto mark = [&](int bone)
+                    {
+                        while (bone >= 0 && !binding.fit_bones[bone])
+                        {
+                            binding.fit_bones[bone] = 1;
+                            bone = skeleton->get_bone_parent(bone);
+                        }
+                    };
+
+                    mark(binding.neck);
+                    for (int i = binding.hair_count; i < binding.count; ++i)
+                        mark(binding.bones[i].bone);
+                }
 
                 simulation = std::move(fitted);
                 return true;

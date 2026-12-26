@@ -100,15 +100,12 @@ internal static partial class CharacterModel
         internal static readonly StringName EdgeRate = "edge_rate";
         internal static readonly StringName Emissive = "emissive";
         internal static readonly StringName FilteredShadowRadius = "filtered_shadow_radius";
-        internal static readonly StringName GlossCenter = "gloss_center";
         internal static readonly StringName GlossColor = "gloss_color";
         internal static readonly StringName GlossDotMax = "gloss_dot_max";
         internal static readonly StringName GlossMap = "gloss_map";
         internal static readonly StringName GlossMode = "gloss_mode";
         internal static readonly StringName GlossOpacity = "gloss_opacity";
         internal static readonly StringName GlossPower = "gloss_power";
-        internal static readonly StringName GlossReference = "gloss_reference";
-        internal static readonly StringName GlossUp = "gloss_up";
         internal static readonly StringName HairMask = "hair_mask";
         internal static readonly StringName HasCardShadow = "has_card_shadow";
         internal static readonly StringName MultiplyMap = "multiply_map";
@@ -317,7 +314,6 @@ internal static partial class CharacterModel
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures = new(StringComparer.OrdinalIgnoreCase);
 
         private readonly Dictionary<int, List<Action>>? _garmentUpdates;
-        private readonly List<HairGlossProjection> _hairGlossProjections = [];
         private readonly int _height;
         private readonly List<Action> _lipUpdates = [];
         private readonly List<Action> _mosaicUpdates = [];
@@ -337,6 +333,7 @@ internal static partial class CharacterModel
         private Color _glasses;
         private Color _hair;
         private ImageTexture? _hairGloss;
+        private List<NativeFace.ProjectionTarget>? _hairGlossProjections;
         private bool _hairGlossRead;
         private Dictionary<ShaderMaterial, ImageTexture?>? _hairHighlightMaterials;
         private int _highlight;
@@ -1350,7 +1347,7 @@ internal static partial class CharacterModel
             return null;
         }
 
-        private void ApplyGloss(ShaderMaterial material, XxMaterial native, XxSurface surface, Dictionary<string, byte[]> textures, Palette palette, Transform3D glossFrame)
+        private unsafe void ApplyGloss(ShaderMaterial material, XxMaterial native, XxSurface surface, Dictionary<string, byte[]> textures, Palette palette, Transform3D glossFrame)
         {
             if (!surface.Gloss || string.IsNullOrEmpty(native.Gloss))
                 return;
@@ -1379,17 +1376,22 @@ internal static partial class CharacterModel
             if (gloss is not null)
                 BindGlossMap(material, gloss);
 
-            material.SetShaderParameter(Uniforms.GlossMode, (int)ShaderGlossMode.Specular);
             material.SetShaderParameter(Uniforms.GlossColor, Rgb(native.Specular));
             material.SetShaderParameter(Uniforms.GlossPower, MathF.Max(native.Power, MinimumGlossPower));
             material.SetShaderParameter(Uniforms.GlossOpacity, native.Color.A);
 
             if (palette == Palette.Hair && surface.SphericalGloss is { DotLimit: not 0 } spherical)
             {
-                SetHairGlossProjection(material, spherical, glossFrame);
+                material.SetShaderParameter(Uniforms.GlossDotMax, spherical.DotLimit);
+                var target = new NativeFace.ProjectionTarget(material.GetInstanceId(), 0, -1, spherical.LocalOffset);
+                SubmitHairProjections(new Span<NativeFace.ProjectionTarget>(ref target), &glossFrame);
 
                 if (_overrides?.HasLiveSliders == true)
                     material.SetMeta(CreatorHairGlossMetadata, true);
+            }
+            else
+            {
+                material.SetShaderParameter(Uniforms.GlossMode, (int)ShaderGlossMode.Specular);
             }
         }
 
@@ -1439,59 +1441,37 @@ internal static partial class CharacterModel
 
         internal void BindHairGlossProjection(Material material, CharacterRig rig, XxHairGloss settings)
         {
-            if (!material.HasMeta(CreatorHairGlossMetadata))
+            if (_overrides?.HasLiveSliders != true || !material.HasMeta(CreatorHairGlossMetadata))
                 return;
 
             int bone = rig.Find(settings.ReferenceFrame);
 
             if (bone >= 0)
-                _hairGlossProjections.Add(new HairGlossProjection(material.GetInstanceId(), rig.Skeleton.GetInstanceId(), bone, settings));
+                (_hairGlossProjections ??= []).Add(new NativeFace.ProjectionTarget(material.GetInstanceId(), rig.Skeleton.Handle, bone, settings.LocalOffset));
         }
 
-        internal void UpdateHairGlossProjections()
+        internal unsafe void UpdateHairGlossProjections()
         {
-            CharacterSkeleton? previousRig = null;
-            int previousBone = -1;
-            Transform3D frame = default;
-
-            for (int index = _hairGlossProjections.Count - 1; index >= 0; index--)
-            {
-                HairGlossProjection projection = _hairGlossProjections[index];
-
-                if (GodotObject.InstanceFromId(projection.Material) is not ShaderMaterial material || GodotObject.InstanceFromId(projection.Skeleton) is not CharacterSkeleton skeleton)
-                {
-                    _hairGlossProjections.RemoveAt(index);
-
-                    continue;
-                }
-
-                if (skeleton != previousRig || projection.Bone != previousBone)
-                {
-                    previousRig = skeleton;
-                    previousBone = projection.Bone;
-                    frame = skeleton.GetBoneGlobalPose(projection.Bone);
-                }
-
-                SetHairGlossProjection(material, projection.Settings, frame);
-            }
-        }
-
-        private static void SetHairGlossProjection(ShaderMaterial material, XxHairGloss settings, Transform3D frame)
-        {
-            if (!(MathF.Abs(frame.Basis.Determinant()) > MinimumGlossDeterminant))
-            {
-                material.SetShaderParameter(Uniforms.GlossMode, (int)ShaderGlossMode.Specular);
-
+            if (_hairGlossProjections is not { Count: > 0 })
                 return;
-            }
 
-            // HairHighLight centers its projection on a named XX frame plus a local offset.
-            Transform3D projection = frame.TranslatedLocal(settings.LocalOffset);
-            material.SetShaderParameter(Uniforms.GlossMode, (int)ShaderGlossMode.Reflection);
-            material.SetShaderParameter(Uniforms.GlossReference, projection.AffineInverse());
-            material.SetShaderParameter(Uniforms.GlossCenter, projection.Origin);
-            material.SetShaderParameter(Uniforms.GlossUp, projection.Basis.Y.Normalized());
-            material.SetShaderParameter(Uniforms.GlossDotMax, settings.DotLimit);
+            int active = SubmitHairProjections(CollectionsMarshal.AsSpan(_hairGlossProjections), null);
+
+            if (active < _hairGlossProjections.Count)
+                _hairGlossProjections.RemoveRange(active, _hairGlossProjections.Count - active);
+        }
+
+        private static unsafe int SubmitHairProjections(Span<NativeFace.ProjectionTarget> targets, Transform3D* initial)
+        {
+            fixed (NativeFace.ProjectionTarget* first = targets)
+            {
+                fixed (byte* mode = "gloss_mode"u8, reference = "gloss_reference"u8, center = "gloss_center"u8, up = "gloss_up"u8)
+                {
+                    var names = new NativeFace.ProjectionParameters((nint)mode, (nint)reference, (nint)center, (nint)up, MinimumGlossDeterminant, (int)ShaderGlossMode.Specular, (int)ShaderGlossMode.Reflection);
+
+                    return NativeFace.Runtime->SubmitProjections(first, targets.Length, names, initial);
+                }
+            }
         }
 
         private string? GarmentRamp(int channel)
@@ -1899,9 +1879,9 @@ internal static partial class CharacterModel
         {
             CampusResources.TextureSource key = default;
 
-            if (PredecodedTextures?.CachedSkin(part, name) is { } cached)
+            if (PredecodedTextures?.FindSkin(part, name) is { } prepared)
             {
-                if (Campus is not null)
+                if (Campus is not null && prepared.Cached is { } cached)
                 {
                     key = cached.CampusKey(Palette.Skin, source.Tint);
 
@@ -1909,11 +1889,9 @@ internal static partial class CharacterModel
                         return new CharacterSkinLiquidTextures.Source(shared);
                 }
 
-                return Upload(PredecodedTextures.OpenSkin(part, name) ?? cached.Open(), Campus);
+                if (PredecodedTextures.OpenSkin(prepared) is { } pixels)
+                    return Upload(pixels, prepared.Cached is null ? null : Campus);
             }
-
-            if (PredecodedTextures?.OpenSkin(part, name) is { } prepared)
-                return Upload(prepared, null);
 
             SkinLayers layers = ReadSkinLayers(name, part, source);
 
@@ -2346,8 +2324,6 @@ internal static partial class CharacterModel
         }
 
         private readonly record struct UnlitOptions(UnlitDrawMode DrawMode, bool SharpDecal, bool TwoSided, float AlphaCutoff);
-
-        private readonly record struct HairGlossProjection(ulong Material, ulong Skeleton, int Bone, XxHairGloss Settings);
 
         private readonly record struct PaletteKey(Palette Palette, Color Color, Color Shadow);
     }

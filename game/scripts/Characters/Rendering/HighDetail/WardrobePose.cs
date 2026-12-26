@@ -19,27 +19,17 @@ internal static class WardrobePose
         return currentClip is >= FirstStandingClip and <= LastStandingClip ? currentClip : editing;
     }
 
-    internal static Action<bool> Create(Node3D model, CharacterSkeleton rig, CharacterPhysics physics, Node3D[] headAttachments, Transform3D initialNeck, Func<int, Dictionary<string, Transform3D>> readRig, bool male, int initialClip, int editingClip)
-    {
-        Action<int> apply = CreateClipChange(model, rig, physics, headAttachments, initialNeck, readRig, initialClip);
-
-        return underwear =>
-        {
-            int currentClip = model.GetMeta("preview_clip").AsInt32();
-            int clip = EditClip(male, currentClip, editingClip, underwear);
-            apply(clip);
-        };
-    }
-
-    internal static Action<int> CreateClipChange(Node3D model, CharacterSkeleton rig, CharacterPhysics physics, Node3D[] headAttachments, Transform3D initialNeck, Func<int, Dictionary<string, Transform3D>> readRig, int initialClip)
+    internal static Action<bool> Create(Node3D model, CharacterPhysics physics, Func<int, Dictionary<string, Transform3D>> readRig, Clips clips)
     {
         var poses = new Dictionary<int, Dictionary<string, Transform3D>>();
-        Transform3D initialNeckInverse = NativeAnimation.Inverse(initialNeck);
-        int activeClip = initialClip;
-        NativeAnimation.HeadPiece[] pieces = CharacterModel.BindHead(headAttachments);
+        int activeClip = clips.Initial;
 
-        return nextClip =>
+        return ChangeClip;
+
+        void ChangeClip(bool underwear)
         {
+            int nextClip = EditClip(clips.Male, model.GetMeta("preview_clip").AsInt32(), clips.Editing, underwear);
+
             if (nextClip == activeClip)
                 return;
 
@@ -49,16 +39,18 @@ internal static class WardrobePose
                 poses.Add(nextClip, frames);
             }
 
-            physics.RebuildForPose(() => Apply(rig, frames, pieces, initialNeckInverse));
+            physics.RebuildForPose(() => Apply(physics, frames));
             activeClip = nextClip;
             model.SetMeta("preview_clip", nextClip);
-        };
+        }
     }
 
-    private static void Apply(CharacterSkeleton rig, Dictionary<string, Transform3D> frames, NativeAnimation.HeadPiece[] attachments, Transform3D initialNeckInverse)
+    private static void Apply(CharacterPhysics physics, Dictionary<string, Transform3D> frames)
     {
-        rig.ApplyModelPose(frames);
+        physics.Hair.Body.ApplyModelPose(frames);
 
-        NativeAnimation.PlaceHead(attachments, frames["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(initialNeckInverse, Inverted: 1));
+        NativeAnimation.PlaceHead(physics.Head.Pieces, frames["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(physics.Head.Binding.InverseNeck, Inverted: 1));
     }
+
+    internal readonly record struct Clips(bool Male, int Initial, int Editing);
 }

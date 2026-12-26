@@ -260,9 +260,22 @@ internal static partial class CharacterModel
                     Skirt = source.Skirt
                 };
 
+            PreparedFace morph = source.MorphedFace!;
+
+            // The writer only needs the original XA bytes. Compiled tracks can outlive the actor in the queue.
+            if (morph.Animation is not null)
+                morph = morph with
+                {
+                    Animation = null,
+                    Pose = morph.Pose with
+                    {
+                        Motion = null
+                    }
+                };
+
             return new CharacterSnapshot
             {
-                Appearance = new CachedBase(source.Skeleton, source.Legs, source.Face, source.MorphedFace!)
+                Appearance = new CachedBase(source.Skeleton, source.Legs, source.Face, morph)
                 {
                     Tongue = source.Tongue,
                     Glasses = source.Glasses,
@@ -318,17 +331,15 @@ internal static partial class CharacterModel
 
             static long PhysicsBytes(BpsModel? physics) => physics is null ? 0 : (long)(physics.Bodies.Length + physics.Joints.Length) * PhysicsRecordAllowance;
 
-            static long GeometryBytes(XxFrame root)
+            static long GeometryBytes(XxFrame frame)
             {
-                long length = 0;
+                long length = FrameAllowance;
 
-                foreach (XxFrame frame in Frames(root))
-                {
-                    length += FrameAllowance;
+                foreach (XxSurface surface in frame.Surfaces)
+                    length += (long)surface.Vertices.Length * Unsafe.SizeOf<XxVertex>() + (long)surface.Indices.Length * sizeof(int);
 
-                    foreach (XxSurface surface in frame.Surfaces)
-                        length += (long)surface.Vertices.Length * Unsafe.SizeOf<XxVertex>() + (long)surface.Indices.Length * sizeof(int);
-                }
+                foreach (XxFrame child in frame.Children)
+                    length += GeometryBytes(child);
 
                 return length;
             }

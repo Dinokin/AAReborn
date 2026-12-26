@@ -4,7 +4,6 @@ using System.Globalization;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Archives;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
@@ -902,11 +901,13 @@ public partial class Assets : Node
 
         internal void ResetPatternPaths()
         {
-            _patternPaths = new(LoadPatternPaths);
+            _patternPaths = new Lazy<Dictionary<string, string>?>(LoadPatternPaths);
 
-            foreach (var revision in Revisions)
+            foreach (KeyValuePair<CharacterDependencies.Source, Lazy<UInt128>> revision in Revisions)
+            {
                 if (revision.Key.Kind is CharacterDependencies.Kind.Skirt or CharacterDependencies.Kind.Underwear)
                     Revisions.TryRemove(revision);
+            }
         }
 
         private Dictionary<string, string>? LoadPatternPaths()
@@ -1105,27 +1106,50 @@ public partial class Assets : Node
             if (ClothingPatternDirectory(slot, skirt) is not { } directory)
                 return [];
 
-            var ids = new SortedSet<int>();
+            Span<bool> present = stackalloc bool[MaximumPatternId + 1];
+            present.Clear();
+            var count = 0;
+            string nativePrefix = ClothingPatternPrefix(skirt);
+            IReadOnlyList<InstallationEntry> entries = Files.List(directory);
 
-            foreach (string path in Files.FilesIn(directory))
+            for (var index = 0; index < entries.Count; index++)
             {
-                string stem = Path.GetFileNameWithoutExtension(path);
+                InstallationEntry entry = entries[index];
 
-                if (!CharacterTextureFormat.IsSupported(path))
+                if (entry.IsDirectory || !CharacterTextureFormat.IsSupported(entry.Path))
                     continue;
 
-                string prefix = stem.StartsWith("tx_", StringComparison.OrdinalIgnoreCase) ? "tx_" : ClothingPatternPrefix(skirt);
+                ReadOnlySpan<char> stem = Path.GetFileNameWithoutExtension(entry.Path.AsSpan());
 
-                if (stem.Length == prefix.Length + PatternIdDigits && stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    ReadOnlySpan<char> digits = stem.AsSpan(prefix.Length);
+                if (stem.Length <= PatternIdDigits)
+                    continue;
 
-                    if (int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int id) && id is > 0 and <= MaximumPatternId)
-                        ids.Add(id);
-                }
+                ReadOnlySpan<char> prefix = stem[..^PatternIdDigits];
+
+                if (!prefix.Equals("tx_", StringComparison.OrdinalIgnoreCase) && !prefix.Equals(nativePrefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!int.TryParse(stem[^PatternIdDigits..], NumberStyles.None, CultureInfo.InvariantCulture, out int id) || id is <= 0 or > MaximumPatternId || present[id])
+                    continue;
+
+                present[id] = true;
+                count++;
             }
 
-            return ids.ToArray();
+            if (count == 0)
+                return [];
+
+            var ids = new int[count];
+            var start = 1;
+
+            for (var index = 0; index < count; index++)
+            {
+                int id = start + present[start..].IndexOf(true);
+                ids[index] = id;
+                start = id + 1;
+            }
+
+            return ids;
         }
 
         internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes, bool shareBytes = false)

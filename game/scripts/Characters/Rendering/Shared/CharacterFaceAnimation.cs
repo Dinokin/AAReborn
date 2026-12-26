@@ -273,9 +273,16 @@ internal sealed partial class CharacterFaceAnimation
             SkinnedSurface surface = _skinnedSurfaces[index];
 
             if (liveMeshes.TryGetValue(surface.Instance.Name, out MeshInstance3D? live))
+            {
                 surface.Instance = live;
+
+                if (surface.Adjustments is { } adjustments)
+                    adjustments.Instance = live.GetInstanceId();
+            }
             else
+            {
                 _skinnedSurfaces.RemoveAt(index);
+            }
         }
 
         for (int index = _meshes.Count - 1; index >= 0; index--)
@@ -909,6 +916,7 @@ internal sealed partial class CharacterFaceAnimation
         }
 
         internal AdjustmentShapes? Adjustments { get; set; }
+        internal ulong InstanceId => Adjustments?.Instance ?? Instance.GetInstanceId();
         internal ArrayMesh? PaletteMesh { get; set; }
         internal ArrayMesh? PhotoMesh { get; set; }
         internal MeshExpression? PhotoSelection { get; set; }

@@ -525,13 +525,16 @@ internal sealed partial class AauCardMetadata
 
     internal static void ValidateCardAssets(CharacterEmbeddedAsset[] assets)
     {
-        foreach (var asset in assets)
-        {
-            if (asset?.Bytes is null || string.IsNullOrEmpty(asset.Path))
-                throw new InvalidDataException("Invalid embedded character asset.");
+        foreach (CharacterEmbeddedAsset asset in assets)
+            ValidateCardAsset(asset);
+    }
 
-            NormalizeAssetPath(asset.Path);
-        }
+    internal static string ValidateCardAsset(CharacterEmbeddedAsset asset)
+    {
+        if (asset?.Bytes is null || string.IsNullOrEmpty(asset.Path))
+            throw new InvalidDataException("Invalid embedded character asset.");
+
+        return NormalizeAssetPath(asset.Path);
     }
 
     private enum MetadataTag : uint

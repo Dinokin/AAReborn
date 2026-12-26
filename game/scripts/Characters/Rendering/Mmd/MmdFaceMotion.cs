@@ -18,6 +18,7 @@ internal sealed unsafe class MmdFaceMotion
     private const string LeftEye = "左目";
     private const string RightEye = "右目";
 
+    private static readonly CharacterFaceAnimation.Shape[] FixedShapes = BuildFixedShapes();
 
     private static readonly Mapping[] LipMappings = [new("あ", Pose.OpenA), new("い", Pose.SpreadI), new("う", Pose.RoundedU), new("え", Pose.OpenE), new("お", Pose.RoundedO), new("あ2", Pose.StrongA, "ああ"), new("い2", Pose.StrongI, "いー", "いい"), new("う2", Pose.StrongU), new("え2", Pose.StrongE, "えー"), new("お2", Pose.StrongO), new("ん", Pose.ClosedMouth), new("ワ", Pose.OpenSmile)];
 
@@ -271,7 +272,7 @@ internal sealed unsafe class MmdFaceMotion
         return false;
     }
 
-    internal static CharacterFaceAnimation.Shape[] Palette(AuthoredShapes face)
+    private static CharacterFaceAnimation.Shape[] BuildFixedShapes()
     {
         const CharacterMorphChannel mouth = CharacterMorphChannel.Mouth;
         const CharacterMorphChannel eyes = CharacterMorphChannel.Eyes;
@@ -349,15 +350,20 @@ internal sealed unsafe class MmdFaceMotion
             new CharacterFaceAnimation.Shape(brows, 5, 9, Left),
             new CharacterFaceAnimation.Shape(brows, 5, 9, Right),
             new CharacterFaceAnimation.Shape(brows, 3, 9, Left),
-            new CharacterFaceAnimation.Shape(brows, 3, 9, Right),
-            new CharacterFaceAnimation.Shape(mouth, face.Mouth, face.Opening, Left),
-            new CharacterFaceAnimation.Shape(mouth, face.Mouth, face.Opening, Right),
-            new CharacterFaceAnimation.Shape(eyes, face.Eyes, face.LeftEye, Left),
-            new CharacterFaceAnimation.Shape(eyes, face.Eyes, face.RightEye, Right),
-            new CharacterFaceAnimation.Shape(brows, face.Brow, face.BrowOpening, Left),
-            new CharacterFaceAnimation.Shape(brows, face.Brow, face.BrowOpening, Right)
+            new CharacterFaceAnimation.Shape(brows, 3, 9, Right)
         ];
     }
+
+    internal static CharacterFaceAnimation.Shape[] Palette(AuthoredShapes face) =>
+    [
+        .. FixedShapes,
+        new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, face.Mouth, face.Opening, Left),
+        new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, face.Mouth, face.Opening, Right),
+        new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, face.Eyes, face.LeftEye, Left),
+        new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, face.Eyes, face.RightEye, Right),
+        new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, face.Brow, face.BrowOpening, Left),
+        new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, face.Brow, face.BrowOpening, Right)
+    ];
 
     private BoundMorph[] Bind(MmdTrackLookup lookup, Mapping[] mappings)
     {
@@ -516,30 +522,16 @@ internal sealed unsafe class MmdFaceMotion
 
         if (_eyes.Length > 0 && (_bothEyes is not null || _leftEye is not null || _rightEye is not null))
         {
-            Vector2 left = Vector2.Zero;
-            Vector2 right = Vector2.Zero;
-            var leftCount = 0;
+            NativeFace.EyeAngles gaze = expression.PhotoGaze;
 
-            foreach (ref readonly EyeJoint eye in _eyes.AsSpan())
+            fixed (EyeJoint* joints = _eyes)
             {
-                Vector3 angles = (_rig.GetBonePose(eye.Bone).Basis * eye.Rest.Basis.Inverse()).GetEuler();
-                var direction = new Vector2(angles.Y, -angles.X);
-
-                if (eye.Left)
-                {
-                    left += direction;
-                    leftCount++;
-                }
-                else
-                {
-                    right += direction;
-                }
+                VmdMotion.Native->ReadGaze(_rig.Handle, joints, _eyes.Length, ref gaze);
             }
 
             var limit = (Vector2)PhotoExpression.GazeLimitDegrees;
-            int rightCount = _eyes.Length - leftCount;
-            left = leftCount == 0 ? expression.PhotoGaze.Left : (left * (180f / Mathf.Pi / leftCount)).Clamp(-limit, limit);
-            right = rightCount == 0 ? expression.PhotoGaze.Right : (right * (180f / Mathf.Pi / rightCount)).Clamp(-limit, limit);
+            Vector2 left = gaze.Left.Clamp(-limit, limit);
+            Vector2 right = gaze.Right.Clamp(-limit, limit);
 
             expression = expression with
             {
@@ -555,20 +547,19 @@ internal sealed unsafe class MmdFaceMotion
             };
 
         // The single-choice controls summarize the mix. Rendering uses the original weights.
-        CharacterFaceAnimation.Shape[] shapes = Palette(new AuthoredShapes(face));
         int mouth = Strongest(weights, Pose.OpenA, Pose.RaisedLeftCorner);
         int eyes = Strongest(weights, Pose.SmileLeft, Pose.WideLeft);
         int brow = Strongest(weights, Pose.RaisedLeftBrow, Pose.AuthoredLeftMouth);
-        float openness = mouth < 0 ? face.Mouth * (1 - weights[(int)Pose.ClosedMouth]) : shapes[mouth].Openness * weights[mouth];
+        float openness = mouth < 0 ? face.Mouth * (1 - weights[(int)Pose.ClosedMouth]) : FixedShapes[mouth].Openness * weights[mouth];
         float tongue = weights[(int)Pose.TongueOut];
 
         return face with
         {
             Expression = expression with
             {
-                Mouth = mouth < 0 ? expression.Mouth : shapes[mouth].Expression,
-                Eyes = eyes < 0 ? expression.Eyes : shapes[eyes].Expression,
-                Brow = brow < 0 ? expression.Brow : shapes[brow].Expression,
+                Mouth = mouth < 0 ? expression.Mouth : FixedShapes[mouth].Expression,
+                Eyes = eyes < 0 ? expression.Eyes : FixedShapes[eyes].Expression,
+                Brow = brow < 0 ? expression.Brow : FixedShapes[brow].Expression,
                 Blush = weights[(int)Pose.Blush] > 0 ? weights[(int)Pose.Blush] : expression.Blush,
                 BlushLines = weights[(int)Pose.BlushLines] > 0 ? weights[(int)Pose.BlushLines] : expression.BlushLines,
                 TearMode = weights[(int)Pose.Tears] > 0 ? expression.TearMode | (int)CharacterFaceEffects.TearMode.Tears : expression.TearMode
@@ -584,7 +575,7 @@ internal sealed unsafe class MmdFaceMotion
             float amount = initial * (1 - _weights[(int)blink]);
 
             for (int slot = (int)blink + 2; slot < (int)Pose.WideLeft; slot += 2)
-                amount += (shapes[slot].Openness - initial) * _weights[slot];
+                amount += (FixedShapes[slot].Openness - initial) * _weights[slot];
 
             return Mathf.Clamp(amount, 0, CharacterFaceAnimation.MaximumOpenness);
         }

@@ -215,11 +215,11 @@ namespace aa
         campus_frames = 72,
         matches_layout = 73,
         parent_indices = 74,
-        head_roots = 75,
         bind_campus_detail = 76,
         campus_detail_batch = 77,
         campus_clocks = 78,
-        campus_poses = 79
+        campus_poses = 79,
+        capture_offsets = 80
     };
 
     struct joint_request

@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <memory>
 #include <zstd.h>
 
 aa::job_queue* aa::jobs = nullptr;
@@ -641,7 +640,7 @@ namespace
             }
 
         for (int bone = rig->get_first_root(); bone >= 0; bone = rig->get_bone_sibling(bone))
-            rig->set_bone_pose(bone, *delta * rig->rest(bone));
+            rig->set_bone_pose(bone, aa::compose(*delta, rig->rest(bone)));
     }
 
     using aa::HeadPiece;
@@ -657,41 +656,19 @@ namespace aa
 {
     void place_head(const Transform3D& delta, const HeadPiece* pieces, int count, int reset)
     {
-        uint64_t previous = 0;
-        AACharacterRig* rig = nullptr;
-
         for (auto i = 0; i < count; ++i)
         {
             const auto& piece = pieces[i];
-
-            constexpr int live_roots = -2;
-            if (piece.bone == live_roots)
+            if (piece.kind == HeadPieceKind::Rig)
             {
                 attach(piece.instance, &delta, reset);
-                continue;
             }
-
-            if (piece.bone < 0)
+            else
             {
                 auto* node = ObjectDB::get_instance<Node3D>(ObjectID(piece.instance));
                 ERR_FAIL_NULL(node);
-                node->set_transform(compose(delta, piece.rest));
-                continue;
+                node->set_transform(piece.kind == HeadPieceKind::Glasses ? compose(delta, piece.rest) : delta);
             }
-
-            if (previous != piece.instance)
-            {
-                rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(piece.instance));
-                ERR_FAIL_NULL(rig);
-                previous = piece.instance;
-
-                if (reset)
-                    for (auto bone = 0; bone < rig->get_bone_count(); ++bone)
-                        rig->set_bone_pose(bone, rig->rest(bone));
-            }
-
-            ERR_FAIL_INDEX(piece.bone, rig->get_bone_count());
-            rig->set_bone_pose(piece.bone, compose(delta, piece.rest));
         }
     }
 
@@ -846,17 +823,6 @@ namespace
         }
 
         return extra;
-    }
-
-    int32_t encode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
-    {
-        constexpr auto cache_compression_level = 1;
-        thread_local std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(ZSTD_createCCtx(), ZSTD_freeCCtx);
-        if (!context)
-            return 0;
-
-        const size_t written = ZSTD_compressCCtx(context.get(), destination, capacity, source, length, cache_compression_level);
-        return ZSTD_isError(written) ? 0 : static_cast<int32_t>(written);
     }
 
     int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
@@ -1137,7 +1103,9 @@ namespace
         decltype(&aa::joint_command) joint = aa::joint_command;
         const void* simulation = aa::simulation_api();
         decltype(&decode_zstd) decode = decode_zstd;
-        decltype(&encode_zstd) encode = encode_zstd;
+        decltype(&ZSTD_createCCtx) create_encoder = ZSTD_createCCtx;
+        decltype(&ZSTD_compressCCtx) compress = ZSTD_compressCCtx;
+        decltype(&ZSTD_freeCCtx) free_encoder = ZSTD_freeCCtx;
         const void* campus_hair = aa::campus_hair_api();
         const void* face = aa::face_api();
         const void* mmd = aa::mmd_api();
@@ -1187,7 +1155,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 56;
+            constexpr int64_t api_version = 58;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };

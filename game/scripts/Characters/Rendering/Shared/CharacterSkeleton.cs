@@ -52,34 +52,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         }
     }
 
-    internal void AppendHeadRoots(List<NativeAnimation.HeadPiece> attachments)
-    {
-        const int rootCapacity = 16;
-        Span<NativeAnimation.HeadPiece> roots = stackalloc NativeAnimation.HeadPiece[rootCapacity];
-        int count;
-
-        fixed (NativeAnimation.HeadPiece* first = roots)
-        {
-            count = Send(Command.HeadRoots, roots.Length, first);
-        }
-
-        if (count > roots.Length)
-        {
-            var all = new NativeAnimation.HeadPiece[count];
-
-            fixed (NativeAnimation.HeadPiece* first = all)
-            {
-                Send(Command.HeadRoots, count, first);
-            }
-
-            attachments.AddRange(all);
-        }
-        else
-        {
-            attachments.AddRange(roots[..count]);
-        }
-    }
-
     internal void ReadParents(Span<JointPose> joints)
     {
         fixed (JointPose* start = joints)
@@ -102,6 +74,35 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Send(Command.JointState, joint, &state);
 
         return state;
+    }
+
+    internal int CaptureOffsets(Span<JointPose> joints, ReadOnlySpan<Transform3D> baseline = default, NativeAnimation.Waist? waist = null, IReadOnlyDictionary<string, Transform3D>? previous = null)
+    {
+        if (!baseline.IsEmpty && baseline.Length != joints.Length)
+            throw new ArgumentException("The pose and its baseline must have the same bone count.", nameof(baseline));
+
+        bool adjusted = previous is { Count: > 0 };
+
+        if (adjusted)
+        {
+            joints.Fill(new JointPose(-1, default));
+
+            foreach ((string name, Transform3D offset) in previous!)
+            {
+                if (FindBone(name) is >= 0 and var bone)
+                    joints[bone] = new JointPose(bone, offset);
+            }
+        }
+
+        fixed (Transform3D* rest = baseline)
+        {
+            fixed (JointPose* poses = joints)
+            {
+                var capture = new OffsetCapture((nint)poses, (nint)rest, waist ?? new NativeAnimation.Waist(-1, default));
+
+                return Send(Command.CaptureOffsets, joints.Length, &capture, adjusted ? 1 : 0);
+            }
+        }
     }
 
     internal void ApplyOffsets(ReadOnlySpan<JointPose> joints)
@@ -535,11 +536,11 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         CampusFrames = 72,
         MatchesLayout = 73,
         ParentIndices = 74,
-        HeadRoots = 75,
         BindCampusDetail = 76,
         CampusDetailBatch = 77,
         CampusClocks = 78,
-        CampusPoses = 79
+        CampusPoses = 79,
+        CaptureOffsets = 80
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -556,6 +557,9 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct JointPose(int Index, Transform3D Local);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct OffsetCapture(nint Joints, nint Baseline, NativeAnimation.Waist Waist);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct PickCandidate(ulong Rig, ulong Mesh, Transform3D World, Vector3 Start, Vector3 End, int Order, Vector3 Point = default, int Hit = 0);

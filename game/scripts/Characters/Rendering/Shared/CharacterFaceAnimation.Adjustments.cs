@@ -1,5 +1,6 @@
 ﻿using Godot;
 using Godot.Collections;
+using Godot.NativeInterop;
 using Array = Godot.Collections.Array;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -9,23 +10,31 @@ internal sealed partial class CharacterFaceAnimation
     internal static readonly Shape Squint = new(CharacterMorphChannel.Eyes, 3, 3);
     internal static readonly Shape OpenVowel = new(CharacterMorphChannel.Mouth, 5, 8);
     internal static readonly Shape Smile = new(CharacterMorphChannel.Mouth, 1, 0);
+    private int _adjustmentCount;
 
     private int _availableAdjustments;
-    private SkinnedSurface? _lips;
+    private NativeFace.ShapeUpdate[] _largeShapeBatch = [];
     private NativeFace.LipGap _lipGap;
+    private SkinnedSurface? _lips;
 
-    internal ulong LipInstance => _lips?.Instance.GetInstanceId() ?? 0;
+    internal ulong LipInstance => _lips?.InstanceId ?? 0;
 
     internal bool Supports(FaceAdjustment field) => (_availableAdjustments & (1 << (int)field)) != 0;
 
-    internal void AdjustShapes(ReadOnlySpan<float> before, ReadOnlySpan<float> after)
+    internal unsafe void AdjustShapes(ReadOnlySpan<float> before, ReadOnlySpan<float> after)
     {
+        const int stackLimit = 64;
+
+        if (_adjustmentCount > stackLimit && _largeShapeBatch.Length < _adjustmentCount)
+            _largeShapeBatch = new NativeFace.ShapeUpdate[_adjustmentCount];
+
+        Span<NativeFace.ShapeUpdate> changes = _adjustmentCount <= stackLimit ? stackalloc NativeFace.ShapeUpdate[_adjustmentCount] : _largeShapeBatch;
+        var count = 0;
+
         foreach (SkinnedSurface surface in _skinnedSurfaces)
         {
-            if (surface.Adjustments is not { } adjustments)
+            if (surface.Adjustments is not { } adjustments || (!_usingPalette && _expression.TimedMouthStart.HasValue && surface.Timed.Groups.Length == 0))
                 continue;
-
-            int first = -1;
 
             for (var index = 0; index < adjustments.Fields.Count; index++)
             {
@@ -34,14 +43,6 @@ internal sealed partial class CharacterFaceAnimation
                 if (before[field] == after[field])
                     continue;
 
-                if (first < 0)
-                {
-                    first = surface.Instance.GetBlendShapeCount() - adjustments.Fields.Count;
-
-                    if (first < 0)
-                        break;
-                }
-
                 // Reversing a full squint pulls the lashes away from the lid.
                 const float widening = .15f;
                 float weight = after[field];
@@ -49,8 +50,16 @@ internal sealed partial class CharacterFaceAnimation
                 if (weight < 0 && adjustments.Fields[index] is FaceAdjustment.SquintLeft or FaceAdjustment.SquintRight)
                     weight *= widening;
 
-                surface.Instance.SetBlendShapeValue(first + index, weight);
+                changes[count++] = new NativeFace.ShapeUpdate(adjustments.Instance, adjustments.Fields.Count - index, weight);
             }
+        }
+
+        if (count == 0)
+            return;
+
+        fixed (NativeFace.ShapeUpdate* first = changes)
+        {
+            NativeFace.Runtime->AdjustShapes(first, count);
         }
     }
 
@@ -67,13 +76,15 @@ internal sealed partial class CharacterFaceAnimation
                 return;
 
             surface.Adjustments = CompileAdjustments(surface, null);
+            surface.Adjustments.Instance = surface.Instance.GetInstanceId();
+            _adjustmentCount += surface.Adjustments.Fields.Count;
         }
 
         AdjustmentShapes adjustments = palette.HasValue ? CompileAdjustments(surface, palette) : surface.Adjustments;
 
         if (surface == _lips)
         {
-            using var native = Godot.NativeInterop.VariantUtils.CreateFromArray(shapes);
+            using godot_variant native = VariantUtils.CreateFromArray(shapes);
 
             fixed (Vector3* basis = palette?.Neutral.Positions ?? surface.Positions)
             {
@@ -164,6 +175,7 @@ internal sealed partial class CharacterFaceAnimation
                     };
 
                     bool measureLips = field == FaceAdjustment.MouthOpening && _lips is null && (surface.FrameName.EndsWith("_O_kao", StringComparison.Ordinal) || surface.FrameName.EndsWith("_O_kutibil", StringComparison.Ordinal));
+
                     var binding = new NativeFace.AdjustmentBasis((nint)fitted, (nint)normals, side, field is FaceAdjustment.CornerLeft or FaceAdjustment.CornerRight ? 1 : 0)
                     {
                         MeasureLips = measureLips ? 1 : 0
@@ -194,5 +206,6 @@ internal sealed partial class CharacterFaceAnimation
     {
         internal readonly List<FaceAdjustment> Fields = [];
         internal readonly Array<Array> Targets = [];
+        internal ulong Instance;
     }
 }

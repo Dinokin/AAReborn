@@ -528,18 +528,16 @@ namespace aa
 
         void align_head(const FrameInput& input, const Transform3D* offset, const Transform3D& placement, uint64_t frame)
         {
-            uint64_t last = 0;
             for (auto i = 0; i < input.piece_count; ++i)
             {
                 const auto& piece = input.pieces[i];
-                if (piece.bone < 0)
+                if (piece.kind != HeadPieceKind::Rig)
                 {
                     place_head(placement, &piece, 1, false);
                 }
-                else if (offset && last != piece.instance)
+                else if (offset)
                 {
-                    last = piece.instance;
-                    auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(last));
+                    auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(piece.instance));
                     if (rig)
                     {
                         rig->head_frame = frame;

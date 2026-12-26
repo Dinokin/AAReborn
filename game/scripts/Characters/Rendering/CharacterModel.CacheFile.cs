@@ -49,16 +49,18 @@ internal static partial class CharacterModel
             writer.Write(bytes);
     }
 
-    private sealed class CacheBlocks(Stream file, FileAccess access, CancellationToken cancellation = default) : Stream
+    private sealed unsafe class CacheBlocks(Stream file, FileAccess access, CancellationToken cancellation = default) : Stream
     {
         private const int BlockSize = 256 * 1024;
         private const int MaximumPayload = 512 * 1024 * 1024;
         private const int MinimumSavingDivisor = 16;
         private const int MinimumCompressionBytes = 128;
+        private const int CompressionLevel = 1;
         private const int BlockHeaderBytes = sizeof(int) * 2 + sizeof(ulong);
         private readonly byte[] _compressed = ArrayPool<byte>.Shared.Rent(BlockSize);
         private readonly byte[] _plain = ArrayPool<byte>.Shared.Rent(BlockSize);
         private bool _disposed;
+        private nint _encoder;
         private int _length;
         private int _offset;
         private int _processed;
@@ -86,6 +88,10 @@ internal static partial class CharacterModel
             if (disposing && !_disposed)
             {
                 _disposed = true;
+
+                if (_encoder != 0)
+                    NativeAnimation.Encoder.Free(_encoder);
+
                 ArrayPool<byte>.Shared.Return(_plain);
                 ArrayPool<byte>.Shared.Return(_compressed);
             }
@@ -161,8 +167,20 @@ internal static partial class CharacterModel
             }
 
             int limit = plain.Length - plain.Length / MinimumSavingDivisor;
-            int encoded = NativeAnimation.EncodeZstd(plain, _compressed.AsSpan(0, limit));
-            WriteBlock(plain, encoded > 0 && encoded < plain.Length ? _compressed.AsSpan(0, encoded) : plain);
+
+            // Keep the context for this entry only. Different drains can run on different pool threads.
+            if (_encoder == 0)
+                _encoder = NativeAnimation.Encoder.Create();
+
+            nuint encoded;
+
+            fixed (byte* source = plain, destination = _compressed)
+            {
+                encoded = _encoder == 0 ? 0 : NativeAnimation.Encoder.Compress(_encoder, destination, (nuint)limit, source, (nuint)plain.Length, CompressionLevel);
+            }
+
+            // Zstd returns errors as size_t values outside the destination range.
+            WriteBlock(plain, encoded > 0 && encoded <= (nuint)limit ? _compressed.AsSpan(0, (int)encoded) : plain);
         }
 
         private void WriteBlock(ReadOnlySpan<byte> plain, ReadOnlySpan<byte> stored)
