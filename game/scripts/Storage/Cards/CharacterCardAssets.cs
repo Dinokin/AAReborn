@@ -16,17 +16,22 @@ internal static class CharacterCardAssets
 
     internal static RosterMember Install(RosterMember member, string directory)
     {
-        AauCardMetadata.ValidateCardAssets(member.EmbeddedAssets);
         byte[] native = member.NativeCard!;
-        int nativePreview = RosterCard.PreviewLength(native);
-        ReadOnlySpan<byte> nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
         byte[] sourceCardBytes = member.ImportedCardData ?? native;
         bool usesNativeCard = ReferenceEquals(sourceCardBytes, native);
+        bool hasPackedAssets = RosterCard.HasEmbeddedAssets(sourceCardBytes);
+
+        if (member.ImportedCardData is null && member.EmbeddedAssets.Length == 0 && !hasPackedAssets)
+            return member;
+
+        AauCardMetadata.ValidateCardAssets(member.EmbeddedAssets);
+        int nativePreview = RosterCard.PreviewLength(native);
+        ReadOnlySpan<byte> nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
         int preview = usesNativeCard ? nativePreview : RosterCard.PreviewLength(sourceCardBytes);
         AauCardMetadata? packed = null;
         byte[] metadata = sourceCardBytes;
 
-        if (RosterCard.HasEmbeddedAssets(sourceCardBytes))
+        if (hasPackedAssets)
         {
             packed = ReadPackedAssets(sourceCardBytes, preview);
             metadata = packed.WithoutEmbeddedAssets(sourceCardBytes);
@@ -46,12 +51,12 @@ internal static class CharacterCardAssets
         };
     }
 
-    internal static void InstallEmbeddedFiles(byte[] card, string directory)
+    internal static void InstallEmbeddedFiles(byte[] card, string directory, int? previewLength = null)
     {
         if (!RosterCard.HasEmbeddedAssets(card))
             return;
 
-        AauCardMetadata packed = ReadPackedAssets(card, RosterCard.PreviewLength(card));
+        AauCardMetadata packed = ReadPackedAssets(card, previewLength ?? RosterCard.PreviewLength(card));
 
         lock (PublicationLock)
         {
@@ -88,7 +93,7 @@ internal static class CharacterCardAssets
 
     private static AauCardMetadata ReadPackedAssets(byte[] card, int preview)
     {
-        AauCardMetadata packed = AauCardMetadata.Read(card, preview) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
+        AauCardMetadata packed = AauCardMetadata.ReadForModel(card, preview, null) ?? throw new InvalidDataException("Could not read embedded AAU assets.");
 
         if (packed.HasInlineAssets)
             throw new InvalidDataException("Legacy inline character assets are not supported for extraction.");
@@ -100,21 +105,41 @@ internal static class CharacterCardAssets
     {
         Dictionary<string, Dictionary<string, string>>? folders = OperatingSystem.IsWindows() ? null : new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
+        // Validate all destinations before publishing any files. Unpack only when a file is missing.
+        List<AauCardMetadata.Blob>? missing = null;
+
         if (packed is not null)
+        {
             foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
-                AssetPath(directory, blob.Path, folders);
+            {
+                string path = AssetPath(directory, blob.Path, folders);
 
-        foreach (CharacterEmbeddedAsset asset in assets)
-            AssetPath(directory, asset.Path, folders);
+                if (Assets.Files.FileExists(path))
+                    continue;
 
-        folders?.Clear();
+                missing ??= new List<AauCardMetadata.Blob>(packed.Blobs.Count);
+                missing.Add(blob with { Path = path });
+            }
+        }
 
-        if (packed?.DecodedAssets is { Length: > 0 } decoded)
-            foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
-                InstallFile(AssetPath(directory, blob.Path, folders), decoded.AsSpan(blob.DecodedOffset, blob.Length));
+        string[] destinations = assets.Length == 0 ? [] : new string[assets.Length];
 
-        foreach (CharacterEmbeddedAsset asset in assets)
-            InstallFile(AssetPath(directory, asset.Path, folders), asset.Bytes);
+        for (int index = 0; index < assets.Length; index++)
+            destinations[index] = AssetPath(directory, assets[index].Path, folders);
+
+        if (missing is not null)
+        {
+            byte[] decoded = packed!.DecodedAssets;
+
+            if (decoded.Length == 0)
+                throw new InvalidDataException("Character card blob data is truncated.");
+
+            foreach (AauCardMetadata.Blob blob in missing)
+                InstallFile(blob.Path, decoded.AsSpan(blob.DecodedOffset, blob.Length));
+        }
+
+        for (int index = 0; index < assets.Length; index++)
+            InstallFile(destinations[index], assets[index].Bytes);
     }
 
     private static void InstallFile(string path, ReadOnlySpan<byte> bytes)

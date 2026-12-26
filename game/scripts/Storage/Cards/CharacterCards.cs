@@ -133,8 +133,9 @@ internal static class CharacterCards
             if (revision.HasValue && XxHash128.HashToUInt128(bytes) != revision.Value)
                 return null;
 
-            string filename = path.GetFile();
-            RosterMember member = RosterCard.ReadNative(bytes, filename);
+            RosterCard.NativeCardLayout layout = RosterCard.ReadLayout(bytes);
+            RosterMember member = RosterCard.ProjectMember(bytes.AsSpan(0, layout.PreviewBytes + layout.NativeBytes), path.GetFile(), layout);
+            CharacterCardAssets.InstallEmbeddedFiles(bytes, Assets.DataDirectory, layout.PreviewBytes);
 
             return new CharacterCard(member, path, Modified(path));
         }
