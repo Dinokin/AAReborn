@@ -105,17 +105,26 @@ def build(target, jobs, clean):
             run(sys.executable, "misc/scripts/install_swappy_android.py")
         options.extend(["platform=android", "arch=arm64", "swappy=yes"])
     else:
-        options.extend([f"platform={platform}", "arch=x86_64", "builtin_embree=no"])
-        if windows:
-            import embree
+        options.extend([f"platform={platform}", "arch=x86_64"])
+        if target == Target.EDITOR:
+            options.append("builtin_embree=no")
 
-            if not clean:
-                embree.install()
-            sdk = embree.sdk.as_posix()
-            if " " in sdk:
-                sdk = Path(os.path.relpath(embree.sdk, engine)).as_posix()
+        if windows:
+            options.extend(["d3d12=no", "angle=no"])
             # MSVC omits the SSE4.1 macro used by etcpak even with AVX2 enabled.
-            options.extend(["d3d12=no", "angle=no", f"ccflags=/arch:AVX2 /D__SSE4_1__ /I{sdk}/include", f"linkflags={sdk}/lib/embree4.lib"])
+            ccflags = "/arch:AVX2 /D__SSE4_1__"
+            if target == Target.EDITOR:
+                import embree
+
+                if not clean:
+                    embree.install()
+                sdk = embree.sdk.as_posix()
+                if " " in sdk:
+                    sdk = Path(os.path.relpath(embree.sdk, engine)).as_posix()
+                ccflags += f" /I{sdk}/include"
+                options.append(f"linkflags={sdk}/lib/embree4.lib")
+
+            options.append(f"ccflags={ccflags}")
         else:
             options.append("ccflags=-mavx2")
 
@@ -135,14 +144,13 @@ def build(target, jobs, clean):
         build_android_template()
         return
 
-    if windows:
-        embree.deploy(engine / "bin")
-        if target == Target.TEMPLATE:
-            output = native.parent / "build/windows"
-            output.mkdir(parents=True, exist_ok=True)
-            embree.deploy(output)
+    if windows and target == Target.TEMPLATE:
+        (native.parent / "build/windows").mkdir(parents=True, exist_ok=True)
 
     if target == Target.EDITOR:
+        if windows:
+            embree.deploy(engine / "bin")
+
         editor = engine / "bin" / ("godot.windows.editor.x86_64.mono.console.exe" if windows else "godot.linuxbsd.editor.x86_64.mono")
         run(editor, "--headless", "--generate-mono-glue", "modules/mono/glue")
         run(sys.executable, "modules/mono/build_scripts/build_assemblies.py", "--godot-output-dir=bin", f"--godot-platform={platform}")

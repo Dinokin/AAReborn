@@ -21,7 +21,6 @@ module_msdfgen_enabled = True
 module_text_server_adv_enabled = True
 module_tinyexr_enabled = True
 module_hdr_enabled = True
-module_raycast_enabled = True
 module_mbedtls_enabled = True
 vulkan = True
 opengl3 = False
