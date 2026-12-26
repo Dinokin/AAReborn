@@ -312,6 +312,7 @@ namespace aa
             bool head_interpolated = false;
             bool held = false;
             bool resuming = false;
+            uint64_t resumed_frame = UINT64_MAX;
             simulation_modes modes;
             display_pose display;
             tty::state body;
@@ -665,14 +666,18 @@ namespace aa
                 frame.wind = actor->wind;
 
             bool body = frame.rig == actor->body_rig;
-            if (body && actor->resuming && !actor->held)
+            if (actor->resuming && !actor->held)
             {
                 // A save can complete after drawing, before the engine advances its frame counter.
                 actor->resuming = false;
                 actor->display.frame = frame.frame - 1;
                 actor->garment.advanced = frame.frame - 1;
-                frame.seconds = std::min(frame.seconds, fixed_step::maximum_delta);
+                actor->resumed_frame = frame.frame;
             }
+
+            // The hair rigs are published in separate calls during this same frame.
+            if (actor->resumed_frame == frame.frame)
+                frame.seconds = std::min(frame.seconds, fixed_step::maximum_delta);
 
             if (body && actor->garment.submitted && !garment_flush(frame.actor, *actor))
                 return -1;
