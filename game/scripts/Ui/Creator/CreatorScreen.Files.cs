@@ -73,35 +73,7 @@ public partial class CreatorScreen
 
     private void OpenCards()
     {
-        CharacterCardBrowser.Open((title, size) => OpenCardSheet(title, size), card => LoadCard(card.Path), Browse);
-
-        void Browse(CardSheet sheet)
-        {
-            FileDialog dialog = CharacterCardBrowser.CreateFileDialog(sheet.Content, "Open character card", ["*.png ; Character cards"], FileDialog.FileModeEnum.OpenFile);
-
-            if (!OperatingSystem.IsAndroid())
-                dialog.CurrentDir = CharacterCards.SaveDirectory;
-
-            CharacterCardBrowser.ShowFileDialog(dialog, OpenFile);
-
-            void OpenFile(string path)
-            {
-                try
-                {
-                    LoadCard(path);
-                    sheet.Close();
-                }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
-                {
-                    sheet.ShowError(error.Message);
-                }
-            }
-        }
-
-        void LoadCard(string path)
-        {
-            LoadDocument(CreatorCardFile.LoadForEditor(path), path);
-        }
+        CharacterCardBrowser.Open((title, size) => OpenCardSheet(title, size), LoadDocument);
     }
 
     internal static Button DialogAction(CardSheet sheet, string label)

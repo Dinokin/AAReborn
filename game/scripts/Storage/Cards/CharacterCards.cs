@@ -128,10 +128,7 @@ internal static class CharacterCards
     {
         try
         {
-            byte[] bytes = CreatorCardFile.ReadBytes(path);
-
-            if (revision.HasValue && XxHash128.HashToUInt128(bytes) != revision.Value)
-                return null;
+            byte[] bytes = CreatorCardFile.ReadBytes(path, revision);
 
             RosterCard.NativeCardLayout layout = RosterCard.ReadLayout(bytes);
             RosterMember member = RosterCard.ProjectMember(bytes.AsSpan(0, layout.PreviewBytes + layout.NativeBytes), path.GetFile(), layout);

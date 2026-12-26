@@ -1,4 +1,5 @@
 using AAReborn.AssetLoading;
+using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Content.Original;
 using AAReborn.Storage.Cards;
@@ -55,7 +56,7 @@ internal static class CharacterCardBrowser
         }
     }
 
-    internal static void Open(Func<string, Vector2I, CardSheet> openSheet, Action<CharacterCard> select, Action<CardSheet>? browse = null)
+    internal static void Open(Func<string, Vector2I, CardSheet> openSheet, Action<CreatorDocument, string> select)
     {
         CardSheet sheet = openSheet("Load character", LoadCharacterDialogSize);
         sheet.Actions.Alignment = BoxContainer.AlignmentMode.Center;
@@ -65,7 +66,7 @@ internal static class CharacterCardBrowser
 
         try
         {
-            BuildCardBrowser(sheet, load, select, browse);
+            BuildCardBrowser(sheet, load, select);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -193,7 +194,7 @@ internal static class CharacterCardBrowser
         }
     }
 
-    private static void BuildCardBrowser(CardSheet sheet, Button load, Action<CharacterCard> select, Action<CardSheet>? browse)
+    private static void BuildCardBrowser(CardSheet sheet, Button load, Action<CreatorDocument, string> select)
     {
         OriginalPersonalityCatalog personalities = Assets.Instance.Personalities;
         List<CharacterCardSummary> catalog = CharacterCards.CatalogSummaries();
@@ -224,24 +225,17 @@ internal static class CharacterCardBrowser
             CustomMinimumSize = new Vector2(0, ToolbarButtonSize)
         };
 
-        if (browse is null)
+        var searchRow = new HBoxContainer
         {
-            columns.AddChild(search);
-        }
-        else
-        {
-            var searchRow = new HBoxContainer
-            {
-                SizeFlagsHorizontal = SizeFlags.ExpandFill
-            };
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
 
-            searchRow.AddThemeConstantOverride("separation", PropertiesSeparation);
-            columns.AddChild(searchRow);
-            Button folder = ToolbarAction(searchRow, "Open from file", "load", () => browse(sheet));
-            folder.Flat = false;
-            folder.AddThemeColorOverride("icon_normal_color", Accent);
-            searchRow.AddChild(search);
-        }
+        searchRow.AddThemeConstantOverride("separation", PropertiesSeparation);
+        columns.AddChild(searchRow);
+        Button folder = ToolbarAction(searchRow, "Open from file", "load", Browse);
+        folder.Flat = false;
+        folder.AddThemeColorOverride("icon_normal_color", Accent);
+        searchRow.AddChild(search);
 
         var filters = new HBoxContainer
         {
@@ -621,6 +615,16 @@ internal static class CharacterCardBrowser
             modified.Text = card.Card.Modified == 0 ? "" : DateTimeOffset.FromUnixTimeSeconds((long)card.Card.Modified).ToLocalTime().ToString("g");
         }
 
+        void Browse()
+        {
+            FileDialog dialog = CreateFileDialog(sheet.Content, "Open character card", ["*.png ; Character cards"], FileDialog.FileModeEnum.OpenFile);
+
+            if (!OperatingSystem.IsAndroid())
+                dialog.CurrentDir = CharacterCards.SaveDirectory;
+
+            ShowFileDialog(dialog, path => OpenFile(path, null));
+        }
+
         void ActivateCard(long index)
         {
             SelectCard(index);
@@ -629,19 +633,15 @@ internal static class CharacterCardBrowser
 
         void LoadSelected()
         {
-            if (selected is null)
-                return;
+            if (selected is not null)
+                OpenFile(selected.Card.Path, selected.Card.Revision);
+        }
 
+        void OpenFile(string path, UInt128? revision)
+        {
             try
             {
-                if (selected.Card.Load() is not { } card)
-                {
-                    sheet.ShowError("This card changed or was removed. Reopen the card list.");
-
-                    return;
-                }
-
-                select(card);
+                select(CreatorCardFile.LoadForEditor(path, revision), path);
                 sheet.Close();
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Hashing;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
@@ -27,20 +28,30 @@ internal static class CreatorCardFile
         return Save(document, directory, asNew || changedFolder ? null : previousPath);
     }
 
-    internal static CreatorDocument Read(string path)
+    internal static CreatorDocument Read(string path, UInt128? revision = null)
     {
-        byte[] cardBytes = ReadBytes(path);
+        byte[] cardBytes = ReadBytes(path, revision);
         string filename = Path.GetFileName(path);
 
         return CreatorDocument.Import(cardBytes, filename);
     }
 
-    internal static CreatorDocument LoadForEditor(string path)
+    internal static CreatorDocument LoadForEditor(string path, UInt128? revision = null)
     {
-        CreatorDocument document = Read(path);
+        CreatorDocument document = Read(path, revision);
         CharacterCardAssets.InstallEmbeddedFiles(document.ImportedCard, Assets.DataDirectory);
 
         return document;
+    }
+
+    internal static byte[] ReadBytes(string path, UInt128? revision)
+    {
+        byte[] bytes = ReadBytes(path);
+
+        if (revision.HasValue && XxHash128.HashToUInt128(bytes) != revision.Value)
+            throw new InvalidDataException("This card changed. Reopen the card list.");
+
+        return bytes;
     }
 
     internal static byte[] ReadBytes(string path)

@@ -35,19 +35,19 @@ public partial class PoserScreen
     {
         CharacterCardBrowser.Open(OpenCharacterSheet, AddCharacter);
 
-        void AddCharacter(CharacterCard card)
+        void AddCharacter(CreatorDocument document, string path)
         {
-            string name = $"{card.Member.Family} {card.Member.Given}".Trim();
+            string name = $"{document.Family} {document.Given}".Trim();
 
             var item = new PoserItem
             {
                 ParentId = parent,
                 Kind = PoserItemKind.Character,
-                Source = card.Path,
-                Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(card.Path) : name
+                Source = path,
+                Name = name.Length == 0 ? Path.GetFileNameWithoutExtension(path) : name
             };
 
-            AddItem(item, BuildCharacter(item));
+            AddItem(item, BuildCharacter(item, document));
         }
     }
 
@@ -64,12 +64,12 @@ public partial class PoserScreen
         SceneEntry entry = Inspected!;
         CharacterCardBrowser.Open(OpenCharacterSheet, ReplaceCard);
 
-        void ReplaceCard(CharacterCard card)
+        void ReplaceCard(CreatorDocument document, string path)
         {
             ReplaceCharacter(entry, entry.Item with
             {
-                Source = card.Path
-            }, null);
+                Source = path
+            }, document);
         }
     }
 
