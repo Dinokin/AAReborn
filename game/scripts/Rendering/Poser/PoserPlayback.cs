@@ -42,6 +42,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
     private double? _faceDuration;
     private Transform3D[] _stillLocals = [];
     internal MmdFaceMotion? Face => Current?.Face;
+    internal bool AnimatedGaze => (Tracks.Channels & MotionChannels.Gaze) != 0 && (Face?.HasEyeMotion ?? Current?.Model is { Vrma: true, Gaze: true });
     internal bool Eligible => Tracks.Active && Tracks.HasTracks && Entry.Pivot.IsVisibleInTree();
     internal bool DrivesBody => (Tracks.Channels & MotionChannels.Body) != 0 && !Tracks.Clips.IsEmpty;
 
@@ -132,7 +133,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         {
             Blend = Face is { UsesPalette: true } motion ? motion.CaptureBlend() : null,
             Position = Current?.EncounterFace?.Capture(),
-            Joints = PoserFaceSample.CaptureJoints(Actor!.SequenceRig)
+            Joints = PoserFaceSample.CaptureJoints(Actor!.SequenceRig, AnimatedGaze)
         };
     }
 

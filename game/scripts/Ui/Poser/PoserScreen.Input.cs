@@ -78,6 +78,8 @@ public partial class PoserScreen
             }
         }
 
+        UpdateGaze();
+
         if (_statusTime > 0)
         {
             _statusTime -= delta;

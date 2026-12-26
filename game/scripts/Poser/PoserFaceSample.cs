@@ -13,7 +13,7 @@ internal sealed record PoserFaceSample
     internal Encounter? Position { get; init; }
     internal required Joint[] Joints { get; init; }
 
-    internal static Joint[] CaptureJoints(CharacterModel.MotionRig rig)
+    internal static Joint[] CaptureJoints(CharacterModel.MotionRig rig, bool animatedGaze)
     {
         int faceCount = rig.Face.GetBoneCount();
         int tongueCount = rig.Tongue?.Rig.GetBoneCount() ?? 0;
@@ -43,7 +43,8 @@ internal sealed record PoserFaceSample
                 string name = skeleton.GetBoneName(joint.Index);
                 Region? region = tongue ? Region.Tongue : Channel(name);
 
-                if (region.HasValue)
+                // Scene tracking is transient. Only motion can contribute new gaze offsets to a paused pose.
+                if (region.HasValue && (region != Region.Gaze || animatedGaze))
                     offsets.Add(new Joint(region.Value, name, joint.Local));
             }
         }
