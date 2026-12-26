@@ -1,4 +1,4 @@
-﻿using AAReborn.Characters.Rendering.Mmd;
+using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -173,7 +173,20 @@ public partial class PoserScreen
         if (_watchCamera && CameraTrack is null)
             WatchPerformance(false);
 
-        if (preview && next is not null)
+        if (preview && next is not null && _heldPerformance && still is not null)
+        {
+            _previewing = true;
+            if (_playback.Performers.TryGetValue(still.Id, out Performer? changed) && changed.Eligible)
+            {
+                changed.Bind(_playback.Sources, Notice);
+                _playback.Resample(changed, _frame >= _lastFrame);
+                changed.Actor?.SequenceRig.Physics.Secondary.Runtime?.Hold(true);
+            }
+
+            RefreshInspector();
+            DisplayFrame();
+        }
+        else if (preview && next is not null)
         {
             SeekPerformance(_frame);
         }
@@ -341,14 +354,15 @@ public partial class PoserScreen
         PresentCameraFocusPoints();
     }
 
-    private void WatchPerformance(bool authored)
+    private void WatchPerformance(bool authored, bool restore = false)
     {
         _watchCamera = authored && CameraTrack is not null;
 
         if (_watchCamera)
         {
             EndInteraction();
-            _clearance.Frame = double.NaN;
+            if (!restore)
+                _clearance.Frame = double.NaN;
             RefreshPerformanceCamera();
             _performanceCamera.MakeCurrent();
         }

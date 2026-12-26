@@ -1,4 +1,4 @@
-﻿using AAReborn.Characters;
+using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
@@ -220,6 +220,7 @@ internal sealed partial class PoserCharacter : Node3D
     internal void RestorePose(PoserPose pose)
     {
         BodyDriven = false;
+        SequenceRig.Physics.Secondary.Runtime?.Hold(false);
         Rig.ResetBonePoses();
         SequenceRig.Controller?.ApplyEditorGaze();
         _applied = null;

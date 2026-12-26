@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -249,6 +249,9 @@ public partial class PoserScreen
         return new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance)
         {
             Session = new PoserSession(_editor.Transform, _editor.Fov, _frame, _previewing, _watchCamera, _byId.ContainsKey(_coverCamera) ? _coverCamera : Guid.Empty, _selected?.Item.Id ?? Guid.Empty, physics)
+            {
+                Recovery = new CameraRecovery(_clearance.Frame, _clearance.Obstructed, _clearance.Source, _clearance.Fraction)
+            }
         };
     }
 
@@ -303,7 +306,11 @@ public partial class PoserScreen
         if (_heldPerformance)
             _playback.HoldPhysics(true);
 
-        WatchPerformance(session.Watching);
+        _clearance.Frame = session.Recovery.Frame;
+        _clearance.Obstructed = session.Recovery.Obstructed;
+        _clearance.Source = session.Recovery.Source;
+        _clearance.Fraction = session.Recovery.Fraction;
+        WatchPerformance(session.Watching, true);
         Select(_byId.GetValueOrDefault(session.Selection));
         RefreshTransport();
     }

@@ -15,6 +15,7 @@ struct pose_archive final : StateRecorder
     size_t capacity;
     size_t cursor = 0;
     bool reading;
+    bool world_header = false;
     bool valid = true;
 
     pose_archive(uint8_t* storage, size_t length, bool restoring) : bytes(storage), capacity(length), reading(restoring) {}
@@ -50,12 +51,13 @@ struct pose_archive final : StateRecorder
             return;
         }
 
-        if (count == 1 && bytes[cursor] > 1)
+        if (count == 1 && bytes[cursor] > 1 && !world_header)
         {
             valid = false;
             return;
         }
 
+        world_header = false;
         if (count)
             memcpy(destination, bytes + cursor, count);
         cursor += count;
@@ -148,6 +150,69 @@ struct pose_archive final : StateRecorder
         }
     }
 
+    static constexpr auto hair_world = EStateRecorderState::Global | EStateRecorderState::Contacts;
+
+    // Validate variable-length Jolt contact records before the allocator sees them.
+    // Hair has only simple shapes and discrete collision detection.
+    bool check_contacts(const hair::chains& chains)
+    {
+        size_t start = cursor;
+        if (!valid || capacity - cursor < 1 || bytes[cursor++] != static_cast<uint8_t>(hair_world))
+            return false;
+
+        float step = 0;
+        Float3 gravity;
+        field(step);
+        field(gravity);
+        if (!(step >= 0 && step <= fixed_step::maximum_delta))
+            return false;
+
+        uint32_t pairs = 0;
+        field(pairs);
+        const auto limit = std::max<size_t>(64, chains.segments.size());
+        if (!valid || pairs > limit * 8)
+            return false;
+
+        for (uint32_t i = 0; i < pairs; ++i)
+        {
+            BodyPair pair;
+            Float3 position, rotation;
+            field(pair);
+            field(position);
+            field(rotation);
+            uint32_t manifolds = 0;
+            field(manifolds);
+            if (!valid || manifolds > 1 || pair.mBodyA == pair.mBodyB)
+                return false;
+
+            for (auto body : {pair.mBodyA, pair.mBodyB})
+                if (body.GetIndex() >= chains.segments.size() || chains.segments[body.GetIndex()].body->GetID() != body)
+                    return false;
+
+            if (!manifolds)
+                continue;
+
+            SubShapeIDPair key;
+            field(key);
+            uint16_t points = 0;
+            field(points);
+            if (!valid || points > 4 || key.GetBody1ID() != pair.mBodyA || key.GetBody2ID() != pair.mBodyB)
+                return false;
+
+            constexpr size_t manifold_bytes = sizeof(Float3) + sizeof(JPH::Vector<2>) + sizeof(float);
+            constexpr size_t point_bytes = 2 * sizeof(Float3) + sizeof(float);
+            size_t size = manifold_bytes + points * point_bytes;
+            if (size > capacity - cursor)
+                return false;
+            cursor += size;
+        }
+
+        expect(0);
+        cursor = start;
+        world_header = true;
+        return valid;
+    }
+
     void strands(hair::chains& chains)
     {
         phase(chains.ticks);
@@ -192,6 +257,19 @@ struct pose_archive final : StateRecorder
             }
         }
 
+        if (reading)
+        {
+            if (!check_contacts(chains) || !chains.physics.RestoreState(*this))
+            {
+                valid = false;
+                return;
+            }
+        }
+        else
+        {
+            chains.physics.SaveState(*this, hair_world);
+        }
+
         expect(static_cast<int>(chains.constraints.size()));
         for (auto& joint : chains.constraints)
         {
@@ -204,7 +282,7 @@ struct pose_archive final : StateRecorder
 
     bool transfer(handle actor, character_state& character, AACharacterRig& rig)
     {
-        constexpr int layout = 1;
+        constexpr int layout = 2;
         expect(layout);
         expect(rig.get_bone_count());
         phase(character.display.ticks);
@@ -277,6 +355,12 @@ struct pose_archive final : StateRecorder
                     return false;
 
                 sheet(*panel);
+                if (reading && valid && !panel->gpu)
+                {
+                    panel->deform_streams();
+                    if (!deform(actor, part.sheet))
+                        return false;
+                }
             }
         }
 

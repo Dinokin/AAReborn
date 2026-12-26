@@ -294,7 +294,12 @@ public partial class PoserScreen
 
             if (simulation is not null && actor.SequenceRig.Physics.Secondary.Runtime is { } runtime)
             {
-                runtime.RestoreSimulation(simulation);
+                if (!runtime.RestoreSimulation(simulation))
+                {
+                    actor.SequenceRig.Physics.Refit();
+                    actor.SequenceRig.ResetSprings();
+                    Notice("The simulation changed during preview and was reset.");
+                }
 
                 if (_heldPerformance && paused is not null && actor.BodyDriven)
                     runtime.Hold(true);

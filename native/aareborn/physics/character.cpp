@@ -183,9 +183,13 @@ namespace aa
                     sheet.simulation.redrape(*sheet.redrape, sheet.inputs[sheet.current_input]);
 
                 sheet.update();
+                sheet.deform_streams();
+            }
 
-                for (auto i = 0; i < static_cast<int>(sheet.streams.size()); ++i)
-                    aa_cloth_deform(&sheet.simulation, i, sheet.positions.data(), sheet.streams[i].output());
+            void deform_streams()
+            {
+                for (auto i = 0; i < static_cast<int>(streams.size()); ++i)
+                    aa_cloth_deform(&simulation, i, positions.data(), streams[i].output());
             }
         };
 

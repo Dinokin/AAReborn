@@ -1,4 +1,4 @@
-﻿using Godot;
+using Godot;
 
 namespace AAReborn.Poser;
 
@@ -63,4 +63,9 @@ internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironme
     internal PoserSession? Session { get; init; }
 }
 
-internal sealed record PoserSession(Transform3D View, float Fov, double Frame, bool Previewing, bool Watching, Guid Cover, Guid Selection, Dictionary<Guid, byte[]> Physics);
+internal sealed record PoserSession(Transform3D View, float Fov, double Frame, bool Previewing, bool Watching, Guid Cover, Guid Selection, Dictionary<Guid, byte[]> Physics)
+{
+    internal CameraRecovery Recovery { get; init; }
+}
+
+internal readonly record struct CameraRecovery(double Frame, double Obstructed, float Source, float Fraction);
