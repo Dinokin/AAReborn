@@ -1,0 +1,43 @@
+﻿using System.IO.Hashing;
+using System.Runtime.InteropServices;
+using AAReborn.AssetLoading;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
+
+namespace AAReborn.Characters.Rendering;
+
+internal static partial class CharacterModel
+{
+    private static string BaseCacheKey(RosterMember member, ReadOnlySpan<byte> fields, bool male, CardModelOverrides? overrides)
+    {
+        ReadOnlySpan<char> installation = Assets.Files.Identity;
+        var hash = new XxHash128();
+        hash.Append("base"u8);
+        hash.Append(MemoryMarshal.AsBytes([installation.Length, male ? 0 : 1]));
+        hash.Append(MemoryMarshal.AsBytes(installation));
+        hash.Append(fields[OriginalCardFields.MaleHeight..OriginalCardFields.Intelligence]);
+        overrides?.AppendCacheIdentity(hash, member);
+
+        return $"{hash.GetCurrentHashAsUInt128():X32}";
+    }
+
+    private static string OutfitCacheKey(string baseKey, BodyModelKey key, WardrobeOutfit? outfit)
+    {
+        var hash = new XxHash128();
+        hash.Append("outfit"u8);
+        hash.Append(MemoryMarshal.AsBytes(baseKey.AsSpan()));
+        hash.Append(MemoryMarshal.AsBytes([key.Height, key.Slot, key.Variant]));
+        hash.Append(MemoryMarshal.AsBytes(key.Prefix.AsSpan()));
+
+        if (outfit is not null)
+        {
+            Span<byte> record = stackalloc byte[WardrobeFile.RecordSize];
+            record.Clear();
+            WardrobeFile.WriteOutfit(record, outfit);
+            hash.Append(record);
+        }
+
+        return $"{hash.GetCurrentHashAsUInt128():X32}";
+    }
+}

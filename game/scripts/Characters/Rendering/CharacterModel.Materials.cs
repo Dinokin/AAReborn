@@ -437,7 +437,7 @@ internal static partial class CharacterModel
 
         public HashSet<string> FaceLayers { get; }
 
-        internal PreparedTextures? PredecodedTextures { get; init; }
+        internal PreparedTextures? PredecodedTextures { get; set; }
         private static Dictionary<PaletteKey, byte[]> PaletteLookups => _paletteLookups ??= [];
         private static Queue<PaletteKey> PaletteLookupOrder => _paletteLookupOrder ??= [];
 
@@ -1789,19 +1789,30 @@ internal static partial class CharacterModel
 
         private ImageTexture? LoadArchiveTexture(string pack, string name, Palette palette, Color tint)
         {
-            using Image? prepared = palette switch
+            PreparedTextures.TextureData? prepared = palette switch
             {
-                Palette.None when pack == MakerTextures => PredecodedTextures?.OpenBody(name),
-                Palette.Garment when pack == ClothingTextures => PredecodedTextures?.OpenGarment(name, tint),
+                Palette.None when pack == MakerTextures => PredecodedTextures?.BodyTexture(name),
+                Palette.Garment when pack == ClothingTextures => PredecodedTextures?.Garment(name, tint),
                 _ => null
             };
 
             if (prepared is not null)
             {
-                var texture = ImageTexture.CreateFromImage(prepared);
+                CampusResources.TextureSource key = default;
+
+                if (Campus is not null)
+                {
+                    key = prepared.CampusKey(palette, tint);
+
+                    if (Campus.Find(key) is { } shared)
+                        return shared;
+                }
+
+                using Image pixels = prepared.Open();
+                var texture = ImageTexture.CreateFromImage(pixels);
                 texture.ResourceName = name;
 
-                return texture;
+                return Campus?.Store(key, texture) ?? texture;
             }
 
             AssetFile? file = ReadTextureFile(pack, name, _overrides);
@@ -1887,6 +1898,19 @@ internal static partial class CharacterModel
         private CharacterSkinLiquidTextures.Source? BuildSkinTexture(string name, string part, SkinSource source)
         {
             CampusResources.TextureSource key = default;
+
+            if (PredecodedTextures?.CachedSkin(part, name) is { } cached)
+            {
+                if (Campus is not null)
+                {
+                    key = cached.CampusKey(Palette.Skin, source.Tint);
+
+                    if (Campus.Find(key) is { } shared)
+                        return new CharacterSkinLiquidTextures.Source(shared);
+                }
+
+                return Upload(PredecodedTextures.OpenSkin(part, name) ?? cached.Open(), Campus);
+            }
 
             if (PredecodedTextures?.OpenSkin(part, name) is { } prepared)
                 return Upload(prepared, null);

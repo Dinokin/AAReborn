@@ -19,6 +19,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <zstd.h>
 
 aa::job_queue* aa::jobs = nullptr;
 
@@ -843,6 +845,17 @@ namespace
         return extra;
     }
 
+    int32_t encode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
+    {
+        constexpr auto cache_compression_level = 1;
+        thread_local std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(ZSTD_createCCtx(), ZSTD_freeCCtx);
+        if (!context)
+            return 0;
+
+        const size_t written = ZSTD_compressCCtx(context.get(), destination, capacity, source, length, cache_compression_level);
+        return ZSTD_isError(written) ? 0 : static_cast<int32_t>(written);
+    }
+
     int64_t decode_zstd(uint8_t* destination, int32_t capacity, const uint8_t* source, int32_t length)
     {
         return Compression::decompress(destination, capacity, source, length, Compression::MODE_ZSTD);
@@ -1121,6 +1134,7 @@ namespace
         decltype(&aa::joint_command) joint = aa::joint_command;
         const void* simulation = aa::simulation_api();
         decltype(&decode_zstd) decode = decode_zstd;
+        decltype(&encode_zstd) encode = encode_zstd;
         const void* campus_hair = aa::campus_hair_api();
         const void* face = aa::face_api();
         const void* mmd = aa::mmd_api();
@@ -1170,7 +1184,7 @@ class AARemakeAnimation : public Object
 
         int64_t get_api(int64_t version) const
         {
-            constexpr int64_t api_version = 51;
+            constexpr int64_t api_version = 52;
             return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
         }
 };

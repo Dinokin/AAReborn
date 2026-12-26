@@ -94,15 +94,22 @@ internal sealed class PpxAssetIndex
         return _directory.Aliases.ContainsKey(key) || (_directory.Members.TryGetValue(key, out Member? entry) && !entry.Chunk.ArchiveName.Equals("00_Data.ppx", StringComparison.OrdinalIgnoreCase));
     }
 
-    internal byte[]? Read(string pack, string member, bool shareBytes = false)
+    private Member? ResolveMember(string pack, string member)
     {
         var key = new MemberKey(NormalizePack(pack), NormalizeName(member));
 
         if (_directory.Aliases.TryGetValue(key, out MemberKey canonical))
             key = canonical;
 
-        if (!_directory.Members.TryGetValue(key, out Member? indexedMember))
-            return null;
+        return _directory.Members.GetValueOrDefault(key);
+    }
+
+    internal UInt128? MemberDigest(string pack, string member) => ResolveMember(pack, member)?.Md5;
+
+    internal MemberRead Read(string pack, string member, bool shareBytes = false)
+    {
+        if (ResolveMember(pack, member) is not { } indexedMember)
+            return default;
 
         try
         {
@@ -113,10 +120,14 @@ internal sealed class PpxAssetIndex
 
             byte[] Load() => ReadMember(indexedMember);
 
-            return shareBytes ? _cache.ReadShared(fileKey, (int)indexedMember.Size, Load) : _cache.Read(fileKey, (int)indexedMember.Size, Load);
+            byte[] bytes = shareBytes ? _cache.ReadShared(fileKey, (int)indexedMember.Size, Load) : _cache.Read(fileKey, (int)indexedMember.Size, Load);
+
+            return new MemberRead(bytes, indexedMember.Md5);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
+            MemberKey key = indexedMember.EmulatedKey;
+
             throw new InvalidDataException($"Cannot read '{key.Pack}/{key.Name}' from PPX archive '{indexedMember.Chunk.ArchiveName}', chunk {indexedMember.Chunk.Id}. {error.Message}", error);
         }
     }
@@ -483,6 +494,8 @@ internal sealed class PpxAssetIndex
     }
 
     private static string NormalizeName(string name) => name.Trim().ToLowerInvariant();
+
+    internal readonly record struct MemberRead(byte[]? Bytes, UInt128 Md5);
 
     private sealed unsafe class DecodeBuffer
     {

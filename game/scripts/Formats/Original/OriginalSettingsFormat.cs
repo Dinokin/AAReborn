@@ -185,6 +185,7 @@ internal sealed class OriginalSettingsFormat(Stream? source)
         Add("additional", DisplaySection, Scale.Boolean, (GameSettings.FullscreenKey, "Fullscreen"), (GameSettings.VSyncKey, "VSync"), (GameSettings.BuiltInBackgroundsKey, "UseBuiltInBackgrounds"), (GameSettings.CampusModelsKey, "HighPolyCampusModels"), (GameSettings.CampusCorrectionKey, "CampusAnimationCorrection"), (GameSettings.CampusPhysicsKey, "CampusCharacterPhysics"));
         fields.Add(AutomaticAssetCacheField);
         fields.Add(AssetCacheSizeField);
+        fields.Add(new Field("additional", GameSettings.DiskCacheLimitKey, "AARebornDiskCache", "LimitMiB", Scale.Integer));
 
         return fields.ToArray();
     }

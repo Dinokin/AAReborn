@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Globalization;
 using AAReborn.Audio;
 using AAReborn.Characters;
@@ -375,6 +376,7 @@ public partial class Assets : Node
     internal AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
     {
         AssetFile? file = _installation?.ReadClothingPattern(slot, pattern, skirt);
+        Recording?.RecordPattern(slot, pattern, skirt, file);
 
         if (file is null && !_suppressMissingAssetLog)
             ReportMissingAsset(string.Create(CultureInfo.InvariantCulture, $"texture/{ClothingPatternDirectoryName(slot, skirt)}/tx_{pattern:D3}.*"));
@@ -813,6 +815,7 @@ public partial class Assets : Node
         {
             Files = files;
             _backgroundDirectory = Path.Combine(files.GetRebornDirectory(), "Backgrounds");
+            Revisions = source?.Revisions ?? new ConcurrentDictionary<CharacterDependencies.Source, Lazy<UInt128>>();
             PatternPaths = source?.PatternPaths ?? HardlinkerMap.Load(files);
             Cache = cache;
             Log = source?.Log ?? new EngineLog(files);
@@ -910,11 +913,11 @@ public partial class Assets : Node
             return null;
         }
 
-        internal byte[]? ReadOverride(string pack, string member) => ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member) : null);
+        internal byte[]? ReadOverride(string pack, string member) => ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member).Bytes : null);
 
         public byte[]? Read(string pack, string member) => Read(pack, member, false);
 
-        internal byte[]? Read(string pack, string member, bool shareBytes)
+        private byte[]? ReadLooseOrBackground(string pack, string member, bool shareBytes)
         {
             if (ReadLooseMember(pack, member, shareBytes) is { } loose)
                 return loose;
@@ -927,10 +930,26 @@ public partial class Assets : Node
                     return background;
             }
 
-            return ReadPackedMember(pack, member, shareBytes);
+            return null;
         }
 
-        public byte[]? ReadPackedMember(string pack, string member, bool shareBytes = false) => _packed.Read(pack, member, shareBytes) ?? _retail.Read(pack, member, shareBytes);
+        internal byte[]? Read(string pack, string member, bool shareBytes)
+        {
+            if (ReadLooseOrBackground(pack, member, shareBytes) is { } loose)
+            {
+                Recording?.RecordMember(pack, member, loose, null);
+
+                return loose;
+            }
+
+            PpxAssetIndex.MemberRead packed = _packed.Read(pack, member, shareBytes);
+            byte[]? bytes = packed.Bytes ?? _retail.Read(pack, member, shareBytes);
+            Recording?.RecordMember(pack, member, bytes, packed.Bytes is null ? null : packed.Md5);
+
+            return bytes;
+        }
+
+        public byte[]? ReadPackedMember(string pack, string member) => _packed.Read(pack, member).Bytes ?? _retail.Read(pack, member);
 
         private static bool IsLeaf(string name) => name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
 
@@ -950,7 +969,9 @@ public partial class Assets : Node
             IEnumerable<string> packedPacks = _packed.FindPacks(packPrefix, name);
             IEnumerable<string> retailPacks = _retail.Packs(packPrefix);
 
-            return LooseMemberPacks(packPrefix, name).Concat(packedPacks).Concat(retailPacks).Distinct(StringComparer.OrdinalIgnoreCase);
+            IEnumerable<string> packs = LooseMemberPacks(packPrefix, name).Concat(packedPacks).Concat(retailPacks).Distinct(StringComparer.OrdinalIgnoreCase);
+
+            return Recording?.RecordPacks(packPrefix, name, packs) ?? packs;
         }
 
         private string ClothingPatternDirectory(int slot, bool skirt)
@@ -969,7 +990,7 @@ public partial class Assets : Node
 
         private static string ClothingPatternPrefix(bool skirt) => skirt ? "スカート_" : "下着_";
 
-        public AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt)
+        public AssetFile? ReadClothingPattern(int slot, int pattern, bool skirt, bool shareBytes = false)
         {
             string directory = ClothingPatternDirectory(slot, skirt);
             var digits = pattern.ToString("D3", CultureInfo.InvariantCulture);
@@ -977,12 +998,12 @@ public partial class Assets : Node
             string nativeStem = ClothingPatternPrefix(skirt) + digits;
             string png = Path.Combine(directory, modStem + ".png");
 
-            if (ReadLoose(png) is { } pngBytes)
+            if (ReadLoose(png, shareBytes: shareBytes) is { } pngBytes)
                 return new AssetFile(png, pngBytes);
 
             string bitmap = Path.Combine(directory, nativeStem + ".bmp");
 
-            if (OperatingSystem.IsWindows() && ReadLoose(bitmap) is { } bitmapBytes)
+            if (OperatingSystem.IsWindows() && ReadLoose(bitmap, shareBytes: shareBytes) is { } bitmapBytes)
                 return new AssetFile(bitmap, bitmapBytes);
 
             if (!Files.DirectoryExists(directory))
@@ -1021,7 +1042,7 @@ public partial class Assets : Node
                 }
             }
 
-            return selected is not null && ReadLoose(selected) is { } bytes ? new AssetFile(selected, bytes) : null;
+            return selected is not null && ReadLoose(selected, shareBytes: shareBytes) is { } bytes ? new AssetFile(selected, bytes) : null;
         }
 
         public IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)

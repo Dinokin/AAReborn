@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Storage;
 using AAReborn.Storage.Cards;
 using Godot;
 using Thread = System.Threading.Thread;
@@ -162,9 +163,11 @@ internal sealed class CreatorThumbnailWorker
             _renderRequests.Clear();
             _requestedTargets.Clear();
 
+            int diskGeneration = DiskCache.Generation;
+
             foreach (CreatorThumbnailRequest request in requests)
             {
-                var queuedRequest = new QueuedRequest(request, _revision);
+                var queuedRequest = new QueuedRequest(request, _revision, diskGeneration);
                 _requestedTargets[request.CacheKey] = request.ButtonInstanceId;
 
                 if (Fulfilled(queuedRequest))
@@ -279,12 +282,16 @@ internal sealed class CreatorThumbnailWorker
         Publish(request, thumbnailResult);
     }
 
-    private ValueTask QueueCacheWrite(string path, Image image)
+    private void QueueCacheWrite(QueuedRequest request, string? path, Image image)
     {
+        if (request.DiskGeneration < 0 || request.DiskGeneration != DiskCache.Generation || _writes.Reader.Count >= PendingWriteLimit)
+            return;
+
         // The UI and writer dispose their images independently.
         var copy = (Image)image.Duplicate();
 
-        return _writes.Writer.WriteAsync(new CacheWrite(path, copy));
+        if (!_writes.Writer.TryWrite(new CacheWrite(path ?? _store.FilePath(request.Request.CacheKey), copy, request.DiskGeneration)))
+            copy.Dispose();
     }
 
     private async Task WriteCache()
@@ -295,7 +302,8 @@ internal sealed class CreatorThumbnailWorker
 
             try
             {
-                CreatorThumbnailStore.Write(write.Path, image);
+                if (write.DiskGeneration == DiskCache.Generation)
+                    _store.Write(write.Path, image, write.DiskGeneration);
             }
             catch (Exception error)
             {
@@ -345,8 +353,13 @@ internal sealed class CreatorThumbnailWorker
                     if (!IsCurrentRequest(request) || Fulfilled(request))
                         continue;
 
-                    string path = _store.FilePath(request.Request.CacheKey);
-                    image = CreatorThumbnailStore.Read(path);
+                    string? path = null;
+
+                    if (request.DiskGeneration >= 0 && request.DiskGeneration == DiskCache.Generation)
+                    {
+                        path = _store.FilePath(request.Request.CacheKey);
+                        image = CreatorThumbnailStore.Read(path);
+                    }
 
                     if (image is not null)
                     {
@@ -369,12 +382,9 @@ internal sealed class CreatorThumbnailWorker
                     if (!IsCurrentRequest(request))
                         continue;
 
-                    ValueTask queuedWrite = QueueCacheWrite(path, image);
+                    QueueCacheWrite(request, path, image);
                     PublishImage(request, image);
                     image = null;
-
-                    if (!queuedWrite.IsCompletedSuccessfully)
-                        queuedWrite.AsTask().GetAwaiter().GetResult();
                 }
                 catch (Exception error)
                 {
@@ -464,12 +474,9 @@ internal sealed class CreatorThumbnailWorker
                     if (!IsCurrentRequest(request) || Fulfilled(request))
                         continue;
 
-                    ValueTask queuedWrite = QueueCacheWrite(_store.FilePath(request.Request.CacheKey), image);
+                    QueueCacheWrite(request, null, image);
                     PublishImage(request, image);
                     image = null;
-
-                    if (!queuedWrite.IsCompletedSuccessfully)
-                        queuedWrite.AsTask().GetAwaiter().GetResult();
                 }
                 catch (OperationCanceledException)
                 {
@@ -527,6 +534,6 @@ internal sealed class CreatorThumbnailWorker
         _writer.GetAwaiter().GetResult();
     }
 
-    private sealed record QueuedRequest(CreatorThumbnailRequest Request, int Revision);
-    private readonly record struct CacheWrite(string Path, Image Image);
+    private sealed record QueuedRequest(CreatorThumbnailRequest Request, int Revision, int DiskGeneration);
+    private readonly record struct CacheWrite(string Path, Image Image, int DiskGeneration);
 }

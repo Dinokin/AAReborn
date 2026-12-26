@@ -8,7 +8,7 @@ namespace AAReborn.Characters.Rendering.Shared;
 
 internal static unsafe class NativeAnimation
 {
-    private const int ApiVersion = 51;
+    private const int ApiVersion = 52;
 
     private const string Service = "AARemakeAnimation";
     private static readonly Api* Runtime = Load();
@@ -47,6 +47,17 @@ internal static unsafe class NativeAnimation
                     throw new InvalidDataException("Invalid or unsupported Ogg Opus audio.");
 
                 return audio;
+            }
+        }
+    }
+
+    internal static int EncodeZstd(ReadOnlySpan<byte> plain, Span<byte> compressed)
+    {
+        fixed (byte* source = plain)
+        {
+            fixed (byte* destination = compressed)
+            {
+                return Runtime->EncodeZstd(destination, compressed.Length, source, plain.Length);
             }
         }
     }
@@ -417,6 +428,7 @@ internal static unsafe class NativeAnimation
         internal delegate* unmanaged[Cdecl]<in CharacterSkeleton.Request, long> Joint;
         internal nint Simulation;
         internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, long> DecodeZstd;
+        internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, int> EncodeZstd;
         internal nint CampusHair;
         internal nint Face;
         internal nint Mmd;

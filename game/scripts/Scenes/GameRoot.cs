@@ -9,6 +9,7 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
+using AAReborn.Storage;
 using AAReborn.Storage.Saves;
 using AAReborn.Ui;
 using AAReborn.Ui.Campus;
@@ -36,6 +37,7 @@ public partial class GameRoot : Control
     private const double SleepFadeSeconds = 1.0;
     private const double SleepRevealSeconds = 0.8;
     private BedroomScreen? _bedroom;
+    private Task _cacheCleanup = Task.CompletedTask;
     private CampusScreen? _campus;
     private CampusScreen? _campusAwaitingReveal;
     private AudioStream? _cancelSound;
@@ -288,10 +290,30 @@ public partial class GameRoot : Control
         _settingsOrigin = _submenuButton;
         _submenuButton = null;
         _settings = Instantiate<SettingsScreen>(SettingsScene);
+        _settings.CacheCleanup = _cacheCleanup;
+        _settings.ClearCachesRequested += ClearCaches;
         _settings.Closed += ReturnFromSettings;
 
         _settings.AppearanceChanged += _menu.RefreshAppearance;
         AddChild(_settings);
+    }
+
+    private void ClearCaches()
+    {
+        _cacheCleanup = ClearCachesAsync();
+        _settings!.CacheCleanup = _cacheCleanup;
+    }
+
+    private async Task ClearCachesAsync()
+    {
+        DiskCacheCleanup cleanup = await DiskCache.ClearAsync();
+
+        if (!IsInstanceValid(this) || !IsInsideTree())
+            return;
+
+        UiStrings strings = Assets.Instance.Strings;
+        string notice = cleanup.Complete ? strings.Get("settings.caches_cleared", "Caches cleared. Freed {size}.") : strings.Get("settings.caches_partly_cleared", "Some cache files could not be removed. Freed {size}.");
+        _notifications.ShowNotice(notice.Replace("{size}", SettingsScreen.CacheSize(cleanup.FreedBytes)), !cleanup.Complete);
     }
 
     private void OpenClassScreen(bool newClass)

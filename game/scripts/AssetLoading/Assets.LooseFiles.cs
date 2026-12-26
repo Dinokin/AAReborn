@@ -95,7 +95,10 @@ public partial class Assets
         {
             string? path = ResolveLoosePath(DataPath, relative);
 
-            return path is null ? null : ReadLoose(path, shareBytes: shareBytes);
+            byte[]? bytes = path is null ? null : ReadLoose(path, shareBytes: shareBytes);
+            Recording?.RecordData(relative, bytes);
+
+            return bytes;
         }
 
         private string? ResolveLoosePath(string root, string relative)

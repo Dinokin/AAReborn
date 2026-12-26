@@ -8,6 +8,7 @@ using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Settings;
+using AAReborn.Storage;
 using Godot;
 using Godot.Collections;
 using Array = System.Array;
@@ -288,9 +289,39 @@ internal static partial class CharacterModel
         int slot = outfit.Style;
         int originalOutfitSlot = slot;
         int faceSlot = appearance[CardFaceSlotOffset];
-        FormattableString skeletonNameFormat = $"{prefix}_00_{height:D2}_00h.xx";
-        string skeletonName = FormattableString.Invariant(skeletonNameFormat);
-        XxModel skeleton = prepared?.Skeleton ?? (resources is not null && overrides is null ? resources.StockSkeleton(skeletonName) : ReadModel(skeletonName, overrides));
+
+        BodyModelKey SelectBody(int variant, bool preview)
+        {
+            // Campus and Creator use the patched outfit model for the naked state.
+            if (variant == (int)ClothingPreviewState.Naked && preview)
+                return new BodyModelKey(prefix, height, male ? NakedMaleOutfitSlot : NakedFemaleOutfitSlot, (int)ClothingPreviewState.Dressed);
+
+            return new BodyModelKey(prefix, height, variant == (int)ClothingPreviewState.Naked ? 0 : outfit.Style, variant);
+        }
+
+        PreparedEncounterModels? PrepareCampus(BodyModelKey key, PreparedEncounterModels? previous, EncounterOutfit? replacement)
+        {
+            var request = new EncounterModelRequest(member, style, appearanceState.Outfit, key.Variant)
+            {
+                Conversation = true,
+                Campus = new CampusPreparation(resources!, outfit, key, overrides),
+                Partner = previous,
+                Replacement = replacement,
+                Outdoor = outdoorShoes
+            };
+
+            return PreparedEncounterModels.TryRead(request, CancellationToken.None, null, true);
+        }
+
+        if (resources is not null && DiskCache.Generation >= 0)
+        {
+            BodyModelKey requested = SelectBody(previewOutfit?.BodyVariant ?? (int)ClothingPreviewState.Dressed, true);
+
+            if (prepared?.Body?.Key != requested)
+                prepared = PrepareCampus(requested, prepared, null) ?? prepared;
+        }
+
+        XxModel skeleton = prepared?.Skeleton ?? ReadSkeleton(prefix, height, resources, overrides);
         System.Collections.Generic.Dictionary<string, Transform3D>? restPose = encounter?.Replacing?.RestPose;
 
         System.Collections.Generic.Dictionary<string, Transform3D> RestPose()
@@ -388,15 +419,6 @@ internal static partial class CharacterModel
             bodyRig.SharedBoneCount = baseBoneCount;
             EncounterOutfit? displayOutfit = encounter?.Outfit ?? conversationClothing?.Resolve(outfit) ?? previewOutfit;
 
-            BodyModelKey SelectBody(int variant, bool preview)
-            {
-                // Campus and Creator use the patched outfit model for the naked state.
-                if (variant == (int)ClothingPreviewState.Naked && preview)
-                    return new BodyModelKey(prefix, height, male ? NakedMaleOutfitSlot : NakedFemaleOutfitSlot, (int)ClothingPreviewState.Dressed);
-
-                return new BodyModelKey(prefix, height, variant == (int)ClothingPreviewState.Naked ? 0 : outfit.Style, variant);
-            }
-
             BodyModelKey bodyKey = SelectBody(displayOutfit?.BodyVariant ?? (int)ClothingPreviewState.Dressed, previewOutfit.HasValue);
             int bodyVariant = bodyKey.Variant;
             slot = bodyKey.Slot;
@@ -415,14 +437,11 @@ internal static partial class CharacterModel
                 File = null
             };
 
-            FormattableString legsNameFormat = $"{sex}01_00_{height:D2}_00.xx";
-            string legsModelName = FormattableString.Invariant(legsNameFormat);
-            XxModel legs = prepared?.Legs ?? ReadModel(legsModelName, overrides);
+            XxModel legs = prepared?.Legs ?? ReadModel(FormattableString.Invariant($"{sex}01_00_{height:D2}_00.xx"), overrides);
 
             if (!catalog && (male || figure < FigureCount))
             {
-                FormattableString bodyPhysicsName = $"{prefix}_00_{(male ? height : figure):D2}_00.bps";
-                physics.Hair.Colliders = prepared?.Colliders ?? ReadPhysics(Maker, FormattableString.Invariant(bodyPhysicsName), resources, overrides);
+                physics.Hair.Colliders = prepared?.Colliders ?? ReadPhysics(Maker, FormattableString.Invariant($"{prefix}_00_{(male ? height : figure):D2}_00.bps"), resources, overrides);
 
                 if (!male && encounter is { BodyOnly: false })
                     physics.SetLiquidTarget(physics.Hair.Colliders);
@@ -479,7 +498,7 @@ internal static partial class CharacterModel
                     UseCase = activeUseCase,
                     DisplayOutfit = display,
                     MosaicAnimation = mosaic,
-                    PredecodedTextures = campus ? null : prepared?.Textures,
+                    PredecodedTextures = prepared?.Textures,
                     KeepHiddenMeshes = bindShape is not null,
                     TrackPalette = bindPalette is not null,
                     RuleTargets = ruleTargets,
@@ -564,7 +583,7 @@ internal static partial class CharacterModel
                     EditWardrobe = wardrobe is not null,
                     CampusFootwear = campus,
                     Overrides = overrides,
-                    Prepared = campus ? null : prepared,
+                    Prepared = prepared,
                     CardFields = wardrobe is not null ? fields.ToArray() : null
                 };
 
@@ -839,7 +858,7 @@ internal static partial class CharacterModel
                     FaceEffects = campus ? null : new CharacterFaceEffects.MotionEffects(faceMeshes!),
                     Footwear = geometry?.Footwear,
                     ChangeCampusClothing = campus ? ChangeClothing : null,
-                    PrepareCampusBody = campus ? PrepareClothingBody : null,
+                    PrepareCampusBody = campus ? PrepareCampusClothing : null,
                     Head = physics.Head
                 };
 
@@ -1250,21 +1269,6 @@ internal static partial class CharacterModel
 
             AttachScene(lighting);
 
-            PreparedBody ReadFittedBody(BodyModelKey key, ReadOnlySpan<byte> fields)
-            {
-                BodyAsset asset = ReadBodyAsset(key, overrides);
-
-                XxModel fitted = FitBodyModel(ParseModelAsset(asset.Name, asset.File, overrides), key with
-                {
-                    Slot = asset.Slot
-                }, new BodyFit(figure, chest, fields[OriginalCardFields.AreolaSize]), overrides);
-
-                return new PreparedBody(key, asset with
-                {
-                    File = null
-                }, fitted);
-            }
-
             void ApplySkirtLift(int clip)
             {
                 // 472290 selects A00_null_Su_n on these poses. Compare later wardrobe requests with the visible branch.
@@ -1298,7 +1302,7 @@ internal static partial class CharacterModel
                 if (displayOutfit is not { } current || next.BodyVariant != current.BodyVariant)
                 {
                     using var wardrobeAssets = new Assets.CharacterAssetContext(member);
-                    using PreparedClothing preparedClothing = PrepareClothingBody(next);
+                    using PreparedClothing preparedClothing = PrepareClothingBody(next, null);
 
                     return preparedClothing.Install();
                 }
@@ -1433,16 +1437,33 @@ internal static partial class CharacterModel
                 partner.Rendered = rendered;
             }
 
-            PreparedClothing PrepareClothingBody(EncounterOutfit next)
+            PreparedClothing PrepareCampusClothing(EncounterOutfit next)
+            {
+                PreparedEncounterModels? incoming = DiskCache.Generation >= 0 ? PrepareCampus(SelectBody(next.BodyVariant, true), partner, next) : null;
+
+                try
+                {
+                    return PrepareClothingBody(next, incoming);
+                }
+                finally
+                {
+                    incoming?.ReleasePreparedBuffers();
+                }
+            }
+
+            PreparedClothing PrepareClothingBody(EncounterOutfit next, PreparedEncounterModels? clothing)
             {
                 int clip = bodyAnimation?.CurrentClip ?? initialClip;
                 BodyModelKey key = SelectBody(next.BodyVariant, campus);
                 ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
-                PreparedBody fitted = ReadFittedBody(key, fields);
+                PreparedBody fitted = clothing?.Body ?? ReadFittedBody(key, new BodyFit(figure, chest, fields[OriginalCardFields.AreolaSize]), overrides);
                 int styleSlot = fitted.Source.Slot;
-                XxModel? nextSkirt = male || key.Variant == 0 ? null : slot == styleSlot && bodyVariant != 0 ? skirt : ReadSkirtModel(styleSlot, figure, overrides);
+                XxModel? nextSkirt = clothing?.Skirt;
 
-                if (resources is not null)
+                if (clothing is null && !male && key.Variant != 0)
+                    nextSkirt = slot == styleSlot && bodyVariant != 0 ? skirt : ReadSkirtModel(styleSlot, figure, overrides);
+
+                if (resources is not null && clothing is null)
                 {
                     resources.Share(fitted.Model);
 
@@ -1465,15 +1486,19 @@ internal static partial class CharacterModel
 
                     sharedTextures!.Building = rendered;
                     Appearance palette = BuildAppearance(fields, staging, styleSlot, next);
+                    palette.PredecodedTextures = clothing?.Textures;
 
                     OutfitBuildContext stagedContext = context with
                     {
+                        Prepared = clothing,
                         Target = new EncounterClothing.Target(staging, incoming),
                         BodyVariant = key.Variant,
                         InitialClip = clip
                     };
 
                     OutfitGeometry replacement = BuildOutfitGeometry(stagedContext, new OutfitSource(outfit, fitted.Model, nextSkirt), palette);
+                    stagedContext.Prepared = null;
+                    palette.PredecodedTextures = null;
                     TtyBody? springs = null;
 
                     if (!male && figure < FigureCount)
@@ -1660,7 +1685,7 @@ internal static partial class CharacterModel
                     bodyKey = SelectBody(bodyVariant, false);
                     ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
                     preparedBody = prepared.Body is { } incoming && incoming.Key == bodyKey ? incoming : null;
-                    PreparedBody selectedBody = preparedBody ?? ReadFittedBody(bodyKey, fields);
+                    PreparedBody selectedBody = preparedBody ?? ReadFittedBody(bodyKey, new BodyFit(figure, chest, fields[OriginalCardFields.AreolaSize]), overrides);
                     bodyAsset = selectedBody.Source;
                     bodyModel = selectedBody.Model;
                     slot = bodyAsset.Slot;

@@ -7,8 +7,7 @@ namespace AAReborn.Storage.Cards;
 
 internal sealed class CreatorThumbnailStore(string recipe)
 {
-    private static readonly Lock Publication = new();
-    private readonly string _directory = Path.Combine(OS.GetCacheDir(), "AAReborn", "creator", recipe, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Assets.Files.Identity))));
+    private readonly string _directory = Path.Combine(DiskCache.ThumbnailDirectory, recipe, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Assets.Files.Identity))));
 
     internal string FilePath(string key) => Path.Combine(_directory, key + ".png");
 
@@ -20,17 +19,22 @@ internal sealed class CreatorThumbnailStore(string recipe)
         var image = new Image();
 
         if (image.Load(path) == Error.Ok && !image.IsEmpty())
+        {
+            DiskCache.Touch(path);
+
             return image;
+        }
 
         image.Dispose();
 
         return null;
     }
 
-    internal static void Write(string path, Image image)
+    internal void Write(string path, Image image, int generation)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(_directory);
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        var published = false;
 
         try
         {
@@ -39,14 +43,11 @@ internal sealed class CreatorThumbnailStore(string recipe)
             if (result != Error.Ok)
                 throw new IOException($"Unable to write thumbnail {path} ({result}).");
 
-            lock (Publication)
-            {
-                File.Move(temporary, path, true);
-            }
+            published = DiskCache.Publish(temporary, path, generation);
         }
         finally
         {
-            if (File.Exists(temporary))
+            if (!published)
                 File.Delete(temporary);
         }
     }

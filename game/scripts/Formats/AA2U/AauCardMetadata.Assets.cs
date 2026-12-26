@@ -17,6 +17,8 @@ internal sealed partial class AauCardMetadata
 
     private HashSet<string>? _optionalTanComponents;
 
+    internal ReadOnlySpan<byte> CompressedAssets(ReadOnlySpan<byte> card) => _assetFooter is null ? [] : card.Slice(_assetFooter.BlobStart, _assetFooter.CompressedLength);
+
     internal byte[] WithoutEmbeddedAssets(byte[] card)
     {
         if (_assetVersion != SupportedVersion || HasInlineAssets)

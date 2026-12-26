@@ -3,6 +3,7 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
+using AAReborn.Storage;
 using AAReborn.Storage.Settings;
 using Godot;
 
@@ -27,6 +28,7 @@ public partial class GameSettings : Node
     internal const string SubtitlesEnabledKey = "subtitles_enabled";
     internal const string AutomaticAssetCacheKey = "automatic_asset_cache";
     internal const string AssetCacheSizeKey = "asset_cache_mib";
+    internal const string DiskCacheLimitKey = "disk_cache_limit_mib";
     private static readonly Setting AssetCacheSizeSetting = new(AssetByteCache.DefaultSizeMiB, 0, int.MaxValue);
     internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
 
@@ -65,6 +67,7 @@ public partial class GameSettings : Node
         {
             [AutomaticAssetCacheKey] = new(true),
             [AssetCacheSizeKey] = AssetCacheSizeSetting,
+            [DiskCacheLimitKey] = new(DiskCache.DefaultLimitMiB, 0, int.MaxValue),
             [SubtitlesEnabledKey] = new(false),
             [FramerateKey] = new(MinimumFramerate, MinimumFramerate, int.MaxValue, true),
             [VSyncKey] = new(false),
@@ -177,6 +180,7 @@ public partial class GameSettings : Node
             AddSoundPair(PersonalitySoundChannel(personality.Id));
 
         ApplySettings(saved.Read(Assets.Instance.Personalities.Entries.Select(personality => personality.Id)));
+        DiskCache.Configure(GetValue("additional", DiskCacheLimitKey).AsInt32());
         ApplyDisplaySettings(true);
 
         if (HasDesktopResolution)
@@ -251,6 +255,10 @@ public partial class GameSettings : Node
                 break;
             case ("additional", AssetCacheSizeKey) when !GetValue(group, AutomaticAssetCacheKey).AsBool():
                 Assets.Instance.ConfigureAssetCache(false, normalized.AsInt32());
+
+                break;
+            case ("additional", DiskCacheLimitKey):
+                DiskCache.Configure(normalized.AsInt32());
 
                 break;
             case ("additional", "cursor_unlocked"):

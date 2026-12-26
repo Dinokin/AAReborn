@@ -14,7 +14,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
 
     internal bool IsReplacement { get; init; }
 
-    internal bool SupportsObjectOverrides { get; private init; }
+    internal bool SupportsObjectOverrides { get; init; }
 
     internal static XxModel DecodeNative(byte[] bytes, string modelName, Func<string, byte[]?>? readGlobalTexture = null, bool skipTextures = false)
     {

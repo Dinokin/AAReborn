@@ -4,6 +4,7 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Settings;
+using AAReborn.Storage;
 using Godot;
 
 namespace AAReborn.Ui.Menus;
@@ -15,6 +16,9 @@ public partial class SettingsScreen
     private Button? _capture;
     private Key _consumeRelease;
     private Key _editing;
+
+    internal Task CacheCleanup { get; set; } = Task.CompletedTask;
+    internal event Action? ClearCachesRequested;
 
     private void Graphics()
     {
@@ -72,6 +76,7 @@ public partial class SettingsScreen
         string cache = TextFor(GameSettings.AssetCacheSizeKey, "Asset cache size (MiB)");
         LineEdit size = Number(Row(cache), GameSettings.AssetCacheSizeKey, cache);
         Bind(Additional, GameSettings.AutomaticAssetCacheKey, RefreshCache);
+        StorageOptions();
 
         void RefreshCache()
         {
@@ -79,6 +84,74 @@ public partial class SettingsScreen
             size.Editable = enabled;
             size.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
         }
+    }
+
+    private void StorageOptions()
+    {
+        Heading("storage", "Storage");
+        string limit = TextFor(GameSettings.DiskCacheLimitKey, "Disk cache limit (MiB, 0 disables)");
+        Number(Row(limit), GameSettings.DiskCacheLimitKey, limit);
+        Label characters = UsageLabel(TextFor("character_cache", "Character cache"));
+        Label thumbnails = UsageLabel(TextFor("thumbnail_cache", "Thumbnail cache"));
+        Button clear = ActionButton("ClearCaches", TextFor("clear_caches", "Clear caches"));
+        Field(Row(""), clear);
+        var generation = 0;
+        clear.Pressed += Clear;
+        Bind(Additional, GameSettings.DiskCacheLimitKey, RefreshUsage);
+
+        Label UsageLabel(string caption)
+        {
+            Label size = Caption("…");
+            size.HorizontalAlignment = HorizontalAlignment.Right;
+            Field(Row(caption), size);
+
+            return size;
+        }
+
+        void Clear()
+        {
+            PlayCue();
+            ClearCachesRequested?.Invoke();
+            RefreshUsage();
+        }
+
+        async void RefreshUsage()
+        {
+            int request = ++generation;
+
+            if (!CacheCleanup.IsCompleted)
+            {
+                clear.Disabled = true;
+                await CacheCleanup;
+
+                if (request != generation || !IsInstanceValid(clear) || !clear.IsInsideTree())
+                    return;
+            }
+
+            clear.Disabled = false;
+            DiskCacheUsage usage = await DiskCache.GetUsageAsync();
+
+            if (request != generation || !IsInstanceValid(clear) || !clear.IsInsideTree())
+                return;
+
+            characters.Text = CacheSize(usage.CharacterBytes);
+            thumbnails.Text = CacheSize(usage.ThumbnailBytes);
+        }
+    }
+
+    internal static string CacheSize(long bytes)
+    {
+        const long kibibyte = 1024;
+        const long mebibyte = kibibyte * kibibyte;
+        const long gibibyte = mebibyte * kibibyte;
+
+        return bytes switch
+        {
+            >= gibibyte => $"{(double)bytes / gibibyte:0.##} GiB",
+            >= mebibyte => $"{(double)bytes / mebibyte:0.##} MiB",
+            >= kibibyte => $"{(double)bytes / kibibyte:0.##} KiB",
+            _ => $"{bytes} B"
+        };
     }
 
     private void Resolution()
