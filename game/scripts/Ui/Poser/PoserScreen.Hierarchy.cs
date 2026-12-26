@@ -1,4 +1,4 @@
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Ui.Creator;
@@ -116,7 +116,7 @@ public partial class PoserScreen
             Visible = !item.Hidden
         };
 
-        ((Node?)parent?.Pivot ?? _stage).AddChild(pivot);
+        PivotParent(parent, item).AddChild(pivot);
         var entry = new SceneEntry(item, pivot, row);
         _byId.Add(item.Id, entry);
 
@@ -149,6 +149,7 @@ public partial class PoserScreen
         }
 
         entry.Visual = null;
+        entry.Parts = null;
 
         if (entry.Item.Kind == PoserItemKind.Light)
             entry.PreviewOptics = null;
@@ -174,8 +175,17 @@ public partial class PoserScreen
             entry.Pivot.AddChild(entry.Visual);
             _visualOwners.Add(entry.Visual, entry);
 
-            if (!_propsActive && entry.Item.Kind == PoserItemKind.Object)
-                PoserObjectPhysics.UseVisual(entry.Visual, true);
+            if (entry.Item.Kind == PoserItemKind.Object)
+            {
+                if (!entry.Item.Parts.IsEmpty)
+                {
+                    entry.Parts = PoserObjectParts.Index(entry.Visual);
+                    entry.Parts.Apply(entry.Item.Parts);
+                }
+
+                if (!_propsActive)
+                    PoserObjectPhysics.UseVisual(entry.Visual, true);
+            }
 
             if (entry.Visual is PoserCharacter actor)
             {
@@ -203,6 +213,9 @@ public partial class PoserScreen
 
             entry.Error = error.Message;
         }
+
+        if (entry.Item.Kind == PoserItemKind.Character)
+            RebindAttachments(entry);
     }
 
     private static void UpdateRow(SceneEntry entry)
@@ -360,7 +373,9 @@ public partial class PoserScreen
             RefreshInspector();
 
         entry.Row.Free();
-        entry.Pivot.GetParent().RemoveChild(entry.Pivot);
+        Node parent = entry.Pivot.GetParent();
+        parent.RemoveChild(entry.Pivot);
+        ReleaseMount(parent);
         entry.Pivot.QueueFree();
     }
 
@@ -443,14 +458,32 @@ public partial class PoserScreen
         PoserItem previous = entry.Item;
         entry.Item = item;
 
-        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.StyleIndex != item.StyleIndex || previous.Outfit != item.Outfit || previous.Clothing != item.Clothing;
+        bool boneChanged = previous.ParentBone != item.ParentBone;
+
+        if (item.ParentId != previous.ParentId || boneChanged)
+            ReparentPivot(entry, _byId.GetValueOrDefault(item.ParentId));
+
+        bool partsChanged = previous.Parts != item.Parts;
+        bool rebindProp = partsChanged || boneChanged;
+        bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.RequiresWardrobeChange(item);
+
+        Performer? propPlayer = rebindProp && !replace ? entry.Player : null;
+        propPlayer?.Release(true);
 
         if (replace)
         {
             InstallVisual(entry, replacement, previous.Source == item.Source);
         }
+        else if (partsChanged && entry.Visual is not null)
+        {
+            entry.Parts ??= PoserObjectParts.Index(entry.Visual);
+            entry.Parts.Apply(item.Parts, previous.Parts);
+        }
         else if (entry.Visual is PoserCharacter actor)
         {
+            if (previous.OutfitChanges != item.OutfitChanges)
+                actor.ApplyMeshVisibility(item.CurrentOutfit);
+
             if (previous.BodyEffects != item.BodyEffects)
                 actor.ApplyEffects(previous.BodyEffects, item.BodyEffects);
 
@@ -476,7 +509,7 @@ public partial class PoserScreen
             marker.Mesh = Frustum(item);
         }
 
-        bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId;
+        bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId || boneChanged;
 
         if (moved)
             ApplyTransform(entry);
@@ -489,11 +522,31 @@ public partial class PoserScreen
         if (previous.Hidden != item.Hidden)
             entry.Pivot.Visible = !item.Hidden;
 
-        if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
-            RebuildPropBranch(entry);
+        if (propPlayer is not null)
+        {
+            propPlayer.Bind(_playback.Sources, Notice);
+            _playback.Resample(propPlayer, _frame >= _lastFrame);
+        }
 
-        if (moved || visibilityChanged || replace || previous.Pose.Face != item.Pose.Face)
+        if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
+        {
+            RebuildPropBranch(entry);
+        }
+        else if (partsChanged && _propsActive)
+        {
+            RemoveProp(entry);
+            SetupProp(entry);
+        }
+
+        if (rebindProp && !replace)
+        {
+            _clearance.Frame = double.NaN;
+            RefreshPerformanceCamera();
+        }
+        else if (moved || visibilityChanged || replace || previous.Pose.Face != item.Pose.Face)
+        {
             RefreshPerformanceBranch(entry, previous, replace);
+        }
 
         if (visibilityChanged || replace || item.Name != previous.Name)
             UpdateRow(entry);

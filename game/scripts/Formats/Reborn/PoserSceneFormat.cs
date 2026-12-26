@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.HighDetail;
@@ -195,6 +195,7 @@ internal static partial class PoserSceneFormat
             WriteSequence(writer, performance.Sequence);
         }
 
+        WriteOutfits(writer, scene.Outfits);
         WriteSession(writer, scene);
 
         if (stream.Position - metadataStart > MaximumSceneBytes)
@@ -481,12 +482,13 @@ internal static partial class PoserSceneFormat
             ValidatePerformance(performance, items);
         }
 
-        PoserSession? session = ReadSession(reader, items);
+        PoserOutfit[] outfits = ReadOutfits(reader);
+        PoserSession? session = ReadSession(reader, items, outfits.Length);
 
         if (stream.Position != stream.Length)
             throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
-        return new PoserScene(items, environment, performance) { Session = session };
+        return new PoserScene(items, environment, performance) { Session = session, Outfits = outfits };
     }
 
     private static void WriteSky(BinaryWriter writer, PoserEnvironment environment, IReadOnlySet<string> embeddedFiles)

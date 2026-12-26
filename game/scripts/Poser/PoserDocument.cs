@@ -1,3 +1,4 @@
+﻿using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using Godot;
 
@@ -28,7 +29,30 @@ internal enum PoserLiquidCoverage : byte
     Heavy = 3
 }
 
-internal readonly record struct PoserBodyEffects(bool Blood, bool MouthLiquid, PoserLiquidCoverage Coverage);
+internal readonly record struct PoserBodyEffects(bool Blood, bool MouthLiquid, PoserLiquidCoverage Coverage)
+{
+    internal PoserLiquidCoverage UpperBack { get; init; } = Coverage;
+    internal PoserLiquidCoverage LowerFront { get; init; } = Coverage;
+    internal PoserLiquidCoverage LowerBack { get; init; } = Coverage;
+    internal PoserLiquidCoverage Head { get; init; }
+    internal bool Mixed => Coverage != UpperBack || Coverage != LowerFront || Coverage != LowerBack;
+}
+
+internal sealed record PoserOutfit(string Name, byte Gender, WardrobeOutfit Outfit);
+
+internal sealed record OutfitEdits
+{
+    internal static readonly OutfitEdits Default = new();
+    internal OutfitGarments? Garments { get; init; }
+    internal bool Outdoor { get; init; }
+    internal ImmutableDictionary<string, bool> Meshes { get; init; } = ImmutableDictionary<string, bool>.Empty;
+}
+
+internal readonly record struct PoserPart(Vector3 Position, Vector3 Rotation, Vector3 Scale, bool Hidden)
+{
+    internal static readonly PoserPart Identity = new(Vector3.Zero, Vector3.Zero, Vector3.One, false);
+    internal Transform3D Offset => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * Basis.FromScale(Scale), Position);
+}
 
 internal sealed record PoserItem
 {
@@ -43,6 +67,8 @@ internal sealed record PoserItem
 
     internal Guid Id { get; init; } = Guid.NewGuid();
     internal Guid ParentId { get; init; }
+    internal string ParentBone { get; init; } = "";
+    internal ImmutableDictionary<int, PoserPart> Parts { get; init; } = ImmutableDictionary<int, PoserPart>.Empty;
     internal bool Hidden { get; init; }
     internal PoserItemKind Kind { get; init; }
     internal bool AnimatedCollision { get; init; }
@@ -56,6 +82,24 @@ internal sealed record PoserItem
     internal string HostSource { get; init; } = "";
     internal PoserPose Pose { get; init; } = new();
     internal PoserBodyEffects BodyEffects { get; init; }
+    internal int CustomSlot { get; init; } = -1;
+    internal int OutfitKey => CustomSlot < 0 ? (int)Outfit : CharacterAppearanceState.OutfitSlotCount + CustomSlot;
+    internal ImmutableDictionary<int, OutfitEdits> OutfitChanges { get; init; } = ImmutableDictionary<int, OutfitEdits>.Empty;
+    internal OutfitEdits CurrentOutfit => OutfitChanges.GetValueOrDefault(OutfitKey, OutfitEdits.Default);
+    internal bool RequiresWardrobeChange(PoserItem next)
+    {
+        if (StyleIndex != next.StyleIndex || Outfit != next.Outfit || Clothing != next.Clothing || CustomSlot != next.CustomSlot)
+            return true;
+
+        if (OutfitChanges == next.OutfitChanges)
+            return false;
+
+        OutfitEdits previous = CurrentOutfit;
+        OutfitEdits current = next.CurrentOutfit;
+
+        return previous.Garments != current.Garments || previous.Outdoor != current.Outdoor;
+    }
+
     internal int StyleIndex { get; init; }
     internal WardrobeSlot Outfit { get; init; } = WardrobeSlot.Uniform;
     internal ClothingPreviewState Clothing { get; init; } = ClothingPreviewState.Dressed;
@@ -84,6 +128,7 @@ internal sealed record PoserItem
         return this with
         {
             ParentId = parentId,
+            ParentBone = parentId == ParentId ? ParentBone : "",
             Position = local.Origin,
             Rotation = axes.GetEuler() * (180 / Mathf.Pi),
             Scale = new Vector3(stretch.X.X, stretch.Y.Y, stretch.Z.Z),

@@ -1,4 +1,4 @@
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
@@ -48,8 +48,11 @@ internal sealed partial class PoserCharacter : Node3D
     internal int LastClip { get; private set; }
     internal CreatorDocument Document { get; private init; } = null!;
     private ClothingPreviewState Clothing { get; set; }
+    internal WardrobeOutfit Outfit { get; private set; } = null!;
+    internal readonly record struct GarmentMesh(MeshInstance3D Node, bool InitiallyVisible);
+    internal Dictionary<string, GarmentMesh> OutfitMeshes { get; } = new(StringComparer.Ordinal);
 
-    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting)
+    internal static PoserCharacter Create(CreatorDocument document, PoserItem item, CharacterLightingBinding lighting, PoserOutfit? custom)
     {
         int previousStyle = document.StyleIndex;
         document.SelectStyle((uint)item.StyleIndex < document.StyleCount ? item.StyleIndex : 0);
@@ -61,8 +64,15 @@ internal sealed partial class PoserCharacter : Node3D
 
         try
         {
-            actor.Clothing = ResolveClothing(document, item.Outfit, item.Clothing);
+            if (custom is not null && custom.Gender != document.Gender)
+                throw new InvalidDataException("Incompatible outfit.");
+
             RosterMember member = document.ToMember(Path.GetFileName(item.Source));
+            WardrobeOutfit outfit = custom?.Outfit ?? document.Wardrobe[(int)item.Outfit];
+            OutfitEdits edits = item.CurrentOutfit;
+            actor.Outfit = edits.Garments is { } garments ? outfit with { Garments = garments } : outfit;
+            member.Wardrobe![(int)item.Outfit] = actor.Outfit;
+            actor.Clothing = ResolveClothing(document, actor.Outfit, item.Clothing);
             PoserPose pose = item.Pose;
 
             actor._skinLiquid = member.Liquid.Skin;
@@ -73,7 +83,7 @@ internal sealed partial class PoserCharacter : Node3D
                 SequencePlayback = true
             };
 
-            CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, false, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
+            CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, edits.Outdoor, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
             actor.AddChild(built.Model);
 
             if (item.BodyEffects != default)
@@ -96,6 +106,15 @@ internal sealed partial class PoserCharacter : Node3D
 
             foreach (MeshInstance3D mesh in CharacterModel.Meshes(built.Model))
             {
+                if (mesh.GetParent() is CharacterModel.EditorOutfitMeshes)
+                {
+                    string name = mesh.Name;
+                    actor.OutfitMeshes[name] = new GarmentMesh(mesh, mesh.Visible);
+
+                    if (edits.Meshes.TryGetValue(name, out bool visible))
+                        mesh.Visible = visible;
+                }
+
                 // Ordered color draws have their own instances. Keep the source out of the shared light lists from the start.
                 if (mesh is OrderedCharacterMesh)
                     mesh.Layers = 0;
@@ -127,13 +146,31 @@ internal sealed partial class PoserCharacter : Node3D
         }
     }
 
+    internal void ApplyMeshVisibility(OutfitEdits edits)
+    {
+        foreach ((string name, GarmentMesh mesh) in OutfitMeshes)
+            mesh.Node.Visible = edits.Meshes.GetValueOrDefault(name, mesh.InitiallyVisible);
+    }
+
     internal void ApplyEffects(PoserBodyEffects previous, PoserBodyEffects effects)
     {
         if (Document.Gender != 1)
             return;
 
-        if (previous.Coverage != effects.Coverage)
+        if (!effects.Mixed && (previous.Mixed || previous.Coverage != effects.Coverage))
+        {
             _skinLiquid.SetBodyTier((byte)effects.Coverage);
+        }
+        else if (effects.Mixed)
+        {
+            _skinLiquid.SetTier(CharacterLiquidRegion.UpperFront, (byte)effects.Coverage);
+            _skinLiquid.SetTier(CharacterLiquidRegion.UpperBack, (byte)effects.UpperBack);
+            _skinLiquid.SetTier(CharacterLiquidRegion.LowerFront, (byte)effects.LowerFront);
+            _skinLiquid.SetTier(CharacterLiquidRegion.LowerBack, (byte)effects.LowerBack);
+        }
+
+        if (previous.Head != effects.Head)
+            _skinLiquid.SetTier(CharacterLiquidRegion.Head, (byte)effects.Head);
 
         bool bloodChanged = previous.Blood != effects.Blood;
         bool mouthChanged = previous.MouthLiquid != effects.MouthLiquid;
@@ -158,7 +195,7 @@ internal sealed partial class PoserCharacter : Node3D
             Clothing = Clothing
         };
 
-    private static ClothingPreviewState ResolveClothing(CreatorDocument document, WardrobeSlot outfit, ClothingPreviewState clothing)
+    private static ClothingPreviewState ResolveClothing(CreatorDocument document, WardrobeOutfit outfit, ClothingPreviewState clothing)
     {
         if (clothing is ClothingPreviewState.Dressed or ClothingPreviewState.Naked)
             return clothing;

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
@@ -216,10 +216,15 @@ internal static class CreatorCatalog
 
     internal static List<Choice> ClothingStates(CreatorDocument document, WardrobeSlot outfit)
     {
+        return ClothingStates(document, document.Wardrobe[(int)outfit]);
+    }
+
+    internal static List<Choice> ClothingStates(CreatorDocument document, WardrobeOutfit selected)
+    {
         CheckOwner();
         string heightKey = document.Gender == 0 ? "maleHeight" : "height";
         var bodyType = (int)document.Get(heightKey);
-        int slot = document.Wardrobe[(int)outfit].Style;
+        int slot = selected.Style;
         (int Gender, int bodyType, int slot) outfitKey = (document.Gender, bodyType, slot);
 
         if (ClothingStatesCache.TryGetValue(outfitKey, out List<Choice>? cached))

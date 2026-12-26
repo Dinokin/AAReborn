@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
@@ -166,6 +166,8 @@ public partial class PoserScreen
         _sceneAssets?.Delete(true);
         _sceneAssets = loaded.AssetDirectory;
         PoserScene scene = loaded.Scene;
+        _outfits.Clear();
+        _outfits.AddRange(scene.Outfits);
         _step = 0;
         _savedStep = 0;
         _scenePath = path;
@@ -248,6 +250,7 @@ public partial class PoserScreen
 
         return new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance)
         {
+            Outfits = _outfits.ToArray(),
             Session = new PoserSession(_editor.Transform, _editor.Fov, _frame, _previewing, _watchCamera, _byId.ContainsKey(_coverCamera) ? _coverCamera : Guid.Empty, _selected?.Item.Id ?? Guid.Empty, physics)
             {
                 Recovery = new CameraRecovery(_clearance.Frame, _clearance.Obstructed, _clearance.Source, _clearance.Fraction)

@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 
 namespace AAReborn.Poser;
 
@@ -59,6 +59,7 @@ internal readonly record struct PoserCelestialSettings
 
 internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null)
 {
+    internal IReadOnlyList<PoserOutfit> Outfits { get; init; } = [];
     internal byte[] Preview { get; init; } = [];
     internal PoserSession? Session { get; init; }
 }

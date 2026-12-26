@@ -1,4 +1,4 @@
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
@@ -12,6 +12,7 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private readonly List<PoserOutfit> _outfits = [];
     private const int CreatorLightingProfile = 0;
 
     private const string PausedEditHint = "Editing holds this frame for this character. Turn on “Enable animation” in Item animation to resume.";
@@ -71,7 +72,9 @@ public partial class PoserScreen
         {
             ReplaceCharacter(entry, entry.Item with
             {
-                Source = path
+                Source = path,
+                CustomSlot = -1,
+                OutfitChanges = entry.Item.OutfitChanges.Clear()
             }, document);
         }
     }
@@ -100,7 +103,7 @@ public partial class PoserScreen
             _characterLighting = new CharacterLightingBinding(profile, profile);
         }
 
-        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting);
+        return PoserCharacter.Create(document ?? CreatorCardFile.LoadForEditor(item.Source), item, _characterLighting, item.CustomSlot < 0 ? null : _outfits[item.CustomSlot]);
     }
 
     private void CharacterAppearanceFields(SceneEntry entry)
@@ -131,15 +134,22 @@ public partial class PoserScreen
         outfits.AddItem("Sports", (int)WardrobeSlot.Sports);
         outfits.AddItem("Swimsuit", (int)WardrobeSlot.Swimsuit);
         outfits.AddItem("Club", (int)WardrobeSlot.Club);
-        outfits.Select(outfits.GetItemIndex((int)entry.Item.Outfit));
+        for (int slot = 0; slot < _outfits.Count; slot++)
+        {
+            if (_outfits[slot].Gender == document.Gender)
+                outfits.AddItem(_outfits[slot].Name, CharacterAppearanceState.OutfitSlotCount + slot);
+        }
 
-        foreach (CreatorCatalog.Choice choice in CreatorCatalog.ClothingStates(document, entry.Item.Outfit))
+        outfits.Select(outfits.GetItemIndex(entry.Item.OutfitKey));
+
+        foreach (CreatorCatalog.Choice choice in CreatorCatalog.ClothingStates(document, actor.Outfit))
             states.AddItem(choice.Name, choice.Id);
 
         states.Select(states.GetItemIndex((int)entry.Item.Clothing));
         styles.ItemSelected += ChangeStyle;
         outfits.ItemSelected += ChangeOutfit;
         states.ItemSelected += ChangeClothing;
+        OutfitFields(entry, actor, ChangeAppearance);
 
         if (document.Gender == 1)
         {
@@ -147,27 +157,7 @@ public partial class PoserScreen
             ToggleField("Bleeding", entry.Item.BodyEffects.Blood, SetBleeding);
             ToggleField("Tongue liquid", entry.Item.BodyEffects.MouthLiquid, SetMouthLiquid);
 
-            const string caption = "Body liquid overlay";
-            var coverage = (byte)entry.Item.BodyEffects.Coverage;
-            HBoxContainer coverageRow = CreatorScreen.PhotoRow(_properties, caption);
-            HSlider slider = PhotoCharacterControls.PhotoSlider(caption, new Vector2I(0, (byte)PoserLiquidCoverage.Heavy), 1, coverage);
-            slider.TooltipText = "0 = Off, 1 = Light, 2 = Medium, 3 = Heavy";
-            slider.TickCount = (byte)PoserLiquidCoverage.Heavy + 1;
-            coverageRow.AddChild(slider);
-            Label readout = CreatorScreen.Text(coverageRow, coverage.ToString());
-            readout.CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorRowHeight);
-            readout.VerticalAlignment = VerticalAlignment.Center;
-            slider.ValueChanged += SetCoverage;
-
-            void SetCoverage(double tier)
-            {
-                readout.Text = ((byte)tier).ToString();
-
-                SetEffects(entry.Item.BodyEffects with
-                {
-                    Coverage = (PoserLiquidCoverage)tier
-                });
-            }
+            RegionalEffects(entry, SetEffects);
         }
 
         void SetBleeding(bool enabled)
@@ -230,9 +220,11 @@ public partial class PoserScreen
 
         void ChangeOutfit(long index)
         {
+            int key = outfits.GetItemId((int)index);
             ChangeAppearance(entry.Item with
             {
-                Outfit = (WardrobeSlot)outfits.GetItemId((int)index)
+                Outfit = key < CharacterAppearanceState.OutfitSlotCount ? (WardrobeSlot)key : WardrobeSlot.Uniform,
+                CustomSlot = key < CharacterAppearanceState.OutfitSlotCount ? -1 : key - CharacterAppearanceState.OutfitSlotCount
             });
         }
 

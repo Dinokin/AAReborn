@@ -1,4 +1,4 @@
-using AAReborn.Characters.Rendering.HighDetail;
+﻿using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Creator;
@@ -211,6 +211,11 @@ public partial class PoserScreen
         switch (item.Kind)
         {
             case PoserItemKind.Object:
+                AttachmentInspector(entry);
+
+                if (entry.Visual is not null)
+                    PartsInspector(entry);
+
                 var collision = new CheckButton
                 {
                     Text = "Animated collision",
@@ -258,7 +263,7 @@ public partial class PoserScreen
         _properties.AddChild(heading);
     }
 
-    private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates)
+    private void VectorFields(VBoxContainer fields, TransformField field, Vector3 coordinates, SpinBox[]? partFields = null)
     {
         var row = new HBoxContainer();
         fields.AddChild(row);
@@ -290,12 +295,14 @@ public partial class PoserScreen
 
             spin.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 2);
             row.AddChild(spin);
-            _transformFields[(int)field * 3 + axis] = spin;
+            (partFields ?? _transformFields)[(int)field * 3 + axis] = spin;
             spin.ValueChanged += Change;
 
             void Change(double amount)
             {
-                PoserItem current = VisibleTransform(Inspected!);
+                SceneEntry entry = Inspected!;
+                PoserItem item = VisibleTransform(entry);
+                PoserPart current = partFields is null ? new PoserPart(item.Position, item.Rotation, item.Scale, item.Hidden) : CurrentPart(entry);
 
                 Vector3 vector = field switch
                 {
@@ -305,7 +312,7 @@ public partial class PoserScreen
                     _ => throw new ArgumentOutOfRangeException(nameof(field))
                 };
 
-                if (field == TransformField.Scale && Mathf.IsZeroApprox((float)amount))
+                if (!float.IsFinite((float)amount) || (field == TransformField.Scale && Mathf.IsZeroApprox((float)amount)))
                 {
                     spin.SetValueNoSignal(vector[component]);
 
@@ -314,7 +321,7 @@ public partial class PoserScreen
 
                 vector[component] = (float)amount;
 
-                EditItem(field switch
+                PoserPart changed = field switch
                 {
                     TransformField.Position => current with
                     {
@@ -329,7 +336,21 @@ public partial class PoserScreen
                         Scale = vector
                     },
                     _ => throw new ArgumentOutOfRangeException(nameof(field))
-                });
+                };
+
+                if (partFields is null)
+                {
+                    EditItem(item with
+                    {
+                        Position = changed.Position,
+                        Rotation = changed.Rotation,
+                        Scale = changed.Scale
+                    });
+                }
+                else
+                {
+                    EditPart(entry, changed);
+                }
             }
         }
     }
