@@ -663,7 +663,7 @@ namespace
         std::vector<int> hem_vertices;
         static constexpr auto fabric_radius = .008f;
         // DEVIATION: original particle clearance also applied to long panels. Allow for edges spanning a bent knee between samples.
-        static constexpr auto long_panel_radius = 2 * fabric_radius;
+        static constexpr auto contact_band = 2 * fabric_radius;
 
         garment_simulation(const surface_pattern& pattern, const surface_pose& pose) : previous(pose), render_count(pattern.count), folded(pattern.waist_only), fabric(pattern)
         {
@@ -814,7 +814,7 @@ namespace
 
         void recreate(const surface_pose& pose)
         {
-            JPH::RefConst<surface_settings> settings = &topology();
+            RefConst<surface_settings> settings = &topology();
             restart(pose);
             create_bodies(settings, pose);
             if (seat)
@@ -831,7 +831,7 @@ namespace
             settings.mLinearDamping = fabric_damping;
             settings.mMaxLinearVelocity = 18.0f;
             settings.mFriction = 0.15f;
-            settings.mVertexRadius = radial_stiffness > 0 && !staged ? long_panel_radius : fabric_radius;
+            settings.mVertexRadius = radial_stiffness > 0 && !staged ? contact_band : fabric_radius;
 
             body = bodies.CreateSoftBodyWithoutID(settings);
             for (auto i = 0; i < collider_count; ++i)
@@ -1040,7 +1040,7 @@ namespace
                 if (long_panel && (step - 1) % sweep_interval == 0)
                     fabric.prepare(motion.GetVertices(), topology(), pose);
 
-                solver.advance(motion, static_cast<float>(max_step), *body, world->physics);
+                solver.advance(motion, max_step, *body, world->physics);
                 limit_stretch(motion);
                 if (long_panel)
                     fabric.solve(motion.GetVertices(), pose);
@@ -1075,7 +1075,7 @@ namespace
             staged->CalculateBendConstraintConstants();
             staged = nullptr;
             if (radial_stiffness > 0)
-                motion.SetVertexRadius(long_panel_radius);
+                motion.SetVertexRadius(contact_band);
 
             solver = {};
             prepare(solver, motion);
@@ -1084,6 +1084,29 @@ namespace
                 previous = pose;
                 initial = true;
             }
+        }
+
+        int contact_steps(const surface_pose& pose, double delta) const
+        {
+            if (delta <= 0)
+                return 0;
+
+            // DEVIATION: fixed substeps let fast limbs cross the contact band. Bound extra work during abrupt pose changes.
+            constexpr auto maximum_multiplier = 3;
+            const auto steps = static_cast<int>(std::ceil(static_cast<float>(delta / max_step)));
+            float travel_squared = 0;
+            for (auto i = 0; i < collider_count; ++i)
+            {
+                const auto& from = previous.contacts[i];
+                const auto& to = pose.contacts[i];
+                travel_squared = std::max(travel_squared, (Vec3(to.start) - Vec3(from.start)).LengthSq());
+                travel_squared = std::max(travel_squared, (Vec3(to.end) - Vec3(from.end)).LengthSq());
+            }
+
+            if (travel_squared <= Square(steps * contact_band))
+                return steps;
+
+            return static_cast<int>(std::ceil(std::min(std::sqrt(travel_squared) / contact_band, static_cast<float>(steps * maximum_multiplier))));
         }
 
         void advance(const surface_pose& pose, double delta, Float3* output, const Float3* history)
@@ -1147,7 +1170,7 @@ namespace
                         if (step && step % refresh_interval == 0)
                             fabric.prepare(motion.GetVertices(), topology(), pose);
 
-                        solver.advance(motion, static_cast<float>(max_step), *body, physics);
+                        solver.advance(motion, max_step, *body, physics);
                         limit_stretch(motion);
                         fabric.solve(motion.GetVertices(), pose);
                         if (seat)
@@ -1171,8 +1194,7 @@ namespace
                 seat->resolve(motion.GetVertices());
             }
 
-            // Finish contact evaluation at the animated pose, including at non-divisor frame rates.
-            auto steps = static_cast<int>(std::ceil(static_cast<float>(delta / max_step)));
+            int steps = contact_steps(pose, delta);
             float duration = steps > 0 ? static_cast<float>(delta / steps) : 0;
             const auto target_rotation = target.GetQuaternion();
             bending::panel_motion panel;
@@ -1280,7 +1302,7 @@ namespace
                 hem_scale = 1.f / (full_weight_depth * std::min(-radius, pelvis_start.GetY()));
             }
 
-            const auto& vertices = motion.GetVertices();
+            auto& vertices = motion.GetVertices();
             auto minimum = Vec3::sReplicate(FLT_MAX);
             auto maximum = Vec3::sReplicate(-FLT_MAX);
             for (auto i = 0; i < render_count; ++i)
@@ -1307,17 +1329,24 @@ namespace
                     // DEVIATION: original smoothing ignored limb contacts; now cap lag in all directions. Reason: tangential lag can stretch an edge through a moving leg.
                     if (has_contact_planes)
                     {
-                        constexpr float contact_band = 2 * fabric_radius;
                         const auto& plane = vertices[i].mCollisionPlane;
-                        float distance = plane.SignedDistance(vertices[i].mPosition);
-                        float clearance = distance - contact_band;
+                        float clearance = plane.SignedDistance(vertices[i].mPosition) - contact_band;
 
-                        if (fabric.long_panel && distance < long_panel_radius)
-                            lag = inverse.Multiply3x3(plane.GetNormal()) * (long_panel_radius - distance);
+                        if (fabric.long_panel && clearance < 0)
+                        {
+                            // DEVIATION: stretch limiting could push cloth back through a knee. Keep the contact correction in the simulation as well as the draw pose.
+                            Vec3 correction = plane.GetNormal() * -clearance;
+                            vertices[i].mPosition += correction;
+                            lag = inverse.Multiply3x3(correction);
+                        }
                         else if (clearance <= 0)
+                        {
                             lag = Vec3::sZero();
+                        }
                         else if (lag.LengthSq() > clearance * clearance)
+                        {
                             lag *= clearance / lag.Length();
+                        }
                     }
 
                     position += lag;

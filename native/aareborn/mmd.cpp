@@ -1518,7 +1518,7 @@ namespace
             {
                 const LegChain& chain = sample.chain;
                 Quaternion kneeRotation = rig.poses[leg.shin.index].rotation;
-                Solve(chain, sample.target, frame);
+                Solve(chain, sample.target);
 
                 if (sample.weight < 1.f)
                 {
@@ -1671,40 +1671,74 @@ namespace
             helper.apply(rig, Pose {thighShift + rotation * offset - offset, rotation});
         }
 
-        void Solve(const LegChain& chain, Vector3 target, float frame)
+        Vector3 KneeBend(Vector3 direction, const Basis& thigh, float reach) const
+        {
+            constexpr auto SwingStart = 0.5f;
+            constexpr auto FullSwing = 0.95f;
+            constexpr auto FoldedReach = 0.22f;
+            constexpr auto FoldTransition = 0.37f;
+            Vector3 lateral = (thigh * leg.rest_lateral).normalized();
+            Vector3 bend = direction.cross(lateral);
+            float alignment = Math::abs(direction.dot(lateral));
+            if (alignment <= SwingStart && reach >= FoldTransition)
+                return bend.normalized();
+
+            Vector3 forward = (thigh * leg.rest_forward).normalized();
+
+            // DEVIATION: sampling adjacent frames made sideways kicks depend on nearby keys. Swing the thigh axis into the current reach plane.
+            if (alignment > SwingStart)
+            {
+                Vector3 down = lateral.cross(forward).normalized();
+                Vector3 swung = direction.cross(Quaternion(down, direction) * lateral);
+                float weight = Math::smoothstep(SwingStart, FullSwing, alignment);
+                Vector3 blended = bend.lerp(swung, weight);
+                float opposition = -bend.dot(swung);
+                if (opposition > 0.f && alignment < FullSwing)
+                {
+                    // Linear interpolation can collapse between opposing directions. Turn around the reach axis as the poles diverge.
+                    Vector3 arc = bend.rotated(direction, bend.signed_angle_to(swung, direction) * weight);
+                    blended = blended.lerp(arc, Math::smoothstep(0.f, bend.length(), opposition));
+                }
+
+                bend = blended;
+            }
+
+            // DEVIATION: a folded knee could swing through the waist. Fade out the forward guide when it opposes the bend, so the two directions cannot cancel.
+            if (reach < FoldTransition)
+            {
+                float projection = direction.dot(forward);
+                float forwardAlignment = Math::abs(projection);
+                if (forwardAlignment < FullSwing)
+                {
+                    Vector3 guide = (forward - direction * projection).normalized();
+                    float agreement = Math::smoothstep(-1.f, 0.f, bend.normalized().dot(guide));
+                    float confidence = 1.f - Math::smoothstep(SwingStart, FullSwing, forwardAlignment);
+                    float folded = 1.f - Math::smoothstep(FoldedReach, FoldTransition, reach);
+                    bend = bend.lerp(guide, folded * confidence * agreement);
+                }
+            }
+
+            return bend.normalized();
+        }
+
+        void Solve(const LegChain& chain, Vector3 target)
         {
             Transform3D parent = rig.get_bone_global_pose(leg.thigh.parent);
-            Transform3D thigh = chain.thigh;
+            const Transform3D& thigh = chain.thigh;
             Vector3 reach = chain.parent_inverse.basis * (target - parent.origin) - thigh.origin;
             float distance = reach.length();
             Vector3 direction = distance > MinimumReach ? reach / distance : (chain.ankle - thigh.origin).normalized();
-            float upperLength = chain.upper_length;
-            float lowerLength = chain.lower_length;
-            float bounded = std::clamp(distance, std::max(Math::abs(upperLength - lowerLength), MinimumReach), upperLength + lowerLength);
-            float along = (upperLength * upperLength - lowerLength * lowerLength + bounded * bounded) / (2.f * bounded);
-            float perpendicular = Math::sqrt(std::max(upperLength * upperLength - along * along, 0.f));
-            Vector3 bend = direction.cross((thigh.basis * leg.rest_lateral).normalized());
+            float legLength = chain.upper_length + chain.lower_length;
+            float bounded = std::clamp(distance, std::max(Math::abs(chain.upper_length - chain.lower_length), MinimumReach), legLength);
+            float upperSquared = chain.upper_length * chain.upper_length;
+            float along = (upperSquared - chain.lower_length * chain.lower_length + bounded * bounded) / (2.f * bounded);
+            float perpendicular = Math::sqrt(std::max(upperSquared - along * along, 0.f));
+            Vector3 desiredKnee = thigh.origin + direction * along;
+            if (perpendicular > MinimumReach)
+                desiredKnee += KneeBend(direction, thigh.basis, distance / legLength) * perpendicular;
 
-            if (perpendicular > MinimumReach && bend.length_squared() < ReliableBend * ReliableBend)
-                bend = FitBendPlane(BendPlane {direction, bend, thigh.basis * leg.rest_forward, parent.basis.get_rotation_quaternion()}, frame, [&](float at)
-                {
-                    return BendAt(at);
-                }, BendConfidence);
-
-            Vector3 desiredKnee = thigh.origin + direction * along + bend.normalized() * perpendicular;
             Aim(leg.thigh.index, parent * chain.knee, parent * desiredKnee);
             Aim(leg.shin.index, rig.get_bone_global_pose(leg.ankle.index).origin, parent * (thigh.origin + direction * bounded));
-        }
-
-        Vector3 BendAt(float frame)
-        {
-            Transform3D parent = BaseBoneAt(leg.thigh.parent, frame);
-            Transform3D thigh = LocalBoneAt(leg.thigh.index, frame, parent.basis);
-            Transform3D root = channels[body.parent].at(frame, body.scale).around(body.root.origin);
-            Vector3 target = FootTargetAt(frame, root);
-            Vector3 reach = parent.affine_inverse() * target - thigh.origin;
-
-            return parent.basis.get_rotation_quaternion() * reach.normalized().cross((thigh.basis * leg.rest_lateral).normalized());
         }
 
         Vector3 FootTargetAt(float frame, Transform3D root)
