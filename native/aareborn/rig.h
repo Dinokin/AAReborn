@@ -115,7 +115,9 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa_local_pos
         std::vector<aa_expression_joint> expression;
         std::vector<rig_mount> mounts;
         uint64_t head_frame = UINT64_MAX;
-        Transform3D head_offset;
+        // Body rigs hold the authored placement. Attached rigs hold the display correction.
+        Transform3D head_transform;
+        bool head_is_offset = false;
         void place_mounts(bool display = false);
         void publish();
 

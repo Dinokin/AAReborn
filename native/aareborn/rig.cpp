@@ -220,9 +220,9 @@ void AACharacterRig::place_mounts(bool display)
 void AACharacterRig::publish()
 {
     // Apply the neck correction after hair has sampled its live anchors.
-    if (head_frame != UINT64_MAX && head_frame == Engine::get_singleton()->get_process_frames())
+    if (head_is_offset && head_frame == Engine::get_singleton()->get_process_frames())
         for (int bone = get_first_root(); bone >= 0; bone = get_bone_sibling(bone))
-            set_bone_pose(bone, aa::compose(head_offset, get_bone_pose(bone)));
+            set_bone_pose(bone, aa::compose(head_transform, get_bone_pose(bone)));
 
     place_mounts(true);
 
@@ -1169,6 +1169,7 @@ namespace aa
 
                 rig->expression.clear();
                 rig->head_frame = UINT64_MAX;
+                rig->head_is_offset = false;
                 rig->clear_joints();
                 break;
             case command::parent:

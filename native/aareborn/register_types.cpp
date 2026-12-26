@@ -837,8 +837,11 @@ namespace
 
         if (request.neck >= 0 && request.piece_count)
         {
-            const auto neck = extra && request.neck_bone >= 0 ? rig->get_bone_global_pose(request.neck_bone) : mapping.frames[request.neck].global;
+            const auto& neck = extra && request.neck_bone >= 0 ? rig->get_bone_global_pose(request.neck_bone) : mapping.frames[request.neck].global;
             const auto delta = aa::compose(aa::compose(neck, request.neck_inverse), request.head_adjustment);
+            rig->head_transform = delta;
+            rig->head_frame = Engine::get_singleton()->get_process_frames();
+            rig->head_is_offset = false;
             place_head(delta, request.pieces, request.piece_count, request.reset);
         }
 

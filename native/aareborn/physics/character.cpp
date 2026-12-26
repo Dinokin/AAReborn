@@ -526,10 +526,8 @@ namespace aa
 
         static_assert(sizeof(FrameInput) == 64 && offsetof(FrameInput, head) == 48);
 
-        void align_head(const FrameInput& input, const Transform3D* live, const Transform3D& displayed, uint64_t frame)
+        void align_head(const FrameInput& input, const Transform3D* offset, const Transform3D& placement, uint64_t frame)
         {
-            const auto offset = live ? compose(displayed, live->affine_inverse()) : Transform3D();
-            auto placement = compose(displayed, input.head->inverse_neck);
             uint64_t last = 0;
             for (auto i = 0; i < input.piece_count; ++i)
             {
@@ -538,14 +536,15 @@ namespace aa
                 {
                     place_head(placement, &piece, 1, false);
                 }
-                else if (live && last != piece.instance)
+                else if (offset && last != piece.instance)
                 {
                     last = piece.instance;
                     auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(last));
                     if (rig)
                     {
                         rig->head_frame = frame;
-                        rig->head_offset = offset;
+                        rig->head_transform = *offset;
+                        rig->head_is_offset = true;
                     }
                 }
             }
@@ -605,8 +604,18 @@ namespace aa
                     const auto& displayed = rig.get_bone_global_pose(neck);
                     const bool interpolated = live != displayed;
                     // Rigid nodes retain the last placement after the per-frame rig correction expires.
-                    if (interpolated || character.head_interpolated)
-                        align_head(input, interpolated ? &live : nullptr, displayed, frame.frame);
+                    const bool animated = rig.head_frame == frame.frame && !rig.head_is_offset;
+                    if (interpolated)
+                    {
+                        // A fitted neck can differ from the authored pose. Correct rigid attachments just like the face.
+                        const auto offset = compose(displayed, live.affine_inverse());
+                        const auto placement = animated ? compose(offset, rig.head_transform) : compose(displayed, input.head->inverse_neck);
+                        align_head(input, &offset, placement, frame.frame);
+                    }
+                    else if (character.head_interpolated && !animated)
+                    {
+                        align_head(input, nullptr, compose(displayed, input.head->inverse_neck), frame.frame);
+                    }
 
                     character.head_interpolated = interpolated;
                 }
