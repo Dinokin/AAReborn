@@ -446,7 +446,7 @@ public partial class PoserScreen
         if (input is InputEventScreenTouch finger)
             _jointTouch = finger.Index;
 
-        _jointControls!.Pick?.Invoke(bone, inverse ? ModelRuleTool.Move : ModelRuleTool.Rotate);
+        _jointControls!.Pick(bone, inverse ? PoseTool.Ik : actor.JointTool);
 
         return true;
     }
@@ -474,10 +474,10 @@ public partial class PoserScreen
             _jointDragging = true;
             _jointDragDelta = Vector3.Zero;
 
-            if (actor.JointTool == ModelRuleTool.Move)
+            if (actor.JointTool == PoseTool.Ik)
                 _limbIk.Begin(actor.Rig, actor.Adjustments, actor.SelectedJoint, _mirrorBone);
             else
-                _jointDragStart = actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity).Basis.GetEuler();
+                _jointDragStart = JointVector(actor);
         }
 
         return true;
@@ -501,10 +501,37 @@ public partial class PoserScreen
         if (actor is not null && actor.Rig.FindBone(actor.SelectedJoint) is >= 0 and var bone)
         {
             Transform3D anchor = actor.Rig.GlobalTransform * actor.Rig.GetBoneGlobalPose(bone);
-            bool reflected = actor.JointTool == ModelRuleTool.Rotate && anchor.Basis.Determinant() < 0;
-            Basis rotation = actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity).Basis.Orthonormalized();
-            anchor.Basis = actor.JointTool == ModelRuleTool.Move ? Basis.Identity : ModelRuleGizmo.RotationAxes(anchor.Basis.Orthonormalized() * rotation.Inverse(), rotation.GetEuler());
-            _gizmo.Present(_editor, anchor, actor.JointTool, reflected);
+            bool reflected = actor.JointTool == PoseTool.Rotate && anchor.Basis.Determinant() < 0;
+            ModelRuleTool tool;
+
+            switch (actor.JointTool)
+            {
+                case PoseTool.Ik:
+                    anchor.Basis = Basis.Identity;
+                    tool = ModelRuleTool.Move;
+
+                    break;
+                case PoseTool.Move:
+                    // Offsets are post-multiplied. Translation follows the unadjusted bone axes.
+                    anchor.Basis *= JointAdjustment(actor).Basis.Inverse();
+                    tool = ModelRuleTool.Move;
+
+                    break;
+                case PoseTool.Rotate:
+                    Basis rotation = JointAdjustment(actor).Basis.Orthonormalized();
+                    anchor.Basis = ModelRuleGizmo.RotationAxes(anchor.Basis.Orthonormalized() * rotation.Inverse(), rotation.GetEuler());
+                    tool = ModelRuleTool.Rotate;
+
+                    break;
+                case PoseTool.Scale:
+                    tool = ModelRuleTool.Scale;
+
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException();
+            }
+
+            _gizmo.Present(_editor, anchor, tool, reflected);
             _markers.QueueRedraw();
 
             return;
@@ -553,13 +580,13 @@ public partial class PoserScreen
 
             _jointDragDelta = delta;
 
-            if (actor.JointTool == ModelRuleTool.Move)
+            if (actor.JointTool == PoseTool.Ik)
                 _limbIk.Move(delta, actor.Adjustments);
             else
-                CharacterPreview.RotateJoint(actor.Adjustments, actor.SelectedJoint, _mirrorBone, _jointDragStart + delta);
+                ChangeJointVector(actor, _jointDragStart + delta);
 
             actor.PreviewJoints();
-            _jointControls?.Refresh?.Invoke();
+            _jointControls?.Refresh();
             PresentGizmo();
 
             return;

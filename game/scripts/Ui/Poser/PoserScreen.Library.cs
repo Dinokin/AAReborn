@@ -1,5 +1,4 @@
 ﻿using AAReborn.Formats.AA2U;
-using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Creator;
 using Godot;
 using FileAccess = Godot.FileAccess;
@@ -136,7 +135,7 @@ public partial class PoserScreen
         {
             preview.QueueFree();
 
-            if (Target(ToolPanel.Poses) is { Visual: PoserCharacter { BodyDriven: false } } target)
+            if (Target(ToolPanel.Poses) is { } target && CanTransferPose(target))
                 TryFileAction(file => LoadCharacterPose(target, file), path);
         }
 

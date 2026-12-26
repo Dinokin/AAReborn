@@ -16,6 +16,8 @@ internal sealed record AauPhotoFace(int Eye, float EyeOpen, int Brow, int Mouth,
 
 internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, Transform3D> Joints, AauPhotoFace? Face)
 {
+    internal byte[]? RemakeFace { get; init; }
+
     private const int MaximumBytes = 8 * 1024 * 1024;
     private const int PngTrailerBytes = 12;
     private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -93,33 +95,61 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
         return new Source(characters);
     }
 
-    private static AauPhotoPose ParsePose(JsonElement root)
+    private static AauPhotoPose ParsePose(JsonElement root, bool selective)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("_VERSION_", out JsonElement version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number) || number != 2)
-            throw new InvalidDataException("Choose an AA2U version 2 pose.");
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Choose an AA2U pose.");
+
+        int number = 1;
+
+        if (root.TryGetProperty("_VERSION_", out JsonElement version) && (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out number)))
+            throw new InvalidDataException("Invalid AA2U pose version.");
+
+        if (number != 2 && (!selective || number != 1))
+            throw new InvalidDataException("Unsupported AA2U pose version.");
 
         var joints = new Dictionary<string, Transform3D>(StringComparer.Ordinal);
 
         if (root.TryGetProperty("sliders", out JsonElement sliders) && sliders.ValueKind == JsonValueKind.Object)
+        {
+            int translation = number == 1 ? 3 : 4;
+
             foreach (JsonProperty joint in sliders.EnumerateObject())
             {
                 JsonElement items = joint.Value;
 
-                if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() != 10)
+                if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() != translation + 6)
                     throw new InvalidDataException("Invalid joint in pose.");
 
-                var q = new Quaternion(Number(items[0]), Number(items[1]), Number(items[2]), Number(items[3]));
-                var position = new Vector3(Number(items[4]), Number(items[5]), Number(items[6]));
-                var scale = new Vector3(Number(items[7]), Number(items[8]), Number(items[9]));
+                Vector3 xyz = Vector(items, 0);
+                Basis rotation;
 
-                if (q.LengthSquared() < .000001f || !float.IsFinite(q.LengthSquared()))
-                    throw new InvalidDataException("Invalid joint rotation.");
+                if (number == 1)
+                {
+                    // AA2U SetValues calls D3DXQuaternionRotationYawPitchRoll(y, x, z) in radians.
+                    rotation = Basis.FromEuler(xyz);
+                }
+                else
+                {
+                    var q = new Quaternion(xyz.X, xyz.Y, xyz.Z, Number(items[3]));
+                    float length = q.LengthSquared();
 
-                var local = new Transform3D(new Basis(q.Normalized()).ScaledLocal(scale), position);
+                    if (length < .000001f || !float.IsFinite(length))
+                        throw new InvalidDataException("Invalid joint rotation.");
 
-                if (!local.IsEqualApprox(Transform3D.Identity))
+                    rotation = new Basis(q.Normalized());
+                }
+
+                var local = new Transform3D(rotation.ScaledLocal(Vector(items, translation + 3)), Vector(items, translation));
+
+                if (selective || !local.IsEqualApprox(Transform3D.Identity))
                     joints[joint.Name] = local;
             }
+        }
+        else if (selective && sliders.ValueKind != JsonValueKind.Undefined)
+        {
+            throw new InvalidDataException("Invalid AA2U pose sliders.");
+        }
 
         AauPhotoFace? face = null;
 
@@ -133,7 +163,26 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
                 BlushLines = Field(f, "blushlines", 0)
             };
 
-        return new AauPhotoPose(root.TryGetProperty("pose", out JsonElement clip) ? (int)Number(clip) : null, root.TryGetProperty("frame", out JsonElement frame) ? Number(frame) : null, joints, face);
+        int? clip = root.TryGetProperty("pose", out JsonElement pose) ? (int)Number(pose) : null;
+        float? frame = root.TryGetProperty("frame", out JsonElement position) ? Number(position) : null;
+
+        if (number == 1 && !clip.HasValue && !frame.HasValue && face is null && sliders.ValueKind == JsonValueKind.Undefined)
+            throw new InvalidDataException("Choose an AA2U pose.");
+
+        byte[]? extension = null;
+
+        if (selective && face is not null && root.TryGetProperty("remakeFace", out JsonElement encoded) && (encoded.ValueKind != JsonValueKind.String || !encoded.TryGetBytesFromBase64(out extension)))
+            throw new InvalidDataException("Invalid Remake expression.");
+
+        return new AauPhotoPose(clip, frame, joints, face)
+        {
+            RemakeFace = extension
+        };
+
+        static Vector3 Vector(JsonElement items, int start)
+        {
+            return new Vector3(Number(items[start]), Number(items[start + 1]), Number(items[start + 2]));
+        }
     }
 
     private static float Number(JsonElement item)
@@ -218,6 +267,9 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
                         writer.WriteEndObject();
                     }
 
+                    if (RemakeFace is not null)
+                        writer.WriteBase64String("remakeFace", RemakeFace);
+
                     writer.WriteEndObject();
 
                     void Vector(Vector3 vector)
@@ -241,17 +293,17 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
     {
         internal int Count => poses.ValueKind == JsonValueKind.Array ? poses.GetArrayLength() : 1;
 
-        internal AauPhotoPose ReadCharacter(int index)
+        internal AauPhotoPose ReadCharacter(int index, bool selective = false)
         {
             if (poses.ValueKind != JsonValueKind.Array)
-                return ParsePose(poses);
+                return ParsePose(poses, selective);
 
             JsonElement character = poses[index];
 
             if (character.ValueKind != JsonValueKind.Object || !character.TryGetProperty("pose", out JsonElement pose))
                 throw new InvalidDataException($"Character {index + 1} has no pose in this scene.");
 
-            return ParsePose(pose);
+            return ParsePose(pose, selective);
         }
     }
 }

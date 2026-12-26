@@ -121,11 +121,11 @@ public partial class PoserScreen
     private void RefreshInspector()
     {
         _cancelFaceDrag?.Invoke();
-        RefreshTools();
         Array.Clear(_transformFields);
         CloseLightPicker();
         bool wasPosing = _jointControls is not null;
         _jointControls = null;
+        RefreshTools();
         _markers.Hide();
         _previewImage = null;
 

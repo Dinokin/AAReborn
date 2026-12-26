@@ -17,12 +17,31 @@ internal sealed partial class PoserCharacter : Node3D
     private Action<float, float, double> _animateFace = null!;
     private CharacterConversationAnimation _animation = null!;
     private PoserPose? _applied;
+    private ulong _boneVersion;
+    private PoseBone[]? _bones;
     private Action<CharacterFaceExpression, float?> _setFace = null!;
     private CharacterSkinLiquidState _skinLiquid = null!;
     internal CharacterModel.MotionRig SequenceRig { get; private set; } = null!;
     internal bool BodyDriven { get; set; }
     internal CharacterSkeleton Rig => SequenceRig.Body;
-    internal ModelRuleTool JointTool { get; set; } = ModelRuleTool.Rotate;
+    internal PoseTool JointTool { get; set; } = PoseTool.Rotate;
+
+    internal PoseBone[] Bones
+    {
+        get
+        {
+            ulong version = Rig.GetVersion();
+
+            if (_bones is null || version != _boneVersion)
+            {
+                _boneVersion = version;
+                _bones = PoseBone.Index(Rig);
+            }
+
+            return _bones;
+        }
+    }
+
     internal bool MirrorJoints { get; set; }
 
     internal string SelectedJoint { get; set; } = "a01_J_Neck_03";
