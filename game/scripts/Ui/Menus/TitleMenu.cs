@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Formats.Original;
 using AAReborn.Storage.Saves;
 using Godot;
 
@@ -150,13 +149,13 @@ public partial class TitleMenu : Control
             AddChild(button);
         }
 
-        Assets.Instance.Mounted += InstallationChanged;
+        Assets.Instance.Mounted += RefreshAppearance;
         RefreshAppearance();
     }
 
     public override void _ExitTree()
     {
-        Assets.Instance.Mounted -= InstallationChanged;
+        Assets.Instance.Mounted -= RefreshAppearance;
     }
 
     private void FitCaption(Label label)
@@ -167,11 +166,6 @@ public partial class TitleMenu : Control
         float available = label.Size.X;
         int size = width <= available ? preferred : Math.Max(Mathf.RoundToInt(height * 0.23f), Mathf.FloorToInt(preferred * available / width));
         label.AddThemeFontSizeOverride("font_size", size);
-    }
-
-    private void InstallationChanged(OriginalSettingsFormat settings)
-    {
-        RefreshAppearance();
     }
 
     internal void RefreshAppearance()

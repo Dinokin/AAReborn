@@ -19,17 +19,15 @@ internal sealed class UiAppearance
     private static readonly Color DefaultBoard = new("153d37");
     private readonly IInstallationFiles _files;
     private readonly Dictionary<string, IconEntry> _loadedIcons = new(StringComparer.Ordinal);
-    private readonly string _preferences;
     private readonly string _root;
     private bool _dirty;
 
-    internal UiAppearance(IInstallationFiles files)
+    internal UiAppearance(IInstallationFiles files, JsonElement saved)
     {
         _files = files;
         _root = Path.Combine(files.GetRebornDirectory(), "UI");
-        _preferences = Path.Combine(_root, "preferences.json");
 
-        if (Read(_preferences) is { } saved)
+        if (saved.ValueKind == JsonValueKind.Object)
         {
             Shortcuts.Read(saved);
             Language = Name(saved, "language");
@@ -301,49 +299,25 @@ internal sealed class UiAppearance
         return null;
     }
 
-    internal bool Save()
+    internal bool Changed => _dirty || Shortcuts.Changed;
+
+    internal void Write(Utf8JsonWriter writer)
     {
-        if (!_dirty && !Shortcuts.Changed)
-            return true;
+        writer.WriteString("language", Language);
+        writer.WriteString("icons", Icons);
+        writer.WriteString("theme", Theme);
+        writer.WriteString("primary", Primary.ToHtml(false));
+        writer.WriteString("selection", Selection.ToHtml(false));
+        writer.WriteString("board", Board.ToHtml(false));
+        writer.WriteString("header", Header.ToHtml(false));
+        writer.WriteString("sidebar", Sidebar.ToHtml(false));
+        Shortcuts.Write(writer);
+    }
 
-        string pending = _preferences + "." + Guid.NewGuid().ToString("N") + ".tmp";
-
-        try
-        {
-            _files.CreateDirectory(_root);
-
-            using (FileStream stream = _files.CreateNewFile(pending))
-            {
-                using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
-                {
-                    Indented = true
-                });
-
-                writer.WriteStartObject();
-                writer.WriteString("language", Language);
-                writer.WriteString("icons", Icons);
-                writer.WriteString("theme", Theme);
-                writer.WriteString("primary", Primary.ToHtml(false));
-                writer.WriteString("selection", Selection.ToHtml(false));
-                writer.WriteString("board", Board.ToHtml(false));
-                writer.WriteString("header", Header.ToHtml(false));
-                writer.WriteString("sidebar", Sidebar.ToHtml(false));
-                Shortcuts.Write(writer);
-                writer.WriteEndObject();
-            }
-
-            _files.MoveFile(pending, _preferences, true);
-            _dirty = false;
-            Shortcuts.Saved();
-
-            return true;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            _files.TryDeleteFile(pending);
-
-            return false;
-        }
+    internal void Saved()
+    {
+        _dirty = false;
+        Shortcuts.Saved();
     }
 
     private sealed record IconEntry(DateTime Revision, ImageTexture Texture);

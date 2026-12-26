@@ -53,6 +53,7 @@ public partial class Assets : Node
     private GodotLog _godotLog = null!;
     private Installation? _installation;
     private MountRequest? _opening;
+    private SavedSettings? _pendingSettings;
     private bool _suppressMissingAssetLog;
 
     public static Assets Instance
@@ -76,7 +77,15 @@ public partial class Assets : Node
     internal Task<string?> MountTask { get; private set; } = Task.FromResult<string?>(null);
 
     internal event Action? Closing;
-    internal event Action<OriginalSettingsFormat>? Mounted;
+    internal event Action? Mounted;
+
+    internal SavedSettings? TakeSettings()
+    {
+        SavedSettings? settings = _pendingSettings;
+        _pendingSettings = null;
+
+        return settings;
+    }
 
     public override void _EnterTree()
     {
@@ -524,7 +533,7 @@ public partial class Assets : Node
         var stop = new CancellationTokenSource();
         var cache = new AssetByteCache();
         bool firstMount = _installation is null;
-        var source = new InstallationSource(files, new EngineLog(files));
+        var source = new InstallationSource(files, new EngineLog(files), cache);
 
         if (firstMount)
         {
@@ -534,7 +543,7 @@ public partial class Assets : Node
             _activeLog = source.Log;
         }
 
-        var request = new MountRequest(stop, Task.Run(() => PrepareMount(source, cache, firstMount, stop.Token), stop.Token), cache);
+        var request = new MountRequest(stop, Task.Run(() => PrepareMount(source, firstMount, stop.Token), stop.Token), cache);
         _opening = request;
         MountTask = PublishMount(request);
         // A cancelled waiter can resume immediately and must see the replacement task.
@@ -543,15 +552,15 @@ public partial class Assets : Node
         return MountTask;
     }
 
-    private static PreparedMount PrepareMount(InstallationSource source, AssetByteCache cache, bool firstMount, CancellationToken cancellation)
+    private static PreparedMount PrepareMount(InstallationSource source, bool firstMount, CancellationToken cancellation)
     {
-        OriginalSettingsFormat settings = SettingsFile.Read(source.Files, source.Log);
+        SavedSettings settings = SettingsFile.Read(source.Files, source.Log);
 
         // A replacement starts caching only after the previous installation releases its budget.
         if (firstMount)
-            cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+            source.Cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
 
-        var reader = new Installation(source, cache, cancellation);
+        var reader = new Installation(source, new UiAppearance(source.Files, settings.Ui), null, cancellation);
 
         try
         {
@@ -604,7 +613,7 @@ public partial class Assets : Node
     {
         const string superseded = "The installation selection changed.";
         Installation? candidate = null;
-        OriginalSettingsFormat settings;
+        SavedSettings settings;
         Texture2D? confirmation = null;
         AudioStream? cue = null;
 
@@ -686,7 +695,8 @@ public partial class Assets : Node
             cue?.Dispose();
         }
 
-        Mounted?.Invoke(settings);
+        _pendingSettings = settings;
+        Mounted?.Invoke();
 
         return null;
     }
@@ -796,9 +806,9 @@ public partial class Assets : Node
 
     private readonly record struct CacheProbe<T>(bool Found, T? Asset) where T : Resource;
 
-    private readonly record struct InstallationSource(IInstallationFiles Files, EngineLog Log);
+    private readonly record struct InstallationSource(IInstallationFiles Files, EngineLog Log, AssetByteCache Cache);
 
-    private sealed record PreparedMount(Installation Reader, byte[]? ConfirmationArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
+    private sealed record PreparedMount(Installation Reader, byte[]? ConfirmationArt, byte[]? MenuCue, SavedSettings Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
 
     internal readonly struct CharacterAssetContext : IDisposable
@@ -826,21 +836,17 @@ public partial class Assets : Node
         private readonly PpAssetIndex _retail;
         private Lazy<Dictionary<string, string>?> _patternPaths;
 
-        public Installation(InstallationSource origin, AssetByteCache cache, CancellationToken cancellation) : this(origin, cache, null, cancellation)
+        public Installation(Installation source) : this(source.Origin, source.Appearance, source, default)
         {
         }
 
-        public Installation(Installation source) : this(source.Origin, source.Cache, source, default)
-        {
-        }
-
-        private Installation(InstallationSource origin, AssetByteCache cache, Installation? source, CancellationToken cancellation)
+        public Installation(InstallationSource origin, UiAppearance appearance, Installation? source, CancellationToken cancellation)
         {
             Origin = origin;
             _backgroundDirectory = Path.Combine(Files.GetRebornDirectory(), "Backgrounds");
             Revisions = source?.Revisions ?? new ConcurrentDictionary<CharacterDependencies.Source, Lazy<UInt128>>();
             _patternPaths = source?._patternPaths ?? new Lazy<Dictionary<string, string>?>(LoadPatternPaths);
-            Cache = cache;
+            Appearance = appearance;
 
             if (source is null)
             {
@@ -871,14 +877,13 @@ public partial class Assets : Node
             }
 
             Personalities = source?.Personalities ?? new Lazy<OriginalPersonalityCatalog>(() => new OriginalPersonalityCatalog(MemberPacks, Read));
-            Appearance = source?.Appearance ?? new UiAppearance(Files);
             Subtitles = source?.Subtitles ?? new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(Files, ReadSubtitleFile));
         }
 
         private InstallationSource Origin { get; }
         internal IInstallationFiles Files => Origin.Files;
         private string DataPath => Files.DataDirectory;
-        internal AssetByteCache Cache { get; }
+        internal AssetByteCache Cache => Origin.Cache;
         internal EngineLog Log => Origin.Log;
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
         internal UiAppearance Appearance { get; }

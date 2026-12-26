@@ -1,6 +1,5 @@
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Storage;
@@ -34,7 +33,8 @@ public partial class GameSettings : Node
 
     internal static readonly string[] RelationshipRates = ["pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate", "npc_to_npc_love", "npc_to_npc_hate"];
 
-    private readonly HashSet<(string Group, string Key)> _dirty = [];
+    private bool _dirty;
+    private bool _displayDirty;
 
     private readonly Dictionary<string, Dictionary<string, Setting>> _schema = new()
     {
@@ -133,9 +133,6 @@ public partial class GameSettings : Node
 
     public override void _Ready()
     {
-        foreach (string channel in SoundChannels)
-            AddSoundPair(channel);
-
         foreach (string rate in RelationshipRates)
         {
             _schema["additional"][rate + "_enabled"] = new Setting(false);
@@ -155,16 +152,7 @@ public partial class GameSettings : Node
 
         Instance = this;
         Assets.Instance.Mounted += LoadInstallationSettings;
-
-        if (Assets.Instance.OpenedFiles is { } files)
-        {
-            LoadInstallationSettings(SettingsFile.Read(files, Assets.Log!));
-        }
-        else
-        {
-            ApplySettings([]);
-            ApplyDisplaySettings(false);
-        }
+        LoadInstallationSettings();
     }
 
     internal static int AssetCacheSizeMiB(Variant saved)
@@ -174,12 +162,20 @@ public partial class GameSettings : Node
         return normalized.VariantType == Variant.Type.Nil ? AssetByteCache.DefaultSizeMiB : normalized.AsInt32();
     }
 
-    private void LoadInstallationSettings(OriginalSettingsFormat saved)
+    private void LoadInstallationSettings()
     {
-        foreach (OriginalPersonality personality in Assets.Instance.Personalities.Entries)
-            AddSoundPair(PersonalitySoundChannel(personality.Id));
+        SavedSettings? saved = Assets.Instance.TakeSettings();
+        ApplySettings(saved?.Values);
 
-        ApplySettings(saved.Read(Assets.Instance.Personalities.Entries.Select(personality => personality.Id)));
+        if (saved is null)
+        {
+            ApplyDisplaySettings(false);
+
+            return;
+        }
+
+        _dirty = saved.Missing;
+        _displayDirty = false;
         DiskCache.Configure(GetValue("additional", DiskCacheLimitKey).AsInt32());
         ApplyDisplaySettings(true);
 
@@ -244,8 +240,7 @@ public partial class GameSettings : Node
             _values[group][key] = normalized;
         }
 
-        (string group, string key) dirtyKey = (group, key);
-        _dirty.Add(dirtyKey);
+        _dirty = true;
 
         switch (group, key)
         {
@@ -275,6 +270,7 @@ public partial class GameSettings : Node
 
                 break;
             case ("additional", ResolutionWidthKey or ResolutionHeightKey or FullscreenKey):
+                _displayDirty = true;
                 ScheduleWindowSettings();
 
                 break;
@@ -368,46 +364,73 @@ public partial class GameSettings : Node
 
     public Error Save()
     {
-        if (_dirty.Count == 0)
+        Assets assets = Assets.Instance;
+
+        if (assets.OpenedFiles is not { } files || (!_dirty && !assets.Appearance.Changed))
             return Error.Ok;
 
-        // DEVIATION: the old save used effective options; now writes stored preferences. Reason: class-only overrides expire with the class.
-        Error result = SettingsFile.Write(_dirty, GetValue, Assets.Instance.Personalities.Entries.Select(personality => personality.Id));
+        // Class-only overrides expire with the class. Persist only stored preferences.
+        Error result = SettingsFile.Write(files, _values, assets.Appearance);
 
         if (result == Error.Ok)
         {
-            if (HasDesktopResolution && (_dirty.Contains(("additional", ResolutionWidthKey)) || _dirty.Contains(("additional", ResolutionHeightKey)) || _dirty.Contains(("additional", FullscreenKey))))
+            if (_displayDirty)
                 RememberStartupDisplay();
 
-            _dirty.Clear();
+            _dirty = false;
+            _displayDirty = false;
+            assets.Appearance.Saved();
         }
 
         return result;
     }
 
-    private void AddSoundPair(string channel)
+    private void ApplySettings(Dictionary<(string, string), Variant>? saved)
     {
-        _schema["sound"][channel + "_enabled"] = new Setting(true);
-        _schema["sound"][channel + "_volume"] = new Setting(DefaultChannelVolumePercent, 0, MaximumVolumePercent);
-    }
+        const int settingsPerChannel = 2;
+        IReadOnlyList<OriginalPersonality> personalities = Assets.Instance.Personalities.Entries;
+        Dictionary<string, Setting> sound = _schema["sound"];
+        if (sound.Count > SoundChannels.Length * settingsPerChannel)
+            sound.Clear();
 
-    private void ApplySettings(Dictionary<(string, string), Variant> saved)
-    {
-        foreach ((string group, Dictionary<string, Setting> groupSchema) in _schema)
+        sound.EnsureCapacity((SoundChannels.Length + personalities.Count) * settingsPerChannel);
+
+        if (sound.Count == 0)
         {
-            var groupValues = new Dictionary<string, Variant>(groupSchema.Count);
+            foreach (string channel in SoundChannels)
+                AddSoundPair(channel);
+        }
 
-            foreach ((string key, Setting setting) in groupSchema)
-            {
-                (string group, string key) savedKey = (group, key);
-                Variant normalized = saved.TryGetValue(savedKey, out Variant savedValue) ? setting.Normalize(savedValue) : default;
-                groupValues[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;
-            }
+        foreach (OriginalPersonality personality in personalities)
+            AddSoundPair(PersonalitySoundChannel(personality.Id));
 
-            lock (_values)
+        lock (_values)
+        {
+            foreach ((string group, Dictionary<string, Setting> groupSchema) in _schema)
             {
-                _values[group] = groupValues;
+                if (!_values.TryGetValue(group, out Dictionary<string, Variant>? groupValues))
+                {
+                    groupValues = new Dictionary<string, Variant>(groupSchema.Count);
+                    _values.Add(group, groupValues);
+                }
+                else if (group == "sound")
+                {
+                    groupValues.Clear();
+                    groupValues.EnsureCapacity(groupSchema.Count);
+                }
+
+                foreach ((string key, Setting setting) in groupSchema)
+                {
+                    Variant normalized = saved is not null && saved.TryGetValue((group, key), out Variant stored) ? setting.Normalize(stored) : default;
+                    groupValues[key] = normalized.VariantType == Variant.Type.Nil ? setting.Default : normalized;
+                }
             }
+        }
+
+        void AddSoundPair(string channel)
+        {
+            sound[channel + "_enabled"] = new Setting(true);
+            sound[channel + "_volume"] = new Setting(DefaultChannelVolumePercent, 0, MaximumVolumePercent);
         }
     }
 

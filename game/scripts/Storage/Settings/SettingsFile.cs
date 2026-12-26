@@ -1,69 +1,151 @@
+using System.Text.Json;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.Original;
+using AAReborn.Settings;
 using AAReborn.Storage.Installation;
 using Godot;
 
 namespace AAReborn.Storage.Settings;
 
+internal sealed record SavedSettings(Dictionary<(string Group, string Key), Variant> Values, JsonElement Ui, bool Missing = false)
+{
+    internal bool AutomaticAssetCache => !Values.TryGetValue(("additional", GameSettings.AutomaticAssetCacheKey), out Variant automatic) || automatic.VariantType != Variant.Type.Bool || automatic.AsBool();
+    internal Variant AssetCacheSize => Values.GetValueOrDefault(("additional", GameSettings.AssetCacheSizeKey));
+}
+
 internal static class SettingsFile
 {
     private const string StartupDisplayPath = "user://startup-display.cfg";
+    private const string FileName = "settings.json";
+    private const string UiGroup = "ui";
 
-    private static string FilePath => Path.Combine(Assets.DataDirectory, "setting.ini");
-
-    internal static OriginalSettingsFormat Read(IInstallationFiles files, EngineLog log)
+    // DEVIATION: AA2 used setting.ini. Keep Reborn preferences independent of the original game.
+    internal static SavedSettings Read(IInstallationFiles files, EngineLog log)
     {
+        string path = Path.Combine(files.GetRebornDirectory(), FileName);
+
         try
         {
-            using FileStream? source = OpenExisting(files, Path.Combine(files.DataDirectory, "setting.ini"));
+            using FileStream stream = files.OpenRead(path);
+            using var document = JsonDocument.Parse(stream);
 
-            return new OriginalSettingsFormat(source);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new JsonException("Expected a settings object.");
+
+            int count = 0;
+
+            foreach (JsonProperty group in document.RootElement.EnumerateObject())
+            {
+                if (group.Value.ValueKind == JsonValueKind.Object && !group.NameEquals(UiGroup))
+                    count += group.Value.GetPropertyCount();
+            }
+
+            var settings = new Dictionary<(string, string), Variant>(count);
+            JsonElement ui = default;
+
+            foreach (JsonProperty group in document.RootElement.EnumerateObject())
+            {
+                if (group.Value.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                if (group.NameEquals(UiGroup))
+                {
+                    ui = group.Value.Clone();
+
+                    continue;
+                }
+
+                string groupName = group.Name;
+
+                foreach (JsonProperty property in group.Value.EnumerateObject())
+                {
+                    switch (property.Value.ValueKind)
+                    {
+                        case JsonValueKind.True or JsonValueKind.False:
+                            settings[(groupName, property.Name)] = property.Value.GetBoolean();
+
+                            break;
+                        case JsonValueKind.Number:
+                            settings[(groupName, property.Name)] = property.Value.GetDouble();
+
+                            break;
+                        default:
+                            continue;
+                    }
+                }
+            }
+
+            return new SavedSettings(settings, ui);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            log.Warn($"Could not read setting.ini. {error.Message}");
+            return new SavedSettings([], default, Missing: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            log.Warn($"Could not read {FileName}. {error.Message}");
 
-            return new OriginalSettingsFormat(null);
+            return new SavedSettings([], default);
         }
     }
 
-    internal static Error Write(HashSet<(string, string)> dirty, Func<string, string, Variant> getValue, IEnumerable<int> personalityIds)
+    internal static Error Write(IInstallationFiles files, Dictionary<string, Dictionary<string, Variant>> settings, UiAppearance appearance)
     {
-        string path = FilePath;
+        string directory = files.GetRebornDirectory();
+        string path = Path.Combine(directory, FileName);
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
         try
         {
-            if (!Assets.Files.DirectoryExists(Assets.DataDirectory))
-                return Error.FileBadPath;
+            files.CreateDirectory(directory);
 
-            OriginalSettingsFormat.EncodedSettings encoded;
-
-            using (FileStream? source = OpenExisting(Assets.Files, path))
+            using (FileStream stream = files.CreateNewFile(pending))
             {
-                encoded = OriginalSettingsFormat.Encode(source, dirty, getValue, personalityIds);
+                using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+                writer.WriteStartObject();
+
+                foreach ((string group, Dictionary<string, Variant> entries) in settings)
+                {
+                    writer.WriteStartObject(group);
+
+                    foreach ((string key, Variant setting) in entries)
+                    {
+                        switch (setting.VariantType)
+                        {
+                            case Variant.Type.Bool:
+                                writer.WriteBoolean(key, setting.AsBool());
+
+                                break;
+                            case Variant.Type.Int:
+                                writer.WriteNumber(key, setting.AsInt32());
+
+                                break;
+                            case Variant.Type.Float:
+                                writer.WriteNumber(key, setting.AsDouble());
+
+                                break;
+                            default:
+                                throw new InvalidOperationException($"Unsupported setting {group}.{key}");
+                        }
+                    }
+
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteStartObject(UiGroup);
+                appearance.Write(writer);
+                writer.WriteEndObject();
+                writer.WriteEndObject();
             }
 
-            using (var writer = new StreamWriter(Assets.Files.CreateNewFile(pending), encoded.Encoding))
-            {
-                writer.Write(encoded.Contents);
-            }
-
-            Assets.Files.MoveFile(pending, path, true);
+            files.MoveFile(pending, path, true);
 
             return Error.Ok;
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return Error.FileNoPermission;
-        }
-        catch (IOException)
-        {
-            return Error.FileCantWrite;
-        }
-        finally
-        {
-            Assets.Files.TryDeleteFile(pending);
+            files.TryDeleteFile(pending);
+
+            return error is UnauthorizedAccessException ? Error.FileNoPermission : Error.FileCantWrite;
         }
     }
 
@@ -101,6 +183,4 @@ internal static class SettingsFile
             // The game can still load the installation's settings at startup.
         }
     }
-
-    private static FileStream? OpenExisting(IInstallationFiles files, string path) => files.FileExists(path) ? files.OpenRead(path) : null;
 }

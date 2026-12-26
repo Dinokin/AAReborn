@@ -89,7 +89,7 @@ public partial class SettingsScreen : Control
         if (GetViewport().GuiGetFocusOwner() is LineEdit focused)
             focused.ReleaseFocus();
 
-        if (_settings.Save() == Error.Ok && _appearance.Save())
+        if (_settings.Save() == Error.Ok)
             return true;
 
         _errorDialog.DialogText = TextFor("save_failed", "Settings are still active but could not be saved. Try closing again.");
