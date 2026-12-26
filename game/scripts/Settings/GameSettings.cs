@@ -158,7 +158,7 @@ public partial class GameSettings : Node
 
         if (Assets.Instance.OpenedFiles is { } files)
         {
-            LoadInstallationSettings(SettingsFile.Read(files));
+            LoadInstallationSettings(SettingsFile.Read(files, Assets.Log!));
         }
         else
         {
@@ -204,7 +204,7 @@ public partial class GameSettings : Node
             Error result = Save();
 
             if (result != Error.Ok)
-                GD.PushWarning($"Could not save game settings: {result}");
+                Assets.Log?.Warn($"Could not save game settings: {result}");
         }
 
         Engine.TimeScale = 1;

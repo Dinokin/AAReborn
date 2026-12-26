@@ -1,4 +1,5 @@
-﻿using AAReborn.Settings;
+﻿using AAReborn.AssetLoading;
+using AAReborn.Settings;
 using Godot;
 using Godot.Collections;
 using Environment = Godot.Environment;
@@ -599,7 +600,7 @@ internal sealed partial class CharacterShadows : Node
 
         jitterTexture.Dispose();
         var textureCreationWarning = $"Could not create the character shadow filter ({error}).";
-        GD.PushWarning(textureCreationWarning);
+        Assets.Log?.Warn(textureCreationWarning);
 
         return null;
 

@@ -1,7 +1,7 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Campus;
-using Godot;
 
 namespace AAReborn.Ui.Campus;
 
@@ -143,7 +143,7 @@ public partial class CampusScreen
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {
             var modelLoadWarning = $"Could not load the player's campus model. {error.Message}";
-            GD.PushWarning(modelLoadWarning);
+            Assets.Log?.Warn(modelLoadWarning);
         }
     }
 }

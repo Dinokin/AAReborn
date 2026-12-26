@@ -1,8 +1,8 @@
+using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Modules;
-using Godot;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -459,7 +459,7 @@ internal sealed partial class CampusSocialState
             catch (Exception error) when (error is IOException or InvalidDataException)
             {
                 var loadWarningMessage = $"Could not load the original romance response table. {error.Message}";
-                GD.PushWarning(loadWarningMessage);
+                Assets.Log?.Warn(loadWarningMessage);
             }
         }
 

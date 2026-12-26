@@ -758,7 +758,7 @@ public partial class CharacterPreview : TextureRect
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
         {
             var previewFailureMessage = $"Could not preview '{selected.CardFilename}'. {error.Message}";
-            GD.PushWarning(previewFailureMessage);
+            Assets.Log?.Warn(previewFailureMessage);
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             MouseFilter = MouseFilterEnum.Ignore;
             Texture = null;
@@ -1372,7 +1372,7 @@ public partial class CharacterPreview : TextureRect
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
             var markerLoadFailureMessage = $"Could not load the wardrobe camera marker. {error.Message}";
-            GD.PushWarning(markerLoadFailureMessage);
+            Assets.Log?.Warn(markerLoadFailureMessage);
 
             return null;
         }

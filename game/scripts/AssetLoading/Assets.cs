@@ -35,6 +35,7 @@ public partial class Assets : Node
     private const int ArtworkHeaderLength = PngFirstChunk + PngChunkOverhead + PngFrameLength;
     private static readonly IInstallationFiles DefaultFiles = new DesktopInstallationFiles("data");
     private static IInstallationFiles? _configuredFiles;
+    private static volatile EngineLog? _activeLog;
 
     private static Assets _instance = null!;
     [ThreadStatic] private static Assets? _backgroundAssets;
@@ -49,6 +50,7 @@ public partial class Assets : Node
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private GodotLog _godotLog = null!;
     private Installation? _installation;
     private MountRequest? _opening;
     private bool _suppressMissingAssetLog;
@@ -62,7 +64,7 @@ public partial class Assets : Node
     internal static IInstallationFiles Files => Instance?._installation?.Files ?? _configuredFiles ?? DefaultFiles;
     internal static string DataDirectory => Files.DataDirectory;
     internal IInstallationFiles? OpenedFiles => _installation?.Files;
-    internal EngineLog? Log => _installation?.Log;
+    internal static EngineLog? Log => _backgroundAssets?._installation?.Log ?? _activeLog;
     public string? InstallationPath => OpenedFiles?.Identity;
 
     internal OriginalPersonalityCatalog Personalities => _installation?.Personalities.Value ?? OriginalPersonalityCatalog.Empty;
@@ -79,6 +81,9 @@ public partial class Assets : Node
     public override void _EnterTree()
     {
         Instance = this;
+        EngineLog.Start();
+        _godotLog = new GodotLog();
+        OS.AddLogger(_godotLog);
     }
 
     internal static void ConfigureFiles(IInstallationFiles? files, string error)
@@ -118,6 +123,10 @@ public partial class Assets : Node
 
         previous?.Dispose();
 
+        OS.RemoveLogger(_godotLog);
+        _godotLog.Dispose();
+        _activeLog = null;
+        EngineLog.Stop();
         _configuredFiles = null;
         _textures.Clear();
         _sounds.Clear();
@@ -409,8 +418,7 @@ public partial class Assets : Node
                 character = member.CardFilename;
         }
 
-        string path = folder is null ? name : $"{folder}/{name}";
-        log.Write($"Asset not found: {path}", character);
+        log.Write(folder is null ? $"Asset not found: {name}" : $"Asset not found: {folder}/{name}", character);
     }
 
     internal IReadOnlyList<int> ClothingPatternIds(int slot, bool skirt)
@@ -422,7 +430,7 @@ public partial class Assets : Node
         catch (Exception error) when (IsAssetError(error))
         {
             var patternListFailureMessage = $"Could not list AA2 clothing patterns. {error.Message}";
-            GD.PushWarning(patternListFailureMessage);
+            Log?.Warn(patternListFailureMessage);
 
             return [];
         }
@@ -484,7 +492,7 @@ public partial class Assets : Node
         catch (Exception error) when (IsAssetError(error))
         {
             var karaokeFailureMessage = $"Could not load the karaoke song. {error.Message}";
-            GD.PushWarning(karaokeFailureMessage);
+            Log?.Warn(karaokeFailureMessage);
 
             return null;
         }
@@ -516,7 +524,17 @@ public partial class Assets : Node
         var stop = new CancellationTokenSource();
         var cache = new AssetByteCache();
         bool firstMount = _installation is null;
-        var request = new MountRequest(stop, Task.Run(() => PrepareMount(files, cache, firstMount, stop.Token), stop.Token), cache);
+        var source = new InstallationSource(files, new EngineLog(files));
+
+        if (firstMount)
+        {
+            if (_activeLog is not null)
+                EngineLog.RequestClose();
+
+            _activeLog = source.Log;
+        }
+
+        var request = new MountRequest(stop, Task.Run(() => PrepareMount(source, cache, firstMount, stop.Token), stop.Token), cache);
         _opening = request;
         MountTask = PublishMount(request);
         // A cancelled waiter can resume immediately and must see the replacement task.
@@ -525,15 +543,15 @@ public partial class Assets : Node
         return MountTask;
     }
 
-    private static PreparedMount PrepareMount(IInstallationFiles files, AssetByteCache cache, bool firstMount, CancellationToken cancellation)
+    private static PreparedMount PrepareMount(InstallationSource source, AssetByteCache cache, bool firstMount, CancellationToken cancellation)
     {
-        OriginalSettingsFormat settings = SettingsFile.Read(files);
+        OriginalSettingsFormat settings = SettingsFile.Read(source.Files, source.Log);
 
         // A replacement starts caching only after the previous installation releases its budget.
         if (firstMount)
             cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
 
-        var reader = new Installation(files, cache, cancellation);
+        var reader = new Installation(source, cache, cancellation);
 
         try
         {
@@ -613,6 +631,7 @@ public partial class Assets : Node
             if (previous is not null)
             {
                 Closing?.Invoke();
+                EngineLog.RequestClose();
 
                 if (previous.Files is AndroidInstallationFiles previousFolder)
                     previousFolder.ResetDirectoryCache(false);
@@ -624,6 +643,7 @@ public partial class Assets : Node
             lock (_installationGate)
             {
                 _installation = candidate;
+                _activeLog = candidate.Log;
                 candidate = null;
             }
 
@@ -696,7 +716,7 @@ public partial class Assets : Node
         catch (Exception error) when (IsAssetError(error))
         {
             var assetLoadFailureMessage = $"Could not load AA2 asset {name}. {error.Message}";
-            GD.PushWarning(assetLoadFailureMessage);
+            Log?.Warn(assetLoadFailureMessage);
         }
 
         cache[name] = asset;
@@ -776,6 +796,8 @@ public partial class Assets : Node
 
     private readonly record struct CacheProbe<T>(bool Found, T? Asset) where T : Resource;
 
+    private readonly record struct InstallationSource(IInstallationFiles Files, EngineLog Log);
+
     private sealed record PreparedMount(Installation Reader, byte[]? ConfirmationArt, byte[]? MenuCue, OriginalSettingsFormat Settings);
     private sealed record MountRequest(CancellationTokenSource Stop, Task<PreparedMount> Preparation, AssetByteCache Cache);
 
@@ -804,27 +826,26 @@ public partial class Assets : Node
         private readonly PpAssetIndex _retail;
         private Lazy<Dictionary<string, string>?> _patternPaths;
 
-        public Installation(IInstallationFiles files, AssetByteCache cache, CancellationToken cancellation) : this(files, cache, null, cancellation)
+        public Installation(InstallationSource origin, AssetByteCache cache, CancellationToken cancellation) : this(origin, cache, null, cancellation)
         {
         }
 
-        public Installation(Installation source) : this(source.Files, source.Cache, source, default)
+        public Installation(Installation source) : this(source.Origin, source.Cache, source, default)
         {
         }
 
-        private Installation(IInstallationFiles files, AssetByteCache cache, Installation? source, CancellationToken cancellation)
+        private Installation(InstallationSource origin, AssetByteCache cache, Installation? source, CancellationToken cancellation)
         {
-            Files = files;
-            _backgroundDirectory = Path.Combine(files.GetRebornDirectory(), "Backgrounds");
+            Origin = origin;
+            _backgroundDirectory = Path.Combine(Files.GetRebornDirectory(), "Backgrounds");
             Revisions = source?.Revisions ?? new ConcurrentDictionary<CharacterDependencies.Source, Lazy<UInt128>>();
             _patternPaths = source?._patternPaths ?? new Lazy<Dictionary<string, string>?>(LoadPatternPaths);
             Cache = cache;
-            Log = source?.Log ?? new EngineLog(files);
 
             if (source is null)
             {
                 _ownsArchiveFiles = true;
-                _archiveFiles = new ArchiveFileCache(files);
+                _archiveFiles = new ArchiveFileCache(Files);
 
                 try
                 {
@@ -850,14 +871,15 @@ public partial class Assets : Node
             }
 
             Personalities = source?.Personalities ?? new Lazy<OriginalPersonalityCatalog>(() => new OriginalPersonalityCatalog(MemberPacks, Read));
-            Appearance = source?.Appearance ?? new UiAppearance(files);
-            Subtitles = source?.Subtitles ?? new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(files, ReadSubtitleFile));
+            Appearance = source?.Appearance ?? new UiAppearance(Files);
+            Subtitles = source?.Subtitles ?? new Lazy<SubtitleCatalog>(() => SubtitleCatalog.Load(Files, ReadSubtitleFile));
         }
 
-        internal IInstallationFiles Files { get; }
+        private InstallationSource Origin { get; }
+        internal IInstallationFiles Files => Origin.Files;
         private string DataPath => Files.DataDirectory;
         internal AssetByteCache Cache { get; }
-        internal EngineLog Log { get; }
+        internal EngineLog Log => Origin.Log;
         internal Lazy<OriginalPersonalityCatalog> Personalities { get; }
         internal UiAppearance Appearance { get; }
         internal Lazy<SubtitleCatalog> Subtitles { get; }

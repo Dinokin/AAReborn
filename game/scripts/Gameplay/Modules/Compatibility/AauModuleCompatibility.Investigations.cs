@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Actions;
@@ -229,8 +230,7 @@ internal sealed partial class AauModuleCompatibility
             return;
 
         IEnumerable<string> observations = ReadInvestigationReport(detective, InvestigationReportKey(report));
-        GD.Print(report.Heading);
-        GD.Print(string.Join("\n", observations));
+        Assets.Log?.Write(string.Join(" ", observations), report.Heading);
     }
 
     private static IEnumerable<string> CompileInvestigationAlibi(Invocation invocation, Investigation investigation, int witness)

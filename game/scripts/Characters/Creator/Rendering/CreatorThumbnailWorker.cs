@@ -307,7 +307,7 @@ internal sealed class CreatorThumbnailWorker
             }
             catch (Exception error)
             {
-                GD.PushWarning($"Could not save creator thumbnail cache: {error.Message}");
+                Assets.Log?.Warn($"Could not save creator thumbnail cache: {error.Message}");
             }
         }
     }

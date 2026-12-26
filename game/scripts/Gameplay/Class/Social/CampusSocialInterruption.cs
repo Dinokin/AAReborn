@@ -1,9 +1,9 @@
 ﻿using System.Numerics;
+using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
-using Godot;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -286,7 +286,7 @@ internal sealed partial class CampusSocialState
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
             var loadWarningMessage = $"Could not load the original interruption table. {error.Message}";
-            GD.PushWarning(loadWarningMessage);
+            Assets.Log?.Warn(loadWarningMessage);
 
             return [];
         }

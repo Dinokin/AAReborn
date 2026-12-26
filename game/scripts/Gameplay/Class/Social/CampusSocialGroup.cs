@@ -1,10 +1,10 @@
+using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Modules;
-using Godot;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -733,7 +733,7 @@ internal sealed partial class CampusSocialState
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
             var warningMessage = $"Could not load the original campus activity table. {error.Message}";
-            GD.PushWarning(warningMessage);
+            Assets.Log?.Warn(warningMessage);
 
             return null;
         }

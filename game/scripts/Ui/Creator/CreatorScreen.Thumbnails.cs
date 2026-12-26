@@ -245,7 +245,7 @@ public partial class CreatorScreen
         {
             _thumbnailRequests.Clear();
             var message = $"Could not generate creator thumbnail {request.CatalogField}/{request.ChoiceId}: {error}";
-            GD.PushWarning(message);
+            Assets.Log?.Warn(message);
 
             return true;
         }

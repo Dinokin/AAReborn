@@ -517,7 +517,7 @@ public partial class EncounterScreen
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
                 var message = $"Could not load encounter phase {endingSlotIndex + 1} for '{style.Stem}'. {error.Message}";
-                GD.PushWarning(message);
+                Assets.Log?.Warn(message);
             }
 
         if (nextEndingPhase == EncounterEndingPhase.Climax && !motionLoaded)
@@ -624,7 +624,7 @@ public partial class EncounterScreen
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             var message = $"Could not load the original ending for '{style.Stem}'. {error.Message}";
-            GD.PushWarning(message);
+            Assets.Log?.Warn(message);
 
             return false;
         }

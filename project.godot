@@ -30,6 +30,10 @@ GameSettings="*res://game/scripts/Settings/GameSettings.cs"
 GameSession="*res://game/scripts/Gameplay/GameSession.cs"
 GameInstance="*res://game/scripts/Scenes/GameInstance.cs"
 
+[debug]
+
+file_logging/enable_file_logging.pc=false
+
 [display]
 
 window/frame_pacing/android/enable_frame_pacing=false

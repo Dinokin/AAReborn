@@ -46,7 +46,7 @@ public partial class GameSession
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
-            GD.PushWarning($"Could not encode class save. {error.Message}");
+            Assets.Log?.Warn($"Could not encode class save. {error.Message}");
 
             return Error.InvalidData;
         }

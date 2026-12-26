@@ -374,7 +374,7 @@ internal sealed class OriginalCampusRooms
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
             {
                 var navigationLoadFailureMessage = $"Could not read AA2 room {roomId} navigation. {error.Message}";
-                GD.PushWarning(navigationLoadFailureMessage);
+                Assets.Log?.Warn(navigationLoadFailureMessage);
             }
 
         _navigation.Add(roomId, navigation);

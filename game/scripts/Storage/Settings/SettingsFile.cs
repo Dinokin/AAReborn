@@ -11,7 +11,7 @@ internal static class SettingsFile
 
     private static string FilePath => Path.Combine(Assets.DataDirectory, "setting.ini");
 
-    internal static OriginalSettingsFormat Read(IInstallationFiles files)
+    internal static OriginalSettingsFormat Read(IInstallationFiles files, EngineLog log)
     {
         try
         {
@@ -21,7 +21,7 @@ internal static class SettingsFile
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            GD.PushWarning($"Could not read setting.ini. {error.Message}");
+            log.Warn($"Could not read setting.ini. {error.Message}");
 
             return new OriginalSettingsFormat(null);
         }

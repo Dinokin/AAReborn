@@ -720,7 +720,7 @@ public partial class CampusRoomView : Control
         {
             layers.Free();
             var roomLoadFailureMessage = $"Could not load AA2 room {roomId}. {error.Message}";
-            GD.PushWarning(roomLoadFailureMessage);
+            Assets.Log?.Warn(roomLoadFailureMessage);
 
             return null;
         }

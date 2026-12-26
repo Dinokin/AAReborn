@@ -845,7 +845,7 @@ public partial class CampusPopulation : Node3D
         catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
         {
             var avatarLoadFailureMessage = $"Could not load the campus model for seat {actorSeat + 1}. {error.Message}";
-            GD.PushWarning(avatarLoadFailureMessage);
+            Assets.Log?.Warn(avatarLoadFailureMessage);
 
             return null;
         }

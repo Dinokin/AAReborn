@@ -2354,7 +2354,7 @@ internal static partial class CharacterModel
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
             var physicsLoadWarning = $"Could not load character physics '{name}'. {error.Message}";
-            GD.PushWarning(physicsLoadWarning);
+            Assets.Log?.Warn(physicsLoadWarning);
 
             return null;
         }

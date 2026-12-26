@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
@@ -6,7 +7,6 @@ using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
-using Godot;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -127,7 +127,7 @@ internal sealed class CampusSocialRules
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
             var loadWarning = $"Could not load the original campus social tables. {error.Message}";
-            GD.PushWarning(loadWarning);
+            Assets.Log?.Warn(loadWarning);
 
             return null;
         }

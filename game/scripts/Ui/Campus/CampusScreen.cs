@@ -294,7 +294,7 @@ public partial class CampusScreen : Control
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
             {
                 var playerModelWarning = $"Could not load the campus player model. {error.Message}";
-                GD.PushWarning(playerModelWarning);
+                Assets.Log?.Warn(playerModelWarning);
                 ShowNotice("The selected player's campus model could not be loaded.");
             }
 

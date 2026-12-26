@@ -617,7 +617,7 @@ public partial class EncounterScreen : Control
 
         void ReportLoadFailure(EncounterStyle selected, Exception failure)
         {
-            GD.PushWarning($"Could not load encounter position '{selected.Stem}'. {failure.Message}");
+            Assets.Log?.Warn($"Could not load encounter position '{selected.Stem}'. {failure.Message}");
         }
 
         void PresentPosition(EncounterStyle selected)
@@ -702,7 +702,7 @@ public partial class EncounterScreen : Control
                         _pendingActions.Dequeue();
 
                         if (action.Wardrobe.Control.HasValue)
-                            GD.PushWarning($"Could not load encounter wardrobe variation. {error.Message}");
+                            Assets.Log?.Warn($"Could not load encounter wardrobe variation. {error.Message}");
 
                         RefreshPreload();
 
@@ -787,7 +787,7 @@ public partial class EncounterScreen : Control
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             var message = $"Could not load encounter prop '{member}'. {error.Message}";
-            GD.PushWarning(message);
+            Assets.Log?.Warn(message);
         }
     }
 

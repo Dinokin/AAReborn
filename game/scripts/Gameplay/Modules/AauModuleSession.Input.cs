@@ -1,3 +1,4 @@
+using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using Godot;
 
@@ -34,7 +35,7 @@ internal sealed partial class AauModuleSession
     {
         operations.Action(AauActionOpcode.AutoPC, static (invocation, operands) => invocation.Session.AutoPlayer = operands[0].Boolean);
         operations.Action(AauActionOpcode.Notification, static (invocation, operands) => invocation.Session._game.ShowModuleNotice(operands[0].String, operands[1].Boolean));
-        operations.Action(AauActionOpcode.WriteLog, static (_, operands) => GD.Print(operands[0].String));
+        operations.Action(AauActionOpcode.WriteLog, static (_, operands) => Assets.Log?.Write(operands[0].String));
         operations.Expression(AauBooleanOpcode.GetAutoPC, static (_, _) => new AauValue(GameSession.EffectiveAutoPlayer));
         operations.Expression(AauIntegerOpcode.GetKeyPressVal, static (invocation, _) => new AauValue((invocation.Signal.Context as KeyContext)?.Code ?? -1));
     }

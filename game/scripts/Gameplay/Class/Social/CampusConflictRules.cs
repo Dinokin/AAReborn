@@ -1,10 +1,10 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Personalities;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using Godot;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -53,7 +53,7 @@ internal sealed class CampusConflictRules
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
             var warningMessage = $"Could not load the original conflict and command tables. {error.Message}";
-            GD.PushWarning(warningMessage);
+            Assets.Log?.Warn(warningMessage);
 
             return null;
         }

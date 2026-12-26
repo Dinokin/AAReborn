@@ -44,7 +44,7 @@ public partial class GameRoot
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             var tableLoadWarning = $"Could not load the original encounter tables. {error.Message}";
-            GD.PushWarning(tableLoadWarning);
+            Assets.Log?.Warn(tableLoadWarning);
             campus.ShowNotice("This encounter scene is unavailable.");
 
             foreach (CampusEncounterRequest request in requests)
@@ -181,7 +181,7 @@ public partial class GameRoot
                 saves.Modules?.EndRenderedEncounter(session);
                 preparedViewport?.Free();
                 var encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
-                GD.PushWarning(encounterLoadWarning);
+                Assets.Log?.Warn(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
                 campus.ShowNotice("This encounter scene is unavailable.");
                 campus.EncounterFinished(request);

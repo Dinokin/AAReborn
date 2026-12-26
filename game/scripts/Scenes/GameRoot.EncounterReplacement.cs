@@ -5,7 +5,6 @@ using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Encounter;
-using Godot;
 
 namespace AAReborn.Scenes;
 
@@ -97,7 +96,7 @@ public partial class GameRoot
                 catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
                 {
                     var tableLoadWarning = $"Could not load the original encounter tables. {error.Message}";
-                    GD.PushWarning(tableLoadWarning);
+                    Assets.Log?.Warn(tableLoadWarning);
                     campus.Show();
                     campus.ShowNotice("This encounter scene is unavailable.");
                     campus.RefreshMusic();
