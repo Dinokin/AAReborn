@@ -31,7 +31,10 @@ public partial class SettingsScreen
 
         Heading("performance", "Performance");
         Framerate();
-        Switch(GameSettings.VSyncKey, "Vertical sync (VSync)");
+
+        if (GameSettings.HasDesktopResolution)
+            Switch(GameSettings.VSyncKey, "Vertical sync (VSync)");
+
         Heading("rendering", "Rendering");
         OptionButton picker = Picker(GameSettings.AntialiasingKey, "Anti-aliasing");
         ReadOnlySpan<AntialiasingMode> modes = [AntialiasingMode.Off, AntialiasingMode.Fxaa, AntialiasingMode.Smaa, AntialiasingMode.Msaa2X, AntialiasingMode.Msaa4X, AntialiasingMode.Msaa8X];
@@ -285,7 +288,10 @@ public partial class SettingsScreen
         Heading("movement", "Movement");
         OverrideNumber("pc_speed_enabled", "pc_speed", "PC movement speed");
         OverrideNumber("npc_speed_enabled", "npc_speed", "NPC movement speed");
-        Switch("cursor_unlocked", "Unlock cursor from window");
+
+        if (GameSettings.HasDesktopResolution)
+            Switch("cursor_unlocked", "Unlock cursor from window");
+
         Switch(GameSettings.AutoPlayerKey, "Auto PC");
         Heading("time", "Time");
         OverrideNumber("global_speed_enabled", "global_speed", "Global speed");

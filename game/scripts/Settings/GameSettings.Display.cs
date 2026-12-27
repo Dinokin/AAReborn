@@ -109,7 +109,8 @@ public partial class GameSettings
 
     private void ApplyVSync()
     {
-        DisplayServer.WindowSetVsyncMode(GetValue("additional", VSyncKey).AsBool() ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+        if (HasDesktopResolution)
+            DisplayServer.WindowSetVsyncMode(GetValue("additional", VSyncKey).AsBool() ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
     }
 
     private void ScheduleWindowSettings()
