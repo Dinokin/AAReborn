@@ -101,6 +101,19 @@ public partial class NewGameScreen : ClassSetupScreen
         EnableDone(fits && !string.IsNullOrWhiteSpace(name) && _year.Text.Length > 0 && _classNumber.Text.Length > 0);
     }
 
+    internal static string? ClassNameError(ClassData draft)
+    {
+        if (ClassSaveFile.ValidateHeaderNames(draft) is not { } error)
+            return null;
+
+        return error.Field switch
+        {
+            ClassHeaderNameField.University => "Enter a university name that fits AA2's character set and length limit.",
+            ClassHeaderNameField.Club => $"The club name \"{error.Name}\" must fit AA2's character set and length limit.",
+            _ => throw new ArgumentOutOfRangeException(nameof(error))
+        };
+    }
+
     public ClassData CreateClass(IReadOnlyList<Club> clubs)
     {
         string universityName = _university.Text.StripEdges();

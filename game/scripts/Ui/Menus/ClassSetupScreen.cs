@@ -123,6 +123,11 @@ public abstract partial class ClassSetupScreen : FormScreen
         return fits;
     }
 
+    internal void FocusDone()
+    {
+        Done.GrabFocus();
+    }
+
     public virtual void RestoreActionFocus(bool hideFocus = false)
     {
     }

@@ -17,6 +17,14 @@ public partial class GameSession
     internal event Action<string, bool>? ModuleNotice;
     internal event Action<int, RosterMember>? ModuleCharacterChanged;
 
+    internal bool ToggleAutoPlayer()
+    {
+        bool enabled = !EffectiveAutoPlayer;
+        bool clearedModuleOverride = Modules?.ClearAutoPlayer() == true;
+
+        return GameSettings.Instance.SetValue("additional", GameSettings.AutoPlayerKey, enabled) || clearedModuleOverride;
+    }
+
     private void OpenModules(AauModuleSave? saved)
     {
         var runtime = new AauModuleSession(this, Assets.DataDirectory, saved);

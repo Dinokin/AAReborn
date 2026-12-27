@@ -4,6 +4,15 @@ using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 
+internal enum PromptAction
+{
+    Quit = 0,
+    Title = 1,
+    OverwriteSave = 2,
+    DeleteSave = 3,
+    TransferOut = 4
+}
+
 public partial class TitlePrompt : ColorRect
 {
     private const float MessageScale = .8f;
@@ -144,14 +153,25 @@ public partial class TitlePrompt : ColorRect
         panel.Material = material;
     }
 
-    internal void Open(bool mouseNavigation, string question, bool transferOut)
+    internal void Open(bool mouseNavigation, PromptAction action, string memberName)
     {
         UiStrings strings = Assets.Instance.Strings;
+        bool transferOut = action == PromptAction.TransferOut;
         StyleMessage(_quit);
         UiAppearance appearance = Assets.Instance.Appearance;
         _yesFill.Material = Fill(transferOut ? appearance.Selection : appearance.Primary);
         _noFill.Material = Fill(transferOut ? appearance.Primary : appearance.Selection);
-        _question.Text = question;
+
+        _question.Text = action switch
+        {
+            PromptAction.Quit => strings.Get("quit.question", "Exit game?"),
+            PromptAction.Title => strings.Get("bedroom.title_question", "Return to title?"),
+            PromptAction.OverwriteSave => strings.Get("bedroom.overwrite_question", "Overwrite this save?"),
+            PromptAction.DeleteSave => strings.Get("load.delete_question", "Delete this save?"),
+            PromptAction.TransferOut => strings.Get("roster.transferOutQuestion", "Transfer out {name}?").Replace("{name}", memberName),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+
         _cancel.Text = transferOut ? strings.Get("common.cancel", "Cancel") : strings.Get("common.no", "No");
         _exit.Text = transferOut ? strings.Get("roster.transferOut", "Transfer out") : strings.Get("common.yes", "Yes");
         _cancel.Position = transferOut ? LeftAnswer : RightAnswer;

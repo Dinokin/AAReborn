@@ -1,8 +1,6 @@
-using AAReborn.Gameplay;
+﻿using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Rendering;
 using AAReborn.Settings;
-using AAReborn.Ui;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Menus;
 using Godot;
@@ -11,19 +9,10 @@ namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private readonly NotificationLog _notifications = new();
     private SaveRequest? _overwriteSave;
     private SaveRequest? _pendingAutosave;
     private SaveRequest? _pendingQuicksave;
     private bool _saveCallbackScheduled;
-
-    private bool HandleQuicksave(InputEvent input)
-    {
-        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F1)
-            return false;
-
-        return RequestQuicksave(SaveTrigger.Quicksave);
-    }
 
     private bool CanQuicksave() => _bedroom is not null && GetViewport().GuiGetFocusOwner() is not (LineEdit or TextEdit) && CanSaveRequestedMoment();
 
@@ -100,7 +89,7 @@ public partial class GameRoot
 
     private bool CanSaveRequestedMoment()
     {
-        if (_fade.Visible || _settings is not null || _classScreen is not null || _roster is not null || _exitPrompt.Visible || GetNodeOrNull<AcceptDialog>("SaveError")?.Visible == true)
+        if (_fade.Visible || _settings is not null || _classScreen is not null || _roster is not null || _prompt.Visible || _saveError.Visible)
             return false;
 
         return _campus is { } campus ? campus.CanSaveSnapshot() : _bedroom is { } bedroom && bedroom.IsVisibleInTree() && bedroom.CanProcess();

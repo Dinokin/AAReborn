@@ -142,7 +142,15 @@ public partial class SettingsScreen
         }
     }
 
-    internal static string CacheSize(long bytes)
+    internal static string CacheCleanupNotice(DiskCacheCleanup cleanup)
+    {
+        UiStrings strings = Assets.Instance.Strings;
+        string notice = cleanup.Complete ? strings.Get("settings.caches_cleared", "Caches cleared. Freed {size}.") : strings.Get("settings.caches_partly_cleared", "Some cache files could not be removed. Freed {size}.");
+
+        return notice.Replace("{size}", CacheSize(cleanup.FreedBytes));
+    }
+
+    private static string CacheSize(long bytes)
     {
         const long kibibyte = 1024;
         const long mebibyte = kibibyte * kibibyte;

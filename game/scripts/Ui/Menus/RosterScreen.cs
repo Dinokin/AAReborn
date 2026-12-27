@@ -1,7 +1,11 @@
-﻿using AAReborn.Characters;
+﻿using AAReborn.AssetLoading;
+using AAReborn.Audio;
+using AAReborn.Characters;
 using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class;
 using AAReborn.Rendering.Creator;
+using AAReborn.Settings;
 using AAReborn.Storage.Cards;
 using AAReborn.Ui.Wardrobe;
 using Godot;
@@ -339,7 +343,7 @@ public partial class RosterScreen : Control
             Closed?.Invoke();
     }
 
-    internal RosterMember? TransferOut()
+    internal void TransferOut(Node voiceParent)
     {
         RosterDeparture? departure = GameSession.Instance.TransferOutMember(_selected, _draft!.Roster[_selected].CharacterId);
         ReloadRoster();
@@ -347,7 +351,30 @@ public partial class RosterScreen : Control
         if (departure.HasValue)
             MemberChanged?.Invoke();
 
-        return departure?.Farewell;
+        if (departure?.Farewell is { } departing)
+            PlayTransferOutFarewell(voiceParent, departing);
+    }
+
+    private static void PlayTransferOutFarewell(Node voiceParent, RosterMember member)
+    {
+        Assets assets = Assets.Instance;
+
+        if (CampusLowTalk.PublicVoice(member.Personality, CampusLowTalk.PublicVoiceCue.TransferFarewell, assets.ReadMember) is not { } clip || CharacterVoice.LoadClip(assets, clip) is not { } stream)
+            return;
+
+        GameSettings settings = GameSettings.Instance;
+
+        var player = new AudioStreamPlayer
+        {
+            Name = "TransferOutFarewell",
+            Stream = stream,
+            PitchScale = CharacterVoice.PitchScale(member),
+            VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(member.Personality))
+        };
+
+        player.Finished += player.QueueFree;
+        voiceParent.AddChild(player);
+        player.Play();
     }
 
     public void RestoreActionFocus(bool hideFocus = false)

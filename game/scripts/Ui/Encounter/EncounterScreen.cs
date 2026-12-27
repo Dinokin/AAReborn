@@ -60,19 +60,6 @@ public partial class EncounterScreen : Control
     internal event Action<EncounterStyle>? PositionChanged;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
 
-    internal static async Task<EncounterScreen?> PrepareViewportAsync(CampusEncounterSession session, CancellationToken cancellation)
-    {
-        // First use registers the screen's C# script. Keep scene nodes on the main thread.
-        CSharpScript? script = await Assets.Instance.PrepareInBackground(LoadScript, cancellation);
-
-        if (cancellation.IsCancellationRequested || script is null)
-            return null;
-
-        return PrepareViewport(session);
-
-        static CSharpScript? LoadScript(CancellationToken stop) => GD.Load<CSharpScript>("res://game/scripts/Ui/Encounter/EncounterScreen.cs");
-    }
-
     private static EncounterScreen PrepareViewport(CampusEncounterSession session)
     {
         var screen = new EncounterScreen

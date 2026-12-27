@@ -1,25 +1,19 @@
-using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Rendering;
 using AAReborn.Settings;
-using AAReborn.Storage.Images;
+using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private Control? _quitReturnFocus;
-    private bool _screenshotPending;
-    private Task<Error>? _screenshotWrite;
-
-    private void RestoreQuitFocus()
+    private bool HandleQuicksave(InputEvent input)
     {
-        Control? focus = _quitReturnFocus;
-        _quitReturnFocus = null;
+        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F1)
+            return false;
 
-        if (!_mouseNavigation && focus is not null && IsInstanceValid(focus) && focus.IsVisibleInTree() && focus.CanProcess())
-            focus.GrabFocus();
+        return RequestQuicksave(SaveTrigger.Quicksave);
     }
 
     private bool HandleAutoPlayerShortcut(InputEvent input)
@@ -28,10 +22,7 @@ public partial class GameRoot
         if (input is not InputEventKey { Pressed: false, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } key || GameCameraShortcuts.Code(key) != Key.Z || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
 
-        bool enabled = !GameSession.EffectiveAutoPlayer;
-        bool clearedModuleOverride = GameSession.Instance.Modules?.ClearAutoPlayer() == true;
-
-        return GameSettings.Instance.SetValue("additional", GameSettings.AutoPlayerKey, enabled) || clearedModuleOverride;
+        return GameSession.Instance.ToggleAutoPlayer();
     }
 
     private bool HandleGlobalShortcut(InputEvent input)
@@ -40,69 +31,26 @@ public partial class GameRoot
             return false;
 
         Key physical = GameCameraShortcuts.Physical(key);
-        ShortcutBindings shortcuts = GameSettings.Instance.Shortcuts;
 
-        if (shortcuts.Resolve(physical) is not { } code)
+        if (GameSettings.Instance.Shortcuts.Resolve(physical) is not { } code)
             return false;
 
-        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit && physical is not (Key.Escape or Key.Print))
-            return false;
+        bool editingText = GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit;
 
-        if (code == Key.Print)
-        {
-            CaptureScreenshot();
-
-            return true;
-        }
-
-        if (code == Key.Escape)
-        {
-            if (_bedroom is not null)
-            {
-                GameplayBack();
-            }
-            else if (_exitPrompt.Visible)
-            {
-                CancelExit();
-            }
-            else if (_hardlinker is not null)
-            {
-                _hardlinker.Back();
-            }
-            else if (_download is not null)
-            {
-                _download.Back();
-            }
-            else if (_menu.TryBack())
-            {
-                return true;
-            }
-            else if (_creator is not null || _poser is not null)
-            {
-                if (_settings is null)
-                    return false;
-
-                _settings.CloseSettings();
-            }
-            else
-            {
-                OpenPrompt(PromptAction.Quit);
-            }
-
-            return true;
-        }
-
-        if (_exitPrompt.Visible || _gameplayMenu is { Visible: true })
-            return false;
-
-        if (_hardlinker is not null || _download is not null)
+        if (editingText && physical is not (Key.Escape or Key.Print))
             return false;
 
         switch (code)
         {
+            case Key.Print:
+                CaptureScreenshot();
+
+                return true;
+            case Key.Escape:
+                return HandleEscapeShortcut();
             case Key.A:
             case Key.S:
-                if (_creator is not null || _poser is not null || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+                if (_prompt.Visible || _gameplayMenu is { Visible: true } || _hardlinker is not null || _download is not null || _editor is not null || editingText)
                     return false;
 
                 SendShortcutWheel(code);
@@ -113,9 +61,47 @@ public partial class GameRoot
         }
     }
 
+    private bool HandleEscapeShortcut()
+    {
+        if (_bedroom is not null)
+        {
+            GameplayBack();
+        }
+        else if (_prompt.Visible)
+        {
+            CancelPrompt();
+        }
+        else if (_hardlinker is not null)
+        {
+            _hardlinker.Back();
+        }
+        else if (_download is not null)
+        {
+            _download.Back();
+        }
+        else if (_menu.TryBack())
+        {
+            return true;
+        }
+        else if (_editor is not null)
+        {
+            if (_settings is null)
+                return false;
+
+            _settings.CloseSettings();
+        }
+        else
+        {
+            OpenPrompt(PromptAction.Quit);
+        }
+
+        return true;
+    }
+
     private void SendShortcutWheel(Key key)
     {
-        Vector2 position = GetViewport().GetMousePosition();
+        Viewport viewport = GetViewport();
+        Vector2 position = viewport.GetMousePosition();
 
         var wheel = new InputEventMouseButton
         {
@@ -125,38 +111,7 @@ public partial class GameRoot
             Pressed = true
         };
 
-        GetViewport().PushInput(wheel);
+        viewport.PushInput(wheel);
         _mouseNavigation = false;
-    }
-
-    private async void CaptureScreenshot()
-    {
-        if (_screenshotPending)
-            return;
-
-        _screenshotPending = true;
-        Error result;
-
-        try
-        {
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-
-            if (!IsInstanceValid(this) || !IsInsideTree())
-                return;
-
-            _screenshotWrite = ScreenshotFile.SaveAndDisposeAsync(GetViewport().GetTexture().GetImage(), Assets.Files);
-            result = await _screenshotWrite;
-        }
-        finally
-        {
-            _screenshotWrite = null;
-            _screenshotPending = false;
-        }
-
-        if (result != Error.Ok && IsInstanceValid(this) && IsInsideTree())
-        {
-            var message = $"Could not save the screenshot: {ErrorDescription(result)}.";
-            ShowSaveError(message);
-        }
     }
 }

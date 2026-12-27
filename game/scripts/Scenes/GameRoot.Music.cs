@@ -1,120 +1,33 @@
-using AAReborn.AssetLoading;
 using AAReborn.Audio;
+using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Settings;
-using Godot;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
+    private const int TitleMusic = 11;
+    private const int SundayBedroomMusic = 13;
     private const uint EncounterMusicFadeMilliseconds = 300;
-    private const int MillisecondsPerSecond = 1000;
-    private readonly NativeMusicTransition _musicTransition = new();
-    private double _musicMillisecondFraction;
-    private AudioStream? _queuedMusic;
+    private MusicPlayer _music = null!;
 
-    private static bool CustomBgmEnabled => GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
-
-    private void PlayMusic(int trackId)
+    private void PlayBedroomMusic()
     {
-        _musicTransition.Adopt(trackId);
-        _queuedMusic = null;
-        ApplyMusicGain();
-        AudioStream? trackStream = Assets.Instance.Music($"Bgm{trackId:00}.ogg", CustomBgmEnabled);
-        PlayMusicTrack(trackStream);
+        _music.Play(GameSession.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : TitleMusic);
     }
 
-    private void PlayMusicTrack(AudioStream? track)
+    private void RequestEncounterMusic(CampusEncounterRequest request, int playerSeat)
     {
-        _music.Stop();
-
-        if (track is null)
-            return;
-
-        if (track is AudioStreamOggVorbis vorbis)
-            vorbis.Loop = true;
-        else if (track is AudioStreamWav wav)
-            AudioDecoder.LoopWaveToEnd(wav, wav.LoopBegin);
-
-        _music.Stream = track;
-        _music.Play();
+        int encounterTrack = request.GetForcedParticipants(playerSeat).Any ? CampusMusicRules.PlayerForceTrack : CampusMusicRules.PlayerEncounterTrack;
+        _music.Request(encounterTrack, EncounterMusicFadeMilliseconds);
     }
 
-    private void RefreshMusicSources()
-    {
-        if (_musicTransition.CurrentTrack >= 0 && _music.Stream is not null)
-        {
-            var name = $"Bgm{_musicTransition.CurrentTrack:00}.ogg";
-            AudioStream? track = Assets.Instance.Music(name, CustomBgmEnabled);
-            PlayMusicTrack(track);
-        }
-
-        if (_musicTransition.QueuedTrack >= 0)
-        {
-            var name = $"Bgm{_musicTransition.QueuedTrack:00}.ogg";
-            _queuedMusic = Assets.Instance.Music(name, CustomBgmEnabled);
-        }
-    }
-
-    private CampusMusicPlayback MusicPlayback() => new(_musicTransition.CurrentTrack, _musicTransition.QueuedTrack, _music.Playing, _musicTransition.IsActive);
+    private CampusMusicPlayback MusicPlayback() => new(_music.CurrentTrack, _music.QueuedTrack, _music.Playing, _music.IsTransitioning);
 
     private void RequestCampusMusic(CampusMusicRequest request)
     {
         if (_campus is { } campus && (campus.Visible || campus.HasActiveEncounter) && campus.CanProcess())
-            RequestMusic(request.TrackId, request.FadeMilliseconds);
-    }
-
-    private void RequestMusic(int trackId, uint fadeMilliseconds)
-    {
-        if (trackId < 0)
-            return;
-
-        var fileName = $"Bgm{trackId:00}.ogg";
-        AudioStream? track = Assets.Instance.Music(fileName, CustomBgmEnabled);
-
-        if (track is null)
-            return;
-
-        // 567490 directly restarts a stopped current track; zero here is a
-        // direct-play request, not a zero-duration native fade (which stalls).
-        if (fadeMilliseconds == 0)
-        {
-            _musicTransition.Adopt(trackId);
-            _queuedMusic = null;
-            ApplyMusicGain();
-            PlayMusicTrack(track);
-        }
-        else if (_musicTransition.Request(trackId, fadeMilliseconds, _music.Playing))
-        {
-            _queuedMusic = track;
-        }
-    }
-
-    private void TickMusic(double delta)
-    {
-        if (_music is null || !double.IsFinite(delta) || delta < 0)
-            return;
-
-        double milliseconds = delta * MillisecondsPerSecond + _musicMillisecondFraction;
-        var elapsedMilliseconds = (uint)Math.Min(milliseconds, uint.MaxValue);
-        _musicMillisecondFraction = milliseconds - elapsedMilliseconds;
-
-        if (!_musicTransition.IsActive)
-            return;
-
-        int? switched = _musicTransition.Update(elapsedMilliseconds);
-        ApplyMusicGain();
-
-        if (switched is not null)
-        {
-            PlayMusicTrack(_queuedMusic);
-            _queuedMusic = null;
-        }
-    }
-
-    private void ApplyMusicGain()
-    {
-        _music.VolumeDb = GameSettings.Instance.ChannelVolumeDb("bgm", _musicTransition.Gain);
+            _music.Request(request.TrackId, request.FadeMilliseconds);
     }
 }
