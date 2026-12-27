@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Rendering.Creator;
 
 namespace AAReborn.Characters.Creator;
 
@@ -10,12 +11,29 @@ internal sealed partial class CreatorDocument
     private CreatorStyle[] _alternateStyles = [];
 
     private CreatorLook _defaultLook = new();
-    private Lazy<CharacterEmbeddedAsset[]>? _importedAssets;
+    private byte[]? _eyeAndHairCard;
+    private IReadOnlyDictionary<int, AauExtraHair[]>? _importedExtraHair;
+    private AauEyeEdits? _importedEyeNames;
+    private string _importedHairHighlight = "";
+
     internal int StyleIndex { get; private set; }
     internal int StyleCount => _alternateStyles.Length + 1;
     internal int BaseGender => _defaultLook.Gender;
     private CreatorLook CurrentLook => StyleIndex == 0 ? _defaultLook : _alternateStyles[StyleIndex - 1].Look;
     private byte[] AppearanceCard => CurrentLook.Card;
+
+    private void ReadImportedEyesAndHair()
+    {
+        if (ReferenceEquals(_eyeAndHairCard, AppearanceCard))
+            return;
+
+        AauCardMetadata? metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), false);
+
+        _importedEyeNames = metadata is null ? null : new AauEyeEdits(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
+        _importedHairHighlight = metadata?.HairHighlight ?? "";
+        _importedExtraHair = metadata?.ExtraHairByPart;
+        _eyeAndHairCard = AppearanceCard;
+    }
 
     internal string StyleName(int index) => index == 0 ? AauCardMetadata.DefaultStyleName : _alternateStyles[index - 1].Name;
 
@@ -52,7 +70,7 @@ internal sealed partial class CreatorDocument
             if (styles.Count == 0 && !RosterCard.AauChunkFromCard(native).IsEmpty)
                 throw new InvalidDataException("This card's AA2U styles cannot be edited.");
 
-            byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, BlankPreview());
+            byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, CreatorPhotoImage.BlankPreview());
 
             look.Card = styles.Count == 0
                 ? projectionBase
@@ -126,7 +144,7 @@ internal sealed partial class CreatorDocument
 
     private static bool IsStyleField(RosterCard.CreatorCardField field) => field.Offset is >= OriginalCardFields.MaleHeight and < OriginalCardFields.Intelligence;
 
-    internal bool HasSameLooks(CreatorDocument other)
+    private bool HasSameLooks(CreatorDocument other)
     {
         if (!_defaultLook.SameAs(other._defaultLook) || _alternateStyles.Length != other._alternateStyles.Length)
             return false;

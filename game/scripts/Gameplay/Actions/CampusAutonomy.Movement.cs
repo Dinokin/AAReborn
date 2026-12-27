@@ -1,7 +1,7 @@
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Gameplay.Actions;

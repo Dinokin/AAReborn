@@ -161,13 +161,13 @@ For Android, configure the JDK and SDK paths in Godot's editor settings. The sig
 | `Characters`                      | Character identity and card data shared across the game and editors.                        |
 | `Characters/Appearance`           | Appearance state, outfit rules and application of card overrides.                           |
 | `Characters/Creator`              | Editable character data, edit history and preparation of cards and their assets for saving. |
-| `Characters/Creator/Rendering`    | Generation of card portraits and catalog previews, including thumbnail cache invalidation.  |
+| `Rendering/Creator`               | Generation of card portraits and catalog previews, including thumbnail cache invalidation.  |
 | `Characters/Personalities`        | Presentation of personality choices in Creator.                                             |
-| `Characters/Rendering`            | Character model assembly and rendering shared across scenes.                                |
-| `Characters/Rendering/HighDetail` | Detailed actor rendering and animation setup for close-up views.                            |
-| `Characters/Rendering/LowDetail`  | Lightweight avatar rendering and motion playback for the campus simulation.                 |
-| `Characters/Rendering/Shared`     | Common rigging, materials, visibility rules and bindings to native animation and physics.   |
-| `Characters/Rendering/Mmd`        | Adaptation of imported MikuMikuDance (MMD) motion to character rigs and cameras.            |
+| `Rendering/Characters`            | Character model assembly and rendering shared across scenes.                                |
+| `Rendering/Characters/HighDetail` | Detailed actor rendering and animation setup for close-up views.                            |
+| `Rendering/Characters/LowDetail`  | Lightweight avatar rendering and motion playback for the campus simulation.                 |
+| `Rendering/Characters/Shared`     | Common rigging, materials, visibility rules and bindings to native animation and physics.   |
+| `Rendering/Characters/Mmd`        | Adaptation of imported MikuMikuDance (MMD) motion to character rigs and cameras.            |
 
 ### Poser
 

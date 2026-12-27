@@ -1,5 +1,5 @@
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail;
 
 namespace AAReborn.Characters.Creator;
 
@@ -32,7 +32,7 @@ internal static class CreatorModelSymmetry
 
                 foreach (string name in names)
                 {
-                    if (!AreOppositeNames(source, name))
+                    if (!ModelFrameNames.AreOppositeNames(source, name))
                         continue;
 
                     if (inModel is not null)
@@ -49,36 +49,5 @@ internal static class CreatorModelSymmetry
 
             return matched;
         }
-    }
-
-    internal static bool AreOppositeNames(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
-    {
-        int side = first.CommonPrefixLength(second);
-
-        if (side == Math.Min(first.Length, second.Length))
-            return false;
-
-        ReadOnlySpan<char> left = first[side..];
-        ReadOnlySpan<char> right = second[side..];
-
-        if (left[0] is 'R' or 'r')
-        {
-            right = first[side..];
-            left = second[side..];
-        }
-
-        if (left.Length == right.Length)
-        {
-            bool initials = (left[0], right[0]) switch
-            {
-                ('L', 'R') => true,
-                ('l', 'r') => (side == 0 || !char.IsLetter(first[side - 1])) && (left.Length == 1 || !char.IsLetter(left[1])),
-                _ => false
-            };
-
-            return initials && left[1..].SequenceEqual(right[1..]);
-        }
-
-        return left.StartsWith("Left", StringComparison.OrdinalIgnoreCase) && right.StartsWith("Right", StringComparison.OrdinalIgnoreCase) && left["Left".Length..].SequenceEqual(right["Right".Length..]);
     }
 }

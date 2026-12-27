@@ -1,5 +1,5 @@
-using AAReborn.Characters.Rendering;
 using AAReborn.Formats;
+using AAReborn.Rendering.Characters;
 using Godot;
 
 namespace AAReborn.Ui;

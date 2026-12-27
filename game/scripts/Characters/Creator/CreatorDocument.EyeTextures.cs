@@ -1,5 +1,4 @@
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 
@@ -7,47 +6,10 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
-    private byte[]? _eyeAndHairCard;
-    private AauEyeEdits? _importedEyeNames;
-    private string _importedHairHighlight = "";
     private IReadOnlyList<CharacterEmbeddedAsset> _importedIris = [];
     private byte[]? _irisAssetCard;
 
     internal AauEyeEdits? EyeEdits => CurrentLook.EyeEdits;
-    internal string? EditedHairHighlight => CurrentLook.EditedHairHighlight;
-
-    internal string HairHighlight
-    {
-        get
-        {
-            if (EditedHairHighlight is { } edited)
-                return edited;
-
-            ReadImportedEyesAndHair();
-
-            return _importedHairHighlight;
-        }
-    }
-
-    internal void SetHairHighlight(string filename)
-    {
-        ReadImportedEyesAndHair();
-        string name = filename.Replace('\\', '/');
-        CurrentLook.EditedHairHighlight = name.Equals(_importedHairHighlight, StringComparison.OrdinalIgnoreCase) ? null : name;
-    }
-
-    private void ReadImportedEyesAndHair()
-    {
-        if (ReferenceEquals(_eyeAndHairCard, AppearanceCard))
-            return;
-
-        AauCardMetadata? metadata = AppearanceCard.Length == 0 ? null : AauCardMetadata.Read(AppearanceCard, RosterCard.PreviewLength(AppearanceCard), false);
-
-        _importedEyeNames = metadata is null ? null : new AauEyeEdits(metadata.LeftEye, metadata.RightEye, metadata.EyeHighlight);
-        _importedHairHighlight = metadata?.HairHighlight ?? "";
-        _importedExtraHair = metadata?.ExtraHairByPart;
-        _eyeAndHairCard = AppearanceCard;
-    }
 
     private string NamedIris(ExternalTextureKind kind)
     {
@@ -63,7 +25,7 @@ internal sealed partial class CreatorDocument
     {
         string named = NamedIris(kind);
 
-        return named.Length > 0 ? named : CharacterExternalTextures.StockIrisFile(Gender, (int)Get("eyeTexture"));
+        return named.Length > 0 ? named : CharacterEyeTextures.StockIrisFile(Gender, (int)Get("eyeTexture"));
     }
 
     private IReadOnlyList<CharacterEmbeddedAsset> EmbeddedIrisTextures()
@@ -72,12 +34,12 @@ internal sealed partial class CreatorDocument
         {
             if (_importedAssets is { IsValueCreated: true })
             {
-                _importedIris = Array.FindAll(_importedAssets.Value, static asset => asset.Path.StartsWith(CharacterExternalTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase));
+                _importedIris = Array.FindAll(_importedAssets.Value, static asset => asset.Path.StartsWith(CharacterEyeTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase));
             }
             else
             {
                 CardModelOverrides? packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
-                _importedIris = packed?.EmbeddedAssets(CharacterExternalTextures.IrisDirectory) ?? [];
+                _importedIris = packed?.EmbeddedAssets(CharacterEyeTextures.IrisDirectory) ?? [];
             }
 
             _irisAssetCard = ImportedCard;
@@ -92,7 +54,7 @@ internal sealed partial class CreatorDocument
         {
             string path = AauCardMetadata.NormalizeAssetPath(asset.Path);
 
-            if (path.StartsWith(CharacterExternalTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase))
+            if (path.StartsWith(CharacterEyeTextures.IrisDirectory + "/", StringComparison.OrdinalIgnoreCase))
                 attached[path] = asset.Bytes;
         }
 
@@ -117,7 +79,7 @@ internal sealed partial class CreatorDocument
 
         string left = kind == ExternalTextureKind.LeftEye ? filename : IrisTextureFile(ExternalTextureKind.LeftEye);
         string right = kind == ExternalTextureKind.RightEye ? filename : IrisTextureFile(ExternalTextureKind.RightEye);
-        int stock = CharacterExternalTextures.StockIrisIndex(left);
+        int stock = CharacterEyeTextures.StockIrisIndex(left);
 
         if (stock >= 0)
         {
@@ -125,10 +87,10 @@ internal sealed partial class CreatorDocument
 
             if (left.Equals(right, StringComparison.OrdinalIgnoreCase))
             {
-                var path = $"{CharacterExternalTextures.IrisDirectory}/{left}";
+                var path = $"{CharacterEyeTextures.IrisDirectory}/{left}";
                 CharacterEmbeddedAsset? embedded = EmbeddedIrisTextures().FirstOrDefault(asset => asset.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
 
-                if (CharacterExternalTextures.MatchesStockIris(Gender, left, embedded?.Bytes))
+                if (CharacterEyeTextures.MatchesStockIris(Gender, left, embedded?.Bytes))
                 {
                     left = "";
                     right = "";

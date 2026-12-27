@@ -1,14 +1,7 @@
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Characters.Appearance;
-
-[Flags]
-internal enum AauTransformTarget
-{
-    Frame = 1,
-    Bone = 2
-}
 
 internal enum AauSliderOperation
 {
@@ -16,8 +9,6 @@ internal enum AauSliderOperation
     Multiply = 1,
     Divide = 2
 }
-
-internal readonly record struct AauTransformSelector(string Model, string Name);
 
 internal readonly record struct AauSrt(Vector3 Scale, Vector3 Rotation, Vector3 Translation)
 {

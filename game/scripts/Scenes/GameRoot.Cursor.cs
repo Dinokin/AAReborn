@@ -1,5 +1,5 @@
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Scenes;

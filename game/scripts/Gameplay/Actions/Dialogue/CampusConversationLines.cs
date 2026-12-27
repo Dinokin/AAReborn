@@ -1,12 +1,12 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters.Shared;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 

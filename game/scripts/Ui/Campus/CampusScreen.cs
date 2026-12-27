@@ -1,14 +1,14 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.LowDetail;
 using AAReborn.Settings;
 using AAReborn.Storage.Saves;
 using AAReborn.Ui.Menus;
@@ -30,7 +30,7 @@ public partial class CampusScreen : Control
 
     // Hold Godot's script registrations across collections between conversations.
     private readonly CSharpScript _conversationScript = GD.Load<CSharpScript>("res://game/scripts/Ui/Campus/Dialogue/CampusConversation.cs");
-    private readonly CSharpScript _previewScript = GD.Load<CSharpScript>("res://game/scripts/Characters/Rendering/HighDetail/CharacterPreview.cs");
+    private readonly CSharpScript _previewScript = GD.Load<CSharpScript>("res://game/scripts/Rendering/Characters/HighDetail/CharacterPreview.cs");
 
     private Node3D _actor = null!;
     private CampusAvatar? _avatar;
@@ -633,7 +633,7 @@ public partial class CampusScreen : Control
         if (ray is null && poses.IsEmpty)
             return default;
 
-        float nearest = ray is { } pointer && _avatar is { } player ? CampusAvatar.PickDistance(pointer.Origin, pointer.Direction, player.GlobalPosition, player.HeadPosition) : float.PositiveInfinity;
+        float nearest = ray is { } pointer && _avatar is { } player ? pointer.PickDistance(player.GlobalPosition, player.HeadPosition) : float.PositiveInfinity;
 
         return _population.PickVisibleClassmate(ray, nearest, poses);
     }

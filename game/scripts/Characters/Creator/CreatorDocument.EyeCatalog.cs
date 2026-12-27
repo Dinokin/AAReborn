@@ -1,6 +1,5 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Characters.Creator;
@@ -9,12 +8,12 @@ internal sealed partial class CreatorDocument
 {
     internal IrisOptions IrisChoices()
     {
-        const string prefix = CharacterExternalTextures.IrisDirectory + "/";
+        const string prefix = CharacterEyeTextures.IrisDirectory + "/";
         string left = NamedIris(ExternalTextureKind.LeftEye);
         string right = NamedIris(ExternalTextureKind.RightEye);
         var sources = new SortedDictionary<string, CharacterEmbeddedAsset?>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string name in Assets.Instance.DataFileNames(CharacterExternalTextures.IrisDirectory))
+        foreach (string name in Assets.Instance.DataFileNames(CharacterEyeTextures.IrisDirectory))
         {
             if (CharacterTextureFormat.IsSupported(name))
                 sources.TryAdd(name, null);
@@ -31,12 +30,12 @@ internal sealed partial class CreatorDocument
 
         List<CreatorCatalog.Choice> choices = CreatorCatalog.PackedFaceChoices("eyeTexture", Gender);
         int nextId = choices.Count == 0 ? 0 : choices[^1].Id + 1;
-        int leftId = left.Length == 0 ? (int)Get("eyeTexture") : CharacterExternalTextures.StockIrisIndex(left);
-        int rightId = right.Length == 0 ? (int)Get("eyeTexture") : CharacterExternalTextures.StockIrisIndex(right);
+        int leftId = left.Length == 0 ? (int)Get("eyeTexture") : CharacterEyeTextures.StockIrisIndex(left);
+        int rightId = right.Length == 0 ? (int)Get("eyeTexture") : CharacterEyeTextures.StockIrisIndex(right);
 
         foreach ((string name, CharacterEmbeddedAsset? embedded) in sources)
         {
-            if (name.Length == 0 || CharacterExternalTextures.MatchesStockIris(Gender, name, embedded?.Bytes))
+            if (name.Length == 0 || CharacterEyeTextures.MatchesStockIris(Gender, name, embedded?.Bytes))
                 continue;
 
             if (name.Equals(left, StringComparison.OrdinalIgnoreCase))
@@ -57,7 +56,7 @@ internal sealed partial class CreatorDocument
 
     internal void SelectIris(ExternalTextureKind kind, List<CreatorCatalog.Choice> choices, int id)
     {
-        string name = choices.Find(choice => choice.Id == id).FileName ?? CharacterExternalTextures.StockIrisFile(Gender, id);
+        string name = choices.Find(choice => choice.Id == id).FileName ?? CharacterEyeTextures.StockIrisFile(Gender, id);
         SetIrisTexture(kind, name);
     }
 

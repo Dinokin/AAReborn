@@ -1,6 +1,6 @@
-﻿using AAReborn.Characters.Rendering.Mmd;
-using AAReborn.Formats.Mmd;
+﻿using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.Mmd;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
 using Godot;

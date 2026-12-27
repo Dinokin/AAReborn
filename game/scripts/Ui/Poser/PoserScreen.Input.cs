@@ -1,7 +1,7 @@
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Editors;
 using Godot;

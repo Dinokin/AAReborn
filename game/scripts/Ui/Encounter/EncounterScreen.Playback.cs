@@ -1,13 +1,13 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
-using MotionPhase = AAReborn.Characters.Rendering.Shared.NativePlayback.EncounterPhase;
+using MotionPhase = AAReborn.Rendering.Characters.Shared.NativePlayback.EncounterPhase;
 
 namespace AAReborn.Ui.Encounter;
 

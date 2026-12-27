@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Formats.Original;

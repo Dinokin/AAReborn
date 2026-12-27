@@ -1,9 +1,9 @@
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
-using static AAReborn.Characters.Rendering.HighDetail.PhotoExpression;
 using static AAReborn.Ui.Editors.EditorTheme;
 using static AAReborn.Ui.Editors.EditorToolbar;
+using static AAReborn.Ui.Editors.PhotoExpression;
 
 namespace AAReborn.Ui.Editors;
 
@@ -98,8 +98,8 @@ internal static class PhotoCharacterControls
         bindings.Adjustments?.Invoke(PhotoFaceSection.Eyes);
 
         bool splitGaze = bindings.Adjustments is not null;
-        var yawRange = new Vector2I(-GazeLimitDegrees.X, GazeLimitDegrees.X);
-        var pitchRange = new Vector2I(-GazeLimitDegrees.Y, GazeLimitDegrees.Y);
+        var yawRange = new Vector2I(-PhotoFaceSettings.GazeLimitDegrees.X, PhotoFaceSettings.GazeLimitDegrees.X);
+        var pitchRange = new Vector2I(-PhotoFaceSettings.GazeLimitDegrees.Y, PhotoFaceSettings.GazeLimitDegrees.Y);
         Action<float> showGazeYaw = Knob(splitGaze ? "Left gaze X" : "Horizontal gaze", face.PhotoGaze.Left.X, yawRange, SetYaw);
         Action<float> showGazePitch = Knob(splitGaze ? "Left gaze Y" : "Vertical gaze", face.PhotoGaze.Left.Y, pitchRange, SetPitch);
         Action<float>? showRightYaw = null;
@@ -255,7 +255,7 @@ internal static class PhotoCharacterControls
         {
             browNumber.Text = (face.Brow + 1).ToString();
             previous.Disabled = face.Brow == 0;
-            next.Disabled = face.Brow == BrowExpressionCount - 1;
+            next.Disabled = face.Brow == PhotoFaceSettings.BrowExpressionCount - 1;
         }
 
         OptionButton Expression(string label, int selected, PhotoExpression[] faces)

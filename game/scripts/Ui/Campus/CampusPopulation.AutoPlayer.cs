@@ -1,4 +1,4 @@
-using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Rendering.Characters.LowDetail;
 
 namespace AAReborn.Ui.Campus;
 

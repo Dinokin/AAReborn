@@ -1,11 +1,11 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Ui.Campus;

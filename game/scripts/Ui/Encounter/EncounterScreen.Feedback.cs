@@ -1,12 +1,12 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
 

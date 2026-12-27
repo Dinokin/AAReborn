@@ -1,6 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Creator.Rendering;
+using AAReborn.Rendering.Creator;
 using Godot;
 
 namespace AAReborn.Ui.Creator;

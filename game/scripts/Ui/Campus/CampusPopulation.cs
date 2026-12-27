@@ -1,12 +1,12 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.LowDetail;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
 using Environment = System.Environment;
@@ -538,7 +538,7 @@ public partial class CampusPopulation : Node3D
             if (ray is not { } pointer)
                 continue;
 
-            float distance = CampusAvatar.PickDistance(pointer.Origin, pointer.Direction, feet, head);
+            float distance = pointer.PickDistance(feet, head);
 
             if (distance >= nearest)
                 continue;

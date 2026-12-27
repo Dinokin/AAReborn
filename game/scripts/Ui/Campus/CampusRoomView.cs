@@ -1,9 +1,9 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
 using static AAReborn.Content.Original.OriginalCampusRooms;
@@ -11,8 +11,6 @@ using static AAReborn.Rendering.CampusRoomArt;
 using static AAReborn.Rendering.RoomBackdrop;
 
 namespace AAReborn.Ui.Campus;
-
-internal readonly record struct CampusPointerRay(Vector3 Origin, Vector3 Direction);
 
 public partial class CampusRoomView : Control
 {
@@ -250,7 +248,7 @@ public partial class CampusRoomView : Control
             }
 
             ApplyCampusShadows();
-            _camera.Environment = CharacterDrawOrder.CreateDisplayEnvironment();
+            _camera.Environment = CharacterDisplayEnvironment.Create();
             SetRoomDisplayRgb(true);
         }
         else if (_characterOrder is not null)

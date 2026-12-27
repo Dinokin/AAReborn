@@ -2,7 +2,8 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Poser;
 using Godot;
 
 namespace AAReborn.Formats.Mmd;
@@ -438,6 +439,45 @@ internal sealed unsafe class VmdMotion
                     break;
             }
         }
+
+        internal static bool Equivalent(Track left, Track right)
+        {
+            ReadOnlySpan<Key<BoneKey>> firstKeys = left.Keys;
+            ReadOnlySpan<Key<BoneKey>> secondKeys = right.Keys;
+
+            if (SamePose(firstKeys[0].Sample.Pose, secondKeys[0].Sample.Pose) && IsConstant(firstKeys) && IsConstant(secondKeys))
+                return true;
+
+            if (firstKeys.Length != secondKeys.Length)
+                return false;
+
+            for (var index = 0; index < firstKeys.Length; index++)
+            {
+                ref readonly Key<BoneKey> first = ref firstKeys[index];
+                ref readonly Key<BoneKey> second = ref secondKeys[index];
+
+                if (first.Frame != second.Frame || !SamePose(first.Sample.Pose, second.Sample.Pose))
+                    return false;
+
+                if (index > 0 && !SamePose(firstKeys[index - 1].Sample.Pose, first.Sample.Pose) && first.Sample.Curves != second.Sample.Curves)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsConstant(ReadOnlySpan<Key<BoneKey>> keys)
+        {
+            foreach (ref readonly Key<BoneKey> key in keys[1..])
+            {
+                if (!SamePose(keys[0].Sample.Pose, key.Sample.Pose))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool SamePose(BonePose first, BonePose second) => first.Position == second.Position && (first.Rotation == second.Rotation || first.Rotation == -second.Rotation);
     }
 
     internal sealed class MorphTrack : Timeline<float>

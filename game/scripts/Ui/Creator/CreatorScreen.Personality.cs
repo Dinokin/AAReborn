@@ -86,7 +86,7 @@ public partial class CreatorScreen
             Name = $"{item}Item",
             Text = Document.GetItem(item),
             AccessibilityName = label,
-            MaxLength = CreatorPersonality.MaximumItemCharacters,
+            MaxLength = CreatorDocument.MaximumItemCharacters,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             CustomMinimumSize = ItemEditMinimumSize
         };

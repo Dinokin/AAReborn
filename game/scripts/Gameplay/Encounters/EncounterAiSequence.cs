@@ -1,4 +1,3 @@
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 
 namespace AAReborn.Gameplay.Encounters;

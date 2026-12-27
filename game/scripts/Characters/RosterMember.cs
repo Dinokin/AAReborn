@@ -1,12 +1,10 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Rendering.Characters.Shared;
 
 namespace AAReborn.Characters;
-
-internal readonly record struct CardPortrait(string Encoded, byte[]? Png = null);
 
 public sealed record RosterMember(string Family, string Given, int Gender, int Club, string Portrait, string CardFilename = "")
 {
@@ -18,7 +16,7 @@ public sealed record RosterMember(string Family, string Given, int Gender, int C
 
     public string Portrait
     {
-        get => PortraitImage.Png is { } png ? Convert.ToBase64String(png) : PortraitImage.Encoded;
+        get => PortraitImage.AsBase64();
         init => PortraitImage = new CardPortrait(value);
     }
 

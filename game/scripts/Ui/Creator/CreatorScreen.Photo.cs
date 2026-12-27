@@ -1,12 +1,12 @@
 using System.Text.Json;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Creator.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Creator;
 using AAReborn.Storage;
 using AAReborn.Ui.Editors;
 using Godot;
@@ -42,7 +42,7 @@ public partial class CreatorScreen
     private int _photoSession;
     private int _photoTab;
     private float _shotEyes = 9, _shotRightEye = 9, _shotMouth, _shotTongue;
-    private CharacterFaceExpression _shotFace = CharacterPreview.NeutralPhotoFace();
+    private CharacterFaceExpression _shotFace = PhotoFaceSettings.NeutralExpression;
     private float _shotFrame;
     private int? _shotPose;
     private CardCover? _shotThumbnail;
@@ -143,7 +143,7 @@ public partial class CreatorScreen
         ClosePhoto();
         _preview.PhotoJoints.Clear();
         _shotPose = null;
-        _shotFace = CharacterPreview.NeutralPhotoFace();
+        _shotFace = PhotoFaceSettings.NeutralExpression;
         _shotEyes = _shotRightEye = 9;
         _shotMouth = _shotTongue = 0;
         _photoBackground?.ReleaseTexture();

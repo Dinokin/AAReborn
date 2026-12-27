@@ -1,5 +1,5 @@
-﻿using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;
@@ -9,11 +9,11 @@ internal sealed partial class PoserCharacter
     private bool _capturedFace;
     private PoserFaceAdjustments _committedFace;
     private PoserFaceAdjustments _displayedFace;
-    private NativeFace.JointAdjustments? _faceJoints;
+    private PoserFaceJoints? _faceJoints;
     private NativeFace.EyePreview _gazeRestore;
     private bool _previewingGaze;
 
-    private NativeFace.JointAdjustments FaceJoints => _faceJoints ??= new NativeFace.JointAdjustments(SequenceRig);
+    private PoserFaceJoints FaceJoints => _faceJoints ??= new PoserFaceJoints(SequenceRig);
 
     internal Vector2 FaceRange(FaceAdjustment field)
     {
@@ -57,7 +57,7 @@ internal sealed partial class PoserCharacter
 
         if (faceChanged || tongueChanged)
         {
-            NativeFace.JointAdjustments joints = FaceJoints;
+            PoserFaceJoints joints = FaceJoints;
 
             if (!_capturedFace)
             {

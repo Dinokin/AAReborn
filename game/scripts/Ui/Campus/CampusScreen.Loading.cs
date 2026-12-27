@@ -1,9 +1,9 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Rendering.Characters.LowDetail;
 using AAReborn.Settings;
 using static AAReborn.Rendering.CampusRoomArt;
 

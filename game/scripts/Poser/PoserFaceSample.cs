@@ -1,8 +1,8 @@
 using System.Buffers;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Mmd;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Mmd;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Poser;
@@ -55,14 +55,14 @@ internal sealed record PoserFaceSample
         if (name == CharacterAppearanceMotion.BrowBone)
             return Region.Brow;
 
-        if (MmdFaceMotion.GazeSide(name).HasValue)
+        if (CharacterFaceJoints.GazeSide(name).HasValue)
             return Region.Gaze;
 
-        return CharacterConversationFace.ExpressionKind(name) switch
+        return CharacterFaceJoints.ExpressionKind(name) switch
         {
-            CharacterConversationFace.ExpressionBoneKind.Mouth => Region.Mouth,
-            CharacterConversationFace.ExpressionBoneKind.Eye => Region.Pupil,
-            CharacterConversationFace.ExpressionBoneKind.Highlight => Region.Shimmer,
+            CharacterFaceJoints.ExpressionBoneKind.Mouth => Region.Mouth,
+            CharacterFaceJoints.ExpressionBoneKind.Eye => Region.Pupil,
+            CharacterFaceJoints.ExpressionBoneKind.Highlight => Region.Shimmer,
             null => null,
             _ => throw new ArgumentOutOfRangeException(nameof(name))
         };
@@ -128,7 +128,7 @@ internal sealed record PoserFaceSample
         {
             return joint.Region switch
             {
-                Region.Gaze => MmdFaceMotion.GazeSide(joint.Name) switch
+                Region.Gaze => CharacterFaceJoints.GazeSide(joint.Name) switch
                 {
                     CharacterFaceAnimation.Side.Left => !leftGaze,
                     CharacterFaceAnimation.Side.Right => !rightGaze,

@@ -43,6 +43,13 @@ internal static class WardrobeFile
 
     internal static WardrobeOutfit[] ReadNative(ReadOnlySpan<byte> card) => Decode(RosterCard.NativeFields(card).Slice(Offset, Size));
 
+    internal static WardrobeOutfit ReadNativeOutfit(ReadOnlySpan<byte> card, WardrobeSlot slot)
+    {
+        ReadOnlySpan<byte> fields = RosterCard.NativeFields(card);
+
+        return DecodeOutfit(fields.Slice(Offset + (int)slot * RecordSize, RecordSize));
+    }
+
     internal static void WriteNative(byte[] card, WardrobeOutfit[] outfits)
     {
         Encode(outfits, card.AsSpan(RosterCard.PreviewLength(card) + Offset, Size));

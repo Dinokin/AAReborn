@@ -1,6 +1,3 @@
-using AAReborn.Characters.Rendering.Shared;
-using Godot;
-
 namespace AAReborn.Characters.Appearance;
 
 internal enum ModuleFacePart
@@ -44,22 +41,5 @@ internal sealed class CharacterModuleVisuals
 
         _overrides.Clear();
         Changed?.Invoke();
-    }
-
-    internal void Bind(Node3D model, Action apply)
-    {
-        model.TreeEntered += Enter;
-        model.TreeExiting += Exit;
-
-        void Enter()
-        {
-            Changed += apply;
-            apply();
-        }
-
-        void Exit()
-        {
-            Changed -= apply;
-        }
     }
 }

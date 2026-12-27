@@ -1,7 +1,7 @@
-﻿using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;
@@ -114,7 +114,7 @@ internal sealed partial class PoserCharacter
 
         if (target is { } point && eyes.Left >= 0 && eyes.Right >= 0)
         {
-            NativeFace.Runtime->AimEyes(face.Handle, eyes, new NativeFace.EyeTarget(point, PhotoExpression.GazeLimitDegrees, manual));
+            NativeFace.Runtime->AimEyes(face.Handle, eyes, new NativeFace.EyeTarget(point, PhotoFaceSettings.GazeLimitDegrees, manual));
             TrackingGaze = true;
         }
         else if (TrackingGaze)

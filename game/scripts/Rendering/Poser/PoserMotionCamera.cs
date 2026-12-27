@@ -1,7 +1,7 @@
-using AAReborn.Characters.Rendering.Mmd;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.Mmd;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;

@@ -2,9 +2,9 @@ using System.Globalization;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.AA2U;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
 
@@ -202,7 +202,7 @@ public partial class CreatorScreen
 
     private static void DisplayModelRule(TreeItem row, AauModelRule rule)
     {
-        string target = rule.Material.Length > 0 ? rule.Material : rule.Frame.Length > 0 ? CreatorPoserNames.Find(rule.Frame) ?? rule.Frame : rule.Model.Length > 0 ? rule.Model : "All materials";
+        string target = rule.Material.Length > 0 ? rule.Material : rule.Frame.Length > 0 ? ModelFrameNames.FindLabel(rule.Frame) ?? rule.Frame : rule.Model.Length > 0 ? rule.Model : "All materials";
         var summary = new StringBuilder();
 
         switch (rule.Kind)
@@ -339,7 +339,7 @@ public partial class CreatorScreen
                 counterpart = CreatorModelSymmetry.FindCounterpart(current, _preview.ModelRuleTargets());
                 mirror.Disabled = counterpart is null;
                 mirror.SetPressedNoSignal(counterpart is not null && _mirrorModelRule);
-                mirror.TooltipText = counterpart is null ? "No matching opposite target" : $"Mirror edits to {CreatorPoserNames.Find(counterpart) ?? counterpart}";
+                mirror.TooltipText = counterpart is null ? "No matching opposite target" : $"Mirror edits to {ModelFrameNames.FindLabel(counterpart) ?? counterpart}";
             }
 
             void DisconnectTools()

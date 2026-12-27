@@ -1,6 +1,6 @@
-﻿using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Characters.Rendering.HighDetail;
+﻿using AAReborn.Characters.Appearance;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 
 namespace AAReborn.Poser;
 
@@ -42,7 +42,7 @@ internal readonly record struct PoseBone(string Id, string Label, PoseParts Part
     {
         var bones = new PoseBone[rig.GetBoneCount()];
 
-        for (int i = 0; i < bones.Length; i++)
+        for (var i = 0; i < bones.Length; i++)
             bones[i] = Describe(rig.GetBoneName(i));
 
         return bones;
@@ -50,7 +50,7 @@ internal readonly record struct PoseBone(string Id, string Label, PoseParts Part
 
     internal static PoseBone Describe(string id)
     {
-        string? label = CreatorPoserNames.Find(id);
+        string? label = ModelFrameNames.FindLabel(id);
 
         if (label is null)
         {

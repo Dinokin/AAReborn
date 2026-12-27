@@ -1,10 +1,10 @@
-﻿using AAReborn.Characters;
+using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;
@@ -87,14 +87,14 @@ internal sealed partial class PoserCharacter : Node3D
 
             actor._skinLiquid = member.Liquid.Skin;
 
-            var controls = new CharacterModel.CreatorPreviewBinding(null, ReferenceClip, null)
+            var controls = new CharacterModel.PreviewBinding(null, ReferenceClip, null)
             {
                 BindPhotoFace = setter => actor._setFace = setter,
                 EmoteFrames = new Dictionary<string, string>(StringComparer.Ordinal),
                 SequencePlayback = true
             };
 
-            CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, edits.Outdoor, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), creatorPreview: controls);
+            CharacterModel.BuildResult built = CharacterModel.Build(member, (int)item.Outfit, edits.Outdoor, CharacterModel.WardrobePreviewMode.Poser, null, bindFaceAnimation: animate => actor._animateFace = animate, lighting: lighting, previewOutfit: CharacterModel.EncounterOutfit.ForPreview(actor.Clothing), previewBinding: controls);
             actor.AddChild(built.Model);
 
             if (item.BodyEffects != default)
@@ -148,10 +148,10 @@ internal sealed partial class PoserCharacter : Node3D
                     Material surface = mesh.GetActiveMaterial(index);
 
                     if (surface is ShaderMaterial material && actor._stageMaterials.Add(material))
-                        CharacterStencil.EnableStageLighting(material);
+                        CharacterMaterialPasses.EnableStageLighting(material);
 
                     if (OrderedCharacterMesh.Outline(surface) is { } outline && actor._stageMaterials.Add(outline))
-                        CharacterStencil.EnableStageLighting(outline);
+                        CharacterMaterialPasses.EnableStageLighting(outline);
                 }
             }
 

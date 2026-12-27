@@ -1,9 +1,6 @@
-﻿using AAReborn.AssetLoading;
+using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay;
@@ -11,6 +8,9 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
@@ -316,7 +316,7 @@ public partial class EncounterScreen : Control
 
         viewport.AddChild(new WorldEnvironment
         {
-            Environment = CharacterDrawOrder.CreateDisplayEnvironment()
+            Environment = CharacterDisplayEnvironment.Create()
         });
 
         _stage = new Node3D
@@ -344,7 +344,7 @@ public partial class EncounterScreen : Control
         };
 
         backdropMaterial.SetShaderParameter("backdrop", backdrop.GetTexture());
-        CharacterDrawOrder.AddBackdrop(_camera, backdropMaterial);
+        CharacterDisplayEnvironment.AddBackdrop(_camera, backdropMaterial);
         viewport.AddChild(_lightingPass);
 
         var viewportTexture = new TextureRect

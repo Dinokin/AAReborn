@@ -2,12 +2,12 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
 using Godot;
-using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
+using OutfitView = AAReborn.Rendering.Characters.HighDetail.CharacterPreview.OutfitView;
 using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Wardrobe;

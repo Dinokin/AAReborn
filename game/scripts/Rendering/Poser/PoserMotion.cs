@@ -1,9 +1,8 @@
 using System.Buffers.Binary;
 using System.Text.Json;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats;
 using Godot;
-using Interpolation = AAReborn.Characters.Rendering.Shared.NativeSequence.Interpolation;
+using Interpolation = AAReborn.Rendering.Poser.NativeSequence.Interpolation;
 
 namespace AAReborn.Rendering.Poser;
 
@@ -26,7 +25,7 @@ internal sealed partial class PoserMotion
             const int jsonStart = 20;
             const int chunkHeader = 8;
 
-            if (AccessoryGlb.ReadDocument(bytes, null).Length != bytes.Length || bytes.Length <= jsonStart)
+            if (GlbFormat.ReadDocument(bytes, null).Length != bytes.Length || bytes.Length <= jsonStart)
                 throw new InvalidDataException("Motion needs a self-contained binary GLB or VRMA.");
 
             int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12));

@@ -1,5 +1,5 @@
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;

@@ -1,5 +1,4 @@
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using static AAReborn.Formats.Reborn.CampusSnapshotFormat;

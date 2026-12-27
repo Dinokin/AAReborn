@@ -1,5 +1,5 @@
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Rendering.Characters.LowDetail;
 
 namespace AAReborn.Gameplay.Campus;
 

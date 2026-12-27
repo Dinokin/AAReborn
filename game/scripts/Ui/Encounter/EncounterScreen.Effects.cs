@@ -1,9 +1,9 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Ui.Encounter;

@@ -1,6 +1,3 @@
-using AAReborn.Characters.Creator.Rendering;
-using AAReborn.Characters.Personalities;
-
 namespace AAReborn.Characters.Creator;
 
 internal sealed class CreatorHistory
@@ -14,11 +11,11 @@ internal sealed class CreatorHistory
     internal CreatorDocument Document { get; private set; } = null!;
 
     internal bool Editing => _gesture is not null;
-    internal bool CanUndo => _undo.Count > 0 || (_gesture is not null && !Same(_gesture, Document));
+    internal bool CanUndo => _undo.Count > 0 || (_gesture is not null && !_gesture.HasSameContent(Document));
 
-    internal bool CanRedo => _redo.Count > 0 && (_gesture is null || Same(_gesture, Document));
+    internal bool CanRedo => _redo.Count > 0 && (_gesture is null || _gesture.HasSameContent(Document));
 
-    internal bool Dirty => !Same(Document, _saved);
+    internal bool Dirty => !Document.HasSameContent(_saved);
 
     internal void Load(CreatorDocument document)
     {
@@ -47,7 +44,7 @@ internal sealed class CreatorHistory
 
         _gesture = null;
 
-        if (!Same(before, Document))
+        if (!before.HasSameContent(Document))
             RecordUndoSnapshot(before);
     }
 
@@ -63,7 +60,7 @@ internal sealed class CreatorHistory
         CreatorDocument before = Document.Clone();
         change(Document);
 
-        if (Same(before, Document))
+        if (before.HasSameContent(Document))
             return;
 
         RecordUndoSnapshot(before);
@@ -116,12 +113,5 @@ internal sealed class CreatorHistory
         Document = _redo[^1];
         int lastRedoIndex = _redo.Count - 1;
         _redo.RemoveAt(lastRedoIndex);
-    }
-
-    private static bool Same(CreatorDocument a, CreatorDocument b)
-    {
-        bool SameItem((CreatorItem Item, string Label) item) => a.GetItem(item.Item) == b.GetItem(item.Item);
-
-        return a.Id == b.Id && a.Family == b.Family && a.Given == b.Given && a.Description == b.Description && a.CoverStyle == b.CoverStyle && a.EmbedCharacterAssets == b.EmbedCharacterAssets && ReferenceEquals(a.EmbeddedAssets, b.EmbeddedAssets) && a.Cover.AsSpan().SequenceEqual(b.Cover) && a.Portrait.AsSpan().SequenceEqual(b.Portrait) && a.HasSameLooks(b) && a.HasSamePrograms(b) && CreatorPersonality.Items.All(SameItem);
     }
 }

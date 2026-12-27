@@ -1,7 +1,7 @@
-﻿using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Content.Original;
+﻿using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Poser;
 using Godot;
 using static AAReborn.Ui.EncounterPositionNames;

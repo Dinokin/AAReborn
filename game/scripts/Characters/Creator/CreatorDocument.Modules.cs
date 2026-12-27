@@ -124,7 +124,7 @@ internal sealed partial class CreatorDocument
         };
     }
 
-    internal bool HasSamePrograms(CreatorDocument other)
+    private bool HasSamePrograms(CreatorDocument other)
     {
         if (ReferenceEquals(_editedPrograms, other._editedPrograms))
             return true;

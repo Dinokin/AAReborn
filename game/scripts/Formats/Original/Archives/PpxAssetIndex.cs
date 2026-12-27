@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using AAReborn.AssetLoading;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.Shared;
 
 namespace AAReborn.Formats.Original.Archives;
 

@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 using System.Text;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Formats.AA2U;

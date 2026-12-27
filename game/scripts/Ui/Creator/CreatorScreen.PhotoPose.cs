@@ -1,5 +1,5 @@
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.AA2U;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Storage;
 using AAReborn.Ui.Editors;
 using Godot;

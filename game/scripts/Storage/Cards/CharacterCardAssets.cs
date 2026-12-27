@@ -3,7 +3,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class;
@@ -116,7 +115,7 @@ internal static class CharacterCardAssets
 
     internal static ComposedCreatorCard BuildCard(CreatorDocument document, string directory, byte[]? existingCard, bool packImportedCard = false)
     {
-        return document.ComposeSavedCard(ReadLooseAsset, CharacterExternalTextures.ReadPackedIris, existingCard, packImportedCard);
+        return document.ComposeSavedCard(ReadLooseAsset, CharacterEyeTextures.ReadPackedIris, existingCard, packImportedCard);
 
         byte[]? ReadLooseAsset(string asset) => ReadAsset(directory, asset);
     }

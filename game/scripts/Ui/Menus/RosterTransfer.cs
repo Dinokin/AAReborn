@@ -1,8 +1,8 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Class;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Storage.Cards;
 using Godot;
 using Timer = Godot.Timer;

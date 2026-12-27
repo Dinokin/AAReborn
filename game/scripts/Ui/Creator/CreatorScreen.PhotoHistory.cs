@@ -1,8 +1,8 @@
-using AAReborn.Characters.Creator.Rendering;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Characters.Creator;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
-using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
+using OutfitView = AAReborn.Rendering.Characters.HighDetail.CharacterPreview.OutfitView;
 
 namespace AAReborn.Ui.Creator;
 

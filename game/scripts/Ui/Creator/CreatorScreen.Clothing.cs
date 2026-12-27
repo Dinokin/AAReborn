@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
+using AAReborn.Ui.Editors;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
 

@@ -1,10 +1,10 @@
 using System.Buffers;
 using System.IO.Hashing;
 using AAReborn.AssetLoading;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
 using Godot.Collections;

@@ -1,10 +1,10 @@
-using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Ui.Editors;
 using Godot;
+using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
+using OutfitView = AAReborn.Rendering.Characters.HighDetail.CharacterPreview.OutfitView;
 using static AAReborn.Ui.Editors.EditorTheme;
 using static AAReborn.Ui.Editors.EditorToolbar;
-using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
-using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
 
 namespace AAReborn.Ui.Creator;
 

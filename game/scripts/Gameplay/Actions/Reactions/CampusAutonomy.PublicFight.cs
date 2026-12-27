@@ -1,5 +1,4 @@
-﻿using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Gameplay.Actions.Dialogue;
+﻿using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using Godot;

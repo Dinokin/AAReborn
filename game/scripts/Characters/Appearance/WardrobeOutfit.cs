@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 
 namespace AAReborn.Characters.Appearance;
@@ -74,10 +75,23 @@ internal sealed record WardrobeOutfit
         foreach (OriginalWardrobeCatalog.Style style in styles)
         {
             if (style.Id == Style)
-                return WardrobePatterns.MatchAvailablePatterns(ApplyPresetCompatibility(gender));
+                return ApplyPresetCompatibility(gender).MatchAvailablePattern(true).MatchAvailablePattern(false);
         }
 
         return null;
+    }
+
+    private WardrobeOutfit MatchAvailablePattern(bool skirt)
+    {
+        WardrobePattern pattern = Pattern(skirt);
+
+        if (pattern.Id == 0 || Assets.Instance.ClothingPatternIds(Style, skirt).Contains(pattern.Id))
+            return this;
+
+        return WithPattern(skirt, pattern with
+        {
+            Id = 0
+        });
     }
 
     private WardrobeOutfit ApplyPresetCompatibility(int gender)

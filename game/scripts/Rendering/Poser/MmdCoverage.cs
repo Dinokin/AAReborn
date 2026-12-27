@@ -1,6 +1,6 @@
-using AAReborn.Characters.Rendering.Mmd;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.Mmd;
 
 namespace AAReborn.Rendering.Poser;
 
@@ -130,7 +130,7 @@ internal sealed class MmdCoverage
         if (channel.Kind == MmdChannelKind.Bone && MmdFaceMotion.IsKnownGaze(channel.Name))
             return (assigned & MotionChannels.Gaze) != 0 ? MmdCoverageKind.MissingChannel : null;
 
-        if (channel.Kind == MmdChannelKind.Ik ? MmdTrackLookup.IsKnownIk(channel.Name) : MmdTrackLookup.IsKnownBody(channel.Name))
+        if (channel.Kind == MmdChannelKind.Ik ? MmdTrackNames.IsKnownIk(channel.Name) : MmdTrackNames.IsKnownBody(channel.Name))
             return (assigned & MotionChannels.Body) != 0 ? MmdCoverageKind.MissingChannel : null;
 
         return MmdCoverageKind.Unrecognized;
@@ -138,7 +138,7 @@ internal sealed class MmdCoverage
 
     private static bool IsPhysicsChannel(string name)
     {
-        string normalized = MmdTrackLookup.Normalize(name);
+        string normalized = MmdTrackNames.Normalize(name);
 
         if (normalized == "タイ" || normalized.AsSpan().IndexOfAny("髪袖") >= 0)
             return true;

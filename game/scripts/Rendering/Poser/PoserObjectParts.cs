@@ -1,5 +1,4 @@
-﻿using System.Collections.Immutable;
-using AAReborn.Characters.Rendering.Shared;
+using System.Collections.Immutable;
 using AAReborn.Poser;
 using Godot;
 

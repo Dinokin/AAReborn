@@ -1,7 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Rendering.Characters.LowDetail;
 
 namespace AAReborn.Ui.Campus;
 

@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Audio;

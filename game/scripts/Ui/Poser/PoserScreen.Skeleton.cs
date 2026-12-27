@@ -1,7 +1,8 @@
 ﻿using System.Collections.Frozen;
-using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Characters.Appearance;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Editors;
 using Godot;
@@ -325,7 +326,7 @@ public partial class PoserScreen
 
             foreach (ref readonly PoseBone bone in bones.AsSpan())
             {
-                if (CreatorModelSymmetry.AreOppositeNames(id, bone.Id))
+                if (ModelFrameNames.AreOppositeNames(id, bone.Id))
                 {
                     opposite = bone.Id;
 
@@ -414,7 +415,7 @@ public partial class PoserScreen
     {
         if (actor.JointTool == PoseTool.Rotate)
         {
-            CharacterPreview.RotateJoint(actor.Adjustments, actor.SelectedJoint, _mirrorBone, vector);
+            NativeAnimation.RotatePhoto(actor.Adjustments, actor.SelectedJoint, _mirrorBone, vector);
 
             return;
         }

@@ -1,7 +1,15 @@
 using AAReborn.Formats.Original;
-using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Appearance;
+
+internal enum ClothingPreviewState
+{
+    Naked = 0,
+    Dressed = 1,
+    PartlyUndressed = 2,
+    Underwear = 3,
+    ReducedUnderwear = 4
+}
 
 internal sealed record AauMemberAppearance(int Index, byte[] NativeCard);
 internal readonly record struct WardrobeChange(ClothingPreviewState? Clothing = null, int? Skirt = null);
@@ -16,7 +24,7 @@ internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, Cl
 
     internal WardrobeOutfit ReadOutfit(RosterMember member)
     {
-        WardrobeOutfit outfit = ResolveStyle(member) is { } styled ? ReadStyleOutfit(styled) : member.Wardrobe?[(int)Outfit] ?? WardrobeFile.ReadOutfit(member, Outfit);
+        WardrobeOutfit outfit = ResolveStyle(member) is { } styled ? WardrobeFile.ReadNativeOutfit(styled.NativeCard, Outfit) : member.Wardrobe?[(int)Outfit] ?? WardrobeFile.ReadOutfit(member, Outfit);
 
         return Skirt is >= 0
             ? outfit with
@@ -24,14 +32,6 @@ internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, Cl
                 SkirtLength = (byte)Skirt.Value
             }
             : outfit;
-    }
-
-    private WardrobeOutfit ReadStyleOutfit(AauMemberAppearance appearance)
-    {
-        ReadOnlySpan<byte> fields = RosterCard.NativeFields(appearance.NativeCard);
-        int offset = WardrobeFile.Offset + (int)Outfit * WardrobeFile.RecordSize;
-
-        return WardrobeFile.DecodeOutfit(fields.Slice(offset, WardrobeFile.RecordSize));
     }
 
     internal static bool HasSkirt(RosterMember member, int useCase)

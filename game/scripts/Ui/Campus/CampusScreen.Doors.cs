@@ -1,8 +1,8 @@
-using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 

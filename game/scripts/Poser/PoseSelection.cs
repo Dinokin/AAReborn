@@ -1,6 +1,6 @@
-﻿using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Formats.AA2U;
+﻿using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Poser;
 using Godot;
 
@@ -34,6 +34,7 @@ internal readonly record struct PoseSelection(PoseParts Parts, PoseMode Mode = P
         // Keep AA2U's fields readable and reuse the native stage codec for the exact editable expression.
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
+
         PoserSceneFormat.WritePose(writer, new PoserPose
         {
             Face = pose.Face,

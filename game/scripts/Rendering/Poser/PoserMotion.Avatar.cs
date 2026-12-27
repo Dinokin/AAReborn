@@ -1,8 +1,8 @@
 using System.Text.Json;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
-using Preset = AAReborn.Characters.Rendering.Shared.NativeSequence.AvatarPreset;
+using Preset = AAReborn.Rendering.Poser.NativeSequence.AvatarPreset;
 
 namespace AAReborn.Rendering.Poser;
 
@@ -240,7 +240,7 @@ internal sealed partial class PoserMotion
                         Seconds = seconds,
                         Channels = channels,
                         Look = _look?.Range ?? default,
-                        Limit = PhotoExpression.GazeLimitDegrees
+                        Limit = PhotoFaceSettings.GazeLimitDegrees
                     };
 
                     NativeSequence.Runtime->Expressions(request, ref pose);

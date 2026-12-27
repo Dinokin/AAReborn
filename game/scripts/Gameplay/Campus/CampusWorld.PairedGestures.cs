@@ -1,5 +1,4 @@
 ﻿using AAReborn.Characters;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;

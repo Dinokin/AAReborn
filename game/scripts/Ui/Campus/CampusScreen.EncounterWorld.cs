@@ -1,11 +1,11 @@
 ﻿using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
 

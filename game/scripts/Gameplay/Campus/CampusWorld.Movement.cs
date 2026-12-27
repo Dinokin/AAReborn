@@ -1,25 +1,11 @@
 ﻿using AAReborn.Characters;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Campus;
 
 internal readonly record struct CampusControllerMotion(bool Walking, bool Running, float Rate);
-
-internal readonly record struct CampusActorMotion(bool Walking, bool Running = false)
-{
-    internal int Action { get; init; } = (int)CampusAction.None;
-    internal int Partner { get; init; } = -1;
-
-    internal CampusGesture? Gesture { get; init; }
-
-    internal float Rate { get; init; } = 1f;
-    internal CampusEyeExpression EyeExpression { get; init; }
-}
-
 internal sealed record CampusMovementSources(Func<OriginalPersonalityCatalog> ReadPersonalities, Func<float?> ReadPlayerSpeedMultiplier);
 
 internal sealed partial class CampusWorld

@@ -1,15 +1,15 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters;
 using AAReborn.Settings;
 using Godot;
 using NoticeRemovalReason = AAReborn.Gameplay.Class.Social.CampusSocialState.NoticeRemovalReason;
-using static AAReborn.Ui.UiStyle;
 using static AAReborn.Ui.RosterBars;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 

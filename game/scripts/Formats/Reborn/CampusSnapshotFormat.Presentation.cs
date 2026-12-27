@@ -1,10 +1,10 @@
 using AAReborn.Audio;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Rendering.Characters.LowDetail;
 using Godot;
 
 namespace AAReborn.Formats.Reborn;

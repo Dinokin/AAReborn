@@ -1,10 +1,10 @@
 using System.Collections.Immutable;
 using System.Text;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Mmd;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Mmd;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Formats.Reborn;
@@ -26,9 +26,6 @@ internal static partial class PoserSceneFormat
     private const int FaceAdjustmentShift = 14;
     private const int FaceAdjustmentMask = ushort.MaxValue << FaceAdjustmentShift;
     private const int MaximumFaceJoints = 256;
-    private const int EyeExpressionCount = 8;
-    private const int BrowExpressionCount = 7;
-    private const int MouthExpressionCount = 19;
     private const int GuidBytes = 16;
     private const byte HasParent = 0x80;
     private const byte HasShear = 0x40;
@@ -836,7 +833,7 @@ internal static partial class PoserSceneFormat
             PhotoGazeDegrees = new Vector2(reader.ReadSingle(), reader.ReadSingle())
         };
 
-        if ((uint)expression.Eyes >= EyeExpressionCount || (uint)expression.Brow >= BrowExpressionCount || (uint)expression.Mouth >= MouthExpressionCount || !expression.PhotoGazeDegrees.IsFinite())
+        if ((uint)expression.Eyes >= PhotoFaceSettings.EyeExpressionCount || (uint)expression.Brow >= PhotoFaceSettings.BrowExpressionCount || (uint)expression.Mouth >= PhotoFaceSettings.MouthExpressionCount || !expression.PhotoGazeDegrees.IsFinite())
             throw new InvalidDataException("Invalid Poser face expression.");
 
         int jointsAndFlags = reader.ReadInt32();
@@ -989,9 +986,9 @@ internal static partial class PoserSceneFormat
             case FaceSource.Blend:
                 var shapes = new MmdFaceMotion.AuthoredShapes
                 {
-                    Mouth = CheckCount(reader.ReadByte(), MouthExpressionCount - 1),
-                    Eyes = CheckCount(reader.ReadByte(), EyeExpressionCount - 1),
-                    Brow = CheckCount(reader.ReadByte(), BrowExpressionCount - 1),
+                    Mouth = CheckCount(reader.ReadByte(), PhotoFaceSettings.MouthExpressionCount - 1),
+                    Eyes = CheckCount(reader.ReadByte(), PhotoFaceSettings.EyeExpressionCount - 1),
+                    Brow = CheckCount(reader.ReadByte(), PhotoFaceSettings.BrowExpressionCount - 1),
                     Opening = ReadAmount(reader, 18),
                     LeftEye = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),
                     RightEye = ReadAmount(reader, CharacterFaceAnimation.MaximumOpenness),

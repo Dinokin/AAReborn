@@ -1,10 +1,10 @@
-﻿using AAReborn.Characters.Rendering;
-using AAReborn.Gameplay;
+﻿using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;

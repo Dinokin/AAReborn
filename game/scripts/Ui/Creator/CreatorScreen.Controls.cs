@@ -1,7 +1,7 @@
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Rendering.Characters;
 using AAReborn.Ui.Editors;
 using Godot;
 using static AAReborn.Ui.Editors.EditorColorControls;

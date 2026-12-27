@@ -2,7 +2,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using AAReborn.Characters.Rendering.HighDetail;
 
 namespace AAReborn.Formats.Reborn;
 
@@ -13,7 +12,7 @@ internal static class PoserMotionFormat
 
     internal static MemoryStream Pack(byte[] bytes, Dictionary<int, int> takes)
     {
-        if (AccessoryGlb.ReadDocument(bytes, null).Length != bytes.Length || bytes.Length <= JsonStart)
+        if (GlbFormat.ReadDocument(bytes, null).Length != bytes.Length || bytes.Length <= JsonStart)
             throw new InvalidDataException("Expected a binary GLB or VRMA.");
 
         try

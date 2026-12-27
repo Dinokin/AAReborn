@@ -1,12 +1,12 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Characters.Creator.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Creator;
 using AAReborn.Ui.Editors;
 using Godot;
-using static AAReborn.Ui.Editors.EditorTheme;
 using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 

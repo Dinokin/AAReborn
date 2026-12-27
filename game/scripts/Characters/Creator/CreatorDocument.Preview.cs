@@ -69,6 +69,8 @@ internal sealed partial class CreatorDocument
         return new CreatorPreviewUpdate(member, changes, fields);
     }
 
+    private bool HasSameImportedAppearance(CreatorDocument other) => StyleIndex == other.StyleIndex && ReferenceEquals(AppearanceCard, other.AppearanceCard);
+
     internal CreatorPreviewChanges? PreviewChangesFrom(CreatorDocument previous)
     {
         if (Gender != previous.Gender || !previous.HasSameImportedAppearance(this))

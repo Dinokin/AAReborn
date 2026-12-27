@@ -2,13 +2,14 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
 namespace AAReborn.Formats.Original.Textures;
 
 internal static class CharacterBitmap
 {
+    internal const int SignatureAndSizeBytes = sizeof(ushort) + sizeof(uint);
     private const int MinimumHeaderBytes = 54;
     private const int CompressionOffset = 30;
     private const int DepthOffset = 28;
@@ -35,6 +36,12 @@ internal static class CharacterBitmap
     private const int MinimumDibHeaderBytes = 40;
     private const int StrideAlignmentBits = 32;
     private const int StrideAlignmentBytes = 4;
+
+    internal static void ValidateOverrideHeader(ReadOnlySpan<byte> header, long length)
+    {
+        if (header.Length < SignatureAndSizeBytes || !header.StartsWith("BM"u8) || BinaryPrimitives.ReadUInt32LittleEndian(header[sizeof(ushort)..]) != length)
+            throw new InvalidDataException("Invalid override bitmap.");
+    }
 
     internal static byte[] RestoreSignature(byte[] bytes, bool requiresInfoHeader = false)
     {

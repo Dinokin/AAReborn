@@ -1,9 +1,9 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Rendering.Characters;
 using Godot;
 using static AAReborn.Ui.UiStyle;
 using static System.Numerics.BitOperations;

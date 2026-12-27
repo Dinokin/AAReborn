@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Formats;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Poser;
 using AAReborn.Storage.Poser;
@@ -23,7 +23,7 @@ internal static class PoserObjectLoader
         switch (format ?? DetectFormat(bytes))
         {
             case ObjectFormat.Glb:
-                Node3D imported = AccessoryGlb.Import(bytes, asset.Reference, asset.ResolveGlbDependency, PoserMotion.PreserveJointNames) ?? throw new InvalidDataException($"'{asset.Name}' is not a readable GLB with mesh geometry.");
+                Node3D imported = PoserGlbObject.Import(bytes, asset.Reference, asset.ResolveGlbDependency, PoserMotion.PreserveJointNames) ?? throw new InvalidDataException($"'{asset.Name}' is not a readable GLB with mesh geometry.");
                 root = new Node3D();
                 root.AddChild(imported);
 
@@ -86,7 +86,7 @@ internal static class PoserObjectLoader
         switch (format)
         {
             case ObjectFormat.Glb:
-                if (AccessoryGlb.ReadDocument(bytes, CollectGlbSibling).IsEmpty)
+                if (GlbFormat.ReadDocument(bytes, CollectGlbSibling).IsEmpty)
                     throw new InvalidDataException($"'{source.Name}' is not a readable GLB.");
 
                 return ".glb";
@@ -128,7 +128,7 @@ internal static class PoserObjectLoader
             if (!frame.Hidden)
                 foreach (XxSurface surface in frame.Surfaces)
                 {
-                    if (!AccessoryAssets.IsVisibleSurface(surface) || surface.MaterialIndex >= model.Materials.Length)
+                    if (!PoserXxObject.IsVisibleSurface(surface) || surface.MaterialIndex >= model.Materials.Length)
                         continue;
 
                     string texture = model.Materials[surface.MaterialIndex].Texture;
@@ -160,7 +160,7 @@ internal static class PoserObjectLoader
     {
         var missing = new SortedSet<int>();
 
-        Node3D root = AccessoryAssets.CreateNative(frame, new AccessoryAssets.NativeMaterials(model)
+        Node3D root = PoserXxObject.CreateNative(frame, new PoserXxObject.NativeMaterials(model)
             {
                 ReadMissingTexture = ReadMissingTexture,
                 MissingSlots = missing

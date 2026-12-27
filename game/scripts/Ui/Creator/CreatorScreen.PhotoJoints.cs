@@ -1,5 +1,5 @@
-﻿using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.HighDetail;
+﻿using AAReborn.Characters.Appearance;
+using AAReborn.Rendering.Characters.HighDetail;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
 using static AAReborn.Ui.Editors.EditorToolbar;
@@ -148,7 +148,7 @@ public partial class CreatorScreen
             foreach (SpinBox field in fields)
                 field.GetParent<Control>().Visible = tool == ModelRuleTool.Rotate;
 
-            string? opposite = names.Find(item => CreatorModelSymmetry.AreOppositeNames(_shotJoint, item.Bone)).Bone;
+            string? opposite = names.Find(item => ModelFrameNames.AreOppositeNames(_shotJoint, item.Bone)).Bone;
             mirror.Disabled = opposite is null;
             _preview.SelectPhotoBone(tabs.CurrentTab == poseTab ? _shotJoint : null, _shotJointTool);
             _preview.PhotoMirrorBone = _mirrorShot ? opposite : null;

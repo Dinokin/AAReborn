@@ -1,9 +1,9 @@
-﻿using AAReborn.Characters.Rendering;
-using AAReborn.Characters.Rendering.HighDetail;
-using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Content.Original;
+﻿using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.Shared;
 
 namespace AAReborn.Rendering.Poser;
 
@@ -136,9 +136,9 @@ internal sealed class PoserEncounterFace
                 BlushLines = sampled.BlushLines,
                 TearMode = sampled.TearMode == 0 && sampled.Tears ? (int)CharacterFaceEffects.TearMode.Tears : sampled.TearMode,
                 EyeHighlights = sampled.EyeHighlights,
-                Eyes = (uint)sampled.Eyes < PhotoExpression.EyeExpressions.Length ? sampled.Eyes : pose.Expression.Eyes,
-                Brow = (uint)sampled.Brow < PhotoExpression.BrowExpressionCount ? sampled.Brow : pose.Expression.Brow,
-                Mouth = (uint)sampled.Mouth < PhotoExpression.MouthExpressions.Length ? sampled.Mouth : pose.Expression.Mouth
+                Eyes = (uint)sampled.Eyes < PhotoFaceSettings.EyeExpressionCount ? sampled.Eyes : pose.Expression.Eyes,
+                Brow = (uint)sampled.Brow < PhotoFaceSettings.BrowExpressionCount ? sampled.Brow : pose.Expression.Brow,
+                Mouth = (uint)sampled.Mouth < PhotoFaceSettings.MouthExpressionCount ? sampled.Mouth : pose.Expression.Mouth
             },
             LeftEye = eyes,
             RightEye = eyes,

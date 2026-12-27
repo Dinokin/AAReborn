@@ -1,6 +1,5 @@
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Creator;
-using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
 
@@ -177,7 +176,7 @@ public partial class CreatorScreen
             var index = 0;
 
             foreach (string name in names)
-                choices[index++] = new TargetChoice(name, field == ModelTargetField.Frame ? CreatorPoserNames.Find(name) : null);
+                choices[index++] = new TargetChoice(name, field == ModelTargetField.Frame ? ModelFrameNames.FindLabel(name) : null);
 
             Array.Sort(choices, static (left, right) => string.CompareOrdinal(left.Caption, right.Caption));
 

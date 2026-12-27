@@ -1,8 +1,8 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Personalities;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Rendering.Creator;
 
 namespace AAReborn.Characters.Creator;
 
@@ -10,6 +10,12 @@ internal sealed record ComposedCreatorCard(byte[] Bytes, CharacterEmbeddedAsset[
 
 internal sealed partial class CreatorDocument
 {
+    private Lazy<CharacterEmbeddedAsset[]>? _importedAssets;
+
+    public bool EmbedCharacterAssets { get; set; }
+
+    public CharacterEmbeddedAsset[] EmbeddedAssets { get; set; } = [];
+
     internal bool HasSaveName => !string.IsNullOrWhiteSpace(Family) || !string.IsNullOrWhiteSpace(Given);
 
     internal static CreatorDocument Import(byte[] cardBytes, string name)
@@ -18,7 +24,7 @@ internal sealed partial class CreatorDocument
         byte[] native = snapshot.Member.NativeCard!;
         byte[] imported = snapshot.Member.ImportedCardData ?? native;
         IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(imported);
-        byte[] projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(native, BlankPreview()) : [];
+        byte[] projectionBase = styles.Count > 1 ? RosterCard.CreateStyleProjectionBase(native, CreatorPhotoImage.BlankPreview()) : [];
 
         return new CreatorDocument
         {
@@ -58,7 +64,7 @@ internal sealed partial class CreatorDocument
             return;
 
         byte[] native = layout.Version == RosterCard.NativeVersion.V103 ? card : RosterCard.UpgradeNative(card.AsSpan(0, layout.PreviewBytes + layout.NativeBytes), layout);
-        byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, BlankPreview());
+        byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, CreatorPhotoImage.BlankPreview());
 
         for (var index = 1; index < styles.Count; index++)
         {
@@ -113,7 +119,7 @@ internal sealed partial class CreatorDocument
         {
             Member = member,
             Description = Description,
-            Cover = preview ? RosterCard.CompactPreview : Cover.Length > 0 ? Cover : BlankPreview(),
+            Cover = preview ? RosterCard.CompactPreview : Cover.Length > 0 ? Cover : CreatorPhotoImage.BlankPreview(),
             Portrait = preview ? [] : Portrait,
             Values = values,
             ItemEdits = itemEdits,
@@ -238,7 +244,7 @@ internal sealed partial class CreatorDocument
         {
             NativeEyeTexturePaths eyes = RosterCard.ReadEyeTexturePaths(RosterCard.NativeFields(card));
 
-            return AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterExternalTextures.ReferencedPaths(eyes), new AauCardMetadata.CardAssetReferences(references, tanComponents));
+            return AauCardMetadata.AddReferencedAssetPaths(chunk, CharacterEyeTextures.ReferencedPaths(eyes), new AauCardMetadata.CardAssetReferences(references, tanComponents));
         }
     }
 
