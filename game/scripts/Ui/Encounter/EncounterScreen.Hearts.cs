@@ -18,6 +18,7 @@ public partial class EncounterScreen
     private readonly List<PreferenceHeart> _preferenceHearts = [];
     private Texture2D? _partnerHeart;
     private Texture2D? _playerHeart;
+    private int _preferenceHeartCount;
     private bool[] _preferenceHeartCycle = [];
     private float _preferenceHeartDistance;
     private int _preferenceHeartIndex;
@@ -54,18 +55,25 @@ public partial class EncounterScreen
 
         if (_style is null)
         {
-            _preferenceHeartCycle = [];
+            _preferenceHeartCount = 0;
 
             return;
         }
 
         CampusEncounterSession.PreferenceMatches matches = Session.CurrentPreferenceMatches;
+        _preferenceHeartCount = matches.Initiator + matches.Recipient;
+
+        if (_preferenceHeartCount == 0)
+            return;
+
+        if (_preferenceHeartCycle.Length < _preferenceHeartCount)
+            _preferenceHeartCycle = new bool[_preferenceHeartCount];
+
         bool initiatorFirst = Session.PlaybackRoles.InitiatorPrimary;
         int firstMatches = initiatorFirst ? matches.Initiator : matches.Recipient;
         int secondMatches = initiatorFirst ? matches.Recipient : matches.Initiator;
         bool firstIsPlayer = (initiatorFirst ? Session.Request.InitiatorSeat : Session.Request.RecipientSeat) == _playerSeat;
         bool secondIsPlayer = (initiatorFirst ? Session.Request.RecipientSeat : Session.Request.InitiatorSeat) == _playerSeat;
-        var cycle = new bool[firstMatches + secondMatches];
         var nextTicket = 0;
         // 47FC70 alternates match tickets starting at the second participant in the current animation.
         int maximumMatches = Math.Max(firstMatches, secondMatches);
@@ -73,18 +81,16 @@ public partial class EncounterScreen
         for (var matchIndex = 0; matchIndex < maximumMatches; matchIndex++)
         {
             if (matchIndex < secondMatches)
-                cycle[nextTicket++] = secondIsPlayer;
+                _preferenceHeartCycle[nextTicket++] = secondIsPlayer;
 
             if (matchIndex < firstMatches)
-                cycle[nextTicket++] = firstIsPlayer;
+                _preferenceHeartCycle[nextTicket++] = firstIsPlayer;
         }
-
-        _preferenceHeartCycle = cycle;
     }
 
     private void EmitPreferenceHearts(InputEventMouseMotion motion)
     {
-        if (Session.Ending || _preferenceHeartLayer is null || _preferenceHeartCycle.Length == 0)
+        if (Session.Ending || _preferenceHeartLayer is null || _preferenceHeartCount == 0)
             return;
 
         // The scene receives raw viewport input before GUI controls consume it.
@@ -101,12 +107,12 @@ public partial class EncounterScreen
 
         Vector2 direction = delta / pathLength;
         float directionAngle = direction.Angle() + Mathf.Pi;
-        float spreadFactor = _preferenceHeartCycle.Length + 1;
+        float spreadFactor = _preferenceHeartCount + 1;
         float minimumAngle = -PreferenceHeartAngleSpread * spreadFactor;
         float maximumAngle = PreferenceHeartAngleSpread * spreadFactor;
         float minimumSpeed = MinimumPreferenceHeartSpeed * spreadFactor;
         float maximumSpeed = MaximumPreferenceHeartSpeed * spreadFactor;
-        float spacing = PreferenceHeartSpacing / _preferenceHeartCycle.Length;
+        float spacing = PreferenceHeartSpacing / _preferenceHeartCount;
         float distance = _preferenceHeartDistance;
         Window window = GetWindow();
         float resolutionScale = window.Size.X / Size.X;
@@ -132,7 +138,7 @@ public partial class EncounterScreen
                 _preferenceHearts.Add(new PreferenceHeart(texture, pathStart + direction * distance, heartSize, velocity));
             }
 
-            _preferenceHeartIndex = (_preferenceHeartIndex + 1) % _preferenceHeartCycle.Length;
+            _preferenceHeartIndex = (_preferenceHeartIndex + 1) % _preferenceHeartCount;
             distance += spacing;
         }
 

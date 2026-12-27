@@ -28,6 +28,8 @@ internal sealed partial class AauModuleSession
     private ModuleEncounterView? EncounterPerspective => _moduleEncounterView is { Player: { } player } view && IsCurrentActor(player) ? view : null;
     private int ScriptPlayerSeat => EncounterPerspective?.Player?.Seat ?? _game.ModulePlayerSeat;
 
+    internal bool? EncounterProtectionOverride => _condomOverride ? _condomValue : null;
+
     static partial void AddEncounterOperations(Operations operations)
     {
         operations.Action(AauActionOpcode.StartHScene, StartScriptedEncounter);
@@ -297,8 +299,6 @@ internal sealed partial class AauModuleSession
         _encounterAiRequested = false;
         _encounterExitLocked = true;
     }
-
-    internal bool EncounterProtection(bool stockProtection) => _condomOverride ? _condomValue : stockProtection;
 
     private static AauEncounterContext EncounterRoles(CampusEncounterSession encounter, bool skipped = false)
     {

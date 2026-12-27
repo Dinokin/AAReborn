@@ -1,6 +1,5 @@
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Encounters;
@@ -89,7 +88,6 @@ internal enum CampusEncounterMode
 
 internal static class CampusEncounterLaunch
 {
-    private const int EncounterSavedAgreementFlag = 0x800;
     private const int EncounterHomeStudyFlag = 0x2000;
     private const int EncounterPlayerInvitedHomeFlag = 0x20000;
     private const int EncounterPartnerInvitedHomeFlag = 0x10000;
@@ -103,7 +101,7 @@ internal static class CampusEncounterLaunch
             {
                 CampusEncounterRoute.ForcedByLovedOne => CampusEncounterSession.AcceptingForcedRouteFlag,
                 CampusEncounterRoute.Forced => CampusEncounterSession.UnwillingForcedRouteFlag,
-                CampusEncounterRoute.SavedAgreement => EncounterSavedAgreementFlag,
+                CampusEncounterRoute.SavedAgreement => (int)CampusEncounterReplyFlags.SavedAgreement,
                 CampusEncounterRoute.Invitation => 0,
                 CampusEncounterRoute.HomeStudy => EncounterHomeStudyFlag | (initiatorIsPlayer ? EncounterPlayerInvitedHomeFlag : EncounterPartnerInvitedHomeFlag),
                 CampusEncounterRoute.SkipClass => EncounterSkipClassFlag,
@@ -129,45 +127,39 @@ internal static class CampusEncounterLaunch
         return routeFlags;
     }
 
-    internal static bool SelectProtection(CampusSocialState.Actor initiator, CampusSocialState.Actor recipient, int risk, int routeFlags)
+    internal static bool RequiresProtection(CampusEncounterSession.Participant partner, int risk, int routeFlags)
     {
-        bool initiatorFirst = CampusEncounterSession.InitiatorComesFirst(initiator, recipient);
-        CampusSocialState.Actor firstParticipant = initiatorFirst ? initiator : recipient;
-        CampusSocialState.Actor secondParticipant = initiatorFirst ? recipient : initiator;
-
-        // 0x478C00 reads the participant other than the PC, or the first participant offscreen.
-        return initiator.Gender != recipient.Gender && UseProtection(firstParticipant.IsPlayer ? secondParticipant : firstParticipant, risk, routeFlags);
-    }
-
-    internal static bool UseProtection(CampusSocialState.Actor partner, int risk, int routeFlags)
-    {
-        const int requiredProtectionFlags = 0x20;
-        const int protectionBlockingReplyFlags = 0x1c0;
-        const int requestedProtectionFlag = 0x200;
-        const int unprotectedRouteFlags = 0x41f;
+        const int protectionBlockingReplyFlags = (int)(CampusEncounterReplyFlags.ProtectionRejected | CampusEncounterReplyFlags.InternalAllowed | CampusEncounterReplyFlags.WithdrawRequested);
+        const int forcedOrRestarted = 0x1f;
+        const int unprotectedRouteFlags = forcedOrRestarted | (int)CampusEncounterReplyFlags.UnprotectedRequested;
         const int asexualTrait = 36;
         const int seriousTrait = 14;
         const int dangerousCyclePhase = 2;
         const int normalCyclePhase = 0;
-        const int firstProtectionVirtueThreshold = 2;
-        const int secondProtectionVirtueThreshold = 3;
+        const int riskyDayMinimumVirtue = 2;
+        const int normalDayMinimumVirtue = 3;
 
-        if (CampusSocialRules.AdditionalFlag("force_condom_enabled"))
-            return CampusSocialRules.AdditionalFlag("force_condom");
-
-        if ((routeFlags & requiredProtectionFlags) != 0)
+        if ((routeFlags & (int)CampusEncounterReplyFlags.ProtectionRequired) != 0)
             return true;
 
         if ((routeFlags & protectionBlockingReplyFlags) != 0)
             return false;
 
-        if ((routeFlags & requestedProtectionFlag) != 0)
+        if ((routeFlags & (int)CampusEncounterReplyFlags.ProtectionRequested) != 0)
             return true;
 
-        if ((routeFlags & unprotectedRouteFlags) != 0 || partner.HasTrait(asexualTrait) || partner.HasProtectionExclusion)
+        if ((routeFlags & unprotectedRouteFlags) != 0 || partner.Actor.HasTrait(asexualTrait) || partner.PrefersUnprotected)
             return false;
 
-        return partner.HasTrait(seriousTrait) || (routeFlags & EncounterSavedAgreementFlag) != 0 || (risk == dangerousCyclePhase && partner.Virtue >= firstProtectionVirtueThreshold) || (risk == normalCyclePhase && partner.Virtue >= secondProtectionVirtueThreshold);
+        if (partner.Actor.HasTrait(seriousTrait) || (routeFlags & (int)CampusEncounterReplyFlags.SavedAgreement) != 0)
+            return true;
+
+        return risk switch
+        {
+            dangerousCyclePhase => partner.Actor.Virtue >= riskyDayMinimumVirtue,
+            normalCyclePhase => partner.Actor.Virtue >= normalDayMinimumVirtue,
+            _ => false
+        };
     }
 
     internal static CampusEncounterMode SelectMode(CampusEncounterRequest request, ClassData details, bool autoPlayer, bool skip)

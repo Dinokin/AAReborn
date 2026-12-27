@@ -55,17 +55,21 @@ internal sealed partial class CampusSocialState
 
         Actor initiator = actors.Initiator;
         Actor recipient = actors.Recipient;
-        Actor woman = initiator.Gender == 1 ? initiator : recipient;
-        int risk = initiator.Gender != recipient.Gender ? woman.CycleRisk(cycleDay) : -1;
         // DEVIATION: 44DC90 replaces the route flags with 1; preserve the module's forced flags on a restart with the same pair.
         int routeFlags = request.ModuleRoute is { } moduleRoute && moduleRoute.InitiatorId == initiator.CharacterId && moduleRoute.RecipientId == recipient.CharacterId ? moduleRoute.Flags | routeFlagsOverride.GetValueOrDefault() : CampusEncounterLaunch.RouteFlags(request, initiator.IsPlayer, recipient.IsPlayer, routeFlagsOverride);
-        bool protection = request.ModuleStarted ? initiator.Gender != recipient.Gender && CampusEncounterLaunch.UseProtection(recipient, risk, routeFlags) : CampusEncounterLaunch.SelectProtection(initiator, recipient, risk, routeFlags);
+        int risk = -1;
+        bool? protectionOverride = null;
 
-        // 478B00 stores the effective protection when it prepares the encounter.
-        if (initiator.Gender != recipient.Gender && Modules is { } modules)
-            protection = modules.EncounterProtection(protection);
+        if (initiator.Gender != recipient.Gender)
+        {
+            risk = (initiator.Gender == 1 ? initiator : recipient).CycleRisk(cycleDay);
+            protectionOverride = Modules?.EncounterProtectionOverride;
 
-        return new CampusEncounterSession(request, initiator, recipient, risk, routeFlags, protection);
+            if (!protectionOverride.HasValue && CampusSocialRules.AdditionalFlag("force_condom_enabled"))
+                protectionOverride = CampusSocialRules.AdditionalFlag("force_condom");
+        }
+
+        return new CampusEncounterSession(request, initiator, recipient, new EncounterConditions(risk, routeFlags, protectionOverride));
     }
 
     internal bool IsCurrentEncounter(CampusEncounterSession session) => EncounterActors(session.Request, session) is not null;
@@ -294,8 +298,6 @@ internal sealed partial class CampusSocialState
         internal bool HasAnalExperience => (_encounterExperience & EncounterFirstAnalExperienceFlag) != 0 || RosterCard.ReadEncounterExperience(Card, true);
 
         internal int EncounterPreferences => RosterCard.ReadEncounterPreferences(Card);
-
-        internal bool HasProtectionExclusion => RosterCard.ReadProtectionExclusion(Card);
 
         internal bool HasEncounterPreferenceValue(byte preference) => RosterCard.HasEncounterPreferenceValue(Card, preference);
 

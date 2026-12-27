@@ -23,8 +23,6 @@ public static partial class RosterCard
     private const int NativePreferences = 0x6c9;
     private const int NativePreferenceCount = 16;
     private const int EncounterTypePreference = 8;
-    private const int FirstProtectionExclusion = 9;
-    private const int SecondProtectionExclusion = 11;
     private const int NativeCycleRisk = 0x6d9;
     private const int NativeCompatibility = 0x6e7;
     private const int CompleteCompatibilityEnd = 0x74b;
@@ -68,13 +66,6 @@ public static partial class RosterCard
     internal static bool ReadEncounterPreference(byte[] card, int preference) => NativeFields(card)[NativePreferences + preference] != 0;
 
     internal static bool ReadEncounterTypePreference(byte[] card) => ReadEncounterPreference(card, EncounterTypePreference);
-
-    internal static bool ReadProtectionExclusion(byte[] card)
-    {
-        ReadOnlySpan<byte> fields = NativeFields(card);
-
-        return fields[NativePreferences + FirstProtectionExclusion] != 0 || fields[NativePreferences + SecondProtectionExclusion] != 0;
-    }
 
     internal static int ReadEncounterPreferences(byte[] card)
     {

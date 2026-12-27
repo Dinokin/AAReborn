@@ -46,6 +46,7 @@ internal enum EncounterClimaxMode
     Outside = 2
 }
 
+internal readonly record struct EncounterConditions(int CycleRisk, int RouteFlags, bool? ProtectionOverride);
 internal readonly record struct EncounterPreviousPosition(EncounterStyle? Style, bool InitiatorIsPrimary, int ClimaxRoleMask);
 internal readonly record struct EncounterPlaybackRoles(bool InitiatorPrimary, bool InitiatorFeminine, bool Swapped);
 internal readonly record struct CampusEncounterEnding(int Partner, int? Result);
@@ -92,21 +93,31 @@ internal sealed class CampusEncounterSession
     private EncounterPositionId? _pendingClimax;
     private bool _protectionCounted;
     private EncounterClimaxMode? _renderedFinishMode;
+    private bool _sharedPreferenceCounted;
     private int _simulationEnergy;
     private int _styleCount;
 
-    internal CampusEncounterSession(CampusEncounterRequest request, CampusSocialState.Actor initiator, CampusSocialState.Actor recipient, int cycleRisk, int routeFlags, bool protection)
+    internal CampusEncounterSession(CampusEncounterRequest request, CampusSocialState.Actor initiator, CampusSocialState.Actor recipient, EncounterConditions conditions)
     {
         Request = request;
         Initiator = new Participant(initiator);
         Recipient = new Participant(recipient);
         InitiatorIsFirst = request.ModuleStarted || InitiatorComesFirst(initiator, recipient);
-        CampusSocialState.Actor firstOrderedActor = InitiatorIsFirst ? initiator : recipient;
-        CampusSocialState.Actor secondOrderedActor = InitiatorIsFirst ? recipient : initiator;
-        _compatibility = firstOrderedActor.CompatibilityWith(secondOrderedActor.Seat);
-        _reversedCompatibility = secondOrderedActor.CompatibilityWith(firstOrderedActor.Seat);
+        Participant first = InitiatorIsFirst ? Initiator : Recipient;
+        Participant second = InitiatorIsFirst ? Recipient : Initiator;
+        _compatibility = first.Actor.CompatibilityWith(second.Actor.Seat);
+        _reversedCompatibility = second.Actor.CompatibilityWith(first.Actor.Seat);
         PairMode = initiator.Gender != recipient.Gender ? (int)EncounterPairMode.Mixed : initiator.Gender == 1 ? (int)EncounterPairMode.Female : (int)EncounterPairMode.Male;
-        RouteFlags = routeFlags;
+        RouteFlags = conditions.RouteFlags;
+        CycleRisk = conditions.CycleRisk;
+
+        if (PairMode == (int)EncounterPairMode.Mixed)
+        {
+            // 0x478C00 reads the participant other than the PC, or the first participant offscreen.
+            Participant partner = request.ModuleStarted || first.Actor.IsPlayer ? second : first;
+            CondomRequired = conditions.ProtectionOverride != false && CampusEncounterLaunch.RequiresProtection(partner, CycleRisk, RouteFlags);
+            Condom = conditions.ProtectionOverride ?? CondomRequired;
+        }
 
         if (PairMode == (int)EncounterPairMode.Male)
         {
@@ -121,12 +132,10 @@ internal sealed class CampusEncounterSession
             PlaybackRoles = new EncounterPlaybackRoles(recipient.Gender == 1, recipient.Gender != 1, false);
         }
 
-        int averageEnergy = (firstOrderedActor.AbilityValues[0] + firstOrderedActor.AbilityValues[1]) / 2;
+        int averageEnergy = (first.Actor.AbilityValues[0] + first.Actor.AbilityValues[1]) / 2;
         InitialEnergy = Math.Clamp(averageEnergy, 0, MaximumInitialEnergy);
         _simulationEnergy = InitialEnergy;
-        Condom = protection;
-        CycleRisk = cycleRisk;
-        Lovers = firstOrderedActor.HasLover(secondOrderedActor.Seat);
+        Lovers = first.Actor.HasLover(second.Actor.Seat);
     }
 
     internal bool HasViolentInitiator => Initiator.Actor.HasTrait(ViolentTrait);
@@ -182,7 +191,11 @@ internal sealed class CampusEncounterSession
 
     internal int PairMode { get; }
 
-    internal bool Condom { get; }
+    internal bool Condom { get; private set; }
+
+    internal bool CondomRequired { get; }
+
+    internal bool HadUnprotectedVaginalContact { get; private set; }
 
     internal int CycleRisk { get; }
 
@@ -310,6 +323,25 @@ internal sealed class CampusEncounterSession
     internal bool CanChangeRenderedPosition() => !Ending && !Finishing && !ControlsLocked && !InterruptionPending;
 
     internal bool CanSwapRenderedRoles(EncounterStyle? style) => CanChangeRenderedPosition() && (style is null ? CanSwapIntroRoles : style.Category < (int)EncounterStyleCategory.CaressClimax);
+
+    // DEVIATION: original 478B00 fixed protection at launch. Allow the male player to change optional protection before a climax without rewriting earlier contact.
+    internal bool ShowCondomToggle(int playerSeat, EncounterStyle? style) => PairMode == (int)EncounterPairMode.Mixed && playerSeat == (Initiator.Gender == 0 ? Request.InitiatorSeat : Request.RecipientSeat) && CanChangeRenderedPosition() && style is not { Category: >= (int)EncounterStyleCategory.CaressClimax };
+
+    internal bool TryToggleCondom(int playerSeat, EncounterStyle? style)
+    {
+        if (CondomRequired || !ShowCondomToggle(playerSeat, style))
+            return false;
+
+        Condom = !Condom;
+
+        if (style is not null)
+        {
+            RecordProtection(ContactParts(style));
+            RecordPreferenceMatches(EffectivePreferenceMask(style, EncounterClimaxMode.None), true);
+        }
+
+        return true;
+    }
 
     internal EncounterInputMode InputMode()
     {
@@ -705,12 +737,7 @@ internal sealed class CampusEncounterSession
         if ((stylePreferenceMask & KissingPreferenceMask) != 0)
             primaryParticipant.Kissed = secondaryParticipant.Kissed = true;
 
-        bool protectedVaginalContact = Condom && styleCategory is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax;
-
-        if (protectedVaginalContact && !_protectionCounted)
-            ProtectionUses++;
-
-        _protectionCounted = protectedVaginalContact;
+        RecordProtection(contactPartMask);
 
         if (isClimaxStyle && complete)
             RecordClimax(style, primaryParticipant, secondaryParticipant, mode);
@@ -719,7 +746,19 @@ internal sealed class CampusEncounterSession
             _protectionCounted = false;
     }
 
-    private void RecordPreferenceMatches(int stylePreferenceMask)
+    private void RecordProtection(int contactPartMask)
+    {
+        bool vaginal = contactPartMask == (int)EncounterPart.Vaginal;
+        HadUnprotectedVaginalContact |= vaginal && !Condom;
+        bool protectedVaginalContact = vaginal && Condom;
+
+        if (protectedVaginalContact && !_protectionCounted)
+            ProtectionUses++;
+
+        _protectionCounted = protectedVaginalContact;
+    }
+
+    private void RecordPreferenceMatches(int stylePreferenceMask, bool protectionChanged = false)
     {
         int initiatorMatch = Initiator.Preferences & stylePreferenceMask;
         int recipientMatch = Recipient.Preferences & stylePreferenceMask;
@@ -727,8 +766,14 @@ internal sealed class CampusEncounterSession
         Initiator.MatchedPreferences |= initiatorMatch;
         Recipient.MatchedPreferences |= recipientMatch;
 
-        if (shared)
+        if (!protectionChanged)
+            _sharedPreferenceCounted = false;
+
+        if (shared && !_sharedPreferenceCounted)
+        {
             _matchedPreferences++;
+            _sharedPreferenceCounted = true;
+        }
 
         CurrentPreferenceMatches = new PreferenceMatches(BitOperations.PopCount((uint)initiatorMatch), BitOperations.PopCount((uint)recipientMatch));
     }
@@ -1021,6 +1066,8 @@ internal sealed class CampusEncounterSession
         internal int Gender { get; } = actor.Gender;
 
         internal int Preferences { get; } = actor.EncounterPreferences;
+
+        internal bool PrefersUnprotected => (Preferences & UnprotectedPreferenceMask) != 0;
 
         internal bool Experienced { get; } = actor.HasEncounterExperience;
 

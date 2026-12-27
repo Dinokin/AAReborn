@@ -151,7 +151,6 @@ internal sealed partial class CampusSocialState
         bool lover = resultOwner.HasLover(partnerActor.Seat);
         bool evil = resultOwner.HasTrait(33);
         bool malePartner = partnerActor.Gender == 0;
-        bool internalContact = (session.ContactPartMask & 1) != 0;
         Offer(3, 8, 6, self.FirstContactRefused);
         bool forcedRoute = (routeFlags & 4) != 0;
         Offer(0, 8, 6, forcedRoute);
@@ -196,13 +195,13 @@ internal sealed partial class CampusSocialState
         Offer(11, 3, 4, malePartnerInternalFinishWithoutLover);
         bool malePartnerInternalFinishWithLover = malePartner && self.Internal > 0 && lover;
         Offer(10, 3, 4, malePartnerInternalFinishWithLover);
-        bool riskOneUnprotectedContactWithoutInternalFinish = malePartner && session.CycleRisk == 1 && !session.Condom && self.Internal == 0 && internalContact;
+        bool riskOneUnprotectedContactWithoutInternalFinish = malePartner && session.CycleRisk == 1 && session.HadUnprotectedVaginalContact && self.Internal == 0;
         Offer(12, 3, 6, riskOneUnprotectedContactWithoutInternalFinish);
         bool riskTwoInternalFinishWithoutWithdrawalRequest = malePartner && session.CycleRisk == 2 && (routeFlags & 0x100) == 0 && self.Internal > 0;
         Offer(13, 6, 2, riskTwoInternalFinishWithoutWithdrawalRequest);
         bool internalFinishWithWithdrawalRequest = malePartner && (routeFlags & 0x100) != 0 && self.Internal > 0;
         Offer(15, 6, 2, internalFinishWithWithdrawalRequest);
-        bool nonRiskTwoUnprotectedContact = malePartner && session.CycleRisk != 2 && !session.Condom && internalContact;
+        bool nonRiskTwoUnprotectedContact = malePartner && session.CycleRisk != 2 && session.HadUnprotectedVaginalContact;
         Offer(14, 3, 2, nonRiskTwoUnprotectedContact);
         bool ownerHadNoClimax = selfClimaxes == 0;
         Offer(36, 2, 2, ownerHadNoClimax);

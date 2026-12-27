@@ -3,6 +3,7 @@ using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Menus;
 using Godot;
@@ -142,6 +143,43 @@ public partial class EncounterScreen
                 SelectCueRequested?.Invoke();
         }
 
+        Button? condom = Session.ShowCondomToggle(_playerSeat, _style) ? AddCondomToggle() : null;
+
+        Button AddCondomToggle()
+        {
+            Button button = AddIcon(layer, "UseCondom", "", "condom");
+            button.Position = swap.Position + new Vector2(IconStep, 0);
+
+            if (Session.CondomRequired)
+                return button;
+
+            Texture2D condomOn = button.Icon;
+            Texture2D condomOff = GD.Load<Texture2D>("res://game/textures/svgs/condom-off.svg");
+            button.Pressed += ToggleCondom;
+
+            if (!Session.Condom)
+                button.Icon = condomOff;
+
+            return button;
+
+            void ToggleCondom()
+            {
+                CampusEncounterSession.PreferenceMatches previousMatches = Session.CurrentPreferenceMatches;
+
+                if (UsesEncounterAi || !Session.TryToggleCondom(_playerSeat, _style))
+                    return;
+
+                GameSettings.Instance.SetValue("additional", "force_condom", Session.Condom);
+                _motion.SetProtection(Session.Condom);
+
+                if (previousMatches != Session.CurrentPreferenceMatches)
+                    RefreshPreferenceHearts();
+
+                button.Icon = Session.Condom ? condomOn : condomOff;
+                SelectCueRequested?.Invoke();
+            }
+        }
+
         Button drawer = AddIcon(layer, "WardrobeDrawer", "Show wardrobe controls", "open");
         Texture2D openDrawer = drawer.Icon;
         Texture2D closeDrawer = GD.Load<Texture2D>("res://game/textures/svgs/close_1.svg");
@@ -221,6 +259,7 @@ public partial class EncounterScreen
 
             drawer.Position = new Vector2(CategoryLeft, Size.Y - _insets.Bottom - IconSize);
             terminal.Position = new Vector2(CategoryLeft, (Size.Y - IconSize) / 2);
+            bool manual = !UsesEncounterAi;
             var shown = 0;
             int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 
@@ -228,7 +267,7 @@ public partial class EncounterScreen
             {
                 Button button = icons[categoryIndex];
                 button.Visible = !Session.ControlsLocked && categoryIndex < categoryLimit && categoryStyles[categoryIndex].Any(Session.CanSelectPosition);
-                SetEncounterButtonEnabled(button, !UsesEncounterAi);
+                SetEncounterButtonEnabled(button, manual);
 
                 if (button.Visible)
                     shown++;
@@ -245,8 +284,15 @@ public partial class EncounterScreen
                 categoryY += IconStep;
             }
 
-            SetEncounterButtonEnabled(swap, !UsesEncounterAi && Session.CanSwapRenderedRoles(_style));
-            SetEncounterButtonEnabled(terminal, !UsesEncounterAi);
+            SetEncounterButtonEnabled(swap, manual && Session.CanSwapRenderedRoles(_style));
+
+            if (condom is not null)
+            {
+                condom.Visible = Session.ShowCondomToggle(_playerSeat, _style);
+                SetEncounterButtonEnabled(condom, manual && !Session.CondomRequired);
+            }
+
+            SetEncounterButtonEnabled(terminal, manual);
 
             RefreshWardrobe();
             RefreshPositions();
