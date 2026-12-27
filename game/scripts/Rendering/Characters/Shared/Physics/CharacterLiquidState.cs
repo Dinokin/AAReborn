@@ -1,6 +1,6 @@
 using AAReborn.Characters.Appearance;
 using Godot;
-using static AAReborn.Content.Original.OriginalLiquidContacts;
+using static AAReborn.Rendering.Characters.Shared.Physics.OriginalLiquidContacts;
 
 namespace AAReborn.Rendering.Characters.Shared.Physics;
 

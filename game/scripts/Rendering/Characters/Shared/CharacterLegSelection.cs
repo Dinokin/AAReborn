@@ -1,4 +1,4 @@
-﻿using AAReborn.Content.Original;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Rendering.Characters.Shared;

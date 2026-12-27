@@ -90,7 +90,7 @@ public partial class CampusScreen
 
         AddChild(_periodTransition);
         _periodTransition.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
+        byte[]? table = OriginalScheduledMessages.ReadTable(Assets.Instance.ReadMember);
 
         string[] lines = table is null ? [] : CampusScheduledDialogue.Read(table, selection);
         ShowScheduledMessage(lines);

@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
-using LiquidTailMode = AAReborn.Content.Original.OriginalEncounterCatalog.LiquidTailMode;
+using LiquidTailMode = AAReborn.Rendering.Characters.Shared.Physics.OriginalLiquidEmitter.LiquidTailMode;
 using static AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
 
 namespace AAReborn.Rendering.Characters.Shared.Physics;
@@ -17,7 +17,7 @@ internal partial class CharacterLiquidEffect : Node3D
     private ulong _boundVersion;
     private Action? _hit;
     private CharacterLiquidState _owner = null!;
-    private OriginalEncounterCatalog.LiquidEmitterDefinition _parameters = null!;
+    private OriginalLiquidEmitter.LiquidEmitterDefinition _parameters = null!;
     private Particle[] _particles = [];
     private CharacterPhysics _physics = null!;
     private CharacterRig _rig = null!;
@@ -51,7 +51,7 @@ internal partial class CharacterLiquidEffect : Node3D
             ProcessPhysicsPriority = 1
         };
 
-        effect._rig = CharacterModel.BuildLiquid(effect, savedState.Mesh, Materials.CharacterLighting.ForModel(targetModel)?.Binding);
+        effect._rig = CharacterModel.BuildLiquid(effect, savedState.Mesh, CharacterLighting.ForModel(targetModel)?.Binding);
 
         return effect;
     }
@@ -59,7 +59,7 @@ internal partial class CharacterLiquidEffect : Node3D
     public override void _EnterTree()
     {
         // These surfaces use the prop lighting shader outside the ordered character draws.
-        Materials.OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects++;
+        OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects++;
     }
 
     public override unsafe void _Ready()
@@ -150,7 +150,7 @@ internal partial class CharacterLiquidEffect : Node3D
 
     public override void _ExitTree()
     {
-        Materials.OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects--;
+        OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects--;
 
         if (_stream != 0)
         {
@@ -254,7 +254,7 @@ internal partial class CharacterLiquidEffect : Node3D
     internal readonly record struct LaunchSource(Transform3D Local, Transform3D Saved, int Bone, int ScaleShape, int Kinematic);
     internal readonly record struct LaunchBatch(ulong Rig, nint Bodies, nint Sources, nint Particles, nint Bindings, int Count);
 
-    internal readonly record struct Shot(Transform3D Transform, Vector3 Velocity, OriginalEncounterCatalog.LiquidEmitterDefinition Emitter, Action Hit);
+    internal readonly record struct Shot(Transform3D Transform, Vector3 Velocity, OriginalLiquidEmitter.LiquidEmitterDefinition Emitter, Action Hit);
 
     internal record struct BodyState(Transform3D Pose, Vector3 Velocity, float Gravity, string? AttachedBone, Transform3D Attachment);
 

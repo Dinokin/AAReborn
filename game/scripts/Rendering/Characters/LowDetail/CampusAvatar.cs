@@ -5,7 +5,7 @@ using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
 using Godot.Collections;
-using FootwearMode = AAReborn.Content.Original.CampusFootwearMode;
+using FootwearMode = AAReborn.Characters.Appearance.CampusFootwearMode;
 
 namespace AAReborn.Rendering.Characters.LowDetail;
 

@@ -1,6 +1,5 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Activities;
@@ -57,7 +56,7 @@ internal sealed partial class CampusSimulation
     internal bool OffersScheduledEffort => CampusEvents.OffersEffort(Clock.Period) && !World.SchoolDay.IsAbsentFromOuting(Details.PlayerSeat);
     internal bool HasNewcomerIntroduction => Clock.Period == CampusPeriod.Homeroom && Details.Roster.ContainsKey(PeriodNewcomerSeat);
 
-    internal void CreateWorld(OriginalCampusRooms rooms)
+    internal void CreateWorld(CampusRoomState rooms)
     {
         World = new CampusWorld(Details, rooms.Routes, rooms.ClassmateSpawns, new CampusMovementSources(static () => Assets.Instance.Personalities, GameSettings.CampusPlayerSpeedMultiplier));
     }

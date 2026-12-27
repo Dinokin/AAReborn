@@ -1,5 +1,4 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Rooms;
@@ -236,7 +235,7 @@ public partial class BedroomScreen : Control
     private static void LoadBackground(TextureRect background, CampusRoom room, bool morning)
     {
         string file = OriginalCampusRooms.ReadPrivateBackdrops((int)room).FirstOrDefault()?.File ?? $"MP{(int)room}_00.bmp";
-        background.Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, morning ? file : "Y_" + file);
+        background.Texture = Assets.Instance.Texture(Assets.RoomArtworkPack, morning ? file : "Y_" + file);
         bool wide = background.Texture is { } texture && texture.GetSize().Aspect() > UiLayout.Frame.Aspect();
         background.StretchMode = wide ? TextureRect.StretchModeEnum.Scale : TextureRect.StretchModeEnum.KeepAspectCovered;
 

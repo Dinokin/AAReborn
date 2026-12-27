@@ -1,6 +1,6 @@
 using System.Globalization;
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 using AAReborn.Storage.Cache;

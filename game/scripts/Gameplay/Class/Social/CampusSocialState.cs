@@ -1,6 +1,5 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Encounters;

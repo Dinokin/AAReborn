@@ -1,7 +1,5 @@
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
@@ -348,7 +346,7 @@ public partial class CampusScreen
         };
 
         _activityPresentation!.AddChild(_outingResult);
-        int resultTextRow = OriginalActivityResults.OutingRow(actionId, result);
+        int resultTextRow = OriginalActivityResults.OutingRow(actionId, result.Group, result.Tier);
         AddActivityResultText(_outingResult, resultTextRow);
         int resultSoundSlot = OriginalActivityResults.ResultEffect(result.Tier);
         PlayActivitySound(resultSoundSlot);

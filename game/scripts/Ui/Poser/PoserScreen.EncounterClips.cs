@@ -1,5 +1,4 @@
-﻿using AAReborn.Content.Original;
-using AAReborn.Gameplay.Encounters;
+﻿using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Poser.Actors;

@@ -1,0 +1,13 @@
+using System.Globalization;
+
+namespace AAReborn.Gameplay.Campus;
+
+internal static class CampusRoomId
+{
+    internal const int PublicRoomCount = 40;
+    private const int LastPrivateRoom = 60;
+
+    internal static bool IsPrivateRoom(int roomId) => roomId is >= PublicRoomCount and <= LastPrivateRoom;
+
+    internal static bool TryRead(string text, out int roomId) => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out roomId) && roomId is >= 0 and < PublicRoomCount;
+}

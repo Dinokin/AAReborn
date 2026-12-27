@@ -1,5 +1,4 @@
 using AAReborn.Characters.Personalities;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;

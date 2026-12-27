@@ -1,5 +1,5 @@
-﻿using AAReborn.Content.Original;
-using AAReborn.Formats.Original.Models;
+﻿using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.Campus;
 using Godot;
 
 namespace AAReborn.Rendering.Rooms;

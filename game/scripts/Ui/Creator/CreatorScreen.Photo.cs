@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared.Face;
@@ -21,7 +20,7 @@ public partial class CreatorScreen
 
     private static readonly string[] ImageFilters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.tga,*.dds ; Images ; image/png,image/jpeg,image/webp,image/bmp,image/x-ms-bmp,image/tga,image/x-tga,image/vnd-ms.dds,image/x-dds,application/octet-stream"];
     private static readonly string[] ExportPngFilters = OperatingSystem.IsAndroid() ? ["* ; PNG image ; image/png"] : ["*.png ; PNG image ; image/png"];
-    private readonly OriginalCampusRooms _photoRooms = new();
+    private readonly CampusRoomState _photoRooms = new();
     private Button? _automaticPhoto;
     private CreatorCardRenderer.Images? _automaticPreviews;
     private Vector2 _backgroundPan;

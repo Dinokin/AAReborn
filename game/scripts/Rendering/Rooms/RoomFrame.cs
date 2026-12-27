@@ -1,6 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using Godot;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 
 namespace AAReborn.Rendering.Rooms;
 

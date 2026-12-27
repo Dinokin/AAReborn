@@ -1,12 +1,11 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
@@ -141,7 +140,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     private static ILookup<(int Action, string Role), OriginalDialogueCondition> DialogueConditions(string file = "TalkCondition.lst")
     {
-        byte[] source = Assets.Instance.ReadSharedMember(OriginalConversationTables.Pack, file, true) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file) ?? [];
+        byte[] source = Assets.Instance.ReadSharedMember(OriginalTableFiles.Play, file, true) ?? Assets.Instance.ReadRegisteredMember("jg2p00_", file) ?? [];
 
         lock (ConditionTables)
         {
@@ -226,7 +225,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             else
                 caption = subjectName is null ? authoredCaption : authoredCaption.Replace("@", subjectName, StringComparison.Ordinal);
 
-            lines[index] = new CampusConversationLine(caption, line.File, ResolveClip(line.Clip), line.Face)
+            lines[index] = new CampusConversationLine(caption, line.File, ResolveClip(line.Clip), CharacterFaceExpression.FromDialogue(line.Face))
             {
                 CameraMode = line.CameraMode,
                 SharedCaption = sharedCaption

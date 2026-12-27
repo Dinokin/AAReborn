@@ -1,5 +1,5 @@
 ﻿using Godot;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 using static AAReborn.Rendering.Rooms.CampusRoomArt;
 using static AAReborn.Rendering.Rooms.RoomViewport;
 using static Godot.Control;

@@ -2,10 +2,9 @@ using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Settings;
 using Godot;
@@ -40,14 +39,12 @@ public partial class EncounterScreen
 
     private void InitializeEncounterAudio(RosterMember initiator, RosterMember recipient)
     {
-        byte[]? voiceTableBytes = Assets.Instance.ReadMember("jg2p09_00_00", "H_Voice.lst");
-
-        if (voiceTableBytes is null)
+        if (OriginalEncounterVoiceCatalog.Load() is not { } voices)
             return;
 
-        _encounterVoices = new EncounterVoiceTable(voiceTableBytes);
+        _encounterVoices = new EncounterVoiceTable(voices);
 
-        if (Assets.Instance.ReadMember("jg2p09_00_00", "H_TasteHitVoice.lst") is { } linked)
+        if (OriginalPreferenceVoiceCatalog.Load() is { } linked)
             _preferenceVoices = new EncounterPreferenceVoices(linked);
 
         Add(initiator, true);
@@ -205,7 +202,7 @@ public partial class EncounterScreen
                     StopEncounterVoice(speaker);
             }
 
-            EncounterVoiceTable.Entry? selected = DispatchEncounterEndingVoice(speaker, style, endingPhase);
+            EncounterVoiceEntry? selected = DispatchEncounterEndingVoice(speaker, style, endingPhase);
 
             if (endingPhase == EncounterEndingPhase.Initial)
                 speaker.ReplayPreClimaxVariant = selected is { IsVariant: true } && _preClimaxTiming.RegisterVariant(male, male && !selected.Loop && speaker.Player.Playing);
@@ -215,12 +212,12 @@ public partial class EncounterScreen
         RefreshEncounterFaces(faceState, false);
     }
 
-    private EncounterVoiceTable.Entry? DispatchEncounterEndingVoice(EncounterSpeaker speaker, EncounterStyle style, EncounterEndingPhase endingPhase)
+    private EncounterVoiceEntry? DispatchEncounterEndingVoice(EncounterSpeaker speaker, EncounterStyle style, EncounterEndingPhase endingPhase)
     {
         if (EncounterVoiceTable.SelectEndingCue(Session, style, endingPhase, speaker.Initiator) is not { } cue)
             return null;
 
-        EncounterVoiceTable.Entry? selected = SelectEncounterVoice(speaker, (int)cue.Kind, cue.EventFlags);
+        EncounterVoiceEntry? selected = SelectEncounterVoice(speaker, (int)cue.Kind, cue.EventFlags);
 
         if (selected is not null)
             PlayDirectEncounterVoice(speaker, selected);
@@ -289,7 +286,7 @@ public partial class EncounterScreen
 
     private bool PlayEncounterVoice(EncounterSpeaker speaker, int voiceKind, bool force = false)
     {
-        EncounterVoiceTable.Entry? selectedVoice = SelectEncounterVoice(speaker, voiceKind, EncounterVoiceCondition.None);
+        EncounterVoiceEntry? selectedVoice = SelectEncounterVoice(speaker, voiceKind, EncounterVoiceCondition.None);
 
         if (selectedVoice is null || (!force && speaker.Player.Playing && speaker.Current is { } currentVoice && !EncounterVoiceTable.CanInterrupt(selectedVoice, currentVoice)))
             return false;
@@ -299,7 +296,7 @@ public partial class EncounterScreen
         return true;
     }
 
-    private EncounterVoiceTable.Entry? SelectEncounterVoice(EncounterSpeaker speaker, int voiceKind, EncounterVoiceCondition eventFlags)
+    private EncounterVoiceEntry? SelectEncounterVoice(EncounterSpeaker speaker, int voiceKind, EncounterVoiceCondition eventFlags)
     {
         if (_encounterVoices is null)
             return null;
@@ -309,14 +306,14 @@ public partial class EncounterScreen
         return _encounterVoices.Select(voiceKind, context, speaker.Played, speaker.Current, () => Random.Shared.Next());
     }
 
-    private void PlayDirectEncounterVoice(EncounterSpeaker speaker, EncounterVoiceTable.Entry entry)
+    private void PlayDirectEncounterVoice(EncounterSpeaker speaker, EncounterVoiceEntry entry)
     {
         // 49B260 clears the queue only for direct dispatch.
         DiscardQueuedEncounterVoices(speaker);
         PlayEncounterEntry(speaker, entry);
     }
 
-    private void PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceTable.Entry voiceEntry, PreparedDialogueVoice? prepared = null)
+    private void PlayEncounterEntry(EncounterSpeaker speaker, EncounterVoiceEntry voiceEntry, PreparedDialogueVoice? prepared = null)
     {
         bool replay = prepared is null && speaker.Mouth is not null && speaker.Current is { } previous && previous.Stem == voiceEntry.Stem && previous.Loop == voiceEntry.Loop;
 
@@ -383,7 +380,7 @@ public partial class EncounterScreen
         // Prepare alternatives during playback. Selection and its random draw still happen at dispatch.
         EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, (int)EncounterVoiceKind.Action, EncounterVoiceCondition.None);
 
-        List<EncounterVoiceTable.Entry> candidates = _encounterVoices.Candidates((int)EncounterVoiceKind.Action, context, speaker.Played);
+        List<EncounterVoiceEntry> candidates = _encounterVoices.Candidates((int)EncounterVoiceKind.Action, context, speaker.Played);
 
         foreach ((string stem, QueuedDialogueVoice pending) in speaker.Actions)
         {
@@ -394,7 +391,7 @@ public partial class EncounterScreen
             pending.Discard();
         }
 
-        foreach (EncounterVoiceTable.Entry candidate in candidates)
+        foreach (EncounterVoiceEntry candidate in candidates)
         {
             if (speaker.Actions.Count == MaxPreparedActions)
                 break;
@@ -410,7 +407,7 @@ public partial class EncounterScreen
 
         bool StillEligible(string stem)
         {
-            foreach (EncounterVoiceTable.Entry candidate in candidates)
+            foreach (EncounterVoiceEntry candidate in candidates)
             {
                 if (candidate.Stem == stem)
                     return true;
@@ -451,18 +448,18 @@ public partial class EncounterScreen
         if (_preferenceVoices.SelectForPlayback(Session, playback, speaker.Initiator, speaker.Player.Playing ? speaker.Current : null) is not { } pair)
             return false;
 
-        PlayDirectEncounterVoice(speaker, pair.First.Voice);
-        EncounterVoiceTable.Entry? interlude = SelectEncounterVoice(speaker, (int)EncounterVoiceKind.Interlude, EncounterVoiceCondition.None);
+        PlayDirectEncounterVoice(speaker, pair.First);
+        EncounterVoiceEntry? interlude = SelectEncounterVoice(speaker, (int)EncounterVoiceKind.Interlude, EncounterVoiceCondition.None);
 
         if (interlude is not null)
             QueueEncounterVoice(speaker, interlude);
 
-        QueueEncounterVoice(speaker, pair.Second.Voice);
+        QueueEncounterVoice(speaker, pair.Second);
 
         return true;
     }
 
-    private static void QueueEncounterVoice(EncounterSpeaker speaker, EncounterVoiceTable.Entry entry)
+    private static void QueueEncounterVoice(EncounterSpeaker speaker, EncounterVoiceEntry entry)
     {
         PersonalityResource? resource = CharacterVoice.ResolveLine(Assets.Instance, speaker.Member.Personality, "_" + entry.Stem);
         QueuedDialogueVoice? preparation = resource is null ? null : new QueuedDialogueVoice(resource, !entry.Loop);
@@ -495,7 +492,7 @@ public partial class EncounterScreen
         internal readonly HashSet<int> Played = [];
         internal readonly AudioStreamPlayer Player = player;
         internal readonly Queue<QueuedEncounterVoice> Queued = [];
-        internal EncounterVoiceTable.Entry? Current;
+        internal EncounterVoiceEntry? Current;
 
         internal VoiceMouth? Mouth;
         internal bool ReplayPreClimaxVariant;
@@ -518,5 +515,5 @@ public partial class EncounterScreen
         }
     }
 
-    private readonly record struct QueuedEncounterVoice(EncounterVoiceTable.Entry Entry, QueuedDialogueVoice? Preparation);
+    private readonly record struct QueuedEncounterVoice(EncounterVoiceEntry Entry, QueuedDialogueVoice? Preparation);
 }

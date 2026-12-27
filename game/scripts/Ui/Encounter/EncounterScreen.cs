@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
@@ -97,7 +96,7 @@ public partial class EncounterScreen : Control
             // reverses the initial ordering. Role swaps do not change this identity.
             bool initiatorFirst = session.OriginalFirstIsInitiator(actors.PlayerSeat);
             lightingState = new EncounterLighting(context.Period, initiatorFirst);
-            CampusFootwearMode footwear = OriginalCampusAvatarTables.FootwearInRoom(request.EncounterRoom);
+            CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(request.EncounterRoom);
 
             motion = EncounterMotion.Build(new EncounterMotion.ParticipantModel(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding)
             {
@@ -141,7 +140,7 @@ public partial class EncounterScreen : Control
         try
         {
             screen.ApplyBodyVisibility();
-            string? prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
+            string? prop = OriginalEncounterProps.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
             screen.SetProp(prop);
             screen._insets = UiLayout.GameplayInsets(game.GetWindow());
             screen.AddEndButton();
@@ -626,7 +625,7 @@ public partial class EncounterScreen : Control
             try
             {
                 camera = LoadCamera($"cam_{selected.Stem}.icf");
-                sequence = selected.Category >= (int)EncounterStyleCategory.CaressClimax ? OriginalEncounterCatalog.LoadMotionSlots("【絶頂】", Assets.Instance.ReadMember) : [];
+                sequence = selected.Category >= (int)EncounterStyleCategory.CaressClimax ? OriginalEncounterMotion.LoadMotionSlots(EncounterMotionSection.Climax, Assets.Instance.ReadMember) : [];
                 int? slot = sequence.Length > 0 ? sequence[0] : null;
 
                 _motion.StartPosition(selected, slot, new EncounterMotion.PositionPlayback(roles, InitiatorExperienced: Session.Initiator.Experienced, RecipientExperienced: Session.Recipient.Experienced)
@@ -670,7 +669,7 @@ public partial class EncounterScreen : Control
                     ApplyCamera(pose);
             }
 
-            string? prop = OriginalEncounterCatalog.StyleProp(Session.Request.EncounterRoom, selected.Prop, Assets.Instance.ReadMember);
+            string? prop = OriginalEncounterProps.StyleProp(Session.Request.EncounterRoom, selected.Prop, Assets.Instance.ReadMember);
             SetProp(prop);
         }
     }
@@ -834,7 +833,7 @@ public partial class EncounterScreen : Control
 
     private void RefreshProp()
     {
-        string? member = _style is { } style ? OriginalEncounterCatalog.StyleProp(Session.Request.EncounterRoom, style.Prop, Assets.Instance.ReadMember) : OriginalEncounterCatalog.IntroProp(Session.Request.EncounterRoom, _motion.IntroMotionSlot, Assets.Instance.ReadMember);
+        string? member = _style is { } style ? OriginalEncounterProps.StyleProp(Session.Request.EncounterRoom, style.Prop, Assets.Instance.ReadMember) : OriginalEncounterProps.IntroProp(Session.Request.EncounterRoom, _motion.IntroMotionSlot, Assets.Instance.ReadMember);
         SetProp(member);
     }
 

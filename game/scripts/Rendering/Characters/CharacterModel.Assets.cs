@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 

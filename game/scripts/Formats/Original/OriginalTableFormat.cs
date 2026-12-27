@@ -14,6 +14,12 @@ internal static class OriginalTableFormat
 
     private static readonly ConditionalWeakTable<byte[], int[]> DialogueOffsets = new();
 
+    internal static string DecodeShiftJis(ReadOnlySpan<byte> table) => ShiftJis.GetString(table);
+
+    internal static string[] ReadAsciiLines(byte[] table, StringSplitOptions options = StringSplitOptions.None) => Encoding.ASCII.GetString(table).Split('\n', options);
+
+    internal static string[] ReadWhitespaceColumns(string line) => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
     internal static Range? FindRow(ReadOnlySpan<byte> table, int index, bool splitCarriageReturns = false)
     {
         if (index < 0)

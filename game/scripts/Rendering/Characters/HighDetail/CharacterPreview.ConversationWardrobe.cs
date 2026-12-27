@@ -1,6 +1,5 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Rendering.Characters.Shared;
 using Godot;
 

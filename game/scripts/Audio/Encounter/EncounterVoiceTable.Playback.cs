@@ -1,5 +1,5 @@
 using AAReborn.Characters.Personalities;
-using AAReborn.Content.Original;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
@@ -21,7 +21,7 @@ internal sealed partial class EncounterVoiceTable
         // Motion-boundary requests handle slow speech and speed changes.
         style is { Category: < (int)EncounterStyleCategory.CaressClimax } && speed >= MinimumMediumSpeed;
 
-    internal static BoundaryCue? SelectBoundaryCue(Entry? current, float speed)
+    internal static BoundaryCue? SelectBoundaryCue(EncounterVoiceEntry? current, float speed)
     {
         if (speed < MinimumMediumSpeed)
             return new BoundaryCue(false);

@@ -1,5 +1,3 @@
-using AAReborn.Content.Original;
-
 namespace AAReborn.Characters.Creator;
 
 internal static class CreatorNames

@@ -2,11 +2,10 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using Godot;
-using FootwearMode = AAReborn.Content.Original.CampusFootwearMode;
+using FootwearMode = AAReborn.Characters.Appearance.CampusFootwearMode;
 
 namespace AAReborn.Rendering.Characters.LowDetail;
 
@@ -121,7 +120,7 @@ public partial class CampusAvatar
     {
         _roomId = roomId;
         RefreshBag();
-        FootwearMode footwear = OriginalCampusAvatarTables.FootwearInRoom(roomId);
+        FootwearMode footwear = OriginalCampusFootwear.ForRoom(roomId);
 
         if (_footwear == footwear)
             return;

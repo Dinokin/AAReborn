@@ -1,11 +1,9 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
 
@@ -113,7 +111,7 @@ public partial class CampusScreen
         if (!sources.Matches(member, member.ActiveAauAppearance))
             return false;
 
-        var opening = new CharacterPreview.OpeningModel(member, _world.SchoolDay.Appearance(pending.Seat), OriginalCampusAvatarTables.FootwearInRoom(_currentRoom), CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening));
+        var opening = new CharacterPreview.OpeningModel(member, _world.SchoolDay.Appearance(pending.Seat), OriginalCampusFootwear.ForRoom(_currentRoom), CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening));
 
         return pending.StartOpening(worker, opening, sources);
     }

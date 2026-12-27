@@ -1,5 +1,5 @@
 using AAReborn.Audio;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using Godot;
 
 namespace AAReborn.AssetLoading;

@@ -1,6 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 

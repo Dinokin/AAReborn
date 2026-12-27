@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;

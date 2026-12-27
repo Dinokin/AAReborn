@@ -1,5 +1,4 @@
-﻿using AAReborn.Content.Original;
-using AAReborn.Gameplay.Encounters;
+﻿using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -132,7 +131,7 @@ internal sealed partial class EncounterMotion
     {
         positions.Clear();
 
-        if (OriginalEncounterMotion.FocusFrames(role.Member.Gender) is not { } frames)
+        if (OriginalBodyFrames.FocusFrames(role.Member.Gender) is not { } frames)
             return;
 
         Span<CharacterSkeleton.JointPose> joints = stackalloc CharacterSkeleton.JointPose[points.Length];

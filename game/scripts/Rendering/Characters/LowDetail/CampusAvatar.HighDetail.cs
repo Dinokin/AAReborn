@@ -1,6 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
@@ -561,7 +561,7 @@ public partial class CampusAvatar
                 CampusGesture.KaraokeSeated or CampusGesture.KaraokeSinging or CampusGesture.DeskSleep => authored ? JoltGarment.Drape.Normal : JoltGarment.Drape.Seated,
                 _ when _skirt != SkirtLength.Standard => JoltGarment.Drape.Normal,
                 CampusGesture.FightReceive0 or CampusGesture.FightReceive1 or CampusGesture.FightReceive2 => JoltGarment.Drape.Pivot,
-                _ when slot == OriginalPersonalityCatalog.DefaultCampusClips.Running + dignifiedGait => JoltGarment.Drape.RunningStride,
+                _ when slot == OriginalCampusMovement.DefaultClips.Running + dignifiedGait => JoltGarment.Drape.RunningStride,
                 _ => JoltGarment.Drape.Hanging
             };
 

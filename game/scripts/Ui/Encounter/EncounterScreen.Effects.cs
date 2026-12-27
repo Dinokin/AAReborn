@@ -1,9 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
@@ -48,15 +46,15 @@ public partial class EncounterScreen
     private static LiquidEmitter PrepareLiquidEmitter(bool condom)
     {
         Assets assets = Assets.Instance;
-        OriginalEncounterCatalog.LiquidEmitterDefinition definition = OriginalEncounterCatalog.LoadLiquidEmitter(condom, assets.ReadMember);
+        OriginalLiquidEmitter.LiquidEmitterDefinition definition = OriginalLiquidEmitter.LoadLiquidEmitter(condom, assets.ReadMember);
         LiquidAsset[] models = Array.ConvertAll(definition.Assets, LoadAsset);
 
         return new LiquidEmitter(definition, models, condom);
 
-        LiquidAsset LoadAsset(OriginalEncounterCatalog.LiquidAssetReference reference)
+        LiquidAsset LoadAsset(OriginalLiquidEmitter.LiquidAssetReference reference)
         {
-            byte[] meshBytes = assets.ReadMember(OriginalEncounterCatalog.LiquidModelArchive, reference.ModelMember) ?? throw new FileNotFoundException($"The original liquid model '{reference.Name}' is missing.");
-            byte[] physicsBytes = assets.ReadMember(OriginalEncounterCatalog.LiquidModelArchive, reference.PhysicsMember) ?? throw new FileNotFoundException($"The original liquid physics '{reference.Name}' is missing.");
+            byte[] meshBytes = assets.ReadMember(OriginalLiquidEmitter.LiquidModelArchive, reference.ModelMember) ?? throw new FileNotFoundException($"The original liquid model '{reference.Name}' is missing.");
+            byte[] physicsBytes = assets.ReadMember(OriginalLiquidEmitter.LiquidModelArchive, reference.PhysicsMember) ?? throw new FileNotFoundException($"The original liquid physics '{reference.Name}' is missing.");
             XxModel mesh = assets.ReadModel(meshBytes);
 
             return new LiquidAsset(mesh, BpsModel.Read(physicsBytes));
@@ -75,7 +73,7 @@ public partial class EncounterScreen
             _clock.Elapsed = 0;
         }
 
-        List<OriginalEncounterCatalog.LiquidShot> shots = _liquidEmitter.Definition.Shots;
+        List<OriginalLiquidEmitter.LiquidShot> shots = _liquidEmitter.Definition.Shots;
 
         if (_liquidShotIndex == shots.Count)
             return;
@@ -84,7 +82,7 @@ public partial class EncounterScreen
 
         if (_condomEmitter is { } condom)
         {
-            OriginalEncounterCatalog.LiquidShot shot = condom.Definition.Shots[0];
+            OriginalLiquidEmitter.LiquidShot shot = condom.Definition.Shots[0];
 
             if (_liquidTime >= shot.Time)
             {
@@ -98,7 +96,7 @@ public partial class EncounterScreen
 
         while (_liquidShotIndex < shots.Count && shots[_liquidShotIndex].Time <= _liquidTime)
         {
-            OriginalEncounterCatalog.LiquidShot shot = shots[_liquidShotIndex++];
+            OriginalLiquidEmitter.LiquidShot shot = shots[_liquidShotIndex++];
 
             for (var launchIndex = 0; launchIndex < _liquidEmitter.Definition.LaunchesPerShot; launchIndex++)
                 LaunchLiquidShot(_liquidEmitter, shot);
@@ -114,12 +112,12 @@ public partial class EncounterScreen
         HideAimIndicator();
     }
 
-    private void LaunchLiquidShot(LiquidEmitter emitter, OriginalEncounterCatalog.LiquidShot shot)
+    private void LaunchLiquidShot(LiquidEmitter emitter, OriginalLiquidEmitter.LiquidShot shot)
     {
         Node3D targetModel = _liquidTarget.GetNode<Node3D>("CharacterModel");
         var viewport = (SubViewport)_camera.GetViewport();
         Vector2 aim = (_touchAim ?? GetLocalMousePosition() / Size) * viewport.Size;
-        OriginalEncounterCatalog.LiquidEmitterDefinition definition = emitter.Definition;
+        OriginalLiquidEmitter.LiquidEmitterDefinition definition = emitter.Definition;
 
         var launch = new NativePlayback.Launch
         {
@@ -152,5 +150,5 @@ public partial class EncounterScreen
 
     private sealed record LiquidAsset(XxModel Mesh, BpsModel Physics);
 
-    private sealed record LiquidEmitter(OriginalEncounterCatalog.LiquidEmitterDefinition Definition, LiquidAsset[] Assets, bool Condom);
+    private sealed record LiquidEmitter(OriginalLiquidEmitter.LiquidEmitterDefinition Definition, LiquidAsset[] Assets, bool Condom);
 }

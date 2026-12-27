@@ -1,4 +1,3 @@
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Audio.Encounter;
@@ -7,22 +6,21 @@ internal sealed class EncounterPreferenceVoices
 {
     private const int PreferenceVoicePriority = 4;
     private const int MaximumRestrictedVocabularyBand = 2;
-    private readonly Dictionary<string, Entry> _byKey;
+    private readonly Dictionary<string, PreferenceVoiceEntry> _byKey;
 
-    private readonly Entry[] _leaders;
+    private readonly PreferenceVoiceEntry[] _leaders;
 
-    internal EncounterPreferenceVoices(byte[] tableBytes)
+    internal EncounterPreferenceVoices(PreferenceVoiceEntry[] entries)
     {
-        Entry[] entries = OriginalPreferenceVoiceCatalog.Read(tableBytes);
         _leaders = entries.Where(static entry => entry.Key.StartsWith('A')).ToArray();
-        _byKey = new Dictionary<string, Entry>(entries.Length, StringComparer.OrdinalIgnoreCase);
+        _byKey = new Dictionary<string, PreferenceVoiceEntry>(entries.Length, StringComparer.OrdinalIgnoreCase);
 
         // 0x498AD0 assigns each row to its key in order, so links resolve to the last matching row.
-        foreach (Entry entry in entries)
+        foreach (PreferenceVoiceEntry entry in entries)
             _byKey[entry.Key] = entry;
     }
 
-    internal static bool CanRefresh(CampusEncounterSession session, bool initiator, float speed, EncounterVoiceTable.Entry? current)
+    internal static bool CanRefresh(CampusEncounterSession session, bool initiator, float speed, EncounterVoiceEntry? current)
     {
         CampusEncounterSession.PreferenceMatches matches = session.CurrentPreferenceMatches;
 
@@ -30,7 +28,7 @@ internal sealed class EncounterPreferenceVoices
         return (initiator ? matches.Initiator : matches.Recipient) > 0 && speed <= EncounterVoiceTable.MaximumMediumSpeed && current?.Kind != (int)EncounterVoiceKind.Preference;
     }
 
-    internal VoicePair? SelectForPlayback(CampusEncounterSession session, EncounterVoiceTable.PlaybackState playback, bool initiator, EncounterVoiceTable.Entry? playing)
+    internal VoicePair? SelectForPlayback(CampusEncounterSession session, EncounterVoiceTable.PlaybackState playback, bool initiator, EncounterVoiceEntry? playing)
     {
         if (playback.Style is not { } style || session.ReceivingRouteFlags(initiator, playback.PlayerSeat) != 0 || playing is { Priority: >= PreferenceVoicePriority })
             return null;
@@ -63,26 +61,30 @@ internal sealed class EncounterPreferenceVoices
         if (count == 0)
             return null;
 
-        Entry firstEntry = _leaders[leaders[(int)((uint)draw() % (uint)count)]];
+        PreferenceVoiceEntry firstEntry = _leaders[leaders[(int)((uint)draw() % (uint)count)]];
         string[] links = firstEntry.Links;
         Span<int> linked = links.Length <= stackLimit ? stackalloc int[links.Length] : new int[links.Length];
         count = 0;
 
         for (var index = 0; index < links.Length; index++)
         {
-            if (_byKey.TryGetValue(links[index], out Entry? entry) && Matches(entry, context))
+            if (_byKey.TryGetValue(links[index], out PreferenceVoiceEntry? entry) && Matches(entry, context))
                 linked[count++] = index;
         }
 
         if (count == 0)
             return null;
 
-        Entry secondEntry = _byKey[links[linked[(int)((uint)draw() % (uint)count)]]];
+        PreferenceVoiceEntry secondEntry = _byKey[links[linked[(int)((uint)draw() % (uint)count)]]];
 
-        return new VoicePair(firstEntry, secondEntry);
+        return new VoicePair(CreateVoice(firstEntry), CreateVoice(secondEntry));
     }
 
-    private static bool Matches(Entry entry, Context context)
+    private static EncounterVoiceEntry CreateVoice(PreferenceVoiceEntry entry) =>
+        // 497E80 creates a non-looping type-12 record with native priority B (4).
+        new(entry.VoiceId, entry.Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false);
+
+    private static bool Matches(PreferenceVoiceEntry entry, Context context)
     {
         return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand) &&
             Match(entry.Expression, context.Expression) &&
@@ -114,13 +116,7 @@ internal sealed class EncounterPreferenceVoices
         Any = 1
     }
 
-    internal sealed record Entry(string Key, int VoiceId, string[] Links, int RestrictedVocabulary, int Expression, int SelfParts, int PartnerParts, int FirstExperience, int FemalePair, string Stem)
-    {
-        // 497E80 creates a non-looping type-12 record with native priority B (4).
-        internal EncounterVoiceTable.Entry Voice => new(VoiceId, Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false);
-    }
-
     internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
 
-    internal readonly record struct VoicePair(Entry First, Entry Second);
+    internal readonly record struct VoicePair(EncounterVoiceEntry First, EncounterVoiceEntry Second);
 }

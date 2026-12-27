@@ -1,7 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
@@ -119,7 +118,7 @@ internal sealed partial class EncounterMotion
 
     private static IntroRequest SelectIntroRequest(RosterMember primary, RosterMember secondary, int initiatorGender, bool forced)
     {
-        (string stem, int heightMask) = OriginalEncounterMotion.ReadFilename("【導入】");
+        (string stem, int heightMask) = OriginalEncounterMotion.ReadFilename(EncounterMotionSection.Intro);
         Intro intro = SelectIntro(initiatorGender, secondary, primary.Gender == 1 && secondary.Gender == 1, forced);
         // 0x4815B0 orders the height digits by the animation roles.
         int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary);

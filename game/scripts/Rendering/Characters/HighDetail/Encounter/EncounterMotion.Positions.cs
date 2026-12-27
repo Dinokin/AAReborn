@@ -1,7 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Encounters;
@@ -197,7 +196,7 @@ internal sealed partial class EncounterMotion
         Role primary = roles.InitiatorPrimary ? _initiator : _recipient;
         Role secondary = Opposite(primary);
 
-        (string stem, int heightMask) = OriginalEncounterMotion.ReadFilename("【ブッカケ】");
+        (string stem, int heightMask) = OriginalEncounterMotion.ReadFilename(EncounterMotionSection.Splash);
         int primaryHeight = (heightMask & PrimaryRoleFlag) == 0 ? DefaultMotionHeight : Height(primary.Member);
         int secondaryHeight = (heightMask & SecondaryRoleFlag) == 0 ? DefaultMotionHeight : Height(secondary.Member);
         // 0x481770 attaches the same XA to both role rigs.
@@ -252,7 +251,7 @@ internal sealed partial class EncounterMotion
         internal int HeightVariant => PrimaryHeight * HeightCount + SecondaryHeight;
         internal int Take => checked((Style.NativeOrder * HeightCount * HeightCount + HeightVariant) * XaAnimation.ClipCount);
 
-        internal int[] MotionSlots() => OriginalEncounterCatalog.LoadMotionSlots(Ending ? "【絶頂】" : "【行為】", Assets.Instance.ReadMember);
+        internal int[] MotionSlots() => OriginalEncounterMotion.LoadMotionSlots(Ending ? EncounterMotionSection.Climax : EncounterMotionSection.Action, Assets.Instance.ReadMember);
 
         internal static PositionSource Decode(IReadOnlyList<EncounterStyle> styles, int take)
         {

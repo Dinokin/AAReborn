@@ -3,7 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.Models;
 using Godot;
 using Godot.Collections;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 using Array = Godot.Collections.Array;
 using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
@@ -26,10 +26,10 @@ internal sealed partial class CampusRoomGeometry(XxModel model, Texture2D? addit
 
         Assets assets = Assets.Instance;
 
-        if (evening && assets.ReadSharedMember(Artwork, "U_" + room.Model, true) is { } alternate)
+        if (evening && assets.ReadSharedMember(Assets.RoomArtworkPack, "U_" + room.Model, true) is { } alternate)
             return alternate;
 
-        return assets.ReadSharedMember(Artwork, room.Model);
+        return assets.ReadSharedMember(Assets.RoomArtworkPack, room.Model);
     }
 
     internal static Node3D BuildRoom(byte[] modelBytes, RoomFrame frame, Texture2D? additive, RoomGeometryPreparation preparation = default)

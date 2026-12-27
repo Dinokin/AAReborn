@@ -1,5 +1,5 @@
+using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering.Characters;
 using AAReborn.Ui.Editors;

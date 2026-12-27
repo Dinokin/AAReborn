@@ -1,5 +1,4 @@
 ﻿using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;

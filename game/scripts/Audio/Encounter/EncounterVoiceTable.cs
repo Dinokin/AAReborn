@@ -1,61 +1,4 @@
-using AAReborn.Content.Original;
-
 namespace AAReborn.Audio.Encounter;
-
-internal enum EncounterVoiceKind
-{
-    Breathing = 0,
-    SelfAfter = 1,
-    PartnerAfter = 2,
-    Insertion = 3,
-    Action = 4,
-    PartnerBefore = 5,
-    SelfBefore = 6,
-    BothBefore = 7,
-    PartnerClimax = 8,
-    SelfClimax = 9,
-    BothClimax = 10,
-    Splash = 11,
-    Preference = 12,
-    Interlude = 13
-}
-
-internal enum EncounterVoiceSpeed
-{
-    Any = -1,
-    Slow = 0,
-    Medium = 1,
-    Fast = 2
-}
-
-[Flags]
-internal enum EncounterVoiceCondition
-{
-    None = 0,
-    FirstInsertionDestination = 0x1,
-    ExpressionEvent = 0x2,
-    OutsideFinish = 0x4,
-    HighLove = 0x8,
-    HighCompatibility = 0x10,
-    SimultaneousClimax = 0x20,
-    SelfRepeatedClimax = 0x40,
-    PartnerRepeatedClimax = 0x80,
-    UnprotectedInsertion = 0x100,
-    LikesInternalFinish = 0x200,
-    FemaleLeading = 0x400,
-    MaleLeading = 0x800,
-    RiskyDay = 0x1000,
-    BeingForced = 0x2000,
-    AcceptingForced = 0x4000,
-    ForcingPartner = 0x8000,
-    InternalAllowed = 0x10000,
-    WithdrawalRequested = 0x20000,
-    BeingWatched = 0x40000,
-    VirtueAtMostTwo = 0x80000,
-    VirtueAtLeastThree = 0x100000,
-    OutsideSexualOrientation = 0x200000,
-    FemalePair = 0x400000
-}
 
 internal sealed partial class EncounterVoiceTable
 {
@@ -64,15 +7,14 @@ internal sealed partial class EncounterVoiceTable
     private const int AccumulatedConditionBits = 0xFFDF;
     private const EncounterVoiceCondition NamedConditions = (EncounterVoiceCondition)(((int)EncounterVoiceCondition.FemalePair << 1) - 1);
 
-    private readonly Dictionary<int, Entry[]> _entriesByKind;
+    private readonly Dictionary<int, EncounterVoiceEntry[]> _entriesByKind;
     private readonly int _watchedVoiceKinds;
 
-    internal EncounterVoiceTable(byte[] voiceTableBytes)
+    internal EncounterVoiceTable(IReadOnlyList<EncounterVoiceEntry> entries)
     {
-        IReadOnlyList<Entry> entries = OriginalEncounterVoiceCatalog.Read(voiceTableBytes);
         _entriesByKind = entries.GroupBy(static entry => entry.Kind).ToDictionary(static group => group.Key, static group => group.ToArray());
 
-        foreach (Entry entry in entries)
+        foreach (EncounterVoiceEntry entry in entries)
         {
             if (((entry.NativeConditions ?? EncounterVoiceCondition.None) & EncounterVoiceCondition.BeingWatched) != 0)
                 _watchedVoiceKinds |= 1 << entry.Kind;
@@ -81,9 +23,9 @@ internal sealed partial class EncounterVoiceTable
 
     internal bool UsesWatchedCondition(int voiceKind) => (_watchedVoiceKinds & (1 << voiceKind)) != 0;
 
-    internal Entry? Select(int voiceKindCode, Context context, ISet<int> played, Entry? previousVoiceEntry, Func<int> draw)
+    internal EncounterVoiceEntry? Select(int voiceKindCode, Context context, ISet<int> played, EncounterVoiceEntry? previousVoiceEntry, Func<int> draw)
     {
-        if (!_entriesByKind.TryGetValue(voiceKindCode, out Entry[]? entries))
+        if (!_entriesByKind.TryGetValue(voiceKindCode, out EncounterVoiceEntry[]? entries))
             return null;
 
         const int stackLimit = 256;
@@ -110,15 +52,15 @@ internal sealed partial class EncounterVoiceTable
         return entries[matches[(int)((uint)draw() % (uint)count)]];
     }
 
-    internal List<Entry> Candidates(int voiceKindCode, Context context, ISet<int> played)
+    internal List<EncounterVoiceEntry> Candidates(int voiceKindCode, Context context, ISet<int> played)
     {
-        if (!_entriesByKind.TryGetValue(voiceKindCode, out Entry[]? entries))
+        if (!_entriesByKind.TryGetValue(voiceKindCode, out EncounterVoiceEntry[]? entries))
             return [];
 
         const int stackLimit = 256;
         Span<int> matches = entries.Length <= stackLimit ? stackalloc int[entries.Length] : new int[entries.Length];
         int count = Collect(entries, matches, context, played);
-        var candidates = new List<Entry>(count);
+        var candidates = new List<EncounterVoiceEntry>(count);
 
         foreach (int index in matches[..count])
             candidates.Add(entries[index]);
@@ -126,7 +68,7 @@ internal sealed partial class EncounterVoiceTable
         return candidates;
     }
 
-    private static int Collect(Entry[] entries, Span<int> matches, Context context, ISet<int> played)
+    private static int Collect(EncounterVoiceEntry[] entries, Span<int> matches, Context context, ISet<int> played)
     {
         SelectionTier highestTier = SelectionTier.Ineligible;
         var count = 0;
@@ -150,9 +92,9 @@ internal sealed partial class EncounterVoiceTable
         return count;
     }
 
-    internal static bool CanInterrupt(Entry nextVoice, Entry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
+    internal static bool CanInterrupt(EncounterVoiceEntry nextVoice, EncounterVoiceEntry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
 
-    internal static SelectionTier GetTier(Entry entry, Context context, ISet<int> played)
+    internal static SelectionTier GetTier(EncounterVoiceEntry entry, Context context, ISet<int> played)
     {
         bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
 
@@ -200,15 +142,6 @@ internal sealed partial class EncounterVoiceTable
         Unspecified = -1,
         Disabled = 0,
         Enabled = 1
-    }
-
-    internal sealed record Entry(int Id, string Stem, int Kind, bool Loop, int PartMask, int Priority, bool EqualPriorityInterrupt, int Kiss, int PublicSpace, int Preference, int Expression, int Unwilling, int Speed, bool Once)
-    {
-        internal int SourceRecord { get; init; } = -1;
-
-        internal EncounterVoiceCondition? NativeConditions { get; init; }
-
-        internal bool IsVariant { get; init; }
     }
 
     internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, EncounterVoiceCondition Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);

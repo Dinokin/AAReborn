@@ -1,6 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Rendering.Characters;
 using AAReborn.Storage.Cards;
 using Godot;

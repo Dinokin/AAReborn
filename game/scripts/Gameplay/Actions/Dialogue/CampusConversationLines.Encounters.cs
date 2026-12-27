@@ -1,7 +1,8 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters.Shared.Face;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 
@@ -55,7 +56,7 @@ internal sealed partial class CampusConversationLines
         {
             OriginalDialogueLine line = script.Lines[index];
 
-            lines[index] = new CampusConversationLine(line.Caption ?? "", line.File, ResolveHeightClip(line.Clip, ReadPlayerCard), line.Face)
+            lines[index] = new CampusConversationLine(line.Caption ?? "", line.File, ResolveHeightClip(line.Clip, ReadPlayerCard), CharacterFaceExpression.FromDialogue(line.Face))
             {
                 CameraMode = line.CameraMode
             };

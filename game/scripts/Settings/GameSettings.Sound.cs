@@ -1,5 +1,5 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using Godot;
 
 namespace AAReborn.Settings;
@@ -25,10 +25,7 @@ public partial class GameSettings
         return Mathf.Lerp(MinimumChannelVolumeDb, 0f, volumeRatio);
     }
 
-    public static string PersonalitySoundChannel(int personalityId)
-    {
-        return FormattableString.Invariant($"Personality{personalityId}");
-    }
+    public static string PersonalitySoundChannel(int personalityId) => FormattableString.Invariant($"Personality{personalityId}");
 
     public float PersonalityVoiceGain(int personalityId)
     {
@@ -54,10 +51,8 @@ public partial class GameSettings
         sound.EnsureCapacity((SoundChannels.Length + personalities.Count) * settingsPerChannel);
 
         if (sound.Count == 0)
-        {
             foreach (string channel in SoundChannels)
                 AddSoundPair(channel);
-        }
 
         foreach (OriginalPersonality personality in personalities)
             AddSoundPair(PersonalitySoundChannel(personality.Id));

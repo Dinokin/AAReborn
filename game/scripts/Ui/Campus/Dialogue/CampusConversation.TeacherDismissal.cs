@@ -1,6 +1,5 @@
 using AAReborn.Audio;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class;

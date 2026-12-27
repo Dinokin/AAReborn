@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.ClassSaves;
 using Godot;
 using static AAReborn.Ui.UiStyle;
@@ -25,7 +24,7 @@ public abstract partial class ClassSetupScreen : FormScreen
 
         var gate = new TextureRect
         {
-            Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, "MP00_00.bmp"),
+            Texture = Assets.Instance.Texture(Assets.RoomArtworkPack, "MP00_00.bmp"),
             Material = backdrop,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             MouseFilter = MouseFilterEnum.Ignore

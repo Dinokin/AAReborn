@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
@@ -180,12 +179,11 @@ internal static partial class CharacterModel
             yield break;
         }
 
-        const string table = "jg2p_00_00_00_00.lst";
         Assets assets = Assets.Instance;
 
-        foreach (string pack in assets.MemberPacks("jg2p04_", table))
+        foreach (string pack in assets.MemberPacks("jg2p04_", OriginalTableFiles.Registry))
         {
-            if (pack == "jg2p04_00_00" || assets.ReadMember(pack, table) is not { } registryBytes)
+            if (pack == "jg2p04_00_00" || assets.ReadMember(pack, OriginalTableFiles.Registry) is not { } registryBytes)
                 continue;
 
             foreach (string model in OriginalWardrobeCatalog.CarrierModels(registryBytes, slot))

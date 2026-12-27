@@ -1,5 +1,4 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
@@ -7,7 +6,7 @@ using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using Godot;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 using static AAReborn.Rendering.Rooms.CampusRoomArt;
 using static AAReborn.Rendering.Rooms.RoomBackdrop;
 using static AAReborn.Rendering.Rooms.RoomViewport;
@@ -81,7 +80,7 @@ public partial class CampusRoomView : Control
     internal CampusRoomRoutes Routes => CampusRooms.Routes;
 
     internal CampusRoomArt Art { get; } = new();
-    internal OriginalCampusRooms CampusRooms => Art.CampusRooms;
+    internal CampusRoomState CampusRooms => Art.CampusRooms;
 
     internal event Action<int>? DoorSelected;
     internal event Action<int>? SpecialDoorSelected;

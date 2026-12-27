@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
@@ -84,8 +84,8 @@ internal sealed class CampusMotion
 
         MotionFile file = SharedMotions.GetValue(animationBytes, ReadFile);
         XaAnimation.ClipFields[] clips = file.Clips;
-        OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
-        OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
+        OriginalCampusClips requested = Assets.Instance.Personalities.Movement.Clips(member.Personality, member.Gender != 0, height);
+        OriginalCampusClips defaults = OriginalCampusMovement.DefaultClips;
         int standing = XaAnimation.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
         int walking = HasMotion(clips[requested.Walking]) ? requested.Walking : defaults.Walking;
         int running = HasMotion(clips[requested.Running]) ? requested.Running : defaults.Running;

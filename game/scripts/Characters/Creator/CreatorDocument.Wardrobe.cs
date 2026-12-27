@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 
 namespace AAReborn.Characters.Creator;
 

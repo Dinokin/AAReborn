@@ -1,7 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 
 namespace AAReborn.Characters.Creator;
 

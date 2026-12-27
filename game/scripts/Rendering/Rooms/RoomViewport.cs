@@ -1,5 +1,6 @@
-﻿using Godot;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+﻿using AAReborn.Gameplay.Campus;
+using Godot;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 using static Godot.Control;
 
 namespace AAReborn.Rendering.Rooms;
@@ -97,7 +98,7 @@ internal static class RoomViewport
         {
             Name = "RoomCamera",
             Current = true,
-            Near = RoomCameraNear,
+            Near = RoomCameraFrame.Near,
             Far = RoomCameraFar,
             Fov = frame.Fov,
             KeepAspect = Camera3D.KeepAspectEnum.Height

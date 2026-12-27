@@ -3,7 +3,6 @@ using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
 using AAReborn.Ui.Editors;
 using Godot;
 using Vector2 = Godot.Vector2;

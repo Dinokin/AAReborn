@@ -1,4 +1,4 @@
-using AAReborn.Content.Original;
+using AAReborn.Gameplay.Campus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;

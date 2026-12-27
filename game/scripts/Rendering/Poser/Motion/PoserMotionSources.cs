@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Mmd;
+using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Mmd;
@@ -33,9 +33,9 @@ internal sealed class PoserMotionSources
     internal EncounterExpressions Expressions(int gender)
     {
         if (gender == 1)
-            return _femaleExpressions ??= new EncounterExpressions(gender, []);
+            return _femaleExpressions ??= new EncounterExpressions(gender);
 
-        return _maleExpressions ??= new EncounterExpressions(gender, []);
+        return _maleExpressions ??= new EncounterExpressions(gender);
     }
 
     internal PoserGltfMotion? Model(SequenceClip clip) => _models.GetValueOrDefault(new ModelTake(clip.Source, clip.Take));

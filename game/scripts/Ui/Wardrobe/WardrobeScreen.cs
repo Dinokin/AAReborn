@@ -2,7 +2,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;

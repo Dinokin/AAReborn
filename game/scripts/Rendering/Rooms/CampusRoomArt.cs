@@ -1,8 +1,8 @@
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 using Godot;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 
 namespace AAReborn.Rendering.Rooms;
 
@@ -16,7 +16,7 @@ internal sealed class CampusRoomArt
     private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private bool _artChanged;
 
-    internal OriginalCampusRooms CampusRooms { get; } = new();
+    internal CampusRoomState CampusRooms { get; } = new();
     private Dictionary<int, Room> Rooms => CampusRooms.Rooms;
 
     internal void Remember(RoomArtKey? presented, bool eveningChanged)
@@ -98,7 +98,7 @@ internal sealed class CampusRoomArt
 
         void CaptureBackdrop(string file)
         {
-            if (_backdropTextures.TryGetValue($"{Artwork}/{file}", out Texture2D? texture))
+            if (_backdropTextures.TryGetValue($"{Assets.RoomArtworkPack}/{file}", out Texture2D? texture))
                 cachedBackdrops[file] = texture is null ? null : RoomFrame.FromTexture(texture);
         }
     }
@@ -107,7 +107,7 @@ internal sealed class CampusRoomArt
     {
         foreach ((string file, Resource? resource) in prepared.Backdrops)
         {
-            var textureKey = $"{Artwork}/{file}";
+            var textureKey = $"{Assets.RoomArtworkPack}/{file}";
 
             if (_backdropTextures.ContainsKey(textureKey))
                 continue;
@@ -223,10 +223,10 @@ internal sealed class CampusRoomArt
                 if (backdrop.Mode == BackdropMode.Base)
                 {
                     // DEVIATION: original AAReborn cached missing base art. Entry now retries reading it. Reason: a backdrop can become available later.
-                    _backdropTextures.Remove($"{Artwork}/{backdrop.File}");
+                    _backdropTextures.Remove($"{Assets.RoomArtworkPack}/{backdrop.File}");
 
                     if (key.Evening)
-                        _backdropTextures.Remove($"{Artwork}/U_{backdrop.File}");
+                        _backdropTextures.Remove($"{Assets.RoomArtworkPack}/U_{backdrop.File}");
 
                     return null;
                 }
@@ -274,10 +274,10 @@ internal sealed class CampusRoomArt
     {
         Assets assets = Assets.Instance;
 
-        if (evening && assets.Texture(Artwork, "U_" + file, _backdropTextures) is { } alternate)
+        if (evening && assets.Texture(Assets.RoomArtworkPack, "U_" + file, _backdropTextures) is { } alternate)
             return alternate;
 
-        return assets.Texture(Artwork, file, _backdropTextures);
+        return assets.Texture(Assets.RoomArtworkPack, file, _backdropTextures);
     }
 
     internal readonly record struct RoomArtKey(int RoomId, bool Evening);

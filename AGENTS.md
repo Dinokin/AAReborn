@@ -148,7 +148,7 @@ For Android, configure the JDK and SDK paths in Godot's editor settings. The sig
 | `Gameplay/Class`                   | Class composition, roster identity, club membership and class progress.                    |
 | `Gameplay/Class/Social`            | Character statistics, relationships and rules for how interactions change them over time.  |
 | `Gameplay/Class/Social/Encounters` | Social history, relationship changes and other character effects of encounters.            |
-| `Gameplay/Encounters`              | Encounter state, participant behavior, progression and outcomes.                           |
+| `Gameplay/Encounters`              | Encounter styles shared with Poser, session state, progression and outcomes.               |
 | `Gameplay/Events`                  | Scheduled events and their effects on the class and calendar.                              |
 | `Gameplay/Modules`                 | AA2U module execution, event dispatch and runtime state.                                   |
 | `Gameplay/Modules/Compatibility`   | Adaptation of AA2U module operations to AAReborn's gameplay systems.                       |
@@ -159,10 +159,10 @@ For Android, configure the JDK and SDK paths in Godot's editor settings. The sig
 | Folder under `game/scripts`       | Responsibility                                                                              |
 |-----------------------------------|---------------------------------------------------------------------------------------------|
 | `Characters`                      | Character identity and card data shared across the game and editors.                        |
-| `Characters/Appearance`           | Appearance state, outfit rules and application of card overrides.                           |
+| `Characters/Appearance`           | Appearance state, hair, skin and wardrobe catalogs, outfit rules and card overrides.        |
 | `Characters/Creator`              | Editable character data, edit history and preparation of cards and their assets for saving. |
 | `Rendering/Creator`               | Generation of card portraits and catalog previews, including thumbnail cache invalidation.  |
-| `Characters/Personalities`        | Presentation of personality choices in Creator.                                             |
+| `Characters/Personalities`        | Personality definitions, resources, Creator choices and campus movement tables.             |
 | `Rendering/Characters`            | Character model assembly and rendering shared across scenes.                                |
 | `Rendering/Characters/HighDetail` | Detailed actor rendering and animation setup for close-up views.                            |
 | `Rendering/Characters/LowDetail`  | Lightweight avatar rendering and motion playback for the campus simulation.                 |
@@ -184,16 +184,17 @@ For Android, configure the JDK and SDK paths in Godot's editor settings. The sig
 |-----------------------------|--------------------------------------------------------------------------------------------|
 | `AssetLoading`              | Resolution, loading and caching of game assets across archives, loose files and overrides. |
 | `Audio`                     | Audio stream preparation, character voice selection and playback synchronization.          |
-| `Audio/Encounter`           | Selection and timing of encounter voice cues.                                              |
+| `Audio/Encounter`           | Encounter voice catalogs, cue selection and playback timing.                               |
 | `Settings`                  | Definitions and active values of player preferences.                                       |
 
-### Original content and file formats
+### AA2 tables and file formats
+
+Each system owns the meaning of the AA2 tables it uses. For example, the NPC planner owns action columns, the personality catalog owns character definitions, and encounter rendering owns prop placement. AssetLoading locates the files and Formats decodes the rows.
 
 | Folder under `game/scripts`   | Responsibility                                                                 |
 |-------------------------------|--------------------------------------------------------------------------------|
-| `Content/Original`            | Interpretation of AA2 resource tables as game rules, catalogs and world data.  |
 | `Formats`                     | Shared binary I/O helpers and subtitle parsing.                                |
-| `Formats/Original`            | Readers and writers for AA2 data formats.                                      |
+| `Formats/Original`            | Readers and writers for AA2 data formats, including table decoding.            |
 | `Formats/Original/Archives`   | Archive indexes and decoding of packed entries.                                |
 | `Formats/Original/Cards`      | Encoding and decoding of AA2 character cards and Creator presets.              |
 | `Formats/Original/ClassSaves` | AA2 class records and the layout of the appended AAReborn save data.           |

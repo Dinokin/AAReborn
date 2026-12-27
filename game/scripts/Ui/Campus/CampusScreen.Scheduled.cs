@@ -288,7 +288,7 @@ public partial class CampusScreen
 
     private void ShowScheduledResult()
     {
-        byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
+        byte[]? table = OriginalScheduledMessages.ReadTable(Assets.Instance.ReadMember);
         string[] lines = [];
 
         if (_events.ResolveResult(GameSession.Instance, _details, Period, _simulation.PeriodNewcomerSeat) is { } result)

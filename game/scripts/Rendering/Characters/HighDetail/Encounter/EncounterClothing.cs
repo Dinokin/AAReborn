@@ -1,4 +1,4 @@
-﻿using AAReborn.Content.Original;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;

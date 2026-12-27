@@ -1,5 +1,5 @@
 ﻿using AAReborn.Characters;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class.Social;
 
@@ -46,7 +46,7 @@ internal sealed partial class CampusWorld
         bool female = member.Gender != 0;
         int bodyVariant = RosterCard.ReadCampusBodyVariant(member.NativeCard, female);
 
-        return movement.ReadPersonalities().CampusMovementCoefficient(member.Personality, female, bodyVariant, running);
+        return movement.ReadPersonalities().Movement.Coefficient(member.Personality, female, bodyVariant, running);
     }
 
     // Preserve the native gesture index already selected by the controller.

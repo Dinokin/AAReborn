@@ -1,35 +1,8 @@
-using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared.Face;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
-
-internal enum EncounterExpressionState
-{
-    Neutral = 0,
-    Intro = 1,
-    Insertion = 2,
-    Action = 3,
-    SelfBefore = 4,
-    PartnerBefore = 5,
-    Climax = 6,
-    Internal = 7,
-    Oral = 8,
-    Recovery = 9,
-    OutsideWait = 10,
-    OutsideHit = 11
-}
-
-internal enum EncounterExpressionAction
-{
-    None = 0,
-    Kiss = 1,
-    Lick = 2,
-    Oral = 3,
-    Caress = 4
-}
 
 internal readonly record struct EncounterFaceRole(EncounterStyle Style, bool Primary)
 {
@@ -82,16 +55,16 @@ internal readonly record struct EncounterFaceRole(EncounterStyle Style, bool Pri
     }
 }
 
-internal sealed class EncounterExpressions(int gender, byte[] voices)
+internal sealed class EncounterExpressions(int gender, bool includeVoices = false)
 {
-    private readonly OriginalEncounterExpressions _catalog = new(Assets.Instance.ReadMember("jg2p09_00_00", gender == 1 ? "H_Expression_State.lst" : "H_Expression_Male.lst")!, voices);
+    private readonly OriginalEncounterExpressions _catalog = OriginalEncounterExpressions.Load(gender, includeVoices);
 
     internal CharacterFaceExpression? SelectState(EncounterExpressionState state, EncounterExpressionAction action, EncounterExpressionCondition conditions, Random? random = null)
     {
-        List<OriginalEncounterExpressions.FaceEntry>? matching = _catalog.StateFaces((int)state, (int)action, conditions);
+        List<OriginalEncounterExpressions.FaceEntry>? matching = _catalog.StateFaces(state, action, conditions);
 
         if (matching is null && action != EncounterExpressionAction.None)
-            matching = _catalog.StateFaces((int)state, (int)EncounterExpressionAction.None, conditions);
+            matching = _catalog.StateFaces(state, EncounterExpressionAction.None, conditions);
 
         return matching is null ? null : ToExpression(matching[(random ?? Random.Shared).Next(matching.Count)]);
     }

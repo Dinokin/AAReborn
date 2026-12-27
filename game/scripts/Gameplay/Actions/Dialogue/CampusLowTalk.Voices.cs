@@ -1,7 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 
@@ -11,7 +10,7 @@ internal sealed partial class CampusLowTalk
 
     internal static CharacterVoiceClip? PublicVoice(int personality, PublicVoiceCue cue, Func<string, string, byte[]?> readMember)
     {
-        if (VoiceCode(personality) is null || OriginalConversationTables.ReadPublicVoiceFile((int)cue, readMember) is not { } file)
+        if (VoiceCode(personality) is null || OriginalConversationVoices.ReadPublicVoiceFile((int)cue, readMember) is not { } file)
             return null;
 
         string stem = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
@@ -28,7 +27,7 @@ internal sealed partial class CampusLowTalk
         const string alternateMaleFile = "s04_k0_099_00_00.wav";
         const string maleFallbackSuffix = "_k0_048_00_00";
 
-        if (OriginalConversationTables.ReadEncounterProposalFile(_readMember) is not { } file)
+        if (OriginalConversationVoices.ReadEncounterProposalFile(_readMember) is not { } file)
             return null;
 
         string suffix = "_" + file[..^VoiceExtensionLength];

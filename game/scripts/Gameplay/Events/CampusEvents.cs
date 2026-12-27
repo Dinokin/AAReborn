@@ -1,5 +1,3 @@
-using AAReborn.Content.Original;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;

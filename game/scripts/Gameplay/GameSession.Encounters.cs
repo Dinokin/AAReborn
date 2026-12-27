@@ -1,5 +1,4 @@
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;

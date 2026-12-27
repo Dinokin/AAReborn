@@ -1,5 +1,4 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters;

@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Rooms;
@@ -41,7 +40,7 @@ internal static class EncounterProps
 
     internal static Transform3D? FinishPlacement(int slot)
     {
-        if (OriginalEncounterCatalog.FinishPropPlacement(slot, Assets.Instance.ReadMember) is not { } placement)
+        if (OriginalEncounterProps.FinishPropPlacement(slot, Assets.Instance.ReadMember) is not { } placement)
             return null;
 
         float rotation = Mathf.DegToRad(placement.YawDegrees);

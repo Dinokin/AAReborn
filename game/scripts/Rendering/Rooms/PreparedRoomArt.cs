@@ -1,8 +1,7 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using Godot;
-using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 using static AAReborn.Rendering.Rooms.CampusRoomArt;
 
 namespace AAReborn.Rendering.Rooms;
@@ -54,7 +53,7 @@ internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
 
             try
             {
-                if (ReadNavigation(arrivalRoom) is { } navigation)
+                if (OriginalCampusNavigation.Read(arrivalRoom) is { } navigation)
                     prepared._arrivalNavigation.Add(arrivalRoomId, navigation);
             }
             catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
@@ -66,7 +65,7 @@ internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
         return prepared;
     }
 
-    internal void ApplyInitialTables(OriginalCampusRooms rooms)
+    internal void ApplyInitialTables(CampusRoomState rooms)
     {
         rooms.InstallInitial(_roomDefinitions, _arrivalNavigation);
     }
@@ -102,7 +101,7 @@ internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
 
             if (request.Geometry is { } room)
             {
-                prepared.Navigation = request.Navigation ? ReadNavigation(room) : null;
+                prepared.Navigation = request.Navigation ? OriginalCampusNavigation.Read(room) : null;
 
                 if (CampusRoomGeometry.ReadRoomModel(room, key.Evening) is { } modelBytes)
                     prepared.Geometry = CampusRoomGeometry.BuildRoom(modelBytes, prepared.Frame, null, new RoomGeometryPreparation(prepared.AdditiveMaterials, request.PrepareCollisions));
@@ -133,7 +132,7 @@ internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
             {
                 if (request.Geometry is not null)
                 {
-                    resource = Assets.Instance.ReadTexture(Artwork, file);
+                    resource = Assets.Instance.ReadTexture(Assets.RoomArtworkPack, file);
                 }
                 else
                 {
@@ -141,7 +140,7 @@ internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
                     if (Assets.FindBuiltInBackground(file) is not null)
                         return RoomFrame.Original;
 
-                    resource = Assets.DecodeTextureImage(Assets.Instance.ReadSharedMember(Artwork, file), file);
+                    resource = Assets.DecodeTextureImage(Assets.Instance.ReadSharedMember(Assets.RoomArtworkPack, file), file);
                 }
 
                 prepared.Backdrops.Add(file, resource);

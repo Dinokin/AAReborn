@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using AAReborn.Audio;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Archives;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
@@ -19,6 +19,7 @@ namespace AAReborn.AssetLoading;
 
 public partial class Assets : Node
 {
+    internal const string RoomArtworkPack = "jg2p08_00_00";
     private const string UiPack = "jg2p06_00_00";
     private const string EditorPack = "jg2e06_00_00";
     private const string AudioPack = "jg2p07_00_00";
@@ -185,7 +186,7 @@ public partial class Assets : Node
             if (installation.ReadOverride(EditorPack, name) is { } replacement)
                 return DecodeTexture(replacement, name);
 
-            using Image? image = DecodeTextureImage(installation.Read(OriginalCampusRooms.Artwork, bedroom), bedroom);
+            using Image? image = DecodeTextureImage(installation.Read(RoomArtworkPack, bedroom), bedroom);
 
             if (image is null)
                 return DecodeTexture(installation.ReadPackedMember(EditorPack, name), name);
@@ -226,7 +227,7 @@ public partial class Assets : Node
 
     internal Texture2D? ReadTexture(string pack, string name)
     {
-        bool artwork = pack == OriginalCampusRooms.Artwork;
+        bool artwork = pack == RoomArtworkPack;
 
         if (artwork && BuiltInBackground(name) is { } background)
             return background;
@@ -238,7 +239,7 @@ public partial class Assets : Node
     {
         foreach (string key in _textures.Keys)
         {
-            if (key.StartsWith(OriginalCampusRooms.Artwork + "/", StringComparison.OrdinalIgnoreCase) || key.StartsWith(EditorPack + "/", StringComparison.OrdinalIgnoreCase))
+            if (key.StartsWith(RoomArtworkPack + "/", StringComparison.OrdinalIgnoreCase) || key.StartsWith(EditorPack + "/", StringComparison.OrdinalIgnoreCase))
                 _textures.Remove(key);
         }
     }
@@ -972,7 +973,7 @@ public partial class Assets : Node
             if (ReadLooseMember(pack, member, shareBytes) is { } loose)
                 return loose;
 
-            if (pack == OriginalCampusRooms.Artwork && !_packed.HasOverride(pack, member, StockArchive))
+            if (pack == RoomArtworkPack && !_packed.HasOverride(pack, member, StockArchive))
             {
                 string? path = ResolveLoosePath(_backgroundDirectory, Path.ChangeExtension(member, ".png"));
 

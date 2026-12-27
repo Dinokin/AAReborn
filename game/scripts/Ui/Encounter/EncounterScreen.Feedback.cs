@@ -1,13 +1,10 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Settings;
 using Godot;
@@ -34,9 +31,8 @@ public partial class EncounterScreen
     private void InitializeEncounterFeedback(RosterMember initiator, RosterMember recipient)
     {
         _eyeOpenness = new EncounterEyeOpenness();
-        byte[] voices = Assets.Instance.ReadMember("jg2p09_00_00", "H_Expression_Voice.lst")!;
-        var first = new EncounterExpressions(initiator.Gender, voices);
-        EncounterExpressions second = initiator.Gender == recipient.Gender ? first : new EncounterExpressions(recipient.Gender, []);
+        var first = new EncounterExpressions(initiator.Gender, true);
+        EncounterExpressions second = initiator.Gender == recipient.Gender ? first : new EncounterExpressions(recipient.Gender);
         _encounterFaces.Add(new EncounterFace(true, first));
         _encounterFaces.Add(new EncounterFace(false, second));
         RefreshEncounterFaces(EncounterExpressionState.Intro);
@@ -214,7 +210,7 @@ public partial class EncounterScreen
         }
     }
 
-    private void SelectEncounterVoiceFace(EncounterSpeaker speaker, EncounterVoiceTable.Entry voice)
+    private void SelectEncounterVoiceFace(EncounterSpeaker speaker, EncounterVoiceEntry voice)
     {
         if (_encounterFaces.Count != 0)
             _encounterFaces[speaker.Initiator ? 0 : 1].Voice = _encounterFaces[0].Expressions.SelectVoice(voice.Id);

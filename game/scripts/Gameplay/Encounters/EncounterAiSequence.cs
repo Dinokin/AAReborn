@@ -1,5 +1,3 @@
-using AAReborn.Content.Original;
-
 namespace AAReborn.Gameplay.Encounters;
 
 internal enum EncounterAiStage

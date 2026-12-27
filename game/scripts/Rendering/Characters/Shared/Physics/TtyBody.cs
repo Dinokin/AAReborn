@@ -1,7 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using static AAReborn.Formats.Original.Models.TtyPreset;

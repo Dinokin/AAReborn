@@ -1,6 +1,5 @@
 using System.Globalization;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Storage.Presets;
 using AAReborn.Ui.Editors;
 using Godot;

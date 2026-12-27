@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -51,4 +52,26 @@ internal readonly record struct CharacterFaceExpression(int Eyes, float EyeOpenn
     internal int PreviousBrow { get; init; } = NoPreviousExpression;
 
     internal bool UseRestoredCardBrow { get; init; }
+
+    internal static CharacterFaceExpression? FromDialogue(in OriginalDialogueFace? expression)
+    {
+        if (expression is not { } face)
+            return null;
+
+        bool tears = face.TearMode is (int)CharacterFaceEffects.TearMode.Tears or (int)CharacterFaceEffects.TearMode.TearsAndShimmer;
+
+        return new CharacterFaceExpression(face.Eyes, face.EyeOpenness, face.Mouth, face.MouthOpenness, tears)
+        {
+            Gaze = face.Gaze,
+            Brow = face.Brow,
+            NarrowEyes = face.NarrowEyes,
+            MouthMinimum = face.MouthMinimum,
+            MouthWidthMaximum = face.MouthWidthMaximum,
+            MouthWidthMinimum = face.MouthWidthMinimum,
+            BlushLines = face.BlushLines,
+            Blush = face.Blush,
+            TearMode = face.TearMode,
+            EyeHighlights = face.EyeHighlights
+        };
+    }
 }

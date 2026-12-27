@@ -1,6 +1,5 @@
 using System.Numerics;
 using AAReborn.AssetLoading;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using Godot;
 using static AAReborn.Ui.UiStyle;

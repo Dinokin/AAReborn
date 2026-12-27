@@ -1,4 +1,3 @@
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Events;
 
 namespace AAReborn.Ui.Campus.Dialogue;

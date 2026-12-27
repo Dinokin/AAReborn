@@ -2,7 +2,6 @@
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
@@ -16,7 +15,6 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using AAReborn.Ui.Menus;
@@ -306,7 +304,7 @@ internal sealed partial class CampusConversation : Control
                 {
                     int seat = _session.Partner;
                     CharacterAppearanceState appearance = _social.SchoolDay!.Appearance(seat);
-                    CampusFootwearMode footwear = OriginalCampusAvatarTables.FootwearInRoom(_social.SchoolDay.Room(seat));
+                    CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(_social.SchoolDay.Room(seat));
 
                     if (_preview.PreparingOpening(_details.Roster[seat], appearance, footwear, resident))
                         return;
@@ -485,7 +483,7 @@ internal sealed partial class CampusConversation : Control
         RosterMember member = _details.Roster[seat];
         CampusSchoolDay? schoolDay = _social.SchoolDay;
         CharacterAppearanceState appearance = schoolDay?.Appearance(seat) ?? CharacterAppearanceState.Uniform;
-        CampusFootwearMode footwear = OriginalCampusAvatarTables.FootwearInRoom(schoolDay?.Room(seat) ?? RoomId);
+        CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(schoolDay?.Room(seat) ?? RoomId);
         ParticipantAppearance? previous = PreviousEncounterAppearance != null && PreviousEncounterAppearance.Seat == seat ? PreviousEncounterAppearance : null;
         CharacterModel.ConversationLiquid? liquid = previous?.Liquid ?? (preserveSkinLiquid ? new CharacterModel.ConversationLiquid(member.Liquid.Skin, false) : null);
         GameSession? game = GameSession.Instance;

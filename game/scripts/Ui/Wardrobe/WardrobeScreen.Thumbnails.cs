@@ -1,8 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
-using AAReborn.Rendering.Creator;
 using AAReborn.Rendering.Creator.Thumbnails;
 using AAReborn.Ui.Editors;
 using Godot;

@@ -1,5 +1,4 @@
-﻿using AAReborn.Content.Original;
-using AAReborn.Gameplay.Class;
+﻿using AAReborn.Gameplay.Class;
 using AAReborn.Settings;
 
 namespace AAReborn.Gameplay.Encounters;

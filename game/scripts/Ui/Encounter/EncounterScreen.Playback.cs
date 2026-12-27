@@ -1,11 +1,8 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
-using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
@@ -577,7 +574,7 @@ public partial class EncounterScreen
 
         try
         {
-            int[] slots = OriginalEncounterCatalog.LoadMotionSlots("【ブッカケ】", Assets.Instance.ReadMember);
+            int[] slots = OriginalEncounterMotion.LoadMotionSlots(EncounterMotionSection.Splash, Assets.Instance.ReadMember);
 
             if (variant > slots.Length / OutsideFinishSlotsPerVariant)
                 return false;

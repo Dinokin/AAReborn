@@ -1,6 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
-using AAReborn.Content.Original;
+using AAReborn.Characters.Personalities;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
