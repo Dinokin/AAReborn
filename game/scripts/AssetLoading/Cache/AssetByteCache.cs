@@ -1,4 +1,4 @@
-namespace AAReborn.AssetLoading;
+namespace AAReborn.AssetLoading.Cache;
 
 internal sealed class AssetByteCache
 {
@@ -22,7 +22,7 @@ internal sealed class AssetByteCache
     private long _retainedBytes;
     private long _sequence;
 
-    internal bool Automatic { get; private set; }
+    private bool Automatic { get; set; }
 
     internal void Configure(bool automatic, int sizeMiB)
     {
@@ -37,7 +37,18 @@ internal sealed class AssetByteCache
         }
     }
 
-    internal void UpdateBudget(int budgetMiB, long now)
+    internal bool CheckMemoryPressure(bool memoryWarning)
+    {
+        if (!Automatic)
+            return memoryWarning;
+
+        int budget = memoryWarning ? 0 : AssetCacheMemory.BudgetMiB();
+        UpdateBudget(budget, Environment.TickCount64);
+
+        return budget == 0;
+    }
+
+    private void UpdateBudget(int budgetMiB, long now)
     {
         lock (_gate)
         {

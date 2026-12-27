@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Godot;
 
 namespace AAReborn.Formats.Images;
 
@@ -21,5 +22,19 @@ internal static class PngFormat
         uint height = BinaryPrimitives.ReadUInt32BigEndian(bytes[HeightOffset..]);
 
         return width > 0 && width <= maxDimension && height > 0 && height <= maxDimension;
+    }
+
+    internal static Rect2? ReadArtworkFrame(ReadOnlySpan<byte> png)
+    {
+        const int frameBytes = 4 * sizeof(short);
+        const int frameOffset = HeaderBytes + sizeof(uint) + ChunkTypeBytes;
+
+        // Wide packs can store the original camera rectangle in pixels directly after PNG's IHDR.
+        if (png.Length < HeaderBytes + ChunkOverheadBytes + frameBytes || BinaryPrimitives.ReadUInt32BigEndian(png[HeaderBytes..]) != frameBytes || !png[(HeaderBytes + sizeof(uint))..].StartsWith("aaRf"u8))
+            return null;
+
+        ReadOnlySpan<byte> bounds = png.Slice(frameOffset, frameBytes);
+
+        return new Rect2(BinaryPrimitives.ReadInt16BigEndian(bounds), BinaryPrimitives.ReadInt16BigEndian(bounds[2..]), BinaryPrimitives.ReadInt16BigEndian(bounds[4..]), BinaryPrimitives.ReadInt16BigEndian(bounds[6..]));
     }
 }

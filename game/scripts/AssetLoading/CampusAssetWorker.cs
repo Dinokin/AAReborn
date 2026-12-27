@@ -117,7 +117,7 @@ internal sealed class CampusAssetWorker : IDisposable
                 request();
             }
         }
-        catch (Exception error) when (IsAssetError(error))
+        catch (Exception error) when (Assets.IsAssetError(error))
         {
             Close()?.Dispose();
         }
@@ -131,7 +131,7 @@ internal sealed class CampusAssetWorker : IDisposable
         {
             asset = prepare();
         }
-        catch (Exception error) when (IsAssetError(error))
+        catch (Exception error) when (Assets.IsAssetError(error))
         {
             // The ordinary load path still reports asset errors if the player needs the asset.
             asset = null;
@@ -150,6 +150,5 @@ internal sealed class CampusAssetWorker : IDisposable
         asset?.Dispose();
     }
 
-    private static bool IsAssetError(Exception error) => error is IOException or ArgumentException or InvalidDataException or NotSupportedException or UnauthorizedAccessException;
     private sealed record PreparedAsset(IDisposable? Asset, Action Install);
 }

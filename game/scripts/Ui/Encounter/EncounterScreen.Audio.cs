@@ -369,7 +369,7 @@ public partial class EncounterScreen
             PrepareActionVoices(speaker);
 
         if (GameSettings.Instance.SubtitlesEnabled)
-            _subtitles.Begin(player, Assets.Instance.Subtitles.Find(voiceMemberName), $"{speaker.Member.Family} {speaker.Member.Given}".Trim(), voiceEntry.Loop);
+            _subtitles.Begin(player, SubtitleCaption.Find(voiceMemberName), $"{speaker.Member.Family} {speaker.Member.Given}".Trim(), voiceEntry.Loop);
     }
 
     private void PrepareActionVoices(EncounterSpeaker speaker)

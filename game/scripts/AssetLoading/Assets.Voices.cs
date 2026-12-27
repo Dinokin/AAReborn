@@ -11,7 +11,25 @@ public partial class Assets
     private ClassVoices? _classVoices;
 
     internal bool CanPrepareVoices => _classVoices is not null;
-    internal int ClassCacheGeneration { get; private set; }
+
+    internal AudioStream? VoicePreview(int personality) => Personalities.Resolve(personality, PersonalityResourceKind.Audition) is { } preview ? VoiceAsset(preview.Pack, preview.Member) : null;
+
+    internal AudioStream? VoiceAsset(string pack, string member)
+    {
+        if (_classVoices is { } voices)
+            return voices.LoadClip(_installation!, new PersonalityResource(pack, member), this).Stream;
+
+        CacheProbe<AudioStream> cached = Lookup(_menuVoices, pack, member);
+
+        return cached.Found ? cached.Asset : LoadMenuVoice(pack, member);
+    }
+
+    private AudioStream? LoadMenuVoice(string pack, string member)
+    {
+        return GetAsset(_menuVoices, $"{pack}/{member}", Load);
+
+        AudioStream? Load(Installation installation) => DecodeAudio(ReportIfMissing(installation.ReadVoice(pack, member), member, pack), member);
+    }
 
     internal Task<PreparedDialogueVoice?> PrepareDialogueVoice(PersonalityResource resource, bool animateMouth, CancellationToken cancellation) => _classVoices?.PrepareDialogueVoice(resource, animateMouth, cancellation) ?? Task.FromResult<PreparedDialogueVoice?>(null);
 

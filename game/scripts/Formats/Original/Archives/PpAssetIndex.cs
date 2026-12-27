@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
-using AAReborn.AssetLoading;
+using AAReborn.AssetLoading.Cache;
 
 namespace AAReborn.Formats.Original.Archives;
 

@@ -1,86 +1,39 @@
-using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.Original.Models;
+using AAReborn.AssetLoading.Cache;
 using AAReborn.Storage.Installation;
-using Godot;
 
 namespace AAReborn.AssetLoading;
 
-internal sealed record AssetFile(string Name, byte[] Bytes)
-{
-    internal bool IsReplacement { get; init; }
-}
-
 public partial class Assets
 {
+    private const int MaximumLooseBytes = 128 * 1024 * 1024;
+    private const int MaximumFaceNamesBytes = 1024 * 1024;
+
+    internal byte[]? ReadSharedFile(string path, int maximumBytes) => _installation?.ReadLoose(path, maximumBytes, true);
+
     internal IEnumerable<string> DataFileNames(string relative) => _installation?.DataFileNames(relative) ?? [];
 
     internal byte[]? ReadDataFile(string relative, bool optional = false) => ReportIfMissing(_installation?.ReadDataFile(relative), relative, optional: optional);
 
     internal byte[]? ReadSharedDataFile(string relative) => _installation?.ReadDataFile(relative, true);
 
-    internal byte[]? ReadGlobalTexture(string name)
+    internal byte[]? ReadFaceNames()
     {
-        var path = $"override/Global/{name}";
+        if (_installation is null)
+            return null;
 
-        return ReadSharedDataFile(path);
-    }
-
-    internal XxModel ReadModel(byte[] bytes, CardModelOverrides? overrides = null, string modelName = "", bool skipTextures = false)
-    {
-        var model = XxModel.DecodeNative(bytes, modelName, ReadGlobalTexture, skipTextures);
-
-        if (model.SupportsObjectOverrides && overrides is { HasObjectOverrides: true })
-            model = model with
-            {
-                Root = overrides.ApplyObjectOverrides(model.Root)
-            };
-
-        model.ValidateMaterialIndices();
-
-        if (overrides is not null)
+        try
         {
-            model = model with
-            {
-                Root = overrides.ApplyTransforms(model.Root, modelName)
-            };
-
-            overrides.ApplySubmeshRules(model);
+            return _installation.ReadLoose(Path.Combine(_installation.Files.DataDirectory, "aaface-items.txt"), MaximumFaceNamesBytes);
         }
-
-        return model;
+        catch (Exception error) when (IsAssetError(error))
+        {
+            return null;
+        }
     }
 
     private sealed partial class Installation
     {
         private volatile SetListing? _setListing;
-
-        public IEnumerable<string> MemberNames(string packPrefix)
-        {
-            IEnumerable<string> roots = [DataPath, .. EnabledSets()];
-
-            foreach (string root in roots)
-            {
-                foreach (string directory in Files.DirectoriesIn(root))
-                {
-                    if (Path.GetFileName(directory).StartsWith(packPrefix, StringComparison.OrdinalIgnoreCase))
-                        foreach (string path in Files.FilesIn(directory))
-                            yield return Path.GetFileName(path);
-                }
-            }
-
-            foreach (string name in PackedMemberNames(packPrefix, false))
-                yield return name;
-        }
-
-        public IEnumerable<string> PackedMemberNames(string packPrefix, bool exact)
-        {
-            foreach (string name in _packed.MemberNames(packPrefix, exact))
-                yield return name;
-
-            foreach (string name in _retail.MemberNames(packPrefix, exact))
-                yield return name;
-        }
 
         public IEnumerable<string> DataFileNames(string relative)
         {
@@ -115,6 +68,8 @@ public partial class Assets
 
             return Files.ResolveLoosePath(root, parts);
         }
+
+        private static bool IsLeaf(string name) => name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
 
         private static bool InvalidLooseName(string name) => name.AsSpan().IndexOfAny("\0*?\"<>|") >= 0;
 
@@ -159,20 +114,72 @@ public partial class Assets
             }
         }
 
-        public AudioStream? ReadCustomMusic(string name)
+        private byte[]? ReadLooseMember(string pack, string member, bool shareBytes = false)
         {
-            string stem = Path.GetFileNameWithoutExtension(name);
-            var relative = $"CustomBgm/AA2{stem}.wav";
+            if (!IsLeaf(pack) || !IsLeaf(member))
+                throw new ArgumentException("Invalid AA2 archive or member name.");
+
+            if (InvalidLooseName(pack) || InvalidLooseName(member))
+                return null;
+
+            ReadOnlySpan<string> parts = [pack, member];
+            string? path = Files.ResolveLoosePath(DataPath, parts);
+
+            if (path is not null && ReadLoose(path, shareBytes: shareBytes) is { } unpacked)
+                return unpacked;
+
+            foreach (string directory in EnabledSets())
+            {
+                string? resolved = Files.ResolveLoosePath(directory, parts);
+
+                if (resolved is not null && ReadLoose(resolved, shareBytes: shareBytes) is { } shadowed)
+                    return shadowed;
+            }
+
+            return null;
+        }
+
+        internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes, bool shareBytes = false)
+        {
+            using FileStream? stream = Files.OpenLoose(path);
+
+            if (stream is null)
+                return null;
+
+            long length = stream.Length;
+
+            if (length > maximumBytes)
+            {
+                var oversizedAssetMessage = $"Asset exceeds the supported size: {Path.GetFileName(path)}.";
+
+                throw new InvalidDataException(oversizedAssetMessage);
+            }
+
+            DateTime modified;
 
             try
             {
-                byte[]? bytes = ReadDataFile(relative);
-
-                return Decode(bytes, relative);
+                modified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
             }
-            catch (Exception error) when (IsAssetError(error))
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
             {
-                return null;
+                return ReadBytes();
+            }
+
+            if (modified <= DateTime.UnixEpoch)
+                return ReadBytes();
+
+            // Android document listings can keep an old timestamp. Use the opened file for revision checks.
+            var key = new AssetByteCache.Key(AssetByteCache.Source.LooseFile, OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path);
+
+            return shareBytes ? Cache.ReadShared(key, (int)length, ReadBytes, modified.Ticks) : Cache.Read(key, (int)length, ReadBytes, modified.Ticks);
+
+            byte[] ReadBytes()
+            {
+                byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                stream.ReadExactly(bytes);
+
+                return bytes;
             }
         }
 

@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using AAReborn.Storage.Installation;
 using Microsoft.Win32.SafeHandles;
 
-namespace AAReborn.AssetLoading;
+namespace AAReborn.AssetLoading.Cache;
 
 internal sealed class ArchiveFileCache : IDisposable
 {

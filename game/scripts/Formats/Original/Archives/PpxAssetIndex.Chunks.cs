@@ -1,6 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using AAReborn.AssetLoading;
+using AAReborn.AssetLoading.Cache;
 using AAReborn.Rendering.Characters.Shared.Native;
 
 namespace AAReborn.Formats.Original.Archives;

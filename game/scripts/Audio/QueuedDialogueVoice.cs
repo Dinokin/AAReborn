@@ -1,8 +1,8 @@
-using AAReborn.Audio;
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Personalities;
 using Godot;
 
-namespace AAReborn.AssetLoading;
+namespace AAReborn.Audio;
 
 internal sealed record PreparedDialogueVoice(AudioStream Stream, VoiceMouth? Mouth);
 

@@ -168,6 +168,15 @@ public partial class Assets
     {
         internal ConcurrentDictionary<CharacterDependencies.Source, Lazy<UInt128>> Revisions { get; }
 
+        private void InvalidatePatternRevisions()
+        {
+            foreach (KeyValuePair<CharacterDependencies.Source, Lazy<UInt128>> revision in Revisions)
+            {
+                if (revision.Key.Kind is CharacterDependencies.Kind.Skirt or CharacterDependencies.Kind.Underwear)
+                    Revisions.TryRemove(revision);
+            }
+        }
+
         internal UInt128 Revision(CharacterDependencies.Source source)
         {
             switch (source.Kind)

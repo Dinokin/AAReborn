@@ -2,6 +2,7 @@ namespace AAReborn.AssetLoading;
 
 public partial class Assets
 {
+    [ThreadStatic] private static Assets? _backgroundAssets;
     private List<Task>? _backgroundReads;
     private CancellationTokenSource? _stopBackgroundReads;
 
@@ -52,6 +53,17 @@ public partial class Assets
         stop.Dispose();
         _stopBackgroundReads = null;
         _backgroundReads = null;
+    }
+
+    private Installation CopyInstallation()
+    {
+        lock (_installationGate)
+        {
+            if (_installation is null)
+                throw new IOException("The AA2 installation is closed.");
+
+            return new Installation(_installation);
+        }
     }
 
     internal sealed class BackgroundReadScope : IDisposable

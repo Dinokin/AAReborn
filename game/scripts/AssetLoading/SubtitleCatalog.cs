@@ -1,11 +1,8 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using AAReborn.Formats;
 using AAReborn.Storage.Installation;
 
 namespace AAReborn.AssetLoading;
-
-internal readonly record struct SubtitleSubstitutions(string? SubjectName = null, string? InitiatorItem = null, string? RecipientItem = null, string? MeetingRoomName = null);
 
 internal sealed class SubtitleCatalog
 {
@@ -14,6 +11,7 @@ internal sealed class SubtitleCatalog
     private readonly Dictionary<string, string> _entries;
 
     private SubtitleCatalog(Dictionary<string, string> entries) => _entries = entries;
+
     internal static SubtitleCatalog Empty { get; } = new(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
     internal static SubtitleCatalog Load(IInstallationFiles installation, Func<string, byte[]?> readFile)
@@ -61,27 +59,5 @@ internal sealed class SubtitleCatalog
         return new SubtitleCatalog(entries);
     }
 
-    internal string? Find(string voiceMemberName, SubtitleSubstitutions substitutions = default)
-    {
-        if (!_entries.TryGetValue(voiceMemberName, out string? text))
-            return null;
-
-        // DEVIATION: original reused the last resolved subject; now uses the current line's subject. Reason: concurrent speakers have independent topics.
-        // DEVIATION: original only substituted the subject marker; now also fills trade and meeting markers. Reason: show the selected items and room in campus requests.
-        string caption = Regex.Replace(text, "[@$#*]", ResolveMarker);
-
-        return string.IsNullOrWhiteSpace(caption) ? null : caption;
-
-        string ResolveMarker(Match marker)
-        {
-            return marker.ValueSpan[0] switch
-            {
-                '@' => substitutions.SubjectName ?? "",
-                '$' => substitutions.InitiatorItem ?? "$",
-                '#' => substitutions.RecipientItem ?? "#",
-                '*' => substitutions.MeetingRoomName ?? "*",
-                _ => marker.Value
-            };
-        }
-    }
+    internal string? Find(string voiceMemberName) => _entries.TryGetValue(voiceMemberName, out string? text) ? text : null;
 }

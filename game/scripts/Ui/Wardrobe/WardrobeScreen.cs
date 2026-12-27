@@ -1,5 +1,4 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Gameplay;

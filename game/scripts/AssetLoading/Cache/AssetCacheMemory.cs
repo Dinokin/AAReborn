@@ -3,7 +3,7 @@ using Godot;
 using Godot.Collections;
 using FileAccess = System.IO.FileAccess;
 
-namespace AAReborn.AssetLoading;
+namespace AAReborn.AssetLoading.Cache;
 
 internal static class AssetCacheMemory
 {
@@ -47,7 +47,7 @@ internal static class AssetCacheMemory
         return Utf8Parser.TryParse(fields[(start + label.Length)..].TrimStart((byte)' '), out long kibibytes, out _) ? kibibytes : 0;
     }
 
-    internal static int BudgetMiB(long physicalKiB, long availableKiB)
+    private static int BudgetMiB(long physicalKiB, long availableKiB)
     {
         if (physicalKiB <= 0)
             return 0;

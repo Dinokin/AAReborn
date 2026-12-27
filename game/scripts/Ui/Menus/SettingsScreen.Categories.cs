@@ -408,9 +408,9 @@ public partial class SettingsScreen
     private void Appearance()
     {
         Heading("packs", "Interface packs");
-        Packs(UiAppearance.Pack.Languages, "Language", _appearance.Language);
-        Packs(UiAppearance.Pack.Icons, "Icons", _appearance.Icons);
-        OptionButton theme = Packs(UiAppearance.Pack.Themes, "Color theme", _appearance.Theme);
+        Packs(UiPack.Languages, "Language", _appearance.Language);
+        Packs(UiPack.Icons, "Icons", _appearance.Icons);
+        OptionButton theme = Packs(UiPack.Themes, "Color theme", _appearance.Theme);
         Button reload = ActionButton("Reload", TextFor("reload", "Reload"));
         string status = _appearance.InvalidPack ? TextFor("invalid_pack", "Some files could not be loaded. Defaults are in use.") : TextFor("reload_packs", "Reload UI files");
         Field(Row(status), reload);
@@ -501,16 +501,16 @@ public partial class SettingsScreen
         }
     }
 
-    private OptionButton Packs(UiAppearance.Pack kind, string caption, string current)
+    private OptionButton Packs(UiPack kind, string caption, string current)
     {
         OptionButton picker = Picker(kind.ToString().ToLowerInvariant(), caption);
         string[] names = _appearance.Packs(kind);
-        picker.AddItem(kind == UiAppearance.Pack.Languages ? TextFor("automatic", "Automatic") : TextFor("default", "Default"));
+        picker.AddItem(kind == UiPack.Languages ? TextFor("automatic", "Automatic") : TextFor("default", "Default"));
 
         foreach (string name in names)
             picker.AddItem(name);
 
-        if (kind == UiAppearance.Pack.Themes && _appearance.CustomColors)
+        if (kind == UiPack.Themes && _appearance.CustomColors)
         {
             picker.AddItem(TextFor("custom", "Custom"));
             picker.Select(picker.ItemCount - 1);

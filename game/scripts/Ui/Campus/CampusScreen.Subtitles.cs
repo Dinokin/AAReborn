@@ -1,5 +1,4 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
@@ -72,7 +71,7 @@ public partial class CampusScreen
 
         string? subjectName = aboutSeat is { } subject && _details.Roster.TryGetValue(subject, out RosterMember? member) ? $"{member.Family} {member.Given}".Trim() : null;
 
-        return Assets.Instance.Subtitles.Find(voice.ResourceName, substitutions with
+        return SubtitleCaption.Find(voice.ResourceName, substitutions with
         {
             SubjectName = subjectName
         });
