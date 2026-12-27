@@ -189,13 +189,13 @@ public partial class PoserScreen
         if (restoring)
         {
             SceneEntry group = Insert(edit.Group, edit.Index);
-            var index = 0;
+            ReadOnlySpan<PoserBranch> children = group.Parent.MoveRange(group.Index + 1, edit.Children.Length, group, 0);
 
-            foreach (DissolvedChild child in edit.Children)
+            for (var index = 0; index < children.Length; index++)
             {
-                SceneEntry entry = _scene.Items[child.Before.Id];
-
-                ApplyBranchMove(entry, group, child.Before, index++);
+                var entry = (SceneEntry)children[index];
+                MoveRow(entry, group.Row, index == 0);
+                UpdateEntry(entry, edit.Children[index].Before, refreshHierarchy: false);
             }
 
             RefreshFilteredHierarchy();
@@ -204,13 +204,16 @@ public partial class PoserScreen
         else
         {
             SceneEntry group = _scene.Items[edit.Group.Id];
-            SceneEntry? parent = _scene.Items.GetValueOrDefault(group.Item.ParentId);
+            ReadOnlySpan<PoserBranch> children = group.MoveRange(0, edit.Children.Length, group.Parent, group.Index);
             var selectionMoved = false;
 
-            foreach (DissolvedChild child in edit.Children)
+            for (var index = 0; index < children.Length; index++)
             {
-                SceneEntry entry = _scene.Items[child.After.Id];
-                ApplyBranchMove(entry, parent, child.After, group.Index);
+                var entry = (SceneEntry)children[index];
+                _selecting = true;
+                entry.Row.MoveBefore(group.Row);
+                _selecting = false;
+                UpdateEntry(entry, edit.Children[index].After, refreshHierarchy: false);
                 selectionMoved |= _selected == entry;
             }
 
@@ -224,30 +227,34 @@ public partial class PoserScreen
 
     private void ApplyBranchMove(SceneEntry entry, SceneEntry? parent, PoserItem item, int index)
     {
-        TreeItem parentRow = parent?.Row ?? _treeRoot;
         PoserHierarchy destination = parent ?? _scene.Hierarchy;
         bool reparent = entry.Parent != destination;
         entry.Move(destination, index);
+        MoveRow(entry, parent?.Row ?? _treeRoot, destination.Children.Length == 1);
+
+        if (reparent)
+            UpdateEntry(entry, item, refreshHierarchy: false);
+    }
+
+    private void MoveRow(SceneEntry entry, TreeItem parentRow, bool parentRowEmpty)
+    {
         _selecting = true;
 
-        if (destination.Children.Length == 1)
+        if (parentRowEmpty)
         {
             entry.Row.GetParent().RemoveChild(entry.Row);
             parentRow.AddChild(entry.Row);
         }
-        else if (index == 0)
+        else if (entry.Index == 0)
         {
-            entry.Row.MoveBefore(((SceneEntry)destination.Children[1]).Row);
+            entry.Row.MoveBefore(((SceneEntry)entry.Parent.Children[1]).Row);
         }
         else
         {
-            entry.Row.MoveAfter(((SceneEntry)destination.Children[index - 1]).Row);
+            entry.Row.MoveAfter(((SceneEntry)entry.Parent.Children[entry.Index - 1]).Row);
         }
 
         _selecting = false;
-
-        if (reparent)
-            UpdateEntry(entry, item, refreshHierarchy: false);
     }
 
     private enum DropSection

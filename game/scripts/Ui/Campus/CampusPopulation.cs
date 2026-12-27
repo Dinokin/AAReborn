@@ -6,7 +6,6 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.LowDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
@@ -331,6 +330,7 @@ public partial class CampusPopulation : Node3D
         }
 
         CampusWind? wind = settings.CampusPhysics ? _wind : null;
+        Span<NativeCharacter.WindTarget> windTargets = wind is null ? [] : stackalloc NativeCharacter.WindTarget[_detailed.Length];
         bool requestModel = available >= 0;
         int standbySeat = -1;
         var originalCount = 0;
@@ -363,10 +363,10 @@ public partial class CampusPopulation : Node3D
 
             if (detailed)
             {
-                _detailed[detailedCount++] = avatar;
-
                 if (wind is not null)
-                    NativeCharacter.ApplyWind(wind.State, false, avatar.CampusWindTarget, default);
+                    windTargets[detailedCount] = avatar.CampusWindTarget;
+
+                _detailed[detailedCount++] = avatar;
             }
 
             // Keep original rigs in roster order for hair simulation. All other clocks can advance together.
@@ -401,6 +401,9 @@ public partial class CampusPopulation : Node3D
 
         if (detailedCount != 0)
         {
+            if (wind is not null)
+                NativeCharacter.ApplyWind(wind.State, false, windTargets[..detailedCount]);
+
             CampusAvatar.AnimateCampusModels(_detailed.AsSpan(0, detailedCount), _frames, settings.CorrectCampusAnimations, delta);
             Array.Clear(_detailed, 0, detailedCount);
         }

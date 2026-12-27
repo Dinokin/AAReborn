@@ -348,21 +348,21 @@ namespace aa
             }
         }
 
-        void set_wind(const Wind& wind, int gust, const WindTarget& first, const WindTarget& second)
+        void set_wind(const Wind& wind, int gust, const WindTarget* targets, int count)
         {
             constexpr float gust_strength = 3;
-            const Vector3 direction = gust ? Vector3(0, 1, 0) : wind.direction;
-            float strength = gust ? gust_strength : wind.strength;
-            auto tick = Engine::get_singleton()->get_physics_frames();
+            const Vector3 force = gust ? Vector3(0, gust_strength, 0) : wind.direction * wind.strength;
+            const auto tick = Engine::get_singleton()->get_physics_frames();
 
-            for (const auto& target : {first, second})
+            for (auto index = 0; index < count; ++index)
             {
+                const auto& target = targets[index];
                 if (!target.actor)
                     continue;
 
                 if (auto* actor = scene ? scene->actors.find(target.actor) : nullptr)
                 {
-                    actor->wind = direction * strength;
+                    actor->wind = force;
                     actor->wind_tick = tick;
                     if (actor->hair_chains)
                         actor->hair_chains->wind_enabled = target.hair != 0;

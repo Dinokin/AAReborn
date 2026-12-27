@@ -122,9 +122,12 @@ internal sealed unsafe class NativeCharacter
 
     internal WindTarget WindBinding(bool hair) => new(_actor, hair ? 1 : 0);
 
-    internal static void ApplyWind(in NativePlayback.Wind wind, bool gust, WindTarget first, WindTarget second)
+    internal static void ApplyWind(in NativePlayback.Wind wind, bool gust, ReadOnlySpan<WindTarget> targets)
     {
-        Runtime->SetWind(wind, gust ? 1 : 0, first, second);
+        fixed (WindTarget* start = targets)
+        {
+            Runtime->SetWind(wind, gust ? 1 : 0, start, targets.Length);
+        }
     }
 
     internal void ResetSprings(ActionKind hair, bool invalidateGarment)
@@ -187,7 +190,7 @@ internal sealed unsafe class NativeCharacter
         internal delegate* unmanaged[Cdecl]<ulong, ActionKind, int, int> ResetSprings;
         internal delegate* unmanaged[Cdecl]<ulong, in PoseOutput, int> Capture;
         internal delegate* unmanaged[Cdecl]<ulong, in ChestFit, in SpringBatch, int> Springs;
-        internal delegate* unmanaged[Cdecl]<in NativePlayback.Wind, int, in WindTarget, in WindTarget, void> SetWind;
+        internal delegate* unmanaged[Cdecl]<in NativePlayback.Wind, int, WindTarget*, int, void> SetWind;
         internal delegate* unmanaged[Cdecl]<ulong, int> Warming;
         internal delegate* unmanaged[Cdecl]<ulong, SnapshotAction, byte*, int, int> Snapshot;
     }

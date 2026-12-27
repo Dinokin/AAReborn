@@ -8,6 +8,22 @@ internal static unsafe class NativeCompression
 
     internal static ref readonly ZstdEncoder Encoder => ref Runtime->Encoder;
 
+    internal static ReadOnlyMemory<byte> EncodeZstd(ReadOnlySpan<byte> plain)
+    {
+        if (plain.IsEmpty)
+            return default;
+
+        var capacity = nuint.Min(Runtime->Bound((nuint)plain.Length), (nuint)Array.MaxLength);
+        byte[] compressed = GC.AllocateUninitializedArray<byte>((int)capacity);
+
+        fixed (byte* source = plain, destination = compressed)
+        {
+            nuint written = Runtime->Encode(destination, capacity, source, (nuint)plain.Length);
+
+            return written > 0 && written <= capacity ? compressed.AsMemory(0, (int)written) : default;
+        }
+    }
+
     internal static bool DecodeZstd(ReadOnlySpan<byte> compressed, Span<byte> decoded)
     {
         fixed (byte* source = compressed)
@@ -32,5 +48,7 @@ internal static unsafe class NativeCompression
     {
         internal delegate* unmanaged[Cdecl]<byte*, int, byte*, int, long> DecodeZstd;
         internal ZstdEncoder Encoder;
+        internal delegate* unmanaged[Cdecl]<nuint, nuint> Bound;
+        internal delegate* unmanaged[Cdecl]<byte*, nuint, byte*, nuint, nuint> Encode;
     }
 }

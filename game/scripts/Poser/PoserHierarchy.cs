@@ -28,6 +28,25 @@ internal class PoserHierarchy
         branch.Parent = null!;
     }
 
+    internal ReadOnlySpan<PoserBranch> MoveRange(int start, int count, PoserHierarchy destination, int insertion)
+    {
+        if (count == 0)
+            return [];
+
+        ReadOnlySpan<PoserBranch> moving = Children.Slice(start, count);
+        destination._children ??= new List<PoserBranch>(count);
+        destination._children.InsertRange(insertion, moving);
+
+        foreach (PoserBranch branch in moving)
+            branch.Parent = destination;
+
+        _children!.RemoveRange(start, count);
+        Reindex(start);
+        destination.Reindex(insertion);
+
+        return destination.Children.Slice(insertion, count);
+    }
+
     private void Reindex(int start)
     {
         for (int index = start; index < _children!.Count; index++)

@@ -4,8 +4,6 @@ using System.Text;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Rendering.Characters.Shared.Native;
-using Godot;
-using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Formats.AA2U.Cards;
 
@@ -39,7 +37,7 @@ internal sealed partial class AauCardMetadata
     internal static AssetBlock BuildAssetBlock(ReadOnlySpan<byte> aauChunk, IReadOnlyCollection<CharacterEmbeddedAsset> assets)
     {
         if (assets.Count == 0)
-            return new AssetBlock(aauChunk.ToArray(), []);
+            return new AssetBlock(aauChunk.ToArray(), default);
 
         long decodedBytes = assets.Sum(asset => (long)asset.Bytes.Length);
 
@@ -49,7 +47,7 @@ internal sealed partial class AauCardMetadata
         ReadOnlySpan<byte> existing = aauChunk.IsEmpty ? [] : aauChunk[TagPrefixBytes..^TagBytes];
         int appearanceStart = existing.Length == 0 ? 0 : EndOfBlobList(existing);
         using var metadata = new MemoryStream();
-        var payload = new byte[(int)decodedBytes];
+        byte[] payload = GC.AllocateUninitializedArray<byte>((int)decodedBytes);
         var payloadOffset = 0;
         using var writer = new BinaryWriter(metadata);
         writer.Write(0);
@@ -90,9 +88,9 @@ internal sealed partial class AauCardMetadata
         uint checksum = Crc32.HashToUInt32(contents[TagBytes..]);
         writer.Write(checksum);
 
-        byte[] compressed = payload.Compress(FileAccess.CompressionMode.Zstd);
+        ReadOnlyMemory<byte> compressed = NativeCompression.EncodeZstd(payload);
 
-        if (compressed.Length == 0)
+        if (compressed.IsEmpty)
             throw new InvalidDataException("Could not compress embedded character assets.");
 
         return new AssetBlock(metadata.ToArray(), compressed);
@@ -306,7 +304,7 @@ internal sealed partial class AauCardMetadata
         }
     }
 
-    internal sealed record AssetBlock(byte[] Chunk, byte[] Compressed);
+    internal readonly record struct AssetBlock(byte[] Chunk, ReadOnlyMemory<byte> Compressed);
 
     private enum BlobKind
     {

@@ -220,7 +220,7 @@ internal sealed partial class CreatorDocument
                 {
                     AauCardMetadata.AssetBlock block = AauCardMetadata.BuildAssetBlock(aauChunk, assets.Values);
                     aauChunk = block.Chunk;
-                    blob = block.Compressed;
+                    blob = block.Compressed.Span;
                 }
             }
             else

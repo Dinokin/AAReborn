@@ -1,7 +1,6 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
@@ -25,6 +24,6 @@ internal sealed partial class CampusConversation
         if (!gust && !AmbientWindActive)
             return;
 
-        NativeCharacter.ApplyWind(RoomWind?.State ?? _wind, gust, _preview.ConversationWindTarget, gust ? default : _interruptionPreview?.ConversationWindTarget ?? default);
+        NativeCharacter.ApplyWind(RoomWind?.State ?? _wind, gust, [_preview.ConversationWindTarget, gust ? default : _interruptionPreview?.ConversationWindTarget ?? default]);
     }
 }

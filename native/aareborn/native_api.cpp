@@ -38,6 +38,6 @@ namespace
 
 int64_t aa::native_api(int64_t version)
 {
-    constexpr int64_t api_version = 61;
+    constexpr int64_t api_version = 62;
     return version == api_version ? reinterpret_cast<int64_t>(&api) : 0;
 }
