@@ -1,9 +1,9 @@
+using AAReborn.Gameplay.Encounters;
+
 namespace AAReborn.Audio.Encounter;
 
-internal sealed partial class EncounterVoiceTable
+internal sealed class EncounterVoiceTable
 {
-    internal const float MinimumMediumSpeed = 1;
-    internal const float MaximumMediumSpeed = 2.5f;
     private const int AccumulatedConditionBits = 0xFFDF;
     private const EncounterVoiceCondition NamedConditions = (EncounterVoiceCondition)(((int)EncounterVoiceCondition.FemalePair << 1) - 1);
 
@@ -92,11 +92,9 @@ internal sealed partial class EncounterVoiceTable
         return count;
     }
 
-    internal static bool CanInterrupt(EncounterVoiceEntry nextVoice, EncounterVoiceEntry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
-
-    internal static SelectionTier GetTier(EncounterVoiceEntry entry, Context context, ISet<int> played)
+    private static SelectionTier GetTier(EncounterVoiceEntry entry, Context context, ISet<int> played)
     {
-        bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling) && (entry.Speed == (int)EncounterVoiceSpeed.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
+        bool matchesOrdinaryRequirements = (entry.PartMask == -1 || (entry.PartMask & context.PartMask) != 0) && Match(entry.Kiss, context.Kiss) && Match(entry.PublicSpace, context.PublicSpace) && Match(entry.Preference, context.Preference) && Match(entry.Expression, context.Expression) && Match(entry.Unwilling, context.Unwilling) && (entry.Speed == EncounterSpeedBand.Any || entry.Speed == context.Speed) && (!entry.Once || !played.Contains(entry.SourceRecord));
 
         if (!matchesOrdinaryRequirements)
             return SelectionTier.Ineligible;
@@ -124,12 +122,9 @@ internal sealed partial class EncounterVoiceTable
         return accumulated == (int)required ? SelectionTier.Conditional : baseTier;
     }
 
-    // 49B590 uses <1, 1..2.5 and >2.5 (float at 73656C).
-    internal static int SpeedClass(float speed) => speed < MinimumMediumSpeed ? (int)EncounterVoiceSpeed.Slow : speed <= MaximumMediumSpeed ? (int)EncounterVoiceSpeed.Medium : (int)EncounterVoiceSpeed.Fast;
+    private static bool Match(int expected, bool? actualValue) => expected == (int)EncounterVoiceRequirement.Unspecified || (actualValue.HasValue && expected != (int)EncounterVoiceRequirement.Disabled == actualValue.Value);
 
-    private static bool Match(int expected, bool? actualValue) => expected == (int)OptionalFlag.Unspecified || (actualValue.HasValue && expected != (int)OptionalFlag.Disabled == actualValue.Value);
-
-    internal enum SelectionTier
+    private enum SelectionTier
     {
         Ineligible = 0,
         Ordinary = 1,
@@ -137,12 +132,5 @@ internal sealed partial class EncounterVoiceTable
         Once = 3
     }
 
-    private enum OptionalFlag
-    {
-        Unspecified = -1,
-        Disabled = 0,
-        Enabled = 1
-    }
-
-    internal sealed record Context(int PartMask, int Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, EncounterVoiceCondition Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
+    internal sealed record Context(int PartMask, EncounterSpeedBand Speed, bool Kiss, bool? PublicSpace, bool? Preference, bool Expression, bool? Unwilling, EncounterVoiceCondition Conditions, EncounterVoiceCondition EventFlags = EncounterVoiceCondition.None);
 }

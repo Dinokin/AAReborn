@@ -1,14 +1,14 @@
 using System.Globalization;
 using AAReborn.AssetLoading;
-using AAReborn.Audio.Encounter;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal enum EncounterEyeTiming
 {
-    Slow = EncounterVoiceSpeed.Slow,
-    Medium = EncounterVoiceSpeed.Medium,
-    Fast = EncounterVoiceSpeed.Fast,
+    Slow = EncounterSpeedBand.Slow,
+    Medium = EncounterSpeedBand.Medium,
+    Fast = EncounterSpeedBand.Fast,
     BeforeClimax,
     Climax,
     Completion,

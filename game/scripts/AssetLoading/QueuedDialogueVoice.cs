@@ -1,7 +1,10 @@
 using AAReborn.Audio;
 using AAReborn.Characters.Personalities;
+using Godot;
 
 namespace AAReborn.AssetLoading;
+
+internal sealed record PreparedDialogueVoice(AudioStream Stream, VoiceMouth? Mouth);
 
 internal sealed class QueuedDialogueVoice
 {

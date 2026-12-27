@@ -1,8 +1,8 @@
-namespace AAReborn.Audio;
+﻿namespace AAReborn.Audio.Music;
 
 // AA2Play 0x4F09F0/0x4F0A20/0x4F0B90, with campus request guards from 0x567370.
 // The gain is the native slot multiplier; apply it through ChannelVolumeDb.
-internal sealed class NativeMusicTransition
+internal sealed class MusicTransition
 {
     private const uint DefaultDurationMilliseconds = 300;
     private const int NoTrack = -1;
@@ -10,7 +10,7 @@ internal sealed class NativeMusicTransition
 
     private uint _elapsedMs;
 
-    internal NativeMusicTransition(int initialTrack = NoTrack) => CurrentTrack = initialTrack;
+    internal MusicTransition(int initialTrack = NoTrack) => CurrentTrack = initialTrack;
 
     internal int CurrentTrack { get; private set; }
     internal int QueuedTrack { get; private set; } = NoTrack;

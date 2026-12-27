@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -23,23 +22,6 @@ internal static class AudioDecoder
     private const int OggHeaderBytes = 27;
     private const int OpusSignatureLength = 8;
     internal const int EncodingProbeBytes = OggHeaderBytes + byte.MaxValue + OpusSignatureLength;
-
-    internal static void LoopWaveToEnd(AudioStreamWav wave, int firstFrame)
-    {
-        // Godot's WAV mixer can read the loop's end frame.
-        int lastFrame = (int)Math.Round(wave.GetLength() * wave.MixRate) - 1;
-
-        if (lastFrame <= 0)
-        {
-            wave.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
-
-            return;
-        }
-
-        wave.LoopBegin = firstFrame >= 0 && firstFrame < lastFrame ? firstFrame : 0;
-        wave.LoopEnd = lastFrame;
-        wave.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-    }
 
     public static AudioStream Decode(byte[] bytes, string name, bool externalSoundtrack = false) => DecodeClip(bytes, name, false, externalSoundtrack).Stream;
 

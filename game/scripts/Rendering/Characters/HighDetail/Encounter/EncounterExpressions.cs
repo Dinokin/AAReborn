@@ -1,4 +1,3 @@
-using AAReborn.Audio.Encounter;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared.Face;
 
@@ -42,7 +41,7 @@ internal readonly record struct EncounterFaceRole(EncounterStyle Style, bool Pri
     internal EncounterEyeTiming Timing(EncounterEndingPhase phase, float speed)
     {
         if (Style.Category < (int)EncounterStyleCategory.CaressClimax)
-            return (EncounterEyeTiming)EncounterVoiceTable.SpeedClass(speed);
+            return (EncounterEyeTiming)CampusEncounterSession.SpeedBand(speed);
 
         return phase switch
         {

@@ -11,6 +11,14 @@ internal enum EncounterPositionResult
     Changed
 }
 
+internal enum EncounterSpeedBand
+{
+    Any = -1,
+    Slow = 0,
+    Medium = 1,
+    Fast = 2
+}
+
 internal enum EncounterInputMode
 {
     Manual,
@@ -30,6 +38,8 @@ internal readonly record struct EncounterPlaybackRoles(bool InitiatorPrimary, bo
 
 internal sealed partial class CampusEncounterSession
 {
+    internal const float MinimumMediumSpeed = 1;
+    internal const float MaximumMediumSpeed = 2.5f;
     private EncounterAiSequence? _ai;
 
     internal EncounterPlaybackRoles PlaybackRoles { get; private set; }
@@ -55,6 +65,9 @@ internal sealed partial class CampusEncounterSession
     internal bool UsesEncounterAi { get; set; }
 
     internal EncounterInputMode AppliedInputMode { get; private set; }
+
+    // 49B590 uses <1, 1..2.5 and >2.5 (float at 73656C).
+    internal static EncounterSpeedBand SpeedBand(float speed) => speed < MinimumMediumSpeed ? EncounterSpeedBand.Slow : speed <= MaximumMediumSpeed ? EncounterSpeedBand.Medium : EncounterSpeedBand.Fast;
 
     internal bool TrySwapRenderedIntroRoles(Action<EncounterPlaybackRoles> loadMotion, Action present)
     {

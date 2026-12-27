@@ -34,11 +34,10 @@ internal static class OriginalPreferenceVoiceCatalog
                 continue;
 
             string[] linkedKeys = preferenceRow[LinksColumn] == "-" ? [] : preferenceRow[LinksColumn].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            int selfPartMask = OriginalEncounterVoiceCatalog.ParseOptionalPartMask(preferenceRow[SelfPartsColumn]);
-            int partnerPartMask = OriginalEncounterVoiceCatalog.ParseOptionalPartMask(preferenceRow[PartnerPartsColumn]);
+            int selfPartMask = OriginalEncounterVoiceFields.ParseOptionalPartMask(preferenceRow[SelfPartsColumn]);
+            int partnerPartMask = OriginalEncounterVoiceFields.ParseOptionalPartMask(preferenceRow[PartnerPartsColumn]);
 
-            entries.Add(new PreferenceVoiceEntry(preferenceRow[KeyColumn], voiceId, linkedKeys, OriginalEncounterVoiceCatalog.ParseOptionalRequirement(preferenceRow[VocabularyColumn]), OriginalEncounterVoiceCatalog.ParseOptionalRequirement(preferenceRow[ExpressionColumn]), selfPartMask, partnerPartMask, OriginalEncounterVoiceCatalog.ParseOptionalRequirement(preferenceRow[FirstExperienceColumn]), OriginalEncounterVoiceCatalog.ParseOptionalRequirement(preferenceRow[FemalePairColumn]),
-                preferenceRow[StemColumn]));
+            entries.Add(new PreferenceVoiceEntry(preferenceRow[KeyColumn], voiceId, linkedKeys, OriginalEncounterVoiceFields.ParseOptionalRequirement(preferenceRow[VocabularyColumn]), OriginalEncounterVoiceFields.ParseOptionalRequirement(preferenceRow[ExpressionColumn]), selfPartMask, partnerPartMask, OriginalEncounterVoiceFields.ParseOptionalRequirement(preferenceRow[FirstExperienceColumn]), OriginalEncounterVoiceFields.ParseOptionalRequirement(preferenceRow[FemalePairColumn]), preferenceRow[StemColumn]));
         }
 
         return entries.ToArray();

@@ -2,12 +2,12 @@
 using AAReborn.Settings;
 using Godot;
 
-namespace AAReborn.Audio;
+namespace AAReborn.Audio.Music;
 
 internal sealed class MusicPlayer(AudioStreamPlayer player)
 {
     private const int MillisecondsPerSecond = 1000;
-    private readonly NativeMusicTransition _transition = new();
+    private readonly MusicTransition _transition = new();
     private double _millisecondFraction;
     private AudioStream? _queuedMusic;
 
@@ -48,11 +48,7 @@ internal sealed class MusicPlayer(AudioStreamPlayer player)
         if (track is null)
             return;
 
-        if (track is AudioStreamOggVorbis vorbis)
-            vorbis.Loop = true;
-        else if (track is AudioStreamWav wav)
-            AudioDecoder.LoopWaveToEnd(wav, wav.LoopBegin);
-
+        AudioStreamLoop.TryConfigure(track);
         player.Stream = track;
         player.Play();
     }

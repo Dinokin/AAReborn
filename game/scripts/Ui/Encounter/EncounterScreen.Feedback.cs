@@ -75,7 +75,7 @@ public partial class EncounterScreen
                 var role = new EncounterFaceRole(style, primary);
                 action = role.Action();
 
-                if (EncounterContactPain(style, primary, self))
+                if (self.InitialContact(style, style.RolePartsMask(primary)) != CampusEncounterSession.EncounterPart.None)
                     conditions |= EncounterExpressionCondition.Pain;
 
                 if (state == EncounterExpressionState.Action)
@@ -109,18 +109,6 @@ public partial class EncounterScreen
     }
 
     private static EncounterMood FaceMood(int seat) => CampusSocialRules.AdditionalFlag("everyone_in_mood") ? EncounterMood.Aroused : (EncounterMood)GameSession.Instance.Social.MoodAxis(seat);
-
-    private static bool EncounterContactPain(EncounterStyle style, bool primary, CampusEncounterSession.Participant self)
-    {
-        int parts = EncounterVoiceTable.PartMask(style, primary, self.Gender);
-
-        return (EncounterStyleCategory)style.Category switch
-        {
-            EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => (parts & EncounterVoiceTable.VaginalVoicePart) != 0 && !self.Experienced,
-            EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => (parts & EncounterVoiceTable.AnalVoicePart) != 0 && !self.AnalExperience,
-            _ => false
-        };
-    }
 
     private void RefreshEncounterEyeOpenness(EncounterFace face, EncounterExpressionState state, bool contactPain, bool specialExpression)
     {
@@ -171,7 +159,7 @@ public partial class EncounterScreen
         EncounterFace face = _encounterFaces[speaker.Initiator ? 0 : 1];
         CampusEncounterSession.Participant self = face.Initiator ? Session.Initiator : Session.Recipient;
         bool primary = face.Initiator == Session.PlaybackRoles.InitiatorPrimary;
-        RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, EncounterContactPain(style, primary, self), self.ExpressionActive);
+        RefreshEncounterEyeOpenness(face, EncounterExpressionState.Action, self.InitialContact(style, style.RolePartsMask(primary)) != CampusEncounterSession.EncounterPart.None, self.ExpressionActive);
     }
 
     private void TickEncounterFaces(double delta)

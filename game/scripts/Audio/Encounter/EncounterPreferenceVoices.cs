@@ -25,10 +25,10 @@ internal sealed class EncounterPreferenceVoices
         CampusEncounterSession.PreferenceMatches matches = session.CurrentPreferenceMatches;
 
         // 0x49574E includes the default speed in the preference voice range.
-        return (initiator ? matches.Initiator : matches.Recipient) > 0 && speed <= EncounterVoiceTable.MaximumMediumSpeed && current?.Kind != (int)EncounterVoiceKind.Preference;
+        return (initiator ? matches.Initiator : matches.Recipient) > 0 && speed <= CampusEncounterSession.MaximumMediumSpeed && current?.Kind != (int)EncounterVoiceKind.Preference;
     }
 
-    internal VoicePair? SelectForPlayback(CampusEncounterSession session, EncounterVoiceTable.PlaybackState playback, bool initiator, EncounterVoiceEntry? playing)
+    internal VoicePair? SelectForPlayback(CampusEncounterSession session, EncounterVoicePlayback.PlaybackState playback, bool initiator, EncounterVoiceEntry? playing)
     {
         if (playback.Style is not { } style || session.ReceivingRouteFlags(initiator, playback.PlayerSeat) != 0 || playing is { Priority: >= PreferenceVoicePriority })
             return null;
@@ -36,9 +36,9 @@ internal sealed class EncounterPreferenceVoices
         bool primary = initiator == playback.InitiatorIsPrimary;
         CampusEncounterSession.Participant self = initiator ? session.Initiator : session.Recipient;
         CampusEncounterSession.Participant partner = initiator ? session.Recipient : session.Initiator;
-        int selfPartMask = EncounterVoiceTable.PartMask(style, primary, self.Gender);
-        int partnerPartMask = EncounterVoiceTable.PartMask(style, !primary, partner.Gender);
-        bool isFirstVaginalContact = (EncounterVoiceTable.InitialContact(style, selfPartMask, self) & EncounterVoiceTable.VaginalVoicePart) != 0;
+        int selfPartMask = EncounterVoicePlayback.PartMask(style, primary, self.Gender);
+        int partnerPartMask = EncounterVoicePlayback.PartMask(style, !primary, partner.Gender);
+        bool isFirstVaginalContact = EncounterVoicePlayback.InitialContact(self, style, selfPartMask) == CampusEncounterSession.EncounterPart.Vaginal;
         var context = new Context(selfPartMask, partnerPartMask, session.CompatibilityBand, self.ExpressionActive, isFirstVaginalContact, session.PairMode == (int)EncounterPairMode.Female);
 
         return Select(context, static () => Random.Shared.Next());
@@ -46,7 +46,7 @@ internal sealed class EncounterPreferenceVoices
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.
     // The owner queues the two records only if both are present (49AE40).
-    internal VoicePair? Select(Context context, Func<int> draw)
+    private VoicePair? Select(Context context, Func<int> draw)
     {
         const int stackLimit = 256;
         Span<int> leaders = _leaders.Length <= stackLimit ? stackalloc int[_leaders.Length] : new int[_leaders.Length];
@@ -82,11 +82,11 @@ internal sealed class EncounterPreferenceVoices
 
     private static EncounterVoiceEntry CreateVoice(PreferenceVoiceEntry entry) =>
         // 497E80 creates a non-looping type-12 record with native priority B (4).
-        new(entry.VoiceId, entry.Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, -1, false);
+        new(entry.VoiceId, entry.Stem, (int)EncounterVoiceKind.Preference, false, -1, PreferenceVoicePriority, false, -1, -1, -1, -1, -1, EncounterSpeedBand.Any, false);
 
     private static bool Matches(PreferenceVoiceEntry entry, Context context)
     {
-        return !(entry.RestrictedVocabulary == (int)OptionalFlag.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand) &&
+        return !(entry.RestrictedVocabulary == (int)EncounterVoiceRequirement.Enabled && context.Compatibility > MaximumRestrictedVocabularyBand) &&
             Match(entry.Expression, context.Expression) &&
             (entry.SelfParts == -1 || (entry.SelfParts & context.SelfParts) != 0) &&
             (entry.PartnerParts == -1 || (entry.PartnerParts & context.PartnerParts) != 0) &&
@@ -100,14 +100,7 @@ internal sealed class EncounterPreferenceVoices
             };
     }
 
-    private static bool Match(int expected, bool actualValue) => expected == (int)OptionalFlag.Unspecified || expected != (int)OptionalFlag.Disabled == actualValue;
-
-    private enum OptionalFlag
-    {
-        Unspecified = -1,
-        Disabled = 0,
-        Enabled = 1
-    }
+    private static bool Match(int expected, bool actualValue) => expected == (int)EncounterVoiceRequirement.Unspecified || expected != (int)EncounterVoiceRequirement.Disabled == actualValue;
 
     private enum FemalePairRequirement
     {
@@ -116,7 +109,7 @@ internal sealed class EncounterPreferenceVoices
         Any = 1
     }
 
-    internal sealed record Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
+    private readonly record struct Context(int SelfParts, int PartnerParts, int Compatibility, bool Expression, bool FirstExperience, bool FemalePair);
 
     internal readonly record struct VoicePair(EncounterVoiceEntry First, EncounterVoiceEntry Second);
 }

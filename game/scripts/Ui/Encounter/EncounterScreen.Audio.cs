@@ -20,7 +20,7 @@ public partial class EncounterScreen
 
     private readonly List<EncounterSpeaker> _encounterSpeakers = [];
     private EncounterVoiceTable? _encounterVoices;
-    private EncounterVoiceTable.PreClimaxTiming _preClimaxTiming;
+    private EncounterVoicePlayback.PreClimaxTiming _preClimaxTiming;
     private EncounterPreferenceVoices? _preferenceVoices;
     private EncounterSubtitles _subtitles = null!;
 
@@ -89,13 +89,13 @@ public partial class EncounterScreen
                 continue;
             }
 
-            if (!EncounterVoiceTable.CanRefreshVoices(_style, Session.EndingPhase, OutsideFinishEffectActive))
+            if (!EncounterVoicePlayback.CanRefreshVoices(_style, Session.EndingPhase, OutsideFinishEffectActive))
                 continue;
 
             if (speaker.Queued.Count > 0)
                 continue;
 
-            if (EncounterVoiceTable.CanRefreshAction(_style, _clock.Speed) && (!speaker.Player.Playing || speaker.Current is { Loop: true }))
+            if (EncounterVoicePlayback.CanRefreshAction(_style, _clock.Speed) && (!speaker.Player.Playing || speaker.Current is { Loop: true }))
             {
                 if (!PlayEncounterPreference(speaker))
                     PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action);
@@ -156,7 +156,7 @@ public partial class EncounterScreen
 
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
         {
-            if (EncounterVoiceTable.SelectBoundaryCue(speaker.Current, _clock.Speed) is { } cue)
+            if (EncounterVoicePlayback.SelectBoundaryCue(speaker.Current, _clock.Speed) is { } cue)
             {
                 PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Action, cue.Interrupt);
                 RefreshEncounterActionEyeOpenness(speaker);
@@ -214,7 +214,7 @@ public partial class EncounterScreen
 
     private EncounterVoiceEntry? DispatchEncounterEndingVoice(EncounterSpeaker speaker, EncounterStyle style, EncounterEndingPhase endingPhase)
     {
-        if (EncounterVoiceTable.SelectEndingCue(Session, style, endingPhase, speaker.Initiator) is not { } cue)
+        if (EncounterVoicePlayback.SelectEndingCue(Session, style, endingPhase, speaker.Initiator) is not { } cue)
             return null;
 
         EncounterVoiceEntry? selected = SelectEncounterVoice(speaker, (int)cue.Kind, cue.EventFlags);
@@ -288,7 +288,7 @@ public partial class EncounterScreen
     {
         EncounterVoiceEntry? selectedVoice = SelectEncounterVoice(speaker, voiceKind, EncounterVoiceCondition.None);
 
-        if (selectedVoice is null || (!force && speaker.Player.Playing && speaker.Current is { } currentVoice && !EncounterVoiceTable.CanInterrupt(selectedVoice, currentVoice)))
+        if (selectedVoice is null || (!force && speaker.Player.Playing && speaker.Current is { } currentVoice && !EncounterVoicePlayback.CanInterrupt(selectedVoice, currentVoice)))
             return false;
 
         PlayDirectEncounterVoice(speaker, selectedVoice);
@@ -421,19 +421,8 @@ public partial class EncounterScreen
     {
         var stream = (AudioStream)source.Duplicate();
 
-        switch (stream)
-        {
-            case AudioStreamWav wav:
-                AudioDecoder.LoopWaveToEnd(wav, 0);
-
-                break;
-            case AudioStreamOggVorbis vorbis:
-                vorbis.Loop = true;
-
-                break;
-            default:
-                throw new NotSupportedException(unsupportedMessage);
-        }
+        if (!AudioStreamLoop.TryConfigure(stream, 0))
+            throw new NotSupportedException(unsupportedMessage);
 
         return stream;
     }
@@ -443,7 +432,7 @@ public partial class EncounterScreen
         if (_preferenceVoices is null || _encounterVoices is null || !EncounterPreferenceVoices.CanRefresh(Session, speaker.Initiator, _clock.Speed, speaker.Current))
             return false;
 
-        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat);
+        var playback = new EncounterVoicePlayback.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat);
 
         if (_preferenceVoices.SelectForPlayback(Session, playback, speaker.Initiator, speaker.Player.Playing ? speaker.Current : null) is not { } pair)
             return false;
@@ -468,14 +457,14 @@ public partial class EncounterScreen
 
     private EncounterVoiceTable.Context EncounterVoiceContext(EncounterSpeaker speaker, int voiceKind, EncounterVoiceCondition eventFlags)
     {
-        var playback = new EncounterVoiceTable.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat)
+        var playback = new EncounterVoicePlayback.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat)
         {
             EventFlags = eventFlags,
             BeingWatched = _encounterVoices!.UsesWatchedCondition(voiceKind) && IsEncounterWatched?.Invoke() == true,
             OutsideFinishEffectActive = OutsideFinishEffectActive
         };
 
-        return EncounterVoiceTable.ContextForPlayback(Session, playback, speaker.Initiator, GameSession.Instance.Social);
+        return EncounterVoicePlayback.ContextForPlayback(Session, playback, speaker.Initiator, GameSession.Instance.Social);
     }
 
     private static void ApplyEncounterVoiceVolume(EncounterSpeaker speaker)

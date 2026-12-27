@@ -1,32 +1,32 @@
-using AAReborn.Characters.Personalities;
+﻿using AAReborn.Characters.Personalities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Audio.Encounter;
 
-internal sealed partial class EncounterVoiceTable
+internal static class EncounterVoicePlayback
 {
-    internal const int VaginalVoicePart = 0x1;
-    internal const int AnalVoicePart = 0x2;
-    private const int PenileVoicePart = 0x80;
+    private const int FemaleGender = 1;
     private const int BreathingVoicePart = 0x40;
     private const int RiskyVoiceCyclePhase = 2;
     private const int CreampiesVoicePreferenceMask = 1 << (int)CreatorPreference.Creampies;
     private static readonly int[] VoiceOrientationWeights = [2, 0, 2, 1, 2, 2, 1, 2, 0, 2];
 
+    internal static bool CanInterrupt(EncounterVoiceEntry nextVoice, EncounterVoiceEntry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
+
     internal static bool CanRefreshVoices(EncounterStyle? style, EncounterEndingPhase phase, bool outsideFinishEffectActive) => outsideFinishEffectActive || style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || phase >= EncounterEndingPhase.Recovery;
 
     internal static bool CanRefreshAction(EncounterStyle? style, float speed) =>
         // Motion-boundary requests handle slow speech and speed changes.
-        style is { Category: < (int)EncounterStyleCategory.CaressClimax } && speed >= MinimumMediumSpeed;
+        style is { Category: < (int)EncounterStyleCategory.CaressClimax } && speed >= CampusEncounterSession.MinimumMediumSpeed;
 
     internal static BoundaryCue? SelectBoundaryCue(EncounterVoiceEntry? current, float speed)
     {
-        if (speed < MinimumMediumSpeed)
+        if (speed < CampusEncounterSession.MinimumMediumSpeed)
             return new BoundaryCue(false);
 
-        return current is { Speed: >= 0 } && current.Speed != SpeedClass(speed) ? new BoundaryCue(true) : null;
+        return current is { Speed: not EncounterSpeedBand.Any } && current.Speed != CampusEncounterSession.SpeedBand(speed) ? new BoundaryCue(true) : null;
     }
 
     internal static EndingCue? SelectEndingCue(CampusEncounterSession session, EncounterStyle style, EncounterEndingPhase phase, bool initiator)
@@ -58,7 +58,7 @@ internal sealed partial class EncounterVoiceTable
         return new EndingCue(kind.Value, expressionEvent ? EncounterVoiceCondition.ExpressionEvent : EncounterVoiceCondition.None);
     }
 
-    internal static Context ContextForPlayback(CampusEncounterSession session, PlaybackState playback, bool initiator, CampusSocialState relationships)
+    internal static EncounterVoiceTable.Context ContextForPlayback(CampusEncounterSession session, PlaybackState playback, bool initiator, CampusSocialState relationships)
     {
         bool primary = initiator == playback.InitiatorIsPrimary;
         CampusEncounterSession.Participant self = initiator ? session.Initiator : session.Recipient;
@@ -71,7 +71,7 @@ internal sealed partial class EncounterVoiceTable
         int partnerSeat = initiator ? session.Request.RecipientSeat : session.Request.InitiatorSeat;
         EncounterVoiceCondition voiceConditions = EncounterVoiceCondition.None;
 
-        if (InitialContact(playback.Style, speakerPartMask, self) != 0)
+        if (InitialContact(self, playback.Style, speakerPartMask) != CampusEncounterSession.EncounterPart.None)
             voiceConditions |= EncounterVoiceCondition.FirstInsertionDestination;
 
         if (playback.OutsideFinishEffectActive)
@@ -130,14 +130,14 @@ internal sealed partial class EncounterVoiceTable
             if (style.ForcedPrimaryGender == 0 && !primary && partner.Gender == 0)
                 voiceConditions |= EncounterVoiceCondition.MaleLeading;
 
-            if (style.ForcedPrimaryGender == 1 && primary && self.Gender == 1)
+            if (style.ForcedPrimaryGender == FemaleGender && primary && self.Gender == FemaleGender)
                 voiceConditions |= EncounterVoiceCondition.FemaleLeading;
         }
 
         bool unwilling = (selfRoute & CampusEncounterSession.UnwillingForcedRouteFlag) != 0;
         CampusEncounterSession.PreferenceMatches matches = session.CurrentPreferenceMatches;
         bool? preference = playback.Style is not null ? (initiator ? matches.Initiator : matches.Recipient) > 0 : null;
-        int speedClass = SpeedClass(playback.Speed);
+        EncounterSpeedBand speedClass = CampusEncounterSession.SpeedBand(playback.Speed);
         bool allowsKiss = playback.Style?.AllowsKiss == true;
 
         // DEVIATION: original setup clears both voice flags. Use the public room and live witnesses to enable the authored lines.
@@ -146,32 +146,17 @@ internal sealed partial class EncounterVoiceTable
         if (publicSpace && playback.BeingWatched)
             voiceConditions |= EncounterVoiceCondition.BeingWatched;
 
-        return new Context(speakerPartMask, speedClass, allowsKiss, publicSpace, preference, self.ExpressionActive, unwilling, voiceConditions, playback.EventFlags);
+        return new EncounterVoiceTable.Context(speakerPartMask, speedClass, allowsKiss, publicSpace, preference, self.ExpressionActive, unwilling, voiceConditions, playback.EventFlags);
     }
 
-    internal static int InitialContact(EncounterStyle? style, int speakerPartMask, CampusEncounterSession.Participant self)
-    {
-        if (self.Gender != 1 || style is null)
-            return 0;
-
-        int contactPartMask = (EncounterStyleCategory)style.Category switch
-        {
-            EncounterStyleCategory.Vaginal or EncounterStyleCategory.VaginalClimax => VaginalVoicePart,
-            EncounterStyleCategory.Anal or EncounterStyleCategory.AnalClimax => AnalVoicePart,
-            _ => 0
-        };
-
-        int inexperienced = (self.Experienced ? 0 : VaginalVoicePart) | (self.AnalExperience ? 0 : AnalVoicePart);
-
-        return contactPartMask & speakerPartMask & inexperienced;
-    }
+    internal static CampusEncounterSession.EncounterPart InitialContact(CampusEncounterSession.Participant speaker, EncounterStyle? style, int parts) => speaker.Gender == FemaleGender ? speaker.InitialContact(style, parts) : CampusEncounterSession.EncounterPart.None;
 
     internal static int PartMask(EncounterStyle style, bool primary, int gender)
     {
         int parts = style.RolePartsMask(primary);
 
-        if (gender == 1 && (parts & PenileVoicePart) != 0)
-            parts = (parts & ~PenileVoicePart) | BreathingVoicePart;
+        if (gender == FemaleGender && (parts & (int)CampusEncounterSession.EncounterPart.Penile) != 0)
+            parts = (parts & ~(int)CampusEncounterSession.EncounterPart.Penile) | BreathingVoicePart;
 
         return parts;
     }

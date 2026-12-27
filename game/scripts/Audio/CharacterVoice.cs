@@ -6,16 +6,7 @@ using Godot;
 
 namespace AAReborn.Audio;
 
-internal enum CharacterVoiceSource
-{
-    Member,
-    Suffix
-}
-
-internal readonly record struct CharacterVoiceAddress(string Name, CharacterVoiceSource Source);
-internal readonly record struct CharacterVoiceClip(int Personality, CharacterVoiceAddress Address, CharacterVoiceAddress? Fallback = null);
 internal readonly record struct PreparedCharacterVoice(double? Duration, AudioStream? Stream = null);
-internal sealed record PreparedDialogueVoice(AudioStream Stream, VoiceMouth? Mouth);
 
 internal enum VoicePreparation
 {
@@ -23,7 +14,6 @@ internal enum VoicePreparation
     Playback
 }
 
-// AA2Play 0x4EF800: changing the buffer frequency changes pitch and duration together.
 internal static class CharacterVoice
 {
     internal static Task<PreparedCharacterVoice> PrepareClip(Assets assets, CharacterVoiceClip clip, VoicePreparation preparation)
@@ -67,6 +57,7 @@ internal static class CharacterVoice
         };
     }
 
+    // AA2Play 0x4EF800: changing the buffer frequency changes pitch and duration together.
     internal static float PitchScale(int selector)
     {
         int pitchBits = selector switch

@@ -259,8 +259,9 @@ internal sealed partial class CampusEncounterSession
         return stylePreferenceMask;
     }
 
-    private enum EncounterPart
+    internal enum EncounterPart
     {
+        None = 0,
         Vaginal = 1,
         Anal = 2,
         Oral = 8,
@@ -326,5 +327,12 @@ internal sealed partial class CampusEncounterSession
         internal int Oral { get; set; }
 
         internal int Anal { get; set; }
+
+        internal EncounterPart InitialContact(EncounterStyle? style, int parts)
+        {
+            int inexperienced = (Experienced ? 0 : (int)EncounterPart.Vaginal) | (AnalExperience ? 0 : (int)EncounterPart.Anal);
+
+            return (EncounterPart)(ContactParts(style) & parts & inexperienced);
+        }
     }
 }

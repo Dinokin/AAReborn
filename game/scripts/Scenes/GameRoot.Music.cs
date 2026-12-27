@@ -1,4 +1,4 @@
-using AAReborn.Audio;
+using AAReborn.Audio.Music;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Encounters;
