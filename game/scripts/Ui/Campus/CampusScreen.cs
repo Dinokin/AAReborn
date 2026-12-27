@@ -357,6 +357,9 @@ public partial class CampusScreen : Control
         if (GameSettings.IsShadowSetting(group, key))
             _room.ApplyCampusShadows();
 
+        if ((group, key) is ("additional", GameSettings.AntialiasingKey))
+            _room.QueueRoomDraw();
+
         if ((group, key) is ("additional", GameSettings.AutoPlayerKey) && RoomAvailable)
             RefreshHud();
     }

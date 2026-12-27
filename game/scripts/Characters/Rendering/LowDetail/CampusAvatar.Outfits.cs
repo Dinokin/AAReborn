@@ -88,7 +88,7 @@ public partial class CampusAvatar
         return new FootwearVisibility(roomModes, shoeModes);
     }
 
-    private static bool IsProp(string frame) => frame == BagFrame || Ring(frame) != CampusRing.None;
+    internal static bool IsProp(string frame) => frame == BagFrame || Ring(frame) != CampusRing.None;
 
     private static CampusRing Ring(string frame)
     {
@@ -249,7 +249,7 @@ public partial class CampusAvatar
                 if (surface.MaterialIndex < 0 || surface.Vertices.Length == 0 || surface.Indices.Length == 0)
                     continue;
 
-                Material material = body.Palette.Get(body.Source.Model, body.Source.Model.Materials[surface.MaterialIndex], surface);
+                Material material = body.Palette.Get(body.Source.Model, frame, surface);
                 indoor.SetSurfaceOverrideMaterial(index++, material);
             }
 

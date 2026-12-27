@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_front;
 
+instance uniform bool room_display_rgb = false;
 uniform vec2 cover_aspects;
 uniform vec2 overlay_center;
 uniform vec2 overlay_scale = vec2(1.0);
@@ -29,5 +30,5 @@ void fragment() {
 	vec3 additive_source = room_rgb + overlay_rgb;
 	vec3 maximum_rgb = vec3(1.0);
 	vec3 lit = min(additive_source, maximum_rgb);
-	ALBEDO = srgb_to_linear(lit);
+	ALBEDO = room_display_rgb ? lit : srgb_to_linear(lit);
 }

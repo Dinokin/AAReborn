@@ -68,6 +68,7 @@ public partial class GameRoot : Control
     private Control? _settingsOrigin;
     private Control? _submenuButton;
     private bool _subscribed;
+    private TextureRect _titleArt = null!;
 
     public override void _Ready()
     {
@@ -89,7 +90,9 @@ public partial class GameRoot : Control
             return;
         }
 
-        GetNode<TextureRect>("Background").Material = new ShaderMaterial
+        _titleArt = GetNode<TextureRect>("Background");
+
+        _titleArt.Material = new ShaderMaterial
         {
             Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader")
         };
@@ -140,8 +143,7 @@ public partial class GameRoot : Control
 
     private void FitTitleArt()
     {
-        TextureRect background = GetNode<TextureRect>("Background");
-        Vector2 image = background.Texture.GetSize();
+        Vector2 image = _titleArt.Texture.GetSize();
         // The logo and face occupy the span between 9.5% and 78% of the artwork.
         const float leftCropLimit = .095f;
         const float focalWidth = .685f;
@@ -149,7 +151,7 @@ public partial class GameRoot : Control
         float height = width / image.Aspect();
         float left = Math.Max((Size.X - width) / 2, -width * leftCropLimit);
         float top = Math.Max(0, (Size.Y - height) / 2);
-        var material = (ShaderMaterial)background.Material;
+        var material = (ShaderMaterial)_titleArt.Material;
         material.SetShaderParameter("canvas", Size);
         material.SetShaderParameter("image_rect", new Vector4(left, top, width, height));
     }
@@ -556,6 +558,8 @@ public partial class GameRoot : Control
     {
         if (_bedroom is null)
         {
+            _titleArt.Hide();
+            _menu.Hide();
             _quitOnBack = GetTree().QuitOnGoBack;
             GetTree().QuitOnGoBack = false;
             GetWindow().GoBackRequested += GameplayBack;
@@ -794,6 +798,8 @@ public partial class GameRoot : Control
         GameSession.Instance.EndClass();
         _submenuButton = null;
         _menu.ProcessMode = ProcessModeEnum.Inherit;
+        _titleArt.Show();
+        _menu.Show();
         RestoreFocus();
         PlayMusic(TitleMusic);
     }

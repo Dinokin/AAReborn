@@ -1,5 +1,4 @@
 #include "res://game/shaders/characters/character_lighting.gdshaderinc"
-#include "res://game/shaders/color_space.gdshaderinc"
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D secondary_decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 #define ENCOUNTER_PROP_SECONDARY_DISABLED 255
@@ -147,11 +146,6 @@ void light() {
 		}
 		vec3 lighting_rgb = shaded * vertex_lighting + vertex_specular;
 		vec3 minimum_rgb = vec3(0.0);
-		vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);
-#ifdef PROP_ALPHA_BLEND
-		DIFFUSE_LIGHT += rgb;
-#else
-		DIFFUSE_LIGHT += srgb_to_linear(rgb);
-#endif
+		DIFFUSE_LIGHT += clamp(lighting_rgb, minimum_rgb, maximum_rgb);
 	}
 }

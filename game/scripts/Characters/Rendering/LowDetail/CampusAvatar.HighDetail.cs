@@ -3,6 +3,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering;
 using AAReborn.Settings;
 using Godot;
 
@@ -263,8 +264,21 @@ public partial class CampusAvatar
         rig.SetProcess(visible && ActorVisible);
         _head.Visible = visible;
 
+        // Props stay on the avatar when the campus switches color spaces.
+        foreach (Node3D prop in _bagMeshes)
+            SetPropColorSpace(prop, !visible);
+
+        foreach (Node3D prop in _rings.Values)
+            SetPropColorSpace(prop, !visible);
+
         if (visible)
             ApplyFootwear(_footwear);
+    }
+
+    private static void SetPropColorSpace(Node3D prop, bool displayRgb)
+    {
+        MeshInstance3D mesh = prop is CharacterMount ? prop.GetChild<MeshInstance3D>(0) : (MeshInstance3D)prop;
+        mesh.SetInstanceShaderParameter(CampusRoomGeometry.DisplayRgb, displayRgb);
     }
 
     private static SkirtLength? ResolveSkirt(WardrobeOutfit outfit, CharacterModel.EncounterOutfit clothing, int gender)

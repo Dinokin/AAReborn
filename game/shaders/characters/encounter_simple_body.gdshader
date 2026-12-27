@@ -1,8 +1,6 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never;
 
-#include "res://game/shaders/color_space.gdshaderinc"
-
 const int CULL_BACK = 0;
 const int CULL_FRONT = 1;
 
@@ -24,7 +22,7 @@ void fragment() {
 		discard;
 	}
 	// DEVIATION: original composites a separate body render target; now body fragments read the same scene color. Reason: Godot can blend the silhouette once without a separate camera.
-	vec3 scene_rgb = linear_to_srgb(texture(scene_color, SCREEN_UV).rgb);
+	vec3 scene_rgb = texture(scene_color, SCREEN_UV).rgb;
 	ALBEDO = mix(scene_rgb, simple_color.rgb, simple_color.a);
 	ALPHA = 1.0;
 }

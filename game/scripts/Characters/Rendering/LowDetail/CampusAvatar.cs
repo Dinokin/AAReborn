@@ -792,7 +792,7 @@ public partial class CampusAvatar : Node3D
         if (bones.Slots is null && frame.Surfaces is [{ MaterialIndex: >= 0, Vertices.Length: > 0, Indices.Length: > 0 } surface])
         {
             instance.Mesh = StaticMesh(surface);
-            instance.MaterialOverride = palette.Get(model, model.Materials[surface.MaterialIndex], surface);
+            instance.MaterialOverride = palette.Get(model, frame, surface);
         }
         else
         {
@@ -840,7 +840,7 @@ public partial class CampusAvatar : Node3D
             if (surface.MaterialIndex < 0)
                 continue;
 
-            Material material = palette.Get(model, model.Materials[surface.MaterialIndex], surface);
+            Material material = palette.Get(model, frame, surface);
             CharacterModel.AddSurface(mesh, surface, null, Transform3D.Identity, material, bones.Slots, bones.Fallback, null, null, Transform3D.Identity);
         }
 

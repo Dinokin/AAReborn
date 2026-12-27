@@ -501,7 +501,8 @@ public partial class CharacterPreview : TextureRect
 
         _viewport.AddChild(new CharacterDrawOrder
         {
-            DirectionalShadowLight = _lightingPass
+            DirectionalShadowLight = _lightingPass,
+            HasOtherLightReceivers = () => !_conversation
         });
 
         if ((EditorInput || WardrobeEditor) && LoadCameraCenter() is { } pivotTexture)

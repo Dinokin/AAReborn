@@ -179,7 +179,7 @@ public partial class Assets : Node
                 _ => throw new ArgumentOutOfRangeException(nameof(name))
             };
 
-            if (BuiltInBackground(bedroom) is { } background)
+            if (BuiltInBackground(name) is { } background)
                 return background;
 
             if (installation.ReadOverride(EditorPack, name) is { } replacement)
@@ -249,7 +249,8 @@ public partial class Assets : Node
             return null;
 
         // Modded room tables can change the file format while keeping the same background ID.
-        string id = Path.GetFileNameWithoutExtension(name).ToUpperInvariant();
+        string id = Path.GetFileNameWithoutExtension(name);
+        id = id.StartsWith("e_back_", StringComparison.OrdinalIgnoreCase) ? id.ToLowerInvariant() : id.ToUpperInvariant();
         var path = $"res://game/textures/backgrounds/{id}.png";
 
         return ResourceLoader.Exists(path) ? new BackgroundAsset(id, path) : null;

@@ -21,7 +21,19 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     private const int BlendModeMask = 7;
     private const int AlphaBlendMode = 3;
     private const int DisableAlphaDepthWriteFlag = 0x80;
+    private const float RoomCutoutThreshold = 0.5f;
+    internal static readonly StringName DisplayRgb = "room_display_rgb";
+    private static readonly StringName RoomTexture = "room_texture";
+    private static readonly StringName RoomColor = "room_color";
+    private static readonly StringName AlphaCutoff = "alpha_cutoff";
     internal static readonly Shader AdditiveShader = GD.Load<Shader>("res://game/shaders/room_additive.gdshader");
+    private static readonly Shader OpaqueShader = GD.Load<Shader>("res://game/shaders/room_opaque.gdshader");
+
+    private static readonly Shader TwoSidedOpaqueShader = new()
+    {
+        Code = OpaqueShader.Code.Replace("cull_front", "cull_disabled", StringComparison.Ordinal)
+    };
+
     private static readonly Resource ObjectSources = GD.Load<Resource>("res://game/textures/backgrounds/objects/sources.tres");
     private readonly System.Collections.Generic.Dictionary<(int, bool, bool, bool), Material> _materials = [];
     private readonly System.Collections.Generic.Dictionary<string, CampusRoomTexture> _textures = new(StringComparer.OrdinalIgnoreCase);
@@ -56,6 +68,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
     private Node3D BuildBranch(XxFrame frame, Array arrays, bool attachmentRoot = false)
     {
         ArrayMesh? mesh = null;
+        var surfaceIndex = 0;
 
         foreach (XxSurface surface in frame.Surfaces)
         {
@@ -65,16 +78,14 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             mesh ??= new ArrayMesh();
             SetSurfaceChannels(arrays, frame, surface);
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            int surfaceIndex = mesh.GetSurfaceCount() - 1;
-            Material material = ReadMaterial(frame, surface);
-            mesh.SurfaceSetMaterial(surfaceIndex, material);
+            mesh.SurfaceSetMaterial(surfaceIndex++, ReadMaterial(frame, surface));
         }
 
         // The first cloth query would otherwise build this triangle tree during room entry.
         if (PrepareCollisions && mesh is not null)
             mesh.GenerateTriangleMesh()?.Dispose();
 
-        Node3D frameNode = mesh is not null && mesh.GetSurfaceCount() > 0
+        Node3D frameNode = mesh is not null
             ? new MeshInstance3D
             {
                 Mesh = mesh,
@@ -167,7 +178,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
 
     internal Material ReadMaterial(XxFrame frame, XxSurface surface, bool omitMipmaps = false)
     {
-        XxMaterial native = model.Materials[surface.MaterialIndex];
+        ref readonly XxMaterial native = ref model.Materials[surface.MaterialIndex];
 
         // A supplied renderer may consume additional per-surface fields (blend,
         // cutoff and shadow parameters). Do not alias those through the room cache.
@@ -187,6 +198,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             return material;
 
         (Texture2D? texture, bool hasAlpha) = ReadTexture(native.Texture);
+        Color albedo = texture is null ? new Color(native.Color.R, native.Color.G, native.Color.B) : Colors.White;
 
         if ((additive is not null || AdditiveMaterials is not null) && texture is not null && !alphaBlend && !surface.TwoSided && !hasAlpha)
         {
@@ -195,7 +207,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
                 Shader = AdditiveShader
             };
 
-            lit.SetShaderParameter("room_texture", texture);
+            lit.SetShaderParameter(RoomTexture, texture);
 
             if (AdditiveMaterials is not null)
                 AdditiveMaterials.Add(lit);
@@ -209,22 +221,45 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             lit.SetShaderParameter("overlay_scale", ArtworkFrame.Size / OriginalCampusRooms.FrameSize);
             material = lit;
         }
+        else if (!alphaBlend)
+        {
+            material = OpaqueMaterial(texture, albedo, surface.TwoSided, hasAlpha ? RoomCutoutThreshold : 0);
+        }
         else
         {
             material = new StandardMaterial3D
             {
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                 CullMode = surface.TwoSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Front,
-                Transparency = alphaBlend ? BaseMaterial3D.TransparencyEnum.Alpha : hasAlpha ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Disabled,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
                 DepthDrawMode = alphaDepthWrite ? BaseMaterial3D.DepthDrawModeEnum.Always : BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly,
                 TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
                 AlbedoTexture = texture,
-                AlbedoColor = texture is null ? new Color(native.Color.R, native.Color.G, native.Color.B) : Colors.White
+                AlbedoColor = albedo
             };
         }
 
         material.ResourceName = native.Name;
         _materials.Add(materialCacheKey, material);
+
+        return material;
+    }
+
+    internal static ShaderMaterial OpaqueMaterial(Texture2D? texture, Color color, bool twoSided, float cutoff)
+    {
+        var material = new ShaderMaterial
+        {
+            Shader = twoSided ? TwoSidedOpaqueShader : OpaqueShader
+        };
+
+        if (texture is not null)
+            material.SetShaderParameter(RoomTexture, texture);
+
+        if (color != Colors.White)
+            material.SetShaderParameter(RoomColor, color);
+
+        if (cutoff > 0)
+            material.SetShaderParameter(AlphaCutoff, cutoff);
 
         return material;
     }
@@ -257,9 +292,11 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
             {
                 using Variant entry = BuiltInTextures[name];
                 using Array source = entry.AsGodotArray();
-                var path = $"res://game/textures/backgrounds/objects/{source[0].AsString()}.png";
+                using Variant textureId = source[0];
+                using Variant hasAlphaChannel = source[1];
+                var path = $"res://game/textures/backgrounds/objects/{textureId.AsString()}.png";
 
-                return new CampusRoomTexture(GD.Load<CompressedTexture2D>(path), source[1].AsBool());
+                return new CampusRoomTexture(GD.Load<CompressedTexture2D>(path), hasAlphaChannel.AsBool());
             }
         }
         else if (!model.Textures.TryGetValue(name, out textureBytes))

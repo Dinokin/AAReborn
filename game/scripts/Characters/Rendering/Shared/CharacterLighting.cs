@@ -114,9 +114,9 @@ internal sealed partial class CharacterLighting : Node
 
     internal static CharacterLighting? ForModel(Node model) => model.GetNodeOrNull<CharacterLighting>("CharacterLighting");
 
-    private static bool UsesCharacterLightingShader(ShaderMaterial material)
+    internal static bool UsesCharacterLightingShader(Shader shader)
     {
-        string path = CharacterStencil.SourceShaderPath(material.Shader);
+        string path = CharacterStencil.SourceShaderPath(shader);
 
         return IsToonShader(path) || path is "res://game/shaders/characters/encounter_prop.gdshader" or "res://game/shaders/characters/encounter_prop_additive.gdshader" or "res://game/shaders/characters/encounter_prop_transparent.gdshader" or "res://game/shaders/characters/encounter_prop_transparent_no_depth.gdshader";
     }
@@ -202,7 +202,7 @@ internal sealed partial class CharacterLighting : Node
         {
             for (int surface = 0, count = mesh.Mesh.GetSurfaceCount(); surface < count; surface++)
             {
-                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material && _visited.Add(material) && UsesCharacterLightingShader(material))
+                if (EncounterSimpleBody.OrdinaryMaterial(mesh, surface) is ShaderMaterial material && _visited.Add(material) && UsesCharacterLightingShader(material.Shader))
                     _materials.Add(material);
             }
 

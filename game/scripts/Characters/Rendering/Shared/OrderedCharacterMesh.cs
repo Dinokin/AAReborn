@@ -41,6 +41,8 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     internal bool CastsNativeShadow { get; init; }
 
+    internal bool NeedsDirectionalLight { get; private set; }
+
     internal static ViewportMeshes InViewport(Viewport viewport)
     {
         return Groups.GetValue(viewport, static owner => new ViewportMeshes(owner));
@@ -69,7 +71,15 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             _mirrored = (spatialChain ? world : GlobalBasis).Determinant() < 0;
     }
 
-    internal static ShaderMaterial? Outline(Material? material) => material?.HasMeta(OrderedOutline) == true ? material.GetMeta(OrderedOutline).As<ShaderMaterial>() : material?.NextPass as ShaderMaterial;
+    internal static ShaderMaterial? Outline(Material? material)
+    {
+        if (material?.HasMeta(OrderedOutline) != true)
+            return material?.NextPass as ShaderMaterial;
+
+        using Variant pass = material.GetMeta(OrderedOutline);
+
+        return pass.As<ShaderMaterial>();
+    }
 
     internal static void InvalidatePasses(Material material)
     {
@@ -112,16 +122,6 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         MaterialOverride = null;
         _drawSource = default;
         _sortRig = null;
-
-        for (var surface = 0; surface < _draws.Count; surface++)
-        {
-            if (_draws[surface].Outline is null != Outline(Mesh.SurfaceGetMaterial(surface)) is null)
-            {
-                _submittedMesh = null;
-
-                break;
-            }
-        }
 
         SyncDeformation(skin, false, false);
     }
@@ -201,16 +201,15 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         var shadowChanged = false;
         _submittedRevision = revision;
         _directionalShadows = directionalShadows;
-        SyncDeformation(skin, meshChanged, newCaster);
-        _drawSource = new NativeFace.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
 
         // Godot flips the hardware cull mode for mirrored instances, while FRONT_FACING retains the rasterized orientation.
         bool useFragmentCulling = _hasHardwareCullMaterials && (detachedThumbnail || _mirrored);
+        NeedsDirectionalLight = false;
 
         for (var surface = 0; surface < _draws.Count; surface++)
         {
             SurfaceDraws draws = _draws[surface];
-            Material? material = meshChanged ? draws.Material : GetActiveMaterial(surface);
+            Material? material = GetActiveMaterial(surface);
             bool materialChanged = meshChanged || draws.Material != material;
 
             if (materialChanged && !_hasHardwareCullMaterials && CharacterStencil.HasHardwareToonCulling(material))
@@ -230,11 +229,17 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             {
                 draws.Material = material;
                 draws.Color.MaterialOverride = material;
+                draws.NeedsDirectionalLight = CharacterStencil.NeedsDirectionalLight(material);
 
-                if (!meshChanged && draws.Outline is { } outline)
+                ShaderMaterial? pass = Outline(material);
+                draws.OutlineEnabled = pass is not null && pass.GetShaderParameter(CharacterModel.Uniforms.OutlineEnabled).AsBool();
+
+                if (draws.OutlineEnabled && draws.Outline is null)
+                    draws.Outline = CreateDraw((ArrayMesh)draws.Color.Mesh, skin);
+
+                if (draws.Outline is { } outline)
                 {
-                    ShaderMaterial? pass = Outline(material);
-                    outline.Visible = pass is not null;
+                    outline.Visible = draws.OutlineEnabled;
                     outline.MaterialOverride = pass;
                 }
 
@@ -245,19 +250,25 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
                 }
             }
 
+            NeedsDirectionalLight |= draws.NeedsDirectionalLight;
+            MeshInstance3D? visibleOutline = draws.OutlineEnabled ? draws.Outline : null;
+
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
-            _drawSurfaces[surface] = new NativeFace.DrawSurface(draws.Color.GetInstanceId(), draws.Outline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
+            _drawSurfaces[surface] = new NativeFace.DrawSurface(draws.Color.GetInstanceId(), visibleOutline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
             draws.Color.SortingOffset = rendererDepth + drawIndex;
 
             drawIndex++;
 
-            if (draws.Outline is null)
+            if (visibleOutline is null)
                 continue;
 
-            draws.Outline.SortingOffset = rendererDepth + drawIndex;
+            visibleOutline.SortingOffset = rendererDepth + drawIndex;
 
             drawIndex++;
         }
+
+        SyncDeformation(skin, meshChanged, newCaster);
+        _drawSource = new NativeFace.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
 
         if (shadowChanged)
             _shadowCaster!.Visible = System.Array.Exists(_shadowMaterials, CastsShadow);
@@ -291,20 +302,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         for (var surface = 0; surface < surfaceCount; surface++)
         {
             ArrayMesh geometry = packed is null ? source : DrawGeometry(source, packed, surface);
-            Material material = GetActiveMaterial(surface);
-            MeshInstance3D color = CreateDraw(geometry, skin);
-            MeshInstance3D? outline = null;
-
-            if (Outline(material) is { } pass)
-            {
-                outline = CreateDraw(geometry, skin);
-                outline.MaterialOverride = pass;
-            }
-
-            _draws.Add(new SurfaceDraws(color, outline)
-            {
-                Material = material
-            });
+            _draws.Add(new SurfaceDraws(CreateDraw(geometry, skin)));
 
             if (geometry != source && (source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUseDynamicUpdate) != 0)
             {
@@ -474,7 +472,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         {
             NativeFace.CopyWeights(this, draws.Color);
 
-            if (draws.Outline is { } outline)
+            if (draws.OutlineEnabled && draws.Outline is { } outline)
                 NativeFace.CopyWeights(this, outline);
         }
 
@@ -485,6 +483,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     internal sealed class ViewportMeshes(Viewport viewport)
     {
         internal readonly StringName Group = new($"_aa_ordered_meshes_{viewport.GetInstanceId()}");
+        internal int LiquidEffects;
         internal ulong Revision;
     }
 
@@ -493,8 +492,11 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         internal long Revision;
     }
 
-    private sealed record SurfaceDraws(MeshInstance3D Color, MeshInstance3D? Outline)
+    private sealed record SurfaceDraws(MeshInstance3D Color)
     {
+        internal MeshInstance3D? Outline { get; set; }
         internal Material? Material { get; set; }
+        internal bool OutlineEnabled { get; set; }
+        internal bool NeedsDirectionalLight { get; set; }
     }
 }

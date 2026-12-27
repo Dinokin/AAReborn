@@ -15,7 +15,6 @@ using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
-using Environment = Godot.Environment;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -25,7 +24,6 @@ public partial class EncounterScreen : Control
     private const float BackgroundBarHeightRatio = 96f / 720;
     private const float BackgroundBlueChannel = 25f / 255;
     private const float BackgroundDimOpacity = 0.6f;
-    private const int BackgroundCanvasLayer = -1;
 
     private static readonly Vector2I FrameSize = new(1280, 720);
 
@@ -259,25 +257,28 @@ public partial class EncounterScreen : Control
             RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible
         };
 
-        AddChild(viewport);
         _lightingPass = CharacterShadows.CreateLight();
 
         viewport.AddChild(new CharacterDrawOrder
         {
-            DirectionalShadowLight = _lightingPass
+            DirectionalShadowLight = _lightingPass,
+            HasOtherLightReceivers = () => _prop is not null
         });
 
         ViewportResolution.FitWindow(viewport, null, this);
 
-        // Native additive meshes blend against the room already in the frame.
-        // A transparent intermediate instead turns their alpha into an opaque gray overlay.
-        var backgroundLayer = new CanvasLayer
+        // Sample the canvas in display RGB before additive meshes blend. BG_CANVAS
+        // linearizes it and would require a second full-screen pass to undo that.
+        var backdrop = new SubViewport
         {
-            Name = "EncounterBackgroundLayer",
-            Layer = BackgroundCanvasLayer
+            Name = "EncounterBackgroundViewport",
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once
         };
 
-        viewport.AddChild(backgroundLayer);
+        // Keep these as siblings so the live campus draws before the background snapshot.
+        AddChild(backdrop);
+        AddChild(viewport);
 
         var background = new Control
         {
@@ -287,18 +288,15 @@ public partial class EncounterScreen : Control
         };
 
         _background = background;
-        backgroundLayer.AddChild(background);
+        backdrop.AddChild(background);
         AddBackgroundPresentation(background);
         viewport.SizeChanged += ResizeBackground;
         Resized += ResizeBackground;
         ResizeBackground();
-        Environment environment = CharacterDrawOrder.CreateDisplayEnvironment();
-        environment.BackgroundMode = Environment.BGMode.Canvas;
-        environment.BackgroundCanvasMaxLayer = BackgroundCanvasLayer;
 
         viewport.AddChild(new WorldEnvironment
         {
-            Environment = environment
+            Environment = CharacterDrawOrder.CreateDisplayEnvironment()
         });
 
         _stage = new Node3D
@@ -319,7 +317,14 @@ public partial class EncounterScreen : Control
         // Both actors use the same shadow light and caster layer in this viewport.
         _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
         viewport.AddChild(_camera);
-        CharacterDrawOrder.EncodeBackdrop(_camera);
+
+        var backdropMaterial = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/characters/encounter_backdrop.gdshader")
+        };
+
+        backdropMaterial.SetShaderParameter("backdrop", backdrop.GetTexture());
+        CharacterDrawOrder.AddBackdrop(_camera, backdropMaterial);
         viewport.AddChild(_lightingPass);
 
         var viewportTexture = new TextureRect
@@ -336,8 +341,20 @@ public partial class EncounterScreen : Control
 
         void ResizeBackground()
         {
-            background.Size = Size;
-            backgroundLayer.Scale = viewport.Size / Size;
+            Vector2 canvasSize = Size;
+            background.Size = canvasSize;
+            SubViewport.UpdateMode mode = backdrop.RenderTargetUpdateMode;
+
+            if (mode == SubViewport.UpdateMode.Disabled)
+                return;
+
+            Vector2I pixels = viewport.Size;
+            backdrop.Size = pixels;
+            backdrop.GlobalCanvasTransform = Transform2D.Identity.Scaled(pixels / canvasSize);
+
+            // Godot retains Once on the node after the rendering server consumes the draw.
+            if (mode == SubViewport.UpdateMode.Once)
+                backdrop.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         }
     }
 

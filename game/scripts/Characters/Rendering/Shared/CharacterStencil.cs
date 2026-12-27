@@ -8,7 +8,7 @@ internal static class CharacterStencil
     private const int WritePriority = -2;
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
-    private const string DirectToonSource = "direct_toon_source";
+    private static readonly StringName DirectToonSource = "direct_toon_source";
     private static readonly StringName SourcePathMetadata = "stencil_source_path";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
     private static readonly Dictionary<Shader, StencilShaderKey> VariantKeys = [];
@@ -90,6 +90,8 @@ internal static class CharacterStencil
 
     internal static bool HasHardwareToonCulling(Material? material) => UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
 
+    internal static bool NeedsDirectionalLight(Material? material) => material is ShaderMaterial { Shader: { } shader } && !shader.HasMeta(DirectToonSource) && CharacterLighting.UsesCharacterLightingShader(shader);
+
     internal static void EnableStageLighting(ShaderMaterial material)
     {
         lock (Shaders)
@@ -123,7 +125,8 @@ internal static class CharacterStencil
 
     private static StencilShaderKey? HardwareCullKey(Shader shader, bool direct)
     {
-        Shader source = direct ? shader.GetMeta(DirectToonSource).As<Shader>() : shader;
+        using Variant original = direct ? shader.GetMeta(DirectToonSource) : default;
+        Shader source = direct ? original.As<Shader>() : shader;
 
         lock (Shaders)
         {
@@ -138,7 +141,11 @@ internal static class CharacterStencil
         if (source.HasMeta(DirectToonSource))
         {
             if (!direct)
-                material.Shader = source.GetMeta(DirectToonSource).As<Shader>();
+            {
+                using Variant original = source.GetMeta(DirectToonSource);
+                material.Shader = original.As<Shader>();
+                OrderedCharacterMesh.InvalidatePasses(material);
+            }
 
             return;
         }
@@ -164,6 +171,7 @@ internal static class CharacterStencil
             }
 
             material.Shader = variant;
+            OrderedCharacterMesh.InvalidatePasses(material);
         }
     }
 

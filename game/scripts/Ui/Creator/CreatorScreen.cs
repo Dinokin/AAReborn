@@ -100,12 +100,12 @@ public partial class CreatorScreen : Control
     private int _clothingState = (int)ClothingPreviewState.Dressed;
     private OptionButton _clothingStatePicker = null!;
     private bool _geometrySliderDragging;
-    private bool _previewEditPending;
     private int _hairPartIndex;
     private EditorInspector _inspectorPanel = null!;
     private CharacterPreview _preview = null!;
     private TextureRect _previewBackdrop = null!;
     private GradientTexture2D _previewBackdropFallback = null!;
+    private bool _previewEditPending;
     private RosterMember? _previewMember;
     private bool _previewOutdoorShoes;
     private VBoxContainer _properties = null!;
@@ -327,7 +327,7 @@ public partial class CreatorScreen : Control
             var editorArt = $"e_back_{Document.Gender:00}.bmp";
             Texture2D? bedroom = Assets.Instance.EditorBackdrop(editorArt);
             _previewBackdrop.Texture = bedroom ?? _previewBackdropFallback;
-            _previewBackdrop.Material = bedroom is not null && bedroom.ResourceName != editorArt ? _bedroomBlur : null;
+            _previewBackdrop.Material = bedroom is not null && !bedroom.HasMeta(Assets.BundledBackground) && bedroom.ResourceName != editorArt ? _bedroomBlur : null;
             _previewBackdrop.TextureFilter = _previewBackdrop.Material is null ? TextureFilterEnum.ParentNode : TextureFilterEnum.LinearWithMipmaps;
             ApplyPreviewBackdrop(_photoPanel is not null);
         }
@@ -348,6 +348,7 @@ public partial class CreatorScreen : Control
     private void DisplayCreatorMember(RosterMember member, bool reset)
     {
         _preview.Display(member, _useCase, reset, _previewOutdoorShoes, previewOutfit: CharacterModel.EncounterOutfit.ForPreview((ClothingPreviewState)_clothingState));
+        UpdatePreviewBackdropVisibility(_photoPanel is not null);
     }
 
     private bool TryRefreshPreview()

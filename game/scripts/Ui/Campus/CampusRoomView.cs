@@ -32,19 +32,21 @@ public partial class CampusRoomView : Control
     private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
     private readonly HashSet<Texture2D> _retainedBackdrops = [];
     private readonly System.Collections.Generic.Dictionary<RoomArtKey, RoomArt> _roomArt = [];
+    private readonly List<TextureRect> _roomImages = [];
     private SubViewport? _actorViewport;
     private bool _artChanged;
     private RoomFrame _artworkFrame = OriginalFrame;
     private Camera3D? _camera;
     private CharacterLightingBinding? _campusLighting;
-    private MeshInstance3D? _characterBackdrop;
     private CharacterDrawOrder? _characterOrder;
     private Door? _clickedDoor;
     private TextureButton? _clothesButton;
+    private bool _hasRoomGeometry;
     private Control? _layers;
     private bool _lightingEvening;
     private int _lightingRoom;
     private bool _priorDebanding;
+    private bool _roomDrawPending;
     private float _roomFov;
     private Node3D? _scenery;
 
@@ -499,7 +501,7 @@ public partial class CampusRoomView : Control
 
     internal void ApplyCampusShadows()
     {
-        if (_characterOrder?.DirectionalShadowLight is not { } light)
+        if (_camera is null || _characterOrder?.DirectionalShadowLight is not { } light)
             return;
 
         Transform3D? direction = CharacterShadows.DirectionalTransform(CampusLighting.ShadowSource.ShadowDirection);
@@ -512,7 +514,7 @@ public partial class CampusRoomView : Control
             return;
 
         // The fixed room camera can be hundreds of units from the actors. Keep the fade beyond the walkable area.
-        Transform3D camera = _camera!.Transform;
+        Transform3D camera = _camera.Transform;
         Vector3 forward = -camera.Basis.Z;
         float depth = forward.Dot(SpawnTransform.Origin - camera.Origin);
 
@@ -530,7 +532,7 @@ public partial class CampusRoomView : Control
 
         if (GameSettings.Instance.HighPolyCampus)
         {
-            if (_characterBackdrop is not null)
+            if (_camera.Environment is not null)
                 return;
 
             if (_characterOrder is null)
@@ -550,18 +552,26 @@ public partial class CampusRoomView : Control
 
             ApplyCampusShadows();
             _camera.Environment = CharacterDrawOrder.CreateDisplayEnvironment();
-            _characterBackdrop = CharacterDrawOrder.EncodeBackdrop(_camera);
-            ((ShaderMaterial)_characterBackdrop.MaterialOverride).SetShaderParameter("preserve_transparency", true);
+            SetRoomDisplayRgb(true);
         }
         else if (_characterOrder is not null)
         {
             _characterOrder.QueueFree();
-            _characterBackdrop?.QueueFree();
             _characterOrder = null;
-            _characterBackdrop = null;
             _camera.Environment = null;
-            _camera.GetViewport().UseDebanding = _priorDebanding;
+            _actorViewport!.UseDebanding = _priorDebanding;
+            SetRoomDisplayRgb(false);
         }
+    }
+
+    private void SetRoomDisplayRgb(bool enabled)
+    {
+        if (_hasRoomGeometry)
+            // Room snapshots share the materials but use the normal linear pipeline.
+            foreach (Node mesh in _scenery!.FindChildren("*", nameof(MeshInstance3D), owned: false))
+                ((MeshInstance3D)mesh).SetInstanceShaderParameter(CampusRoomGeometry.DisplayRgb, enabled);
+
+        QueueRoomDraw();
     }
 
     internal bool ShowRoom(int roomId, bool evening = false, string? crossing = null)
@@ -691,7 +701,9 @@ public partial class CampusRoomView : Control
                 image.RemoveChild(scenery);
                 _actorViewport!.AddChild(scenery);
                 _scenery = scenery;
-                BindViewport(image, _actorViewport);
+                _hasRoomGeometry = art.Geometry is not null;
+                BindRoomImage(image);
+                layers.Resized += QueueRoomDraw;
                 AddChild(layers);
                 layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
                 _layers = layers;
@@ -881,9 +893,9 @@ public partial class CampusRoomView : Control
         // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
         // its viewport texture keeps moving background actors live; duplicating
         // their current meshes here freezes both movement and animation.
-        if (roomId == PresentedRoom && _layers?.GetNodeOrNull<TextureRect>("RoomGeometry") is { Texture: { } liveRoom })
+        if (roomId == PresentedRoom && _scenery is not null)
         {
-            AddViewportImage(layers, _artworkFrame, "LiveRoomGeometry").Texture = liveRoom;
+            BindRoomImage(AddViewportImage(layers, _artworkFrame, "LiveRoomGeometry"));
         }
         else if (includeStaticGeometry && room.Model.Length > 0 && LoadRoomArt(new RoomArtKey(roomId, evening), room)?.Geometry is { } geometry)
         {
@@ -1056,6 +1068,7 @@ public partial class CampusRoomView : Control
             _actorViewport = CreateViewport();
             AddChild(_actorViewport);
             ViewportResolution.FitWindow(_actorViewport, null);
+            _actorViewport.SizeChanged += QueueRoomDraw;
 
             ActorRoot = new Node3D
             {
@@ -1063,20 +1076,107 @@ public partial class CampusRoomView : Control
             };
 
             _actorViewport.AddChild(ActorRoot);
+            ActorRoot.ChildEnteredTree += ActorEntered;
+            ActorRoot.ChildExitingTree += ActorExiting;
 
             return;
         }
 
         if (_scenery is not null)
         {
+            _actorViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             _actorViewport.RemoveChild(_scenery);
             _scenery.QueueFree();
             _scenery = null;
-            _characterBackdrop = null;
         }
 
         ActorRoot!.Show();
         ActorRoot.ProcessMode = ProcessModeEnum.Inherit;
+    }
+
+    private void BindRoomImage(TextureRect image)
+    {
+        image.TreeEntered += Attach;
+        image.TreeExiting += Detach;
+        image.VisibilityChanged += QueueRoomDraw;
+
+        void Attach()
+        {
+            _roomImages.Add(image);
+            QueueRoomDraw();
+        }
+
+        void Detach()
+        {
+            _roomImages.Remove(image);
+            QueueRoomDraw();
+        }
+    }
+
+    private void ActorEntered(Node actor)
+    {
+        ((Node3D)actor).VisibilityChanged += QueueRoomDraw;
+        QueueRoomDraw();
+    }
+
+    private void ActorExiting(Node actor)
+    {
+        ((Node3D)actor).VisibilityChanged -= QueueRoomDraw;
+        QueueRoomDraw();
+    }
+
+    internal void QueueRoomDraw()
+    {
+        if (_roomDrawPending)
+            return;
+
+        _roomDrawPending = true;
+        CallDeferred(MethodName.RefreshRoomDraw);
+    }
+
+    private void RefreshRoomDraw()
+    {
+        _roomDrawPending = false;
+
+        if (_actorViewport is null || _scenery is null || !IsInsideTree())
+            return;
+
+        bool live = HasVisibleActors();
+        Texture2D? texture = live || _hasRoomGeometry ? _actorViewport.GetTexture() : null;
+        SubViewport.UpdateMode mode = live ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Once;
+        var visible = false;
+
+        foreach (TextureRect image in _roomImages)
+        {
+            image.Texture = texture;
+            visible |= image.IsVisibleInTree();
+
+            // Encounters composite these layers into a separate 2D background texture.
+            if (image.GetViewport() is SubViewport { Disable3D: true } backdrop)
+                backdrop.RenderTargetUpdateMode = mode;
+        }
+
+        if (texture is null || !visible)
+        {
+            // Hidden actors can still need a one-shot draw during model preparation.
+            if (_actorViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Once)
+                _actorViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+
+            return;
+        }
+
+        _actorViewport.RenderTargetUpdateMode = mode;
+    }
+
+    private bool HasVisibleActors()
+    {
+        for (int index = 0, count = ActorRoot!.GetChildCount(); index < count; index++)
+        {
+            if (ActorRoot.GetChild<Node3D>(index).IsVisibleInTree())
+                return true;
+        }
+
+        return false;
     }
 
     private static SubViewport AddViewport(Control parent, RoomFrame frame, Vector2I logicalSize)

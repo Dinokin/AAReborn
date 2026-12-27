@@ -1,7 +1,5 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Settings;
+﻿using AAReborn.Settings;
 using Godot;
-using Godot.Collections;
 using Environment = Godot.Environment;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -9,7 +7,6 @@ namespace AAReborn.Characters.Rendering.Shared;
 internal sealed partial class CharacterShadows : Node
 {
     private const string ShadowMapName = "ContactShadowMap";
-    private const string TorsoSourceMaterial = "character_torso_shadow_source";
     private const uint CasterLayer = 1u << 19;
     private const float ProjectionWidth = 40;
     private const float LightDistance = 30;
@@ -32,15 +29,16 @@ internal sealed partial class CharacterShadows : Node
     private const uint RandomMask = 0x7fff;
     private const float RandomMaximum = 32767f;
     private const float SignedChannelScale = 127.5f;
+    private static readonly StringName TorsoSourceMaterial = "character_torso_shadow_source";
     internal static readonly StringName SharedShadowCameraGroup = "shared_character_shadow_camera";
     private static readonly Vector3 LightDirection = new(0, 0.34202006f, 0.93969256f);
 
-    [ThreadStatic] private static ImageTexture3D? _jitter;
+    [ThreadStatic] private static ImageTexture? _jitter;
 
     private static readonly StringName[] AppearanceParameters = [CharacterModel.Uniforms.ToonRamp, CharacterModel.Uniforms.BaseColor, CharacterModel.Uniforms.SharpDecal, CharacterModel.Uniforms.Decal, CharacterModel.Uniforms.UseSharpDecal, CharacterModel.Uniforms.AlphaCutoff];
     private readonly List<(ShaderMaterial SourceMaterial, ShaderMaterial Receiver)> _appearanceCopies = [];
-    private readonly System.Collections.Generic.Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
-    private readonly System.Collections.Generic.Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
+    private readonly Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
+    private readonly Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
     private readonly List<ShaderMaterial> _receivers = [];
     private readonly HashSet<(ShaderMaterial Material, CasterRegion Region)> _usedDepth = [];
     private Camera3D? _lightCamera;
@@ -208,7 +206,7 @@ internal sealed partial class CharacterShadows : Node
         _appearanceCopies.Clear();
         bool shadowsEnabled = shadowMapPixels > 0;
         MeshInstance3D[] meshes = CharacterModel.Meshes(model).ToArray();
-        var receivers = new System.Collections.Generic.Dictionary<ShaderMaterial, Texture2D?>();
+        var receivers = new Dictionary<ShaderMaterial, Texture2D?>();
         bool bindShadowMap = shadowsEnabled || _lightCamera is not null;
 
         foreach (MeshInstance3D mesh in meshes)
@@ -246,7 +244,8 @@ internal sealed partial class CharacterShadows : Node
 
                 if (material.HasMeta(TorsoSourceMaterial))
                 {
-                    sourceMaterial = material.GetMeta(TorsoSourceMaterial).As<ShaderMaterial>();
+                    using Variant original = material.GetMeta(TorsoSourceMaterial);
+                    sourceMaterial = original.As<ShaderMaterial>();
                 }
                 else
                 {
@@ -294,9 +293,6 @@ internal sealed partial class CharacterShadows : Node
         }
 
         _jitter ??= CreateJitter();
-
-        if (_jitter is null)
-            return;
 
         Node mapOwner = viewCamera.IsInGroup(SharedShadowCameraGroup) ? viewCamera : model;
         SubViewport shadowMapViewport = mapOwner.GetNodeOrNull<SubViewport>(ShadowMapName) ?? CreateShadowMap(mapOwner);
@@ -393,7 +389,7 @@ internal sealed partial class CharacterShadows : Node
         {
             _skipSurface = new ShaderMaterial
             {
-                Shader = GD.Load<Shader>("res://game/shaders/characters/character_shadow_depth.gdshader")
+                Shader = CharacterModel.Shaders.ShadowDepth
             };
 
             _skipSurface.SetShaderParameter(CharacterModel.Uniforms.SkipSurface, true);
@@ -404,17 +400,21 @@ internal sealed partial class CharacterShadows : Node
             if (sourceMesh is OrderedCharacterMesh { CastsNativeShadow: false })
                 continue;
 
+            Mesh geometry = sourceMesh.Mesh;
+
             if (!_casters.TryGetValue(sourceMesh, out MeshInstance3D? caster))
             {
+                Skin? skin = sourceMesh.Skin;
+
                 caster = new CharacterSurface
                 {
-                    Mesh = sourceMesh.Mesh,
-                    Skin = sourceMesh.Skin,
+                    Mesh = geometry,
+                    Skin = skin,
                     Layers = CasterLayer,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
                 };
 
-                if (sourceMesh.Skin is not null)
+                if (skin is not null)
                     caster.Skeleton = new NodePath($"../{sourceMesh.Skeleton}");
 
                 sourceMesh.AddChild(caster);
@@ -422,13 +422,13 @@ internal sealed partial class CharacterShadows : Node
             }
             else
             {
-                caster.Mesh = sourceMesh.Mesh;
+                caster.Mesh = geometry;
             }
 
             var hasDepthSurface = false;
             bool isHead = sourceMesh.Name.ToString().EndsWith("_O_kao", StringComparison.Ordinal);
 
-            for (int surface = 0, surfaceCount = sourceMesh.Mesh.GetSurfaceCount(); surface < surfaceCount; surface++)
+            for (int surface = 0, surfaceCount = geometry.GetSurfaceCount(); surface < surfaceCount; surface++)
             {
                 ShaderMaterial? material = ToonMaterial(sourceMesh, surface);
 
@@ -447,7 +447,7 @@ internal sealed partial class CharacterShadows : Node
                 {
                     depth = new ShaderMaterial
                     {
-                        Shader = _skipSurface.Shader
+                        Shader = CharacterModel.Shaders.ShadowDepth
                     };
 
                     depth.SetShaderParameter(CharacterModel.Uniforms.TwoSided, material.GetShaderParameter(CharacterModel.Uniforms.TwoSided));
@@ -548,12 +548,12 @@ internal sealed partial class CharacterShadows : Node
         return ImageTexture.CreateFromImage(regions);
     }
 
-    private static ImageTexture3D? CreateJitter()
+    private static ImageTexture CreateJitter()
     {
-        var volume = new byte[JitterSize][];
-
-        for (var z = 0; z < JitterSize; z++)
-            volume[z] = new byte[JitterSize * JitterSize * JitterChannels];
+        const int atlasHeight = JitterSize * JitterSize;
+        using var image = Image.CreateEmpty(JitterSize, atlasHeight, false, Image.Format.Rgba8);
+        using var mapped = new NativeFace.ImagePixels(image);
+        Span<byte> atlas = mapped.Pixels;
 
         // Reproduce AA2's CRT random sequence and paired radial/angle strata with a fixed seed.
         uint crtRandomState = 1;
@@ -571,38 +571,18 @@ internal sealed partial class CharacterShadows : Node
                     Vector2 firstFilterSample = Sample(angle, radius, rotation);
                     int secondSampleAngleStratum = angle + 1;
                     Vector2 secondFilterSample = Sample(secondSampleAngleStratum, radius, rotation);
-                    int texelByteOffset = (x + y * JitterSize) * JitterChannels;
+                    int texelByteOffset = (x + (y + z * JitterSize) * JitterSize) * JitterChannels;
+
                     // Preserve the channel order read from AA2's A8R8G8B8 texture.
-                    volume[z][texelByteOffset] = Pack(secondFilterSample.X);
-                    volume[z][texelByteOffset + 1] = Pack(firstFilterSample.Y);
-                    volume[z][texelByteOffset + 2] = Pack(firstFilterSample.X);
-                    volume[z][texelByteOffset + 3] = Pack(secondFilterSample.Y);
+                    atlas[texelByteOffset] = Pack(secondFilterSample.X);
+                    atlas[texelByteOffset + 1] = Pack(firstFilterSample.Y);
+                    atlas[texelByteOffset + 2] = Pack(firstFilterSample.X);
+                    atlas[texelByteOffset + 3] = Pack(secondFilterSample.Y);
                 }
             }
         }
 
-        var images = new Array<Image>();
-
-        foreach (byte[] slice in volume)
-        {
-            var jitterSliceImage = Image.CreateFromData(JitterSize, JitterSize, false, Image.Format.Rgba8, slice);
-            images.Add(jitterSliceImage);
-        }
-
-        var jitterTexture = new ImageTexture3D();
-        Error error = jitterTexture.Create(Image.Format.Rgba8, JitterSize, JitterSize, JitterSize, false, images);
-
-        foreach (Image image in images)
-            image.Dispose();
-
-        if (error == Error.Ok)
-            return jitterTexture;
-
-        jitterTexture.Dispose();
-        var textureCreationWarning = $"Could not create the character shadow filter ({error}).";
-        Assets.Log?.Warn(textureCreationWarning);
-
-        return null;
+        return ImageTexture.CreateFromImage(image);
 
         float NextRandomUnitValue()
         {

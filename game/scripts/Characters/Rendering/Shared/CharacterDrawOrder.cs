@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
 using Godot;
+using Godot.Collections;
+using Array = Godot.Collections.Array;
 using Environment = Godot.Environment;
 
 namespace AAReborn.Characters.Rendering.Shared;
@@ -20,7 +22,7 @@ internal sealed partial class CharacterDrawOrder : Node
     private readonly List<DrawBranch> _branches = [];
     private readonly DrawQueue _frames = new();
     private readonly HashSet<Node> _indexedParents = [];
-    private readonly Dictionary<Node, int> _indices = [];
+    private readonly System.Collections.Generic.Dictionary<Node, int> _indices = [];
     private readonly List<NativeFace.DrawTransform> _transforms = [];
     private ulong _indexedRevision;
     private OrderedCharacterMesh.ViewportMeshes _meshes = null!;
@@ -30,6 +32,8 @@ internal sealed partial class CharacterDrawOrder : Node
     internal Func<Camera3D?>? SortingCamera { get; init; }
 
     internal DirectionalLight3D? DirectionalShadowLight { get; init; }
+
+    internal Func<bool>? HasOtherLightReceivers { get; init; }
 
     public override void _EnterTree()
     {
@@ -64,13 +68,16 @@ internal sealed partial class CharacterDrawOrder : Node
     private static ImageTexture CreateDisplayColorCorrection()
     {
         // Ordered passes already blend display RGB. Cancel the SDR conversion at the final resolve.
-        using var image = Image.CreateEmpty(DisplayColorSamples, 1, false, Image.Format.Rgbf);
+        Vector3[] samples = GC.AllocateUninitializedArray<Vector3>(DisplayColorSamples);
 
         for (var sample = 0; sample < DisplayColorSamples; sample++)
         {
             float level = (sample + 0.5f) / DisplayColorSamples;
-            image.SetPixel(sample, 0, new Color(level, level, level).SrgbToLinear());
+            float linear = new Color(level, 0, 0).SrgbToLinear().R;
+            samples[sample] = new Vector3(linear, linear, linear);
         }
+
+        using var image = Image.CreateFromData(DisplayColorSamples, 1, false, Image.Format.Rgbf, MemoryMarshal.AsBytes(samples.AsSpan()));
 
         return ImageTexture.CreateFromImage(image);
     }
@@ -94,7 +101,13 @@ internal sealed partial class CharacterDrawOrder : Node
         }
     }
 
-    internal static MeshInstance3D EncodeBackdrop(Camera3D camera)
+    internal static MeshInstance3D EncodeBackdrop(Camera3D camera) => AddBackdrop(camera, new ShaderMaterial
+    {
+        Shader = GD.Load<Shader>("res://game/shaders/characters/character_backdrop_color.gdshader"),
+        RenderPriority = (int)Material.RenderPriorityMin
+    });
+
+    internal static MeshInstance3D AddBackdrop(Camera3D camera, ShaderMaterial material)
     {
         var backdrop = new MeshInstance3D
         {
@@ -104,11 +117,7 @@ internal sealed partial class CharacterDrawOrder : Node
             },
             Position = Vector3.Forward * (camera.Near + 1f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new ShaderMaterial
-            {
-                Shader = GD.Load<Shader>("res://game/shaders/characters/character_backdrop_color.gdshader"),
-                RenderPriority = (int)Material.RenderPriorityMin
-            }
+            MaterialOverride = material
         };
 
         camera.AddChild(backdrop);
@@ -128,9 +137,20 @@ internal sealed partial class CharacterDrawOrder : Node
 
         _frames.Clear();
 
-        if (_branches.Count <= 1)
-            return;
+        if (_branches.Count > 1)
+            ApplyDrawOrder(camera);
 
+        if (HasOtherLightReceivers is not null && DirectionalShadowLight is { } light)
+        {
+            bool needed = _meshes.LiquidEffects != 0 || _frames.NeedsDirectionalLight || HasOtherLightReceivers();
+
+            if (light.Visible != needed)
+                light.Visible = needed;
+        }
+    }
+
+    private void ApplyDrawOrder(Camera3D camera)
+    {
         Span<DrawBranch> branches = CollectionsMarshal.AsSpan(_branches);
         Span<NativeFace.DrawTransform> transforms = CollectionsMarshal.AsSpan(_transforms);
         NativeFace.UpdateTransforms(transforms, CollectionsMarshal.AsSpan(_frames.Bounds), camera.GetInstanceId(), default);
@@ -194,7 +214,10 @@ internal sealed partial class CharacterDrawOrder : Node
         });
 
         // Godot returns group members in tree order. Visit each shared ancestor once, parent first.
-        foreach (Node mesh in GetTree().GetNodesInGroup(_meshes.Group))
+        Array<Node> meshes = GetTree().GetNodesInGroup(_meshes.Group);
+        using var meshStorage = (Array)meshes;
+
+        foreach (Node mesh in meshes)
             IndexBranch(mesh);
 
         _indices.Clear();
@@ -268,8 +291,11 @@ internal sealed partial class CharacterDrawOrder : Node
 
         internal DrawQueue() => _compare = Compare;
 
+        internal bool NeedsDirectionalLight { get; private set; }
+
         internal void Clear()
         {
+            NeedsDirectionalLight = false;
             _frames.Clear();
             _commands.Clear();
             _surfaces.Clear();
@@ -369,9 +395,15 @@ internal sealed partial class CharacterDrawOrder : Node
             }
 
             _commands.EnsureCapacity(count);
+            var lightReceivers = 0;
 
             foreach (DrawFrame frame in _frames)
+            {
                 _commands.Add(frame.Mesh.QueueDraws(_surfaces, frame.Depth, directionalShadows, detachedThumbnail));
+
+                if (frame.Mesh.NeedsDirectionalLight)
+                    lightReceivers++;
+            }
 
             Span<int> order = CollectionsMarshal.AsSpan(_order);
             Sort(order);
@@ -402,12 +434,19 @@ internal sealed partial class CharacterDrawOrder : Node
 
                             // Only changed resources need managed surface construction and material binding.
                             DrawFrame frame = _frames[order[cursor.Frame]];
+                            bool neededLight = frame.Mesh.NeedsDirectionalLight;
                             int offset = frame.Mesh.SubmitDraws(frame.Depth, cursor.Offset, directionalShadows, detachedThumbnail);
+
+                            if (neededLight != frame.Mesh.NeedsDirectionalLight)
+                                lightReceivers += neededLight ? -1 : 1;
+
                             cursor = new NativeFace.DrawCursor(cursor.Frame + 1, offset);
                         }
                     }
                 }
             }
+
+            NeedsDirectionalLight = lightReceivers != 0;
         }
     }
 

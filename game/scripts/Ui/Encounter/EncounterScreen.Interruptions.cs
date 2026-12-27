@@ -32,9 +32,6 @@ public partial class EncounterScreen
             StopEncounterAudio();
             GameSession.Instance.InterruptRenderedEncounter(Session);
             ShowInterruptionBackdrop();
-            GetNode<CanvasItem>("Models").Hide();
-            _preferenceHeartLayer?.Hide();
-            GetNode<SubViewport>("EncounterViewport").ProcessMode = ProcessModeEnum.Disabled;
             ready();
         }
     }
@@ -50,14 +47,9 @@ public partial class EncounterScreen
         _refreshEncounterControls?.Invoke();
         GameSession.Instance.InterruptRenderedEncounter(Session);
         ShowInterruptionBackdrop();
-        GetNodeOrNull<CanvasItem>("Models")?.Hide();
         _background.GetNode<CanvasItem>("BackgroundTopBar").Hide();
         _background.GetNode<CanvasItem>("BackgroundBottomBar").Hide();
         _background.GetNode<CanvasItem>("BackgroundDim").Hide();
-        _preferenceHeartLayer?.Hide();
-
-        if (GetNodeOrNull<SubViewport>("EncounterViewport") is { } viewport)
-            viewport.ProcessMode = ProcessModeEnum.Disabled;
 
         var conversation = new CampusConversation
         {
@@ -93,10 +85,18 @@ public partial class EncounterScreen
 
     private void ShowInterruptionBackdrop()
     {
-        if (_background.GetParent() != this)
-        {
-            _background.Reparent(this, false);
-            MoveChild(_background, 0);
-        }
+        if (_background.GetParent() is not SubViewport backdrop)
+            return;
+
+        backdrop.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        _background.Reparent(this, false);
+        MoveChild(_background, 0);
+        GetNode<CanvasItem>("Models").Hide();
+        _preferenceHeartLayer?.Hide();
+
+        // Character draw ordering runs on FramePreDraw even when node processing is paused.
+        SubViewport viewport = GetNode<SubViewport>("EncounterViewport");
+        viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        viewport.ProcessMode = ProcessModeEnum.Disabled;
     }
 }

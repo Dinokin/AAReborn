@@ -56,6 +56,12 @@ internal partial class CharacterLiquidEffect : Node3D
         return effect;
     }
 
+    public override void _EnterTree()
+    {
+        // These surfaces use the prop lighting shader outside the ordered character draws.
+        OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects++;
+    }
+
     public override unsafe void _Ready()
     {
         _physics = _target.GetNode<CharacterPhysics>("CharacterPhysics");
@@ -144,6 +150,8 @@ internal partial class CharacterLiquidEffect : Node3D
 
     public override void _ExitTree()
     {
+        OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects--;
+
         if (_stream != 0)
         {
             _physics.RemoveLiquid(_stream, this);
