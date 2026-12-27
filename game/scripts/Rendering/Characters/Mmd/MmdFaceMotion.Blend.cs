@@ -1,6 +1,4 @@
-using AAReborn.Formats.Mmd;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
@@ -27,7 +25,7 @@ internal sealed unsafe partial class MmdFaceMotion
 
             fixed (EyeJoint* joints = _eyes)
             {
-                VmdMotion.Native->ReadGaze(_rig.Handle, joints, _eyes.Length, ref gaze);
+                NativeMmd.Runtime->ReadGaze(_rig.Handle, joints, _eyes.Length, ref gaze);
             }
 
             var limit = (Vector2)PhotoFaceSettings.GazeLimitDegrees;

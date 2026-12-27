@@ -121,7 +121,7 @@ internal sealed partial class CampusSocialState
         {
             Actor actor = _actors[seat];
 
-            byte[] compact = RosterCard.CompactPlanningCard(actor.Card, actor.Personality);
+            byte[] compact = RosterCard.CompactCard(actor.Card, actor.Personality);
 
             if (actor.Trained || actor.EncounterCardChanged || actor.CardChanged)
                 actor.UpdateCardFields(compact.AsSpan(RosterCard.PreviewLength(compact)));

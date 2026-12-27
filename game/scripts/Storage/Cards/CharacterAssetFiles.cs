@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Cards;

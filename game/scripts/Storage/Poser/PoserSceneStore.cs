@@ -1,6 +1,6 @@
 using System.Buffers;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.Reborn;
+using AAReborn.Formats.Reborn.Poser;
 using AAReborn.Poser;
 using Godot;
 using FileAccess = System.IO.FileAccess;

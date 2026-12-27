@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Storage.Cards;
@@ -13,13 +12,13 @@ internal sealed partial class CreatorDocument
 {
     internal List<CreatorCatalog.Choice> HairHighlightChoices(string selectedName)
     {
-        const string prefix = CardModelOverrides.HairHighlightDirectory + "/";
+        const string prefix = AauCardMetadata.HairHighlightDirectory + "/";
         IInstallationFiles files = Assets.Files;
         var sources = new SortedDictionary<string, CharacterEmbeddedAsset?>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
-            AddDirectory(CharacterAssetFiles.AssetPath(files.DataDirectory, CardModelOverrides.HairHighlightDirectory), "");
+            AddDirectory(CharacterAssetFiles.AssetPath(files.DataDirectory, AauCardMetadata.HairHighlightDirectory), "");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -75,14 +74,14 @@ internal sealed partial class CreatorDocument
 
                 if (entry.IsDirectory)
                     AddDirectory(entry.Path, name + "/");
-                else if (CharacterTextureFormat.IsSupported(name))
+                else if (TextureFormat.IsSupported(name))
                     sources.TryAdd(name, null);
             }
         }
 
         bool HasMissingPackedHighlight()
         {
-            if (!RosterCard.HasEmbeddedAssets(ImportedCard) || AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), false) is not { } metadata)
+            if (!AauCardEnvelope.HasEmbeddedAssets(ImportedCard) || AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), false) is not { } metadata)
                 return false;
 
             foreach (string path in metadata.Blobs.Keys)
@@ -94,7 +93,7 @@ internal sealed partial class CreatorDocument
             return false;
         }
 
-        static bool IsHighlightPath(string path) => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && CharacterTextureFormat.IsSupported(path);
+        static bool IsHighlightPath(string path) => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && TextureFormat.IsSupported(path);
     }
 
     private static string HighlightLabel(string name)

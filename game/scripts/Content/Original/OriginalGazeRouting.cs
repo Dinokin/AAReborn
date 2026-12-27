@@ -1,5 +1,5 @@
 using System.Text;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Content.Original;
 

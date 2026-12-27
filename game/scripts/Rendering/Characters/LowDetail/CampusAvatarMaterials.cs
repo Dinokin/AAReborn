@@ -126,7 +126,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
             return;
         }
 
-        Image? image = raw is null || palette?.Flat == true ? null : CharacterTextureFormat.DecodeImage(textureName, raw, true);
+        Image? image = raw is null || palette?.Flat == true ? null : TextureFormat.DecodeImage(textureName, raw, true);
 
         try
         {
@@ -293,7 +293,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
         TextureSource source = ReadTexture(LowTextureArchive, colors.Parts.Skins[0].Texture);
 
-        if (source.Bytes is null || CharacterTextureFormat.DecodeImage(source.Name, source.Bytes, true) is not { } skin)
+        if (source.Bytes is null || TextureFormat.DecodeImage(source.Name, source.Bytes, true) is not { } skin)
             return null;
 
         // TechLowpolyPanst samples a 16×16 render of the body skin and tan, independently of the arm pass.

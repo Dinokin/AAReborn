@@ -16,7 +16,7 @@ internal sealed partial class CreatorDocument
 
         foreach (string name in Assets.Instance.DataFileNames(CharacterEyeTextures.IrisDirectory))
         {
-            if (CharacterTextureFormat.IsSupported(name))
+            if (TextureFormat.IsSupported(name))
                 sources.TryAdd(name, null);
         }
 
@@ -71,7 +71,7 @@ internal sealed partial class CreatorDocument
 
         foreach (string name in Assets.Instance.DataFileNames("texture/hilight"))
         {
-            if (CharacterTextureFormat.IsSupported(name))
+            if (TextureFormat.IsSupported(name))
                 names.Add(name);
         }
 

@@ -1,8 +1,8 @@
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using static AAReborn.Formats.Original.CharacterGazeFormat;
+using static AAReborn.Formats.Original.Models.CharacterGazeFormat;
 
 namespace AAReborn.Rendering.Characters.Shared.Face;
 

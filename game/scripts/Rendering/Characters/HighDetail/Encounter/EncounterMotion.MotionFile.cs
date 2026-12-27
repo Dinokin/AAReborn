@@ -1,6 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
@@ -56,7 +57,7 @@ internal sealed partial class EncounterMotion
 
     private sealed class MotionFile(byte[] motionBytes, string member, bool indexTracks = true)
     {
-        private readonly int _clipTableOffset = CharacterPose.ReadClipTableOffset(motionBytes) ?? throw new InvalidDataException($"Original encounter animation '{member}' has an unsupported format.");
+        private readonly int _clipTableOffset = XaAnimation.ReadClipTableOffset(motionBytes) ?? throw new InvalidDataException($"Original encounter animation '{member}' has an unsupported format.");
 
         private IndexedTrack[]? _tracks;
 
@@ -65,7 +66,7 @@ internal sealed partial class EncounterMotion
             if (variation is not { } slot)
                 return null;
 
-            CharacterPose.ClipFields clip = CharacterPose.ReadClip(motionBytes, slot, _clipTableOffset);
+            XaAnimation.ClipFields clip = XaAnimation.ReadClip(motionBytes, slot, _clipTableOffset);
             (float duration, float startFrame, float endFrame) = clip;
 
             return duration == 0 && startFrame == 0 && endFrame == 0 ? null : Read(slot);
@@ -73,14 +74,14 @@ internal sealed partial class EncounterMotion
 
         internal MotionTiming Timing(int slot, bool followSuccessor = true)
         {
-            if (!CharacterPose.IsClipIndex(slot))
+            if (!XaAnimation.IsClipIndex(slot))
             {
                 var unsupportedFormatMessage = $"Original encounter animation '{member}' has an unsupported format.";
 
                 throw new InvalidDataException(unsupportedFormatMessage);
             }
 
-            CharacterPose.ClipFields clip = CharacterPose.ReadClip(motionBytes, slot, _clipTableOffset);
+            XaAnimation.ClipFields clip = XaAnimation.ReadClip(motionBytes, slot, _clipTableOffset);
             (float duration, float startFrame, float endFrame) = clip;
 
             if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)
@@ -94,7 +95,7 @@ internal sealed partial class EncounterMotion
             const byte looping = 1;
             int cycles = clip.LoopFlag != looping ? 1 : nextSlot.HasValue ? Math.Max(1, (int)clip.LoopLimit) : 0;
 
-            if (nextSlot is { } successor && !CharacterPose.IsClipIndex(successor))
+            if (nextSlot is { } successor && !XaAnimation.IsClipIndex(successor))
             {
                 var invalidSuccessorMessage = $"Original encounter animation '{member}' has an invalid successor clip.";
 
@@ -121,10 +122,10 @@ internal sealed partial class EncounterMotion
             else
             {
                 var tracks = new List<Track>();
-                var blocks = new List<CharacterPose.KeyBlock>();
+                var blocks = new List<NativeAnimation.KeyBlock>();
                 var total = 0;
 
-                foreach (CharacterPose.Track track in ReadTracks())
+                foreach (XaAnimation.Track track in ReadTracks())
                 {
                     Track selected = ReadAuthored(track, window, total, blocks);
                     tracks.Add(selected);
@@ -137,7 +138,7 @@ internal sealed partial class EncounterMotion
 
             // 0x50D100 uses the first clip's start frame for each 1/2, 3/4, ... pair.
             int mouthOriginSlot = slot > 0 && (slot & 1) == 0 ? slot - 1 : slot;
-            float mouthOrigin = CharacterPose.ReadClip(motionBytes, mouthOriginSlot, _clipTableOffset).StartFrame;
+            float mouthOrigin = XaAnimation.ReadClip(motionBytes, mouthOriginSlot, _clipTableOffset).StartFrame;
 
             return new Motion(member, slot, clip.Duration, clip.Start, clip.End, clip.Cycles, clip.Reverse != 0, motionTracks, timing.NextSlot)
             {
@@ -146,13 +147,13 @@ internal sealed partial class EncounterMotion
             };
         }
 
-        private IEnumerable<CharacterPose.Track> ReadTracks() => CharacterPose.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count.", _clipTableOffset);
+        private IEnumerable<XaAnimation.Track> ReadTracks() => XaAnimation.ReadTracks(motionBytes, 1, $"Original encounter animation '{member}' has an invalid track count.", _clipTableOffset);
 
         private IndexedTrack[] ReadDirectory()
         {
             var tracks = new List<IndexedTrack>();
 
-            foreach (CharacterPose.Track track in ReadTracks())
+            foreach (XaAnimation.Track track in ReadTracks())
             {
                 var ordered = true;
                 int previousFrame = Frame(track, 0);
@@ -180,21 +181,21 @@ internal sealed partial class EncounterMotion
         private TransformKeyframe[] ReadIndexed(IndexedTrack[] tracks, Track[] motionTracks, SampleWindow window)
         {
             const int stackTrackLimit = 256;
-            Span<CharacterPose.KeyBlock> blocks = tracks.Length <= stackTrackLimit ? stackalloc CharacterPose.KeyBlock[tracks.Length] : new CharacterPose.KeyBlock[tracks.Length];
-            List<CharacterPose.KeyBlock>? authored = null;
+            Span<NativeAnimation.KeyBlock> blocks = tracks.Length <= stackTrackLimit ? stackalloc NativeAnimation.KeyBlock[tracks.Length] : new NativeAnimation.KeyBlock[tracks.Length];
+            List<NativeAnimation.KeyBlock>? authored = null;
             var blockCount = 0;
             var total = 0;
 
             for (var index = 0; index < tracks.Length; index++)
             {
-                (CharacterPose.Track track, bool ordered) = tracks[index];
+                (XaAnimation.Track track, bool ordered) = tracks[index];
 
                 if (ordered)
                 {
                     int first = Math.Max(0, LowerBound(track, window.Start) - 1);
                     int last = Math.Min(track.KeyCount - 1, LowerBound(track, window.End));
                     int count = last - first + 1;
-                    blocks[blockCount++] = new CharacterPose.KeyBlock(track.KeyOffset(first), total, count);
+                    blocks[blockCount++] = new NativeAnimation.KeyBlock(track.KeyOffset(first), total, count);
                     motionTracks[index] = new Track(track.Name, new KeyRange(total, count, 1));
                 }
                 else
@@ -208,7 +209,7 @@ internal sealed partial class EncounterMotion
             return Decode(total, blocks[..blockCount], CollectionsMarshal.AsSpan(authored));
         }
 
-        private unsafe TransformKeyframe[] Decode(int total, ReadOnlySpan<CharacterPose.KeyBlock> blocks, ReadOnlySpan<CharacterPose.KeyBlock> authored = default)
+        private unsafe TransformKeyframe[] Decode(int total, ReadOnlySpan<NativeAnimation.KeyBlock> blocks, ReadOnlySpan<NativeAnimation.KeyBlock> authored = default)
         {
             TransformKeyframe[] keys = GC.AllocateUninitializedArray<TransformKeyframe>(total);
 
@@ -216,7 +217,7 @@ internal sealed partial class EncounterMotion
             {
                 fixed (TransformKeyframe* destination = keys)
                 {
-                    fixed (CharacterPose.KeyBlock* ranges = blocks, extra = authored)
+                    fixed (NativeAnimation.KeyBlock* ranges = blocks, extra = authored)
                     {
                         if (!blocks.IsEmpty)
                             Runtime->DecodeKeys(bytes, destination, ranges, blocks.Length);
@@ -230,7 +231,7 @@ internal sealed partial class EncounterMotion
             return keys;
         }
 
-        private int LowerBound(CharacterPose.Track track, float target)
+        private int LowerBound(XaAnimation.Track track, float target)
         {
             var first = 0;
             int end = track.KeyCount;
@@ -248,7 +249,7 @@ internal sealed partial class EncounterMotion
             return first;
         }
 
-        private Track ReadAuthored(CharacterPose.Track track, SampleWindow window, int destination, List<CharacterPose.KeyBlock> blocks)
+        private Track ReadAuthored(XaAnimation.Track track, SampleWindow window, int destination, List<NativeAnimation.KeyBlock> blocks)
         {
             var ordered = true;
             int previousFrame = int.MinValue;
@@ -289,15 +290,15 @@ internal sealed partial class EncounterMotion
                 if (length == 0)
                     return;
 
-                blocks.Add(new CharacterPose.KeyBlock(track.KeyOffset(runStart), destination + count, length));
+                blocks.Add(new NativeAnimation.KeyBlock(track.KeyOffset(runStart), destination + count, length));
                 count += length;
             }
         }
 
-        private int Frame(CharacterPose.Track track, int index) => CharacterPose.ReadKeyFrame(motionBytes.AsSpan(track.KeyOffset(index)));
+        private int Frame(XaAnimation.Track track, int index) => XaAnimation.ReadKeyFrame(motionBytes.AsSpan(track.KeyOffset(index)));
 
         private readonly record struct SampleWindow(float Start, float End);
-        private readonly record struct IndexedTrack(CharacterPose.Track Track, bool Ordered);
+        private readonly record struct IndexedTrack(XaAnimation.Track Track, bool Ordered);
     }
 
     internal readonly record struct Track(string Name, KeyRange Keys);

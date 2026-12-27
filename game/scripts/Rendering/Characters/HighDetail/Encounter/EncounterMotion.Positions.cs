@@ -2,8 +2,8 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
@@ -250,13 +250,13 @@ internal sealed partial class EncounterMotion
 
         internal bool Ending => Style.Category >= (int)EncounterStyleCategory.CaressClimax;
         internal int HeightVariant => PrimaryHeight * HeightCount + SecondaryHeight;
-        internal int Take => checked((Style.NativeOrder * HeightCount * HeightCount + HeightVariant) * CharacterPose.ClipCount);
+        internal int Take => checked((Style.NativeOrder * HeightCount * HeightCount + HeightVariant) * XaAnimation.ClipCount);
 
         internal int[] MotionSlots() => OriginalEncounterCatalog.LoadMotionSlots(Ending ? "【絶頂】" : "【行為】", Assets.Instance.ReadMember);
 
         internal static PositionSource Decode(IReadOnlyList<EncounterStyle> styles, int take)
         {
-            int variant = take / CharacterPose.ClipCount;
+            int variant = take / XaAnimation.ClipCount;
             int style = variant / (HeightCount * HeightCount);
 
             if ((uint)style >= styles.Count)

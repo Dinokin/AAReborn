@@ -9,9 +9,7 @@ using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters;
-using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
@@ -239,7 +237,7 @@ public partial class EncounterScreen : Control
         if (Assets.Instance.ReadMember("jg2p09_01_00", member) is not { } bytes)
             return null;
 
-        var preset = CharacterConversationCamera.ReadEncounter(bytes, member);
+        var preset = IcfCamera.ReadEncounter(bytes, member);
 
         // 0x5B41E0 composes the local Z dolly, yaw/pitch/roll and scene anchor.
         return new GameCameraPose(new Vector3(preset.Pitch, preset.Yaw, preset.Roll), new Vector3(preset.AnchorX, preset.AnchorY, preset.AnchorZ), preset.Distance, Mathf.RadToDeg(preset.Fov));

@@ -1,6 +1,7 @@
 using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Content.Original;
 
@@ -104,7 +105,7 @@ internal static partial class OriginalEncounterCatalog
 
             for (var slotIndex = 0; slotIndex < slots.Length; slotIndex++)
             {
-                if (!rows.MoveNext() || rows.Current.Length <= MotionSlotColumn || !int.TryParse(rows.Current[MotionSlotColumn], NumberStyles.Integer, CultureInfo.InvariantCulture, out slots[slotIndex]) || !CharacterPose.IsClipIndex(slots[slotIndex]))
+                if (!rows.MoveNext() || rows.Current.Length <= MotionSlotColumn || !int.TryParse(rows.Current[MotionSlotColumn], NumberStyles.Integer, CultureInfo.InvariantCulture, out slots[slotIndex]) || !XaAnimation.IsClipIndex(slots[slotIndex]))
                 {
                     var invalidSlotsMessage = $"The original encounter motion section '{section}' has invalid slots.";
 

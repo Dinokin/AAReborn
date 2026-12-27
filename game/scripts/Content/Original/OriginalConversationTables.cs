@@ -14,9 +14,28 @@ internal sealed record OriginalLowTalkRow(string Role, string[] Conditions, stri
 
 internal static class OriginalConversationTables
 {
+    internal const int CameraPresetCount = 15;
+    internal const int CameraHeightCount = 3;
     internal const string Pack = "jg2p00_00_00";
     private const string VoiceCueFile = "jg2_05_00_000.lst";
     internal const int AnyReactionResponse = -1;
+
+    internal static string? CameraFilename(ReadOnlySpan<byte> table, int preset, int speakerHeight, int listenerHeight)
+    {
+        if ((uint)preset >= CameraPresetCount || (uint)speakerHeight >= CameraHeightCount || (uint)listenerHeight >= CameraHeightCount)
+            return null;
+
+        // Original member names are ASCII even when the table itself uses CP932.
+        // 4F2EF0 selects the row by listener height and the column by speaker height.
+        int row = preset * CameraHeightCount + listenerHeight;
+
+        if (OriginalTableFormat.FindRow(table, row, true) is not { } range)
+            return null;
+
+        ReadOnlySpan<byte> filename = OriginalTableFormat.Column(table[range].TrimEnd((byte)0), speakerHeight);
+
+        return filename.IsEmpty ? null : Encoding.ASCII.GetString(filename);
+    }
 
     internal static IEnumerable<OriginalLowTalkRow> ReadLowTalk(Func<string, string, byte[]?> readMember)
     {

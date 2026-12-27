@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Storage.Cards;
@@ -68,7 +67,7 @@ internal sealed partial class CreatorDocument
                     AddMask(asset.Path, asset);
             }
         }
-        else if (RosterCard.HasEmbeddedAssets(ImportedCard))
+        else if (AauCardEnvelope.HasEmbeddedAssets(ImportedCard))
         {
             var metadata = AauCardMetadata.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard), false);
 
@@ -129,9 +128,9 @@ internal sealed partial class CreatorDocument
             if (file.Length < 3 || file[0] != '0' || file[1] < '0' || file[1] >= '0' + AauCardMetadata.TanComponentCount)
                 return;
 
-            int priority = CharacterTextureFormat.ExtensionPriority(file[2..]);
+            int priority = TextureFormat.ExtensionPriority(file[2..]);
 
-            if (priority == CharacterTextureFormat.Extensions.Length)
+            if (priority == TextureFormat.Extensions.Length)
                 return;
 
             var name = relative[..slash].ToString();
@@ -141,7 +140,7 @@ internal sealed partial class CreatorDocument
 
             int component = file[1] - '0';
 
-            if (!components.TryGetValue(component, out CreatorCatalog.TanMask previous) || priority <= CharacterTextureFormat.ExtensionPriority(Path.GetExtension(previous.Path.AsSpan())))
+            if (!components.TryGetValue(component, out CreatorCatalog.TanMask previous) || priority <= TextureFormat.ExtensionPriority(Path.GetExtension(previous.Path.AsSpan())))
                 components[component] = new CreatorCatalog.TanMask(path, asset);
         }
     }

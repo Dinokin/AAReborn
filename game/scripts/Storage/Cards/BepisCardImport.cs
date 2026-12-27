@@ -1,4 +1,5 @@
 ﻿using AAReborn.AssetLoading;
+using AAReborn.Formats.Images;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Installation;
 
@@ -33,7 +34,7 @@ internal static class BepisCardImport
     {
         cancellation.ThrowIfCancellationRequested();
 
-        if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
+        if (!PngFormat.IsBoundedPng(bytes, int.MaxValue))
             throw new InvalidDataException("Invalid character card preview.");
 
         // Validate the native layout without projecting a second copy of the bundled assets.

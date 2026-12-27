@@ -3,22 +3,15 @@ using System.Text;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using static AAReborn.Formats.Original.ClassSaves.NativeStatusLayout;
 
 namespace AAReborn.Formats.Original.ClassSaves;
 
 internal static partial class NativeClassProgress
 {
-    private const int FixedStartOffset = 0x1dc;
-    private const int FirstAssessmentOffset = 0x1f0;
-    private const int FirstEncounterTotalOffset = 0x204;
     private const int PartnerNamesOffset = 0x20c;
     private const int ActivityOffset = 0x26c;
-    private const int FirstPairCounterOffset = 0x334;
-    private const int FixedEndOffset = 0x910;
-    private const int FixedStatusBytes = FixedEndOffset - FixedStartOffset;
     private const int ActivityWordCount = (FirstPairCounterOffset - ActivityOffset) / sizeof(int);
-    private const int AgreementVectorCount = 2;
-    private const int RequestVectorCount = 4;
     private const int PartnerNameSize = 32;
     private const int PartnerNameCount = 3;
     private const int ShiftJisCodePage = 932;
@@ -36,12 +29,12 @@ internal static partial class NativeClassProgress
         for (var index = 0; index < agreements.Length; index++)
             agreements[index] = ReadVector(reader, ReadAgreement);
 
-        var requests = new RoomRequestProgress[RequestVectorCount][];
+        var requests = new RoomRequestProgress[RoomRequestVectorCount][];
 
         for (var index = 0; index < requests.Length; index++)
             requests[index] = ReadVector(reader, ReadRequest);
 
-        Span<byte> fixedFields = member.Status.AsSpan(member.StatusLayout.FixedStart, FixedStatusBytes);
+        Span<byte> fixedFields = member.Status.AsSpan(member.StatusLayout.FixedStart, FixedBytes);
         var partnerNames = new string?[PartnerNameCount];
 
         for (var index = 0; index < partnerNames.Length; index++)
@@ -127,15 +120,15 @@ internal static partial class NativeClassProgress
         }
 
         var fixedStart = (int)stream.Position;
-        writer.Write(basis.Status.AsSpan(basis.StatusLayout.FixedStart, FixedStatusBytes));
-        WriteFixedFields(stream.GetBuffer().AsSpan(fixedStart, FixedStatusBytes), memory);
+        writer.Write(basis.Status.AsSpan(basis.StatusLayout.FixedStart, FixedBytes));
+        WriteFixedFields(stream.GetBuffer().AsSpan(fixedStart, FixedBytes), memory);
 
         int historyTypeCount = basis.StatusLayout.HistoryTypeCount;
 
         if (version != ClassSaveFile.LegacyVersion)
         {
-            if (basis.StatusLayout.HistoryStart == basis.StatusLayout.FixedStart + FixedStatusBytes)
-                historyTypeCount = NativeStatusLayout.Initial(version).HistoryTypeCount;
+            if (basis.StatusLayout.HistoryStart == basis.StatusLayout.FixedStart + FixedBytes)
+                historyTypeCount = Initial(version).HistoryTypeCount;
 
             foreach ((int type, HistoryProgress[] entries) in memory.History)
             {
@@ -273,30 +266,6 @@ internal static partial class NativeClassProgress
         return PartnerEncoding.GetString(end < 0 ? field : field[..end]);
     }
 
-    private static EncounterCounterProgress[] ReadEncounterCounters(ReadOnlySpan<byte> fixedFields)
-    {
-        var counters = new List<EncounterCounterProgress>();
-
-        for (int offset = FirstAssessmentOffset; offset < PartnerNamesOffset; offset += sizeof(int))
-        {
-            int count = BinaryPrimitives.ReadInt32LittleEndian(fixedFields[(offset - FixedStartOffset)..]);
-            int initial = offset < FirstEncounterTotalOffset ? -1 : 0;
-
-            if (count != initial)
-                counters.Add(OriginalEncounterCounterIds.FromOffset(offset, count));
-        }
-
-        for (int offset = FirstPairCounterOffset; offset < FixedEndOffset; offset += sizeof(int))
-        {
-            int count = BinaryPrimitives.ReadInt32LittleEndian(fixedFields[(offset - FixedStartOffset)..]);
-
-            if (count != 0)
-                counters.Add(OriginalEncounterCounterIds.FromOffset(offset, count));
-        }
-
-        return counters.ToArray();
-    }
-
     private static void WriteFixedFields(Span<byte> fields, MemoryProgress memory)
     {
         if (memory.FixedCounters is { } fixedCounters)
@@ -312,7 +281,7 @@ internal static partial class NativeClassProgress
             BinaryPrimitives.WriteInt32LittleEndian(fields[(ActivityOffset - FixedStartOffset + index * sizeof(int))..], memory.ActivityWords[index]);
 
         foreach (EncounterCounterProgress counter in memory.EncounterCounters)
-            BinaryPrimitives.WriteInt32LittleEndian(fields[(OriginalEncounterCounterIds.ToOffset(counter) - FixedStartOffset)..], counter.Count);
+            BinaryPrimitives.WriteInt32LittleEndian(fields[(EncounterCounterOffset(counter) - FixedStartOffset)..], counter.Count);
 
         for (var index = 0; index < memory.EncounterPartners.Length; index++)
         {

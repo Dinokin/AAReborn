@@ -1,5 +1,5 @@
 using AAReborn.Characters;
-using AAReborn.Formats;
+using AAReborn.Formats.Images;
 using AAReborn.Formats.Original.Cards;
 using Godot;
 
@@ -42,14 +42,14 @@ internal static class CharacterCardImages
             throw new InvalidDataException("Invalid WebP preview.");
 
         Vector2I size = image.GetSize();
-        CoverAnimation.ResizePreview(image, size, CoverAnimation.FitPreview(size, previewSize), Image.Interpolation.Lanczos);
+        ImagePreview.Resize(image, size, ImagePreview.Fit(size, previewSize), Image.Interpolation.Lanczos);
 
         return ImageTexture.CreateFromImage(image);
     }
 
     internal static ImageTexture? PngTexture(ReadOnlySpan<byte> bytes)
     {
-        if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
+        if (!PngFormat.IsBoundedPng(bytes, int.MaxValue))
             return null;
 
         using var image = new Image();

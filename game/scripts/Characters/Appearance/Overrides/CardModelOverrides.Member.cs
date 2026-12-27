@@ -1,4 +1,4 @@
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Appearance.Overrides;

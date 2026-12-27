@@ -1,7 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Storage.Cards;
@@ -60,7 +60,7 @@ internal sealed partial class CreatorDocument
 
         if (rule.Kind == AauFileOverrideKind.TextureReplacement)
         {
-            if (!CharacterTextureFormat.IsSupported(relative))
+            if (!TextureFormat.IsSupported(relative))
                 throw new InvalidDataException("Choose a PNG, JPEG, WebP, BMP, TGA, or DDS texture.");
 
             bitmap = Path.GetExtension(relative.AsSpan()).Equals(".bmp", StringComparison.OrdinalIgnoreCase);
@@ -71,9 +71,9 @@ internal sealed partial class CreatorDocument
             if (bitmap)
             {
                 using FileStream stream = Assets.Files.OpenRead(path);
-                Span<byte> header = stackalloc byte[CharacterBitmap.SignatureAndSizeBytes];
+                Span<byte> header = stackalloc byte[BitmapFormat.SignatureAndSizeBytes];
                 stream.ReadExactly(header);
-                CharacterBitmap.ValidateOverrideHeader(header, stream.Length);
+                BitmapFormat.ValidateOverrideHeader(header, stream.Length);
             }
 
             return;
@@ -85,7 +85,7 @@ internal sealed partial class CreatorDocument
             throw new FileNotFoundException($"Override file not found: {rule.OutputPath}");
 
         if (bitmap)
-            CharacterBitmap.ValidateOverrideHeader(embedded.Bytes, embedded.Bytes.Length);
+            BitmapFormat.ValidateOverrideHeader(embedded.Bytes, embedded.Bytes.Length);
 
         bool Matches(CharacterEmbeddedAsset asset) => asset.Path.Equals(relative, StringComparison.OrdinalIgnoreCase);
     }

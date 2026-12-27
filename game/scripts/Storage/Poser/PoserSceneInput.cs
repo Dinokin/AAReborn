@@ -1,6 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Reborn;
+using AAReborn.Formats.Reborn.Poser;
 using AAReborn.Storage.Installation;
 using Godot;
 

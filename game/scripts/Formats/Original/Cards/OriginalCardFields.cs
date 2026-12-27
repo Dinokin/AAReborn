@@ -4,7 +4,7 @@ namespace AAReborn.Formats.Original.Cards;
 
 internal static class OriginalCardFields
 {
-    internal const int PersonalityField = RosterCard.NativePersonalityOffset;
+    internal const int PersonalityField = 0x41d;
     internal const int MaleHeight = 0x429;
     internal const int Height = 0x42a;
     internal const int Figure = 0x42b;
@@ -86,32 +86,5 @@ internal static class OriginalCardFields
     internal const int Traits = 0x6a2;
     internal const int Preferences = 0x6c9;
 
-    internal const int DefaultMosaicSlot = 0;
-
     internal static uint ReadColor(ReadOnlySpan<byte> card, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(card[offset..]);
-
-    internal enum BodyField
-    {
-        Height = OriginalCardFields.Height,
-        Figure = OriginalCardFields.Figure,
-        ChestSize = OriginalCardFields.ChestSize
-    }
-
-    internal readonly record struct Changes(byte[] Previous, byte[] Current)
-    {
-        internal bool Face => Changed(EyeWidth, 5) || Changed(IrisWidth, 3) || Changed(Eyebrow, 2);
-        internal bool FaceLayers => Changed(IrisShape) || Changed(Eyelid, 3) || Changed(Mole0, 4);
-        internal bool Glasses => Changed(OriginalCardFields.Glasses);
-        internal bool Head => Changed(HeadSize, 2);
-        internal bool ChestSize => Changed(OriginalCardFields.ChestSize);
-        internal bool ChestFit => ChestSize || Changed(ChestShape, ChestSoftness - ChestShape + 1);
-        internal bool Waist => Changed(OriginalCardFields.Waist);
-        internal bool Hair => Changed(HairAdjust0, 4);
-        internal bool HairParts => Changed(Hair0, 4) || Changed(HairFlip0, 4);
-        internal bool BodyDetailSize => Changed(AreolaSize);
-
-        internal bool HairPart(int index) => Changed(Hair0 + index) || Changed(HairFlip0 + index);
-
-        private bool Changed(int start, int length = 1) => !Current.AsSpan(start, length).SequenceEqual(Previous.AsSpan(start, length));
-    }
 }

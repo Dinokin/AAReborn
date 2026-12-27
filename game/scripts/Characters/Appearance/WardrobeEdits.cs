@@ -1,8 +1,9 @@
-﻿using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Original;
+﻿using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Appearance;
+
+internal sealed record WardrobeStyle(string Name, int Source, WardrobeOutfit[] Outfits);
 
 internal sealed class WardrobeEdits
 {
@@ -15,12 +16,12 @@ internal sealed class WardrobeEdits
         _member = member;
         _sources = AauCardMetadata.ReadStyles(member.ImportedCardData ?? member.NativeCard!);
         _looks = new WardrobeStyle[Math.Max(1, _sources.Count)];
-        _looks[0] = new WardrobeStyle(defaultName, 0, WardrobeFile.Read(member));
+        _looks[0] = new WardrobeStyle(defaultName, 0, member.Wardrobe?.ToArray() ?? WardrobeFormat.Read(member));
 
         for (var index = 1; index < _sources.Count; index++)
         {
             AauCardStyle source = _sources[index];
-            _looks[index] = new WardrobeStyle(source.Name, index, WardrobeFile.ReadNative(source.ProjectAppearance(member.NativeCard!)));
+            _looks[index] = new WardrobeStyle(source.Name, index, WardrobeFormat.ReadNative(source.ProjectAppearance(member.NativeCard!)));
         }
     }
 
@@ -52,7 +53,7 @@ internal sealed class WardrobeEdits
     internal RosterMember Preview()
     {
         if (Style is { } style)
-            WardrobeFile.WriteNative(style.NativeCard, Outfits);
+            WardrobeFormat.WriteNative(style.NativeCard, Outfits);
 
         return _member with
         {

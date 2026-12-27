@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats.Images;
 using AAReborn.Storage.Installation;
 using Godot;
 
@@ -304,7 +304,7 @@ internal sealed class UiAppearance
     {
         if (png)
         {
-            if (!RosterCard.IsBoundedPng(bytes, MaximumIconDimension))
+            if (!PngFormat.IsBoundedPng(bytes, MaximumIconDimension))
                 return null;
 
             using var image = new Image();

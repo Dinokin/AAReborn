@@ -1,5 +1,5 @@
 using AAReborn.AssetLoading;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Characters.Appearance.Overrides;
@@ -52,7 +52,7 @@ internal sealed partial class CardModelOverrides
                 IsReplacement = true
             };
 
-        byte[]? global = CharacterTextureFormat.IsSupported(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
+        byte[]? global = TextureFormat.IsSupported(resolved.Member) ? Assets.Instance.ReadGlobalTexture(resolved.Member) : null;
         byte[]? bytes = global ?? Assets.Instance.ReadSharedMember(resolved.Pack, resolved.Member, optional);
         bool redirected = !resolved.Pack.Equals(ArchiveName(pack), StringComparison.OrdinalIgnoreCase) || !resolved.Member.Equals(member, StringComparison.OrdinalIgnoreCase);
 

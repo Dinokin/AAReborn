@@ -142,7 +142,7 @@ internal static partial class CharacterModel
                     if (Appearance.ReadTextureFile(key.Pack, key.Name, overrides) is not { } file)
                         continue;
 
-                    using Image? image = CharacterTextureFormat.DecodeImage(file);
+                    using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
                     if (image is null || image.IsEmpty() || image.GetDataSize() > MaximumBytes - _bytes)
                         continue;
@@ -174,7 +174,7 @@ internal static partial class CharacterModel
             if (style.Id is <= 0 or > Appearance.MaximumPatternId || Assets.Instance.ReadClothingPattern(key.Slot, style.Id, key.Skirt) is not { } file)
                 return false;
 
-            using Image? image = CharacterTextureFormat.DecodeImage(file);
+            using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
             if (image is null || image.HasMipmaps() || (long)image.GetWidth() * image.GetHeight() * RgbaBytes > MaximumBytes - _bytes)
                 return false;
@@ -306,7 +306,7 @@ internal static partial class CharacterModel
                 if (slot.TryGetTarget(out TextureData? ready))
                     return ready.Pixels.Length <= remaining ? ready : null;
 
-                using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
+                using Image? image = TextureFormat.DecodeImage(name, bytes, true);
 
                 if (image is null || image.IsEmpty() || image.GetDataSize() > remaining)
                     return null;

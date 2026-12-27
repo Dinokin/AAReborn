@@ -1,4 +1,4 @@
-﻿using AAReborn.Formats.Reborn;
+﻿using AAReborn.Formats.Reborn.Poser;
 using AAReborn.Poser;
 using AAReborn.Storage.Cards;
 

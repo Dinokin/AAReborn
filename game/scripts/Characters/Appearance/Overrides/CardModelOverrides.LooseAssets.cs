@@ -1,5 +1,5 @@
 using AAReborn.AssetLoading;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 
 namespace AAReborn.Characters.Appearance.Overrides;
 

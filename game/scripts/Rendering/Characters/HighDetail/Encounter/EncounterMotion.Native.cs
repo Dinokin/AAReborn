@@ -1,5 +1,4 @@
 ﻿using System.Runtime.InteropServices;
-using AAReborn.Formats.Original;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using LoopClock = AAReborn.Rendering.Characters.Shared.Native.NativePlayback.LoopClock;
@@ -59,7 +58,7 @@ internal sealed partial class EncounterMotion
         internal delegate* unmanaged[Cdecl]<ref LoopClock, in Clip, double, void> Advance;
         internal delegate* unmanaged[Cdecl]<in Baseline, Bindings*, int, void> ResetTracks;
         internal delegate* unmanaged[Cdecl]<in Bindings, in Bindings, int*, int, int> BindFade;
-        internal delegate* unmanaged[Cdecl]<byte*, TransformKeyframe*, CharacterPose.KeyBlock*, int, void> DecodeKeys;
+        internal delegate* unmanaged[Cdecl]<byte*, TransformKeyframe*, NativeAnimation.KeyBlock*, int, void> DecodeKeys;
     }
 
     internal readonly record struct TransformKeyframe(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);

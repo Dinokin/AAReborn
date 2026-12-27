@@ -11,7 +11,7 @@ internal static class PhotoFiles
         // TGA has no required signature. For opaque Android document URIs, the other five formats identify themselves.
         string name = path.StartsWith("content://", StringComparison.Ordinal) ? "image.tga" : path;
 
-        return CharacterTextureFormat.DecodeImage(name, FileAccess.GetFileAsBytes(path), true) ?? throw new InvalidDataException("Could not read the selected PNG, JPEG, WebP, BMP, TGA, or DDS image.");
+        return TextureFormat.DecodeImage(name, FileAccess.GetFileAsBytes(path), true) ?? throw new InvalidDataException("Could not read the selected PNG, JPEG, WebP, BMP, TGA, or DDS image.");
     }
 
     internal static void SavePng(string path, byte[] png)

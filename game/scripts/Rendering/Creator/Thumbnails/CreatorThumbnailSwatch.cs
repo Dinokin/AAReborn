@@ -1,9 +1,10 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Creator;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Textures;
-using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Rendering.Creator.Thumbnails;
@@ -27,7 +28,7 @@ internal static class CreatorThumbnailSwatch
                     if (component is null)
                         continue;
 
-                    using Image? source = CharacterTextureFormat.DecodeImage(mask.Path, component, true);
+                    using Image? source = TextureFormat.DecodeImage(mask.Path, component, true);
 
                     if (source is null)
                         continue;
@@ -62,7 +63,7 @@ internal static class CreatorThumbnailSwatch
         if (CreatorCatalog.IsPattern(request.CatalogField))
         {
             AssetFile? pattern = Assets.Instance.ReadClothingPattern(request.PatternSlot, request.ChoiceId, request.CatalogField == "skirtPattern");
-            using Image? patternImage = pattern is null ? null : CharacterTextureFormat.DecodeImage(pattern);
+            using Image? patternImage = pattern is null ? null : TextureFormat.DecodeImage(pattern.Name, pattern.Bytes, true);
 
             if (patternImage is null)
                 throw new InvalidDataException($"Could not read {request.CatalogField} pattern {request.ChoiceId}.");
@@ -74,13 +75,13 @@ internal static class CreatorThumbnailSwatch
 
         byte[]? bytes = request.CatalogField switch
         {
-            CreatorCatalog.HairHighlightField => request.EmbeddedTexture?.Bytes ?? Assets.Instance.ReadDataFile(CardModelOverrides.HairHighlightDirectory + "/" + name),
+            CreatorCatalog.HairHighlightField => request.EmbeddedTexture?.Bytes ?? Assets.Instance.ReadDataFile(AauCardMetadata.HairHighlightDirectory + "/" + name),
             "tanType" => Assets.Instance.ReadGlobalTexture(name) ?? Assets.Instance.ReadMember(CreatorCatalog.BodyTextureArchive, name),
             "nippleType" or "nippleColor" or "pubicShape" or "mosaic" => Assets.Instance.ReadPackedMember(CreatorCatalog.BodyTextureArchive, name),
             _ => throw new ArgumentOutOfRangeException(nameof(request))
         };
 
-        using Image? texture = bytes is null ? null : CharacterTextureFormat.DecodeImage(name, bytes, true);
+        using Image? texture = bytes is null ? null : TextureFormat.DecodeImage(name, bytes, true);
 
         if (texture is null)
             throw new InvalidDataException($"Could not read {request.CatalogField} texture {name}.");

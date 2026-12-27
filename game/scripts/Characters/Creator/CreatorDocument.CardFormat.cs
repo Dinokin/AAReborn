@@ -2,6 +2,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering.Creator;
 
@@ -31,7 +32,7 @@ internal sealed partial class CreatorDocument
         {
             Family = snapshot.Member.Family,
             Given = snapshot.Member.Given,
-            EmbedCharacterAssets = RosterCard.HasEmbeddedAssets(imported),
+            EmbedCharacterAssets = AauCardEnvelope.HasEmbeddedAssets(imported),
             Cover = snapshot.Cover,
             Portrait = snapshot.Portrait,
             Description = snapshot.Description,
@@ -45,7 +46,7 @@ internal sealed partial class CreatorDocument
 
         CharacterEmbeddedAsset[] ReadEmbeddedAssets()
         {
-            if (!RosterCard.HasEmbeddedAssets(imported))
+            if (!AauCardEnvelope.HasEmbeddedAssets(imported))
                 return [];
 
             var overrides = CardModelOverrides.Read(imported, RosterCard.PreviewLength(imported));
@@ -162,7 +163,7 @@ internal sealed partial class CreatorDocument
         if (_editedPrograms is { } programs)
             aauChunk = AauCardMetadata.WritePrograms(aauChunk, programs);
 
-        ReadOnlySpan<byte> blob = RosterCard.CompressedAssets(ImportedCard, sourcePreview);
+        ReadOnlySpan<byte> blob = AauCardEnvelope.CompressedAssets(ImportedCard, sourcePreview);
         bool unchangedBlob = EmbedCharacterAssets && !blob.IsEmpty && EmbeddedAssets.Length == 0 && !refreshAssets;
 
         if (packImportedCard)
@@ -239,7 +240,7 @@ internal sealed partial class CreatorDocument
 
         return new ComposedCreatorCard(RosterCard.WriteStandalone(native.AsSpan(0, preview), native.AsSpan(preview), finalChunk, blob), looseAssets);
 
-        bool MissingPackedHighlight(AauCardMetadata? metadata) => packedAssets is { Count: > 0 } && metadata is { HairHighlight.Length: > 0 } && !packedAssets.ContainsKey($"{CardModelOverrides.HairHighlightDirectory}/{metadata.HairHighlight}");
+        bool MissingPackedHighlight(AauCardMetadata? metadata) => packedAssets is { Count: > 0 } && metadata is { HairHighlight.Length: > 0 } && !packedAssets.ContainsKey($"{AauCardMetadata.HairHighlightDirectory}/{metadata.HairHighlight}");
 
         AauCardMetadata? AddReferences(ReadOnlyMemory<byte> chunk, byte[] card)
         {
@@ -252,7 +253,7 @@ internal sealed partial class CreatorDocument
     private static byte[] AppearanceChunk(CreatorLook look)
     {
         int preview = look.Card.Length == 0 ? 0 : RosterCard.PreviewLength(look.Card);
-        ReadOnlyMemory<byte> chunk = RosterCard.AauChunkMemory(look.Card, preview);
+        ReadOnlyMemory<byte> chunk = AauCardEnvelope.AauChunkMemory(look.Card, preview);
 
         if (look.Sliders is { } sliders)
             chunk = AauCardMetadata.WriteSliders(chunk, sliders.Updated);

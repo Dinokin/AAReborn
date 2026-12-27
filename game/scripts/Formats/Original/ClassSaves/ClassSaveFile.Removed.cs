@@ -8,8 +8,7 @@ internal static partial class ClassSaveFile
 {
     private const int RemovedSeatOffset = sizeof(int);
     private const int RemovedClubOffset = RemovedSeatOffset + sizeof(byte);
-    private const int RemovedClubNameBytes = 24;
-    private const int RemovedFamilyOffset = RemovedClubOffset + sizeof(int) + RemovedClubNameBytes;
+    private const int RemovedFamilyOffset = RemovedClubOffset + sizeof(int) + ClubNameBytes;
     private const int RemovedNameBytes = 16;
     private const int RemovedGivenOffset = RemovedFamilyOffset + RemovedNameBytes;
     private const int RemovedPersonalityOffset = RemovedGivenOffset + RemovedNameBytes;
@@ -111,7 +110,7 @@ internal static partial class ClassSaveFile
         writer.Write((byte)seat);
         writer.Write(removed.Club);
 
-        Span<byte> encodedClub = stackalloc byte[RemovedClubNameBytes];
+        Span<byte> encodedClub = stackalloc byte[ClubNameBytes];
         WriteRemovedName(writer, clubName, encodedClub);
         Span<byte> encodedName = stackalloc byte[RemovedNameBytes];
         WriteRemovedName(writer, removed.Identity.Family, encodedName);

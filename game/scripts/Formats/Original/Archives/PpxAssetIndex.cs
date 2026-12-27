@@ -1,16 +1,12 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using AAReborn.AssetLoading;
-using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Rendering.Characters.Shared.Native;
 
 namespace AAReborn.Formats.Original.Archives;
 
-internal sealed class PpxAssetIndex
+internal sealed partial class PpxAssetIndex
 {
     private const int MaxPayloadBytes = 128 * 1024 * 1024;
     private const int ArchiveVersion = 8;
@@ -23,17 +19,11 @@ internal sealed class PpxAssetIndex
     private const byte UncompressedChunk = 0;
     private const byte ZstandardChunk = 2;
 
-    private const int MaxCameraPrefetchBytes = 64 * 1024;
-    private const int MaxScratchBytes = 32 * 1024 * 1024;
-    private const int MaxScratchBuffers = 3;
-
     private static readonly StringComparer ArchiveOrder = StringComparer.Create(CultureInfo.GetCultureInfo("en-150"), false);
     private readonly AssetByteCache _cache;
 
     private readonly ArchiveDirectory _directory;
     private readonly ArchiveFileCache _files;
-    private readonly List<DecodeBuffer> _scratch = new(MaxScratchBuffers);
-    private int _scratchGeneration;
 
     internal PpxAssetIndex(ArchiveFileCache files, AssetByteCache cache, CancellationToken cancellation)
     {
@@ -87,12 +77,12 @@ internal sealed class PpxAssetIndex
         }
     }
 
-    internal bool HasBackgroundOverride(string pack, string member)
+    internal bool HasOverride(string pack, string member, string stockArchive)
     {
         var key = new MemberKey(NormalizePack(pack), NormalizeName(member));
 
         // The standalone pack replaces stock PPeX artwork only. Redirects and later archives belong to mods.
-        return _directory.Aliases.ContainsKey(key) || (_directory.Members.TryGetValue(key, out Member? entry) && !entry.Chunk.ArchiveName.Equals("00_Data.ppx", StringComparison.OrdinalIgnoreCase));
+        return _directory.Aliases.ContainsKey(key) || (_directory.Members.TryGetValue(key, out Member? entry) && !entry.Chunk.ArchiveName.Equals(stockArchive, StringComparison.OrdinalIgnoreCase));
     }
 
     private Member? ResolveMember(string pack, string member)
@@ -289,166 +279,6 @@ internal sealed class PpxAssetIndex
             index[key] = source;
     }
 
-    private byte[] ReadCompressedMember(Member member, int length)
-    {
-        Chunk chunk = member.Chunk;
-        // Readers already waiting for this chunk share the decode. Only the last reader returns the buffer.
-        Interlocked.Increment(ref chunk.Readers);
-
-        lock (chunk)
-        {
-            try
-            {
-                chunk.Decoded ??= DecodeChunk(chunk);
-
-                // Small camera presets share a multi-megabyte block. Reuse this decode without evicting requested assets.
-                if (chunk.Cameras is { } cameras && member.EmulatedKey.Name.EndsWith(".icf", StringComparison.Ordinal))
-                {
-                    int remaining = MaxCameraPrefetchBytes;
-
-                    foreach (Member camera in cameras)
-                    {
-                        if (ReferenceEquals(camera, member))
-                            continue;
-
-                        remaining -= (int)camera.Size;
-
-                        if (remaining < 0)
-                            break;
-
-                        ReadOnlySpan<byte> preset = chunk.Decoded.Bytes.Slice((int)camera.ChunkOffset, (int)camera.Size);
-
-                        var key = new AssetByteCache.Key(AssetByteCache.Source.ArchiveMember, chunk.ArchivePath, camera.Ordinal);
-
-                        if (_cache.CanOffer(key, preset.Length) && ChecksumMatches(camera, preset))
-                            _cache.Offer(key, preset);
-                    }
-                }
-
-                return chunk.Decoded.Bytes.Slice((int)member.ChunkOffset, length).ToArray();
-            }
-            finally
-            {
-                if (Interlocked.Decrement(ref chunk.Readers) == 0 && chunk.Decoded is { } buffer)
-                {
-                    chunk.Decoded = null;
-                    ReturnBuffer(buffer);
-                }
-            }
-        }
-    }
-
-    internal void TrimScratch(bool memoryPressure)
-    {
-        lock (_scratch)
-        {
-            if (memoryPressure)
-            {
-                // Active readers finish with their current buffer, then release it instead of refilling the pool.
-                _scratchGeneration++;
-                _scratch.Clear();
-
-                return;
-            }
-
-            for (int index = _scratch.Count - 1; index >= 0; index--)
-            {
-                DecodeBuffer buffer = _scratch[index];
-
-                if (buffer.Idle)
-                    _scratch.RemoveAt(index);
-                else
-                    buffer.Idle = true;
-            }
-        }
-    }
-
-    private unsafe void ReturnBuffer(DecodeBuffer buffer)
-    {
-        if (buffer.Managed is null)
-        {
-            NativeMemory.Free(buffer.Oversized);
-
-            return;
-        }
-
-        lock (_scratch)
-        {
-            if (buffer.Generation == _scratchGeneration && _scratch.Count < MaxScratchBuffers)
-            {
-                buffer.Idle = false;
-                _scratch.Add(buffer);
-            }
-        }
-    }
-
-    private DecodeBuffer TakeBuffer(Chunk chunk)
-    {
-        // Concurrent readers need separate storage. Prefer a buffer that still has this chunk decoded.
-        lock (_scratch)
-        {
-            if (_scratch.Count == 0)
-                return new DecodeBuffer
-                {
-                    Generation = _scratchGeneration
-                };
-
-            int index = _scratch.Count - 1;
-
-            while (index > 0 && !_scratch[index].Contains(chunk))
-                index--;
-
-            DecodeBuffer buffer = _scratch[index];
-            _scratch.RemoveAt(index);
-
-            return buffer;
-        }
-    }
-
-    private unsafe DecodeBuffer DecodeChunk(Chunk chunk)
-    {
-        var decodedSize = (int)chunk.DecodedBytes;
-        var compressedSize = (int)chunk.CompressedBytes;
-        int required = decodedSize + compressedSize;
-        DecodeBuffer buffer;
-
-        if (required > MaxScratchBytes)
-        {
-            buffer = new DecodeBuffer();
-            buffer.Oversized = NativeMemory.Alloc((nuint)required);
-            buffer.Length = required;
-        }
-        else
-        {
-            buffer = TakeBuffer(chunk);
-
-            if (buffer.Select(chunk, required))
-                return buffer;
-        }
-
-        try
-        {
-            Span<byte> bytes = buffer.Storage;
-            Span<byte> compressed = bytes.Slice(buffer.AtEnd ? bytes.Length - required : decodedSize, compressedSize);
-
-            using (ArchiveFileCache.ArchiveFile file = _files.Open(chunk.ArchivePath))
-            {
-                file.ReadExactly(chunk.ArchiveOffset, compressed);
-            }
-
-            if (!NativeAnimation.DecodeZstd(compressed, buffer.Bytes[..decodedSize]))
-                throw new InvalidDataException("PPX Zstandard decode length mismatch.");
-
-            return buffer;
-        }
-        catch
-        {
-            NativeMemory.Free(buffer.Oversized);
-
-            throw;
-        }
-    }
-
     private byte[] ReadBytes(string path, long archiveOffset, int byteCount)
     {
         using ArchiveFileCache.ArchiveFile file = _files.Open(path);
@@ -497,51 +327,6 @@ internal sealed class PpxAssetIndex
     private static string NormalizeName(string name) => name.Trim().ToLowerInvariant();
 
     internal readonly record struct MemberRead(byte[]? Bytes, UInt128 Md5);
-
-    private sealed unsafe class DecodeBuffer
-    {
-        internal int Generation;
-        internal bool Idle;
-        internal int Length;
-        internal byte[]? Managed;
-        internal void* Oversized;
-        private Chunk? _current;
-        private Chunk? _previous;
-        internal bool AtEnd { get; private set; }
-        internal Span<byte> Storage => Managed is null ? new Span<byte>(Oversized, Length) : Managed;
-        internal Span<byte> Bytes => AtEnd ? Storage[^(int)_current!.DecodedBytes..] : Storage;
-
-        internal bool Contains(Chunk chunk) => ReferenceEquals(_current, chunk) || ReferenceEquals(_previous, chunk);
-
-        internal bool Select(Chunk chunk, int required)
-        {
-            if (ReferenceEquals(_current, chunk))
-                return true;
-
-            if (ReferenceEquals(_previous, chunk))
-            {
-                _previous = _current;
-                _current = chunk;
-                AtEnd = !AtEnd;
-
-                return true;
-            }
-
-            // Character textures and ramps alternate between chunks. Keep decoded bytes
-            // at opposite ends and reuse the gap for compressed input.
-            if (Managed is null || Managed.Length < required)
-            {
-                Managed = GC.AllocateUninitializedArray<byte>((int)BitOperations.RoundUpToPowerOf2((uint)required));
-                _current = null;
-            }
-
-            _previous = _current is not null && (int)_current.DecodedBytes <= Managed.Length - required ? _current : null;
-            AtEnd = _previous is not null && !AtEnd;
-            _current = chunk;
-
-            return false;
-        }
-    }
 
     private readonly record struct MemberKey(string Pack, string Name);
 

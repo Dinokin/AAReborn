@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
-using System.Text;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Personalities;
+using AAReborn.Formats.Images;
 
 namespace AAReborn.Formats.Original.Cards;
 
@@ -10,14 +10,8 @@ public static partial class RosterCard
 {
     private const int CreatorDescriptionBytes = 512;
     private const int CreatorChestFieldCount = 9;
-    private const int CreatorChestShapeOffset = 0x431;
-    private const int CreatorChestRoundnessOffset = 0x432;
-    private const int CreatorChestSoftnessOffset = 0x437;
-    private const int CreatorTanOpacityOffset = 0x446;
     private const int DefaultCreatorSlider = 50;
     private const int DefaultCreatorTanOpacity = 10;
-    private const int CreatorItemCount = 3;
-    private const int CreatorItemStart = 0x74b;
 
     internal static CreatorCardSnapshot ReadCreator(byte[] card, string filename, IReadOnlyList<CreatorCardField> fields)
     {
@@ -33,13 +27,13 @@ public static partial class RosterCard
         using var cover = new MemoryStream();
         using var writer = new BinaryWriter(cover);
         WritePreviewArtwork(writer, card.AsSpan(0, previewLength));
-        writer.Write(card.AsSpan(previewLength - PngChunkOverheadBytes, PngChunkOverheadBytes));
+        writer.Write(card.AsSpan(previewLength - PngFormat.ChunkOverheadBytes, PngFormat.ChunkOverheadBytes));
 
         return new CreatorCardSnapshot
         {
             Member = member with
             {
-                Wardrobe = WardrobeFile.Decode(payload.Slice(WardrobeFile.Offset, WardrobeFile.Size))
+                Wardrobe = WardrobeFormat.Decode(payload.Slice(WardrobeFormat.Offset, WardrobeFormat.Size))
             },
             Description = ReadCreatorText(payload.Slice(NativeDescriptionOffset, CreatorDescriptionBytes)),
             Cover = cover.ToArray(),
@@ -53,7 +47,7 @@ public static partial class RosterCard
     {
         RosterMember member = snapshot.Member;
 
-        if (member.Gender is not (0 or 1) || member.Wardrobe!.Length != WardrobeFile.SlotCount)
+        if (member.Gender is not (0 or 1) || member.Wardrobe!.Length != WardrobeFormat.SlotCount)
             throw new InvalidDataException("Invalid character data.");
 
         byte[] payload;
@@ -71,11 +65,11 @@ public static partial class RosterCard
         }
 
         payload[NativeGenderOffset] = (byte)member.Gender;
-        payload[NativePersonalityOffset] = checked((byte)member.Personality);
+        payload[OriginalCardFields.PersonalityField] = checked((byte)member.Personality);
 
         foreach (CreatorCardField field in fields)
         {
-            if (field.Offset == NativePersonalityOffset)
+            if (field.Offset == OriginalCardFields.PersonalityField)
                 continue;
 
             WriteCreatorField(payload, field, snapshot.Values[field.Key]);
@@ -89,7 +83,7 @@ public static partial class RosterCard
             WriteCreatorText(payload.AsSpan(CreatorItemOffset(item.Key), NativeNameBytes), item.Value);
 
         WriteEyeTexturePaths(payload, snapshot.EyeEdits);
-        WardrobeFile.Encode(member.Wardrobe, payload.AsSpan(WardrobeFile.Offset, WardrobeFile.Size));
+        WardrobeFormat.Encode(member.Wardrobe, payload.AsSpan(WardrobeFormat.Offset, WardrobeFormat.Size));
 
         return member with
         {
@@ -123,24 +117,20 @@ public static partial class RosterCard
         NativeMarker.CopyTo(payload, 0);
         BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(NativeVersionOffset), (uint)NativeVersion.V103);
         // AA2Edit 0x529080: defaults for fields not yet exposed.
-        payload.AsSpan(NativeChestSizeOffset, CreatorChestFieldCount).Fill(DefaultCreatorSlider);
-        payload[CreatorChestShapeOffset] = 1;
-        payload[CreatorChestRoundnessOffset] = 0;
-        payload[CreatorChestSoftnessOffset] = 1;
-        payload[CreatorTanOpacityOffset] = DefaultCreatorTanOpacity;
+        payload.AsSpan(OriginalCardFields.ChestSize, CreatorChestFieldCount).Fill(DefaultCreatorSlider);
+        payload[OriginalCardFields.ChestShape] = 1;
+        payload[OriginalCardFields.ChestRoundness] = 0;
+        payload[OriginalCardFields.ChestSoftness] = 1;
+        payload[OriginalCardFields.TanOpacity] = DefaultCreatorTanOpacity;
         payload.AsSpan(NativeEyeNameOffset, NativeNameBytes * NativeEyePathCount).Fill(byte.MaxValue);
         payload.AsSpan(CreatorItemStart, NativeNameBytes * CreatorItemCount).Fill(byte.MaxValue);
 
         return payload;
     }
 
-    internal static ReadOnlySpan<byte> NativeFields(ReadOnlySpan<byte> card) => card[PreviewLength(card)..];
-
-    internal static byte CardGender(ReadOnlySpan<byte> card) => NativeFields(card)[NativeGenderOffset];
-
     internal static uint ReadCreatorField(ReadOnlySpan<byte> payload, CreatorCardField field) => field.Width == sizeof(uint) ? BinaryPrimitives.ReadUInt32LittleEndian(payload[field.Offset..]) : payload[field.Offset];
 
-    internal static bool HasCreatorAppearanceField(CreatorCardField field) => field.Offset < NativeIntelligenceTier;
+    internal static bool HasCreatorAppearanceField(CreatorCardField field) => field.Offset < OriginalCardFields.Intelligence;
 
     private static void WriteCreatorField(Span<byte> payload, CreatorCardField field, uint number)
     {
@@ -150,81 +140,6 @@ public static partial class RosterCard
             payload[field.Offset] = (byte)number;
         else
             throw new InvalidDataException($"Invalid {field.Label}.");
-    }
-
-    internal static string ReadCreatorItem(ReadOnlySpan<byte> card, CreatorItem item) => ReadCreatorText(NativeFields(card).Slice(CreatorItemOffset(item), NativeNameBytes));
-
-    internal static string ReadCreatorItemStorageName(ReadOnlySpan<byte> card, CreatorItem item) => ReadStorageName(card.Slice(PreviewLength(card) + CreatorItemOffset(item), NativeNameBytes));
-
-    internal static byte[] WithCreatorItemStorageName(byte[] card, CreatorItem item, string storageName)
-    {
-        var updated = (byte[])card.Clone();
-        Span<byte> field = CreatorItemField(updated, item);
-        // DEVIATION: original copies without checking the field length; now bounds the copy to the item field.
-        // The script replaces the bytes through the first NUL and preserves the remaining field.
-        var length = 0;
-
-        while (length < field.Length - 1 && length < storageName.Length && storageName[length] != '\0')
-        {
-            field[length] = (byte)(storageName[length] ^ byte.MaxValue);
-            length++;
-        }
-
-        field[length] = byte.MaxValue;
-
-        return updated;
-    }
-
-    internal static void ExchangeCreatorItems(byte[] first, byte[] second, CreatorItem item)
-    {
-        Span<byte> firstField = CreatorItemField(first, item);
-        Span<byte> secondField = CreatorItemField(second, item);
-        byte[] previousFirst = firstField.ToArray();
-        secondField.CopyTo(firstField);
-        previousFirst.CopyTo(secondField);
-    }
-
-    private static Span<byte> CreatorItemField(Span<byte> card, CreatorItem item) => card.Slice(PreviewLength(card) + CreatorItemOffset(item), NativeNameBytes);
-
-    private static int CreatorItemOffset(CreatorItem item)
-    {
-        if (!Enum.IsDefined(item))
-            throw new ArgumentOutOfRangeException(nameof(item));
-
-        return CreatorItemStart + (int)item * NativeNameBytes;
-    }
-
-    private static void WriteCreatorText(Span<byte> target, ReadOnlySpan<char> unicodeText)
-    {
-        target.Fill(byte.MaxValue);
-        // Unicode lives losslessly in the editor document; this is only the legacy runtime adapter.
-        var writtenByteCount = 0;
-
-        foreach (Rune rune in unicodeText.EnumerateRunes())
-        {
-            byte[] bytes = ShiftJis.GetBytes(rune.ToString());
-
-            if (writtenByteCount + bytes.Length >= target.Length)
-                break;
-
-            foreach (byte b in bytes)
-                target[writtenByteCount++] = (byte)(b ^ byte.MaxValue);
-        }
-    }
-
-    private static string ReadCreatorText(ReadOnlySpan<byte> bytes)
-    {
-        int length = bytes.IndexOf(byte.MaxValue);
-
-        if (length < 0)
-            length = bytes.Length;
-
-        Span<byte> decoded = length <= CreatorDescriptionBytes ? stackalloc byte[length] : new byte[length];
-
-        for (var index = 0; index < length; index++)
-            decoded[index] = (byte)~bytes[index];
-
-        return ShiftJis.GetString(decoded);
     }
 
     internal sealed record CreatorCardField(string Key, string Label, int Offset, int Maximum = 100)

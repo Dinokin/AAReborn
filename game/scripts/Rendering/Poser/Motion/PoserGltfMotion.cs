@@ -23,14 +23,10 @@ internal sealed partial class PoserGltfMotion
     {
         try
         {
-            const int jsonStart = 20;
-            const int chunkHeader = 8;
-
-            if (GlbFormat.ReadDocument(bytes, null).Length != bytes.Length || bytes.Length <= jsonStart)
+            if (GlbFormat.ReadBinary(bytes) is not { } binary)
                 throw new InvalidDataException("Motion needs a self-contained binary GLB or VRMA.");
 
-            int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12));
-            using var document = JsonDocument.Parse(bytes.AsMemory(jsonStart, length));
+            using var document = JsonDocument.Parse(binary.Json);
             JsonElement root = document.RootElement;
 
             if (!root.TryGetProperty("animations", out JsonElement animations) || animations.GetArrayLength() == 0)
@@ -57,7 +53,7 @@ internal sealed partial class PoserGltfMotion
                 Takes = takes
             };
 
-            var reader = new Reader(root, bytes.AsMemory(jsonStart + length + chunkHeader));
+            var reader = new Reader(root, binary.Buffer);
             motion.Decode(reader, animation);
 
             return motion;

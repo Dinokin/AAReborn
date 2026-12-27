@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Content.Original;
 
@@ -21,7 +21,7 @@ internal static class OriginalWardrobeCatalog
         FormattableString paletteNameFormat = $"{(male ? 'S' : 'A')}00_{style:D2}_00_00.color";
         string name = FormattableString.Invariant(paletteNameFormat);
 
-        return (readMember("jg2p01_00_00", name) ?? readRegisteredMember("jg2p01_", name)) is { Length: WardrobeFile.PaletteSize } palette ? WardrobeFile.ReadPalette(palette) : null;
+        return (readMember("jg2p01_00_00", name) ?? readRegisteredMember("jg2p01_", name)) is { Length: WardrobeFormat.PaletteSize } palette ? WardrobeFormat.ReadPalette(palette) : null;
     }
 
     internal static List<Style> Styles(int gender, Func<string, string, byte[]?> readMember, Func<string, string, IEnumerable<string>> memberPacks)

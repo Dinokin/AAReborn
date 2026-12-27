@@ -1,15 +1,10 @@
 using System.Buffers.Binary;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
-using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Rendering.Characters.Shared.Native;
-using AAReborn.Rendering.Poser;
 using Godot;
 
 namespace AAReborn.Formats.Mmd;
 
-internal sealed unsafe class VmdMotion
+internal sealed partial class VmdMotion
 {
     internal const int FramesPerSecond = 30;
     private const int BoneRecordBytes = 111;
@@ -33,8 +28,6 @@ internal sealed unsafe class VmdMotion
     internal string ModelName { get; private init; } = "";
     internal CameraTrack? Camera { get; private set; }
     internal int LastFrame { get; private set; }
-
-    internal static Api* Native => (Api*)NativeAnimation.Mmd;
 
     internal static VmdMotion Read(Stream stream)
     {
@@ -272,23 +265,6 @@ internal sealed unsafe class VmdMotion
 
     internal readonly record struct BonePose(Vector3 Position, Quaternion Rotation);
 
-    internal enum FocusGroup
-    {
-        Automatic,
-        Manual
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct CameraPlacement
-    {
-        internal Transform3D Placement;
-        internal Vector3 Offset, Current, Rest;
-        internal float Scale;
-        internal int Count, ActorCount;
-        internal FocusGroup Group;
-        internal NativeSequence.Performer* Actors;
-    }
-
     internal readonly record struct CameraPose
     {
         internal Vector3 Target { get; init; }
@@ -318,243 +294,4 @@ internal sealed unsafe class VmdMotion
     internal readonly record struct BoneKey(BonePose Pose, MotionCurves Curves);
     internal readonly record struct CameraKey(CameraPose Pose, MotionCurves Curves, Curve Distance, Curve Fov);
     internal readonly record struct Key<T>(int Frame, T Sample);
-
-    internal readonly record struct TrackView(nint Address, int Count, int Cursor = 0);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct ArmFit
-    {
-        internal Quaternion Upper, Forearm, Hand, Skin;
-        internal Vector3 Target, Spread;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct EyeBinding(ulong Rig, nint Eyes, nint Irises, int EyeCount, int IrisCount);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct Api
-    {
-        internal delegate* unmanaged[Cdecl]<in TrackView, in TrackView, int> SameMorph;
-        internal delegate* unmanaged[Cdecl]<in TrackView, in TrackView, int> SameIk;
-        internal delegate* unmanaged[Cdecl]<TrackView*, double, float, int> Cut;
-        internal delegate* unmanaged[Cdecl]<void*, float, void> Body;
-        internal delegate* unmanaged[Cdecl]<void*, float, void*, void> Face;
-        internal delegate* unmanaged[Cdecl]<ulong, in TrackView, float, ref CameraPlacement, void> Orbit;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int, int> Joints;
-        internal delegate* unmanaged[Cdecl]<ulong, int, int, int, float> Scale;
-        internal delegate* unmanaged[Cdecl]<void*, in Vector3, void*, int, void> Calibrate;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int, ref ArmFit, int> Arm;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int> Leg;
-        internal delegate* unmanaged[Cdecl]<in EyeBinding, in NativeFace.EyeAngles, NativeFace.EyeRotations*, void> BindEyes;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int, void*, int> ReleaseFace;
-        internal delegate* unmanaged[Cdecl]<ulong, void*, int, ref NativeFace.EyeAngles, void> ReadGaze;
-    }
-
-    internal class Timeline<T> where T : unmanaged
-    {
-        private Key<T>[]? _frozen;
-        private List<Key<T>> _keys = [];
-        private bool _needsSort;
-        internal ReadOnlySpan<Key<T>> Keys => _frozen is null ? CollectionsMarshal.AsSpan(_keys) : _frozen;
-
-        // Bound tracks share stable storage across native playback calls. Their owners keep them alive through each call.
-        internal TrackView View
-        {
-            get
-            {
-                if (_frozen is null)
-                {
-                    _frozen = GC.AllocateUninitializedArray<Key<T>>(_keys.Count, true);
-                    _keys.CopyTo(_frozen);
-                    _keys = [];
-                }
-
-                return new TrackView((nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(_frozen)), _frozen.Length);
-            }
-        }
-
-        internal int LastFrame => Keys[^1].Frame;
-
-        internal void Add(int frame, T sample)
-        {
-            if (_keys.Count != 0 && _keys[^1].Frame == frame)
-            {
-                _keys[^1] = new Key<T>(frame, sample);
-
-                return;
-            }
-
-            _needsSort |= _keys.Count != 0 && _keys[^1].Frame > frame;
-            _keys.Add(new Key<T>(frame, sample));
-        }
-
-        internal void Sort()
-        {
-            if (!_needsSort)
-                return;
-
-            // Sorting by frame then source index keeps the last authored duplicate.
-            const int FrameShift = 32;
-            Span<Key<T>> keys = CollectionsMarshal.AsSpan(_keys);
-            ulong[] order = GC.AllocateUninitializedArray<ulong>(keys.Length);
-
-            for (var index = 0; index < keys.Length; index++)
-                order[index] = ((ulong)keys[index].Frame << FrameShift) | (uint)index;
-
-            Array.Sort(order);
-            var count = 0;
-
-            foreach (ulong entry in order)
-            {
-                if (count > 0 && order[count - 1] >> FrameShift == entry >> FrameShift)
-                    count--;
-
-                order[count++] = entry;
-            }
-
-            _frozen = GC.AllocateUninitializedArray<Key<T>>(count, true);
-
-            for (var index = 0; index < count; index++)
-                _frozen[index] = keys[unchecked((int)order[index])];
-
-            _keys = [];
-        }
-    }
-
-    internal sealed class Track : Timeline<BoneKey>
-    {
-        internal bool HasRotation { get; private set; }
-        internal bool HasTranslation { get; private set; }
-
-        internal void Prepare()
-        {
-            Sort();
-
-            foreach (ref readonly Key<BoneKey> key in Keys)
-            {
-                BonePose pose = key.Sample.Pose;
-                HasTranslation |= pose.Position != Vector3.Zero;
-                HasRotation |= pose.Rotation.X != 0 || pose.Rotation.Y != 0 || pose.Rotation.Z != 0;
-
-                if (HasTranslation && HasRotation)
-                    break;
-            }
-        }
-
-        internal static bool Equivalent(Track left, Track right)
-        {
-            ReadOnlySpan<Key<BoneKey>> firstKeys = left.Keys;
-            ReadOnlySpan<Key<BoneKey>> secondKeys = right.Keys;
-
-            if (SamePose(firstKeys[0].Sample.Pose, secondKeys[0].Sample.Pose) && IsConstant(firstKeys) && IsConstant(secondKeys))
-                return true;
-
-            if (firstKeys.Length != secondKeys.Length)
-                return false;
-
-            for (var index = 0; index < firstKeys.Length; index++)
-            {
-                ref readonly Key<BoneKey> first = ref firstKeys[index];
-                ref readonly Key<BoneKey> second = ref secondKeys[index];
-
-                if (first.Frame != second.Frame || !SamePose(first.Sample.Pose, second.Sample.Pose))
-                    return false;
-
-                if (index > 0 && !SamePose(firstKeys[index - 1].Sample.Pose, first.Sample.Pose) && first.Sample.Curves != second.Sample.Curves)
-                    return false;
-            }
-
-            return true;
-        }
-
-        private static bool IsConstant(ReadOnlySpan<Key<BoneKey>> keys)
-        {
-            foreach (ref readonly Key<BoneKey> key in keys[1..])
-            {
-                if (!SamePose(keys[0].Sample.Pose, key.Sample.Pose))
-                    return false;
-            }
-
-            return true;
-        }
-
-        private static bool SamePose(BonePose first, BonePose second) => first.Position == second.Position && (first.Rotation == second.Rotation || first.Rotation == -second.Rotation);
-    }
-
-    internal sealed class MorphTrack : Timeline<float>
-    {
-        internal static bool Equivalent(MorphTrack left, MorphTrack right)
-        {
-            fixed (Key<float>* first = left.Keys)
-            {
-                fixed (Key<float>* second = right.Keys)
-                {
-                    return Native->SameMorph(new TrackView((nint)first, left.Keys.Length), new TrackView((nint)second, right.Keys.Length)) != 0;
-                }
-            }
-        }
-    }
-
-    internal sealed class IkTrack : Timeline<bool>
-    {
-        private int[] _changes = [];
-        internal TrackView Switches { get; private set; }
-
-        internal void Prepare()
-        {
-            Sort();
-            ReadOnlySpan<Key<bool>> keys = Keys;
-            bool initiallyEnabled = keys.IsEmpty || keys[0].Frame != 0 || keys[0].Sample;
-            int count = CollectChanges(keys, initiallyEnabled, []);
-            _changes = GC.AllocateUninitializedArray<int>(count + 1, true);
-            _changes[0] = initiallyEnabled ? 1 : 0;
-
-            if (count != 0)
-                CollectChanges(keys, initiallyEnabled, _changes.AsSpan(1));
-
-            Switches = new TrackView((nint)Unsafe.AsPointer(ref _changes[0]), count);
-
-            static int CollectChanges(ReadOnlySpan<Key<bool>> keys, bool enabled, Span<int> output)
-            {
-                var count = 0;
-
-                foreach (Key<bool> key in keys)
-                {
-                    if (enabled == key.Sample)
-                        continue;
-
-                    if (!output.IsEmpty)
-                        output[count] = key.Frame;
-
-                    enabled = key.Sample;
-                    count++;
-                }
-
-                return count;
-            }
-        }
-
-        internal static bool Equivalent(IkTrack left, IkTrack right)
-        {
-            fixed (Key<bool>* first = left.Keys)
-            {
-                fixed (Key<bool>* second = right.Keys)
-                {
-                    return Native->SameIk(new TrackView((nint)first, left.Keys.Length), new TrackView((nint)second, right.Keys.Length)) != 0;
-                }
-            }
-        }
-    }
-
-    internal sealed class CameraTrack : Timeline<CameraKey>
-    {
-        internal bool CrossesCut(double from, float to)
-        {
-            TrackView view = View;
-            bool cut = Native->Cut(&view, from, to) != 0;
-            GC.KeepAlive(this);
-
-            return cut;
-        }
-    }
 }

@@ -1,5 +1,4 @@
 ﻿using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Modules.Triggers;
 
 namespace AAReborn.Gameplay.Modules;

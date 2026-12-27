@@ -1,6 +1,6 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 
 namespace AAReborn.Characters.Creator;
 

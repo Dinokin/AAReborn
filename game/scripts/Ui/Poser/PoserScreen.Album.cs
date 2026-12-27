@@ -1,4 +1,4 @@
-﻿using AAReborn.Formats.Original.Cards;
+﻿using AAReborn.Formats.Images;
 using AAReborn.Poser;
 using AAReborn.Storage.Poser;
 using AAReborn.Ui.Editors;
@@ -250,7 +250,7 @@ public partial class PoserScreen
             byte[] thumbnail = page.Still.Preview;
             using Image image = new();
 
-            if (RosterCard.IsBoundedPng(thumbnail, AlbumImageSize) && image.LoadPngFromBuffer(thumbnail) == Error.Ok)
+            if (PngFormat.IsBoundedPng(thumbnail, AlbumImageSize) && image.LoadPngFromBuffer(thumbnail) == Error.Ok)
                 ShowPreview(image);
             else
                 preview.Texture = null;

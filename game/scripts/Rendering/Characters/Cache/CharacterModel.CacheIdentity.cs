@@ -4,7 +4,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Rendering.Characters;
@@ -34,9 +33,9 @@ internal static partial class CharacterModel
 
         if (outfit is not null)
         {
-            Span<byte> record = stackalloc byte[WardrobeFile.RecordSize];
+            Span<byte> record = stackalloc byte[WardrobeFormat.RecordSize];
             record.Clear();
-            WardrobeFile.WriteOutfit(record, outfit);
+            WardrobeFormat.WriteOutfit(record, outfit);
             hash.Append(record);
         }
 

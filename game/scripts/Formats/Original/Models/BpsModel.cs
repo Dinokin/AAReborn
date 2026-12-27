@@ -129,12 +129,12 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
 
                 if (version == 7)
                 {
-                    Skip(reader, Count(reader, 1));
-                    Skip(reader, AttachmentReservedBytes);
+                    BinaryFormat.Skip(reader, Count(reader, 1));
+                    BinaryFormat.Skip(reader, AttachmentReservedBytes);
                 }
             }
 
-            Skip(reader, ModelNameBytes);
+            BinaryFormat.Skip(reader, ModelNameBytes);
         }
 
         if (version >= 3)
@@ -170,12 +170,12 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
                 }
 
                 if (version >= 6)
-                    Skip(reader, BodyReservedBytes);
+                    BinaryFormat.Skip(reader, BodyReservedBytes);
 
                 if (version == 7)
                 {
-                    Skip(reader, Count(reader, 1));
-                    Skip(reader, AttachmentReservedBytes);
+                    BinaryFormat.Skip(reader, Count(reader, 1));
+                    BinaryFormat.Skip(reader, AttachmentReservedBytes);
                 }
 
                 bodies[i] = body with
@@ -194,7 +194,7 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
         ReadOnlySpan<byte> ReadFields(int length)
         {
             var position = (int)stream.Position;
-            Skip(reader, length);
+            BinaryFormat.Skip(reader, length);
 
             return bytes.AsSpan(position, length);
         }
@@ -237,23 +237,6 @@ internal sealed record BpsModel(BpsBody[] Bodies, BpsJoint[] Joints)
             throw new InvalidDataException("Invalid character physics count.");
 
         return count;
-    }
-
-    private static void Skip(BinaryReader reader, int byteCount)
-    {
-        Stream stream = reader.BaseStream;
-
-        if (byteCount > stream.Length - stream.Position)
-            throw new EndOfStreamException();
-
-        stream.Position += byteCount;
-    }
-
-    private static byte[] Read(BinaryReader reader, int byteCount)
-    {
-        byte[] bytes = reader.ReadBytes(byteCount);
-
-        return bytes.Length == byteCount ? bytes : throw new EndOfStreamException();
     }
 
     private static string ReadName(BinaryReader reader)

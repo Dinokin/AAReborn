@@ -1,11 +1,11 @@
 using AAReborn.Characters.Appearance;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Formats.Reborn;
 
 internal static class ClothingPresetFormat
 {
-    internal const int FileSize = 1 + WardrobeFile.RecordSize;
+    internal const int FileSize = 1 + WardrobeFormat.RecordSize;
     private const int PresetHeaderBytes = 8;
     private const int PresetFlagsOffset = 9;
     private const int PresetPaletteOffset = 12;
@@ -20,7 +20,7 @@ internal static class ClothingPresetFormat
         if (!MatchesGender(packed, gender))
             return null;
 
-        Span<byte> record = stackalloc byte[WardrobeFile.RecordSize];
+        Span<byte> record = stackalloc byte[WardrobeFormat.RecordSize];
         packed[1..PresetFlagsOffset].CopyTo(record);
         // Standalone presets put the three garment flags before the palette.
         ReadOnlySpan<byte> flags = packed[PresetFlagsOffset..PresetPaletteOffset];
@@ -33,13 +33,13 @@ internal static class ClothingPresetFormat
         Span<byte> shadowDestination = record[RecordShadowOffset..];
         shadows.CopyTo(shadowDestination);
 
-        return WardrobeFile.DecodeOutfit(record);
+        return WardrobeFormat.DecodeOutfit(record);
     }
 
     internal static byte[] Encode(WardrobeOutfit outfit, byte gender)
     {
-        Span<byte> record = stackalloc byte[WardrobeFile.RecordSize];
-        WardrobeFile.WriteOutfit(record, outfit);
+        Span<byte> record = stackalloc byte[WardrobeFormat.RecordSize];
+        WardrobeFormat.WriteOutfit(record, outfit);
         var packed = new byte[FileSize];
         packed[0] = gender;
         Span<byte> header = record[..PresetHeaderBytes];

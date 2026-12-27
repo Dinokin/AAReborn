@@ -71,8 +71,8 @@ internal sealed unsafe partial class MmdFaceMotion
         {
             fixed (IrisJoint* pupils = _irises)
             {
-                var binding = new VmdMotion.EyeBinding(rig.Handle, (nint)joints, (nint)pupils, _eyes.Length, _irises.Length);
-                VmdMotion.Native->BindEyes(binding, baseFace.Expression.PhotoGaze, &gaze);
+                var binding = new NativeMmd.EyeBinding(rig.Handle, (nint)joints, (nint)pupils, _eyes.Length, _irises.Length);
+                NativeMmd.Runtime->BindEyes(binding, baseFace.Expression.PhotoGaze, &gaze);
             }
         }
 
@@ -200,7 +200,7 @@ internal sealed unsafe partial class MmdFaceMotion
         {
             fixed (FacePlayback* playback = &_playback)
             {
-                restore = VmdMotion.Native->ReleaseFace(_rig.Handle, irises, _irises.Length, playback);
+                restore = NativeMmd.Runtime->ReleaseFace(_rig.Handle, irises, _irises.Length, playback);
             }
         }
 
@@ -271,7 +271,7 @@ internal sealed unsafe partial class MmdFaceMotion
 
                         fixed (FacePlayback* playback = &_playback)
                         {
-                            VmdMotion.Native->Face(&face, frames.Gaze, playback);
+                            NativeMmd.Runtime->Face(&face, frames.Gaze, playback);
                         }
 
                         GC.KeepAlive(this);

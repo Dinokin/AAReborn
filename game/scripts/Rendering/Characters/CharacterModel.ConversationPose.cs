@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
@@ -42,7 +41,7 @@ internal static partial class CharacterModel
         int? authoredClip = conversation ? personality?.StandingClip : editing ? personality?.EditingPose : personality?.CardPose;
         int? selectedClip = authoredClip + editingClipOffset;
 
-        return selectedClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : (conversation ? DefaultConversationClip : editing ? 0 : 1) + editingClipOffset;
+        return selectedClip is { } clip && XaAnimation.IsClipIndex(clip) ? clip : (conversation ? DefaultConversationClip : editing ? 0 : 1) + editingClipOffset;
     }
 
     private static void AttachConversationCondomPackage(CharacterConversationAnimation animation, CharacterRig bodyRig, Appearance colors)
@@ -104,7 +103,7 @@ internal static partial class CharacterModel
         internal Vector3 WaistScale { get; set; } = Vector3.One;
         internal NativeAnimation.Frame[] Frames { get; private set; } = [];
 
-        private void Bind(ulong rigVersion, ReadOnlySpan<CharacterPose.Track> tracks)
+        private void Bind(ulong rigVersion, ReadOnlySpan<XaAnimation.Track> tracks)
         {
             _indices.Clear();
             List<Entry> entries = [];

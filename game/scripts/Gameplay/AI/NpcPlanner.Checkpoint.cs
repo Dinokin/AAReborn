@@ -6,32 +6,6 @@ namespace AAReborn.Gameplay.AI;
 
 internal sealed partial class NpcPlanner
 {
-    internal static ushort PackPlanningFlags(PlanningPreferences preferences)
-    {
-        ushort flags = 0;
-
-        for (var index = 0; index < PlanningFlags.Length; index++)
-        {
-            if (preferences.Enabled.Contains(PlanningFlags[index]))
-                flags |= (ushort)(1 << index);
-        }
-
-        return flags;
-    }
-
-    internal static PlanningPreferences UnpackPlanningFlags(bool autoPlayer, ushort flags)
-    {
-        HashSet<string> enabled = [];
-
-        for (var index = 0; index < PlanningFlags.Length; index++)
-        {
-            if ((flags & (1 << index)) != 0)
-                enabled.Add(PlanningFlags[index]);
-        }
-
-        return new PlanningPreferences(autoPlayer, enabled);
-    }
-
     internal static void ValidatePlanningReplay(PlanningCheckpoint checkpoint, Func<string, string, byte[]?> readMember)
     {
         var tables = new Dictionary<string, OriginalPlannerTables.Table>(StringComparer.Ordinal);

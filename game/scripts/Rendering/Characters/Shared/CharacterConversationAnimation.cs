@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
-using Clip = AAReborn.Formats.Original.CharacterPose.ClipFields;
-using Track = AAReborn.Formats.Original.CharacterPose.Track;
+using Clip = AAReborn.Formats.Original.Models.XaAnimation.ClipFields;
+using Track = AAReborn.Formats.Original.Models.XaAnimation.Track;
 
 namespace AAReborn.Rendering.Characters.Shared;
 
@@ -27,7 +28,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _photoCount;
     private NativeAnimation.PhotoJoint[] _photoJoints = [];
     private string?[] _photoNames = [];
-    private Physics.CharacterPhysics _physics = null!;
+    private CharacterPhysics _physics = null!;
     private CharacterModel.ConversationPose _pose = null!;
     private ConversationState _presentation;
     private CharacterSkeleton _rig = null!;
@@ -47,7 +48,7 @@ internal partial class CharacterConversationAnimation : Node
 
     internal NativeAnimation.Waist PhotoWaist => new(_rig.FindBone(CharacterModel.WaistBone), _pose.WaistScale);
 
-    internal static CharacterConversationAnimation Create(Node3D model, Physics.CharacterPhysics physics, Playback playback, CharacterConversationFace? face)
+    internal static CharacterConversationAnimation Create(Node3D model, CharacterPhysics physics, Playback playback, CharacterConversationFace? face)
     {
         var animation = new CharacterConversationAnimation
         {
@@ -475,7 +476,7 @@ internal partial class CharacterConversationAnimation : Node
 
         internal Timeline(byte[] animationBytes, int initialClip, Timeline? phaseSource = null)
         {
-            if (!CharacterPose.IsAnimationOnly(animationBytes) || !CharacterPose.IsClipIndex(initialClip))
+            if (!XaAnimation.IsAnimationOnly(animationBytes) || !XaAnimation.IsClipIndex(initialClip))
                 throw new InvalidDataException("Invalid conversation XA animation.");
 
             _motion = BindMotion(animationBytes);
@@ -523,7 +524,7 @@ internal partial class CharacterConversationAnimation : Node
             _clock.Select(Clips, NativePlayback.Command.Seek, CurrentClip, frame);
         }
 
-        internal bool SelectClip(int clip, bool immediate = false) => CharacterPose.IsClipIndex(clip) && _clock.Select(Clips, immediate ? NativePlayback.Command.Immediate : NativePlayback.Command.Select, clip);
+        internal bool SelectClip(int clip, bool immediate = false) => XaAnimation.IsClipIndex(clip) && _clock.Select(Clips, immediate ? NativePlayback.Command.Immediate : NativePlayback.Command.Select, clip);
 
         internal unsafe void Advance(double seconds, Timeline? skirt)
         {
@@ -550,7 +551,7 @@ internal partial class CharacterConversationAnimation : Node
             {
                 for (var clipSlot = 0; clipSlot < Clips.Length; clipSlot++)
                 {
-                    Clip native = CharacterPose.ReadClip(bytes, clipSlot);
+                    Clip native = XaAnimation.ReadClip(bytes, clipSlot);
                     (float duration, float startFrame, float endFrame) = native;
 
                     if (!float.IsFinite(duration) || !float.IsFinite(startFrame) || !float.IsFinite(endFrame) || duration < 0 || startFrame < 0 || endFrame < startFrame)
@@ -559,11 +560,11 @@ internal partial class CharacterConversationAnimation : Node
                     Clips[clipSlot] = native;
                 }
 
-                Tracks = CharacterPose.ReadTrackArray(bytes, "Invalid conversation XA track count.");
+                Tracks = XaAnimation.ReadTrackArray(bytes, "Invalid conversation XA track count.");
                 Binding = new NativeAnimation.Motion(bytes, Tracks);
             }
 
-            internal Clip[] Clips { get; } = new Clip[CharacterPose.ClipCount];
+            internal Clip[] Clips { get; } = new Clip[XaAnimation.ClipCount];
             internal Track[] Tracks { get; }
             internal NativeAnimation.Motion Binding { get; }
         }

@@ -60,7 +60,7 @@ internal sealed class PoserMotionCamera
     {
         VmdMotion.CameraTrack track = _playback.Sources.Camera!;
 
-        var shot = new VmdMotion.CameraPlacement
+        var shot = new NativeMmd.CameraPlacement
         {
             Placement = placement,
             Scale = performance.CameraScale
@@ -92,7 +92,7 @@ internal sealed class PoserMotionCamera
         }
     }
 
-    private unsafe int CollectCameraActors(ref VmdMotion.CameraPlacement shot)
+    private unsafe int CollectCameraActors(ref NativeMmd.CameraPlacement shot)
     {
         if (_cameraActors.Length < _playback.Performers.Count)
             _cameraActors = new NativeSequence.Performer[_playback.Performers.Count];
@@ -111,12 +111,12 @@ internal sealed class PoserMotionCamera
             subject = performer.CameraBinding;
             subject.Offset = performer.FocusOffset.GetValueOrDefault();
             subject.Reference = performer.FocusReferencePosition.GetValueOrDefault();
-            subject.FocusGroup = performer.FocusOffset.HasValue ? VmdMotion.FocusGroup.Manual : VmdMotion.FocusGroup.Automatic;
+            subject.FocusGroup = performer.FocusOffset.HasValue ? NativeMmd.FocusGroup.Manual : NativeMmd.FocusGroup.Automatic;
             subject.HasReference = performer.FocusReferencePosition.HasValue ? 1 : 0;
             subject.Clearance = performer.Actor is null ? 0 : 1;
 
-            if (subject.FocusGroup == VmdMotion.FocusGroup.Manual && (subject.Bones[0] >= 0 || subject.Bones[1] >= 0))
-                shot.Group = VmdMotion.FocusGroup.Manual;
+            if (subject.FocusGroup == NativeMmd.FocusGroup.Manual && (subject.Bones[0] >= 0 || subject.Bones[1] >= 0))
+                shot.Group = NativeMmd.FocusGroup.Manual;
         }
 
         return count;
@@ -140,7 +140,7 @@ internal sealed class PoserMotionCamera
                 Frame = sample.SceneFrame,
                 Focus = selectedFocus.GetValueOrDefault(),
                 Selected = selectedFocus.HasValue ? 1 : 0,
-                Cut = Clearance.Fraction < 1 && _playback.Sources.Camera!.CrossesCut(Clearance.Source, sample.SourceFrame) ? 1 : 0,
+                Cut = Clearance.Fraction < 1 && MmdCameraMotion.CrossesCut(_playback.Sources.Camera!, Clearance.Source, sample.SourceFrame) ? 1 : 0,
                 Source = sample.SourceFrame,
                 Scale = sample.Scale
             };

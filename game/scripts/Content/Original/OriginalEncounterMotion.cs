@@ -1,6 +1,6 @@
 using System.Text;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 
 namespace AAReborn.Content.Original;
 
@@ -71,7 +71,7 @@ internal static class OriginalEncounterMotion
                 introColumns[18] != "-" ||
                 !int.TryParse(introColumns[19], out int priority) ||
                 !int.TryParse(introColumns[0], out int slot) ||
-                !CharacterPose.IsClipIndex(slot))
+                !XaAnimation.IsClipIndex(slot))
                 continue;
 
             yield return new IntroOption(slot, priority, introColumns[2] == "半", introColumns[3] == "1");

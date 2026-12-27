@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U.Cards;
 
 namespace AAReborn.Characters.Appearance.Overrides;
 
@@ -10,7 +11,6 @@ internal sealed record AauExtraHair(byte Slot, byte Flip, byte Adjustment)
 
 internal sealed partial class CardModelOverrides
 {
-    internal const string HairHighlightDirectory = "override/hair_highlights";
     private string? _editedHairHighlight;
 
     internal ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? EditedExtraHair { get; set; }
@@ -29,7 +29,7 @@ internal sealed partial class CardModelOverrides
         if (name.Length == 0)
             return null;
 
-        byte[]? bytes = ReadLooseAsset($"{HairHighlightDirectory}/{name}");
+        byte[]? bytes = ReadLooseAsset($"{AauCardMetadata.HairHighlightDirectory}/{name}");
 
         return bytes is null ? null : new AssetFile(name, bytes);
     }

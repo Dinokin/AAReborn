@@ -1,5 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
+using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
@@ -77,12 +78,12 @@ public partial class CharacterPreview
 
     internal static byte[]? ReadConversationCamera(int cameraPresetIndex, int speakerHeight, int listenerHeight)
     {
-        if ((uint)cameraPresetIndex >= CharacterConversationCamera.PresetCount || (uint)speakerHeight >= CharacterConversationCamera.HeightCount || (uint)listenerHeight >= CharacterConversationCamera.HeightCount)
+        if ((uint)cameraPresetIndex >= OriginalConversationTables.CameraPresetCount || (uint)speakerHeight >= OriginalConversationTables.CameraHeightCount || (uint)listenerHeight >= OriginalConversationTables.CameraHeightCount)
             return null;
 
         byte[]? table = Assets.Instance.ReadSharedMember("jg2p00_00_00", "jg2_00_00_02.lst", true) ?? Assets.Instance.ReadSharedRegisteredMember("jg2p00_", "jg2_00_00_02.lst");
 
-        if (table is null || CharacterConversationCamera.Filename(table, cameraPresetIndex, speakerHeight, listenerHeight) is not { } name)
+        if (table is null || OriginalConversationTables.CameraFilename(table, cameraPresetIndex, speakerHeight, listenerHeight) is not { } name)
             return null;
 
         return Assets.Instance.ReadSharedMember("jg2p01_00_00", name, true) ?? Assets.Instance.ReadSharedRegisteredMember("jg2p01_", name);
@@ -90,7 +91,7 @@ public partial class CharacterPreview
 
     internal void SetConversationCamera(byte[]? cameraBytes)
     {
-        if (!_conversation || cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } native || native.Fov <= 0 || native.Fov >= Mathf.Pi)
+        if (!_conversation || cameraBytes is null || IcfCamera.Read(cameraBytes) is not { } native)
             return;
 
         // 5B41E0: native row-vector Tz * RyRxRz * anchor. The conversation

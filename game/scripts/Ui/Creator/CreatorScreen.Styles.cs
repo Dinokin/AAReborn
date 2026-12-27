@@ -1,4 +1,4 @@
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Ui.Editors;
 using Godot;
 using static AAReborn.Ui.Editors.EditorDialogs;

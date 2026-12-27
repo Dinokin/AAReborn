@@ -6,7 +6,6 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Textures;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using CharacterSkinLiquidTextures = AAReborn.Rendering.Characters.Shared.Materials.CharacterSkinLiquidTextures;
@@ -140,7 +139,7 @@ internal static partial class CharacterModel
                 if (ReadTextureFile(MakerTextures, member, _overrides) is not { } file)
                     return null;
 
-                Image? image = CharacterTextureFormat.DecodeImage(file);
+                Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
                 image?.FixAlphaEdges();
                 image?.GenerateMipmaps();
 
@@ -263,7 +262,7 @@ internal static partial class CharacterModel
                     }
                     else if (Assets.Instance.ReadClothingPattern(Style, style.Id, skirt) is { } file)
                     {
-                        using Image? image = CharacterTextureFormat.DecodeImage(file);
+                        using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
                         if (image is not null)
                             decal = RecolorPattern(image, style.Hue, style.Lightness, false);
@@ -523,7 +522,7 @@ internal static partial class CharacterModel
 
         private static Image? ComposeSkinTexture(string name, SkinLayers layers, SkinSource source)
         {
-            Image? image = layers.Base is null ? null : CharacterTextureFormat.DecodeImage(layers.Base);
+            Image? image = layers.Base is null ? null : TextureFormat.DecodeImage(layers.Base.Name, layers.Base.Bytes, true);
 
             if (image is null)
                 return null;
@@ -533,7 +532,7 @@ internal static partial class CharacterModel
                 // AA2Unlimited hirestex.lua uses the source dimensions for the generated skin.
                 image.ClearMipmaps();
 
-                using Image? mask = layers.Tan is null ? null : CharacterTextureFormat.DecodeImage(layers.Tan);
+                using Image? mask = layers.Tan is null ? null : TextureFormat.DecodeImage(layers.Tan.Name, layers.Tan.Bytes, true);
 
                 if (mask is null)
                 {
@@ -585,7 +584,7 @@ internal static partial class CharacterModel
                 return ImageTexture.CreateFromImage(prepared);
 
             var file = new AssetFile(name, textureBytes);
-            using Image? image = CharacterTextureFormat.DecodeImage(file);
+            using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
             if (image is null)
                 return null;

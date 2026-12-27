@@ -2,9 +2,8 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Face;
-using Godot;
 
 namespace AAReborn.Rendering.Characters;
 
@@ -23,13 +22,13 @@ internal static partial class CharacterModel
         if (assets.Personalities.Find(personality) is not { CardPose: { } clip } definition)
             throw new InvalidDataException($"Missing card pose for personality {personality}.");
 
-        if (!CharacterPose.IsClipIndex(clip))
+        if (!XaAnimation.IsClipIndex(clip))
             throw new InvalidDataException("Invalid card pose clip.");
 
         string cameraName = FormattableString.Invariant($"e{(portrait ? 1 : 0):D2}_{personality:D2}_{height:D2}.icf");
         byte[]? cameraBytes = assets.ReadMember(definition.PresentationPack ?? Maker, cameraName);
 
-        if (cameraBytes is null || CharacterConversationCamera.Read(cameraBytes) is not { } camera || camera.Fov <= 0 || camera.Fov >= Mathf.Pi)
+        if (cameraBytes is null || IcfCamera.Read(cameraBytes) is not { } camera)
             throw new InvalidDataException($"Missing or invalid card camera '{cameraName}'.");
 
         // Save resets the face (4360D0) and freezes its expression clock. The cover applies its eye selector immediately.
@@ -42,5 +41,5 @@ internal static partial class CharacterModel
         return new CardRenderPose(clip, face, camera);
     }
 
-    internal sealed record CardRenderPose(int Clip, CharacterFaceExpression Face, CharacterConversationCamera Camera);
+    internal sealed record CardRenderPose(int Clip, CharacterFaceExpression Face, IcfCamera Camera);
 }

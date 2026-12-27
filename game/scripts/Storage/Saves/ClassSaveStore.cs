@@ -3,6 +3,7 @@ using System.Text.Json;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.ClassSaves;
+using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Installation;
@@ -11,6 +12,7 @@ using Godot;
 namespace AAReborn.Storage.Saves;
 
 internal sealed record ClassSaveSummary(string Id, long SavedAt, long PlaytimeMs, string University, int Year, int ClassNumber, int Boys, int Girls);
+internal readonly record struct SaveExpectation(CampusPeriod? Period, CampusSnapshotStatus Status, bool HasModules);
 
 internal static class ClassSaveStore
 {
@@ -135,13 +137,65 @@ internal static class ClassSaveStore
 
             return record with
             {
-                Trailer = new ClassSaveTrailer(record.Resume ?? new ClassSaveResume(CampusPeriod.Home), AauClassStorageJson.Merge(record.ModuleState, imported))
+                Trailer = new ClassSaveTrailer(record.Resume ?? new ClassSaveResume(CampusPeriod.Home), MergeModuleStorage(record.ModuleState, imported))
             };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             return record;
         }
+    }
+
+    private static AauModuleSave MergeModuleStorage(AauModuleSave? saved, AauModuleSave imported)
+    {
+        if (saved is null)
+            return imported;
+
+        var members = new Dictionary<int, AauModuleMemberSave>(saved.Members);
+
+        foreach ((int seat, AauModuleMemberSave member) in imported.Members)
+        {
+            members[seat] = members.TryGetValue(seat, out AauModuleMemberSave? existing)
+                ? existing with
+                {
+                    CardStorage = AddMissing(existing.CardStorage, member.CardStorage),
+                    ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle,
+                    Modifiers = AddMissing(existing.Modifiers, member.Modifiers)
+                }
+                : member;
+        }
+
+        return saved with
+        {
+            ClassStorage = AddMissing(saved.ClassStorage, imported.ClassStorage),
+            Members = members
+        };
+
+        static IReadOnlyDictionary<string, T> AddMissing<T>(IReadOnlyDictionary<string, T> current, IReadOnlyDictionary<string, T> additions)
+        {
+            if (current.Count == 0)
+                return additions;
+
+            if (additions.Count == 0)
+                return current;
+
+            var combined = new Dictionary<string, T>(current, StringComparer.Ordinal);
+
+            foreach ((string key, T entry) in additions)
+                combined.TryAdd(key, entry);
+
+            return combined;
+        }
+    }
+
+    private static ClassSave ValidatePublication(ReadOnlyMemory<byte> bytes, SaveExpectation expected, string id)
+    {
+        ClassSave encoded = ClassSaveFile.Read(bytes, id, 0);
+
+        if (encoded.Resume?.SnapshotStatus != expected.Status || encoded.Resume.Period != expected.Period || (expected.HasModules && encoded.ModuleState is null))
+            throw new InvalidDataException("The encoded save is missing class resume state.");
+
+        return encoded;
     }
 
     internal static Task<Publication> WriteAsync(string id, ReadOnlyMemory<byte> snapshot, SaveExpectation expected, bool overwrite)
@@ -184,7 +238,7 @@ internal static class ClassSaveStore
 
             try
             {
-                ClassSave verified = ClassSaveFile.Validate(snapshot, expected, Path.GetFileNameWithoutExtension(path));
+                ClassSave verified = ValidatePublication(snapshot, expected, Path.GetFileNameWithoutExtension(path));
                 state = verified.SavedClass.NativeState!;
                 published = Summarize(verified, SHA256.HashData(snapshot.Span));
             }

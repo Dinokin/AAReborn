@@ -1,6 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Cards;
 using Godot;

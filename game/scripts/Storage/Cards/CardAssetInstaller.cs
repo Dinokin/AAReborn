@@ -1,8 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Installation;
@@ -16,13 +15,13 @@ internal static class CardAssetInstaller
         byte[] native = member.NativeCard!;
         byte[] sourceCardBytes = member.ImportedCardData ?? native;
         bool usesNativeCard = ReferenceEquals(sourceCardBytes, native);
-        bool hasPackedAssets = RosterCard.HasEmbeddedAssets(sourceCardBytes);
+        bool hasPackedAssets = AauCardEnvelope.HasEmbeddedAssets(sourceCardBytes);
 
         if (member.ImportedCardData is null && member.EmbeddedAssets.Length == 0 && !hasPackedAssets)
             return member;
 
         int nativePreview = RosterCard.PreviewLength(native);
-        ReadOnlySpan<byte> nativeChunk = RosterCard.AauChunk(native.AsSpan(0, nativePreview));
+        ReadOnlySpan<byte> nativeChunk = AauCardEnvelope.AauChunk(native.AsSpan(0, nativePreview));
         int preview = usesNativeCard ? nativePreview : RosterCard.PreviewLength(sourceCardBytes);
         AauCardMetadata? packed = null;
         byte[] metadata = sourceCardBytes;
@@ -38,7 +37,7 @@ internal static class CardAssetInstaller
             InstallFiles(directory, packed, member.EmbeddedAssets);
         }
 
-        bool retainMetadata = !usesNativeCard && nativeChunk.IsEmpty && !RosterCard.AauChunk(metadata.AsSpan(0, preview)).IsEmpty;
+        bool retainMetadata = !usesNativeCard && nativeChunk.IsEmpty && !AauCardEnvelope.AauChunk(metadata.AsSpan(0, preview)).IsEmpty;
 
         return member with
         {
@@ -49,7 +48,7 @@ internal static class CardAssetInstaller
 
     internal static void InstallEmbeddedFiles(byte[] card, string directory, int? previewLength = null)
     {
-        if (!RosterCard.HasEmbeddedAssets(card))
+        if (!AauCardEnvelope.HasEmbeddedAssets(card))
             return;
 
         AauCardMetadata packed = ReadPackedAssets(card, previewLength ?? RosterCard.PreviewLength(card));

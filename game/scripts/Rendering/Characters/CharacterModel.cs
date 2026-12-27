@@ -3,7 +3,6 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.HighDetail;
@@ -150,7 +149,7 @@ internal static partial class CharacterModel
         FormattableString previewMotionNameFormat = $"H{sex}E00_00_{height:D2}_00.xa";
         string poseName = FormattableString.Invariant(previewMotionNameFormat);
         byte[]? poseBytes = encounter is null && (dialoguePoses is null || wardrobe is not null || liveSliders) ? ReadModelBytes(Maker, poseName, null, overrides) : null;
-        int lastEditorPoseNumber = photoPosing && !campus && poseBytes is not null ? CharacterPose.LastAuthoredClip(poseBytes) : 0;
+        int lastEditorPoseNumber = photoPosing && !campus && poseBytes is not null ? XaAnimation.LastAuthoredClip(poseBytes) : 0;
         int editorClip = previewBinding is { PoseNumber: var poseNumber } && poseNumber <= lastEditorPoseNumber ? poseNumber : 0;
 
         OriginalPersonality? personality = Assets.Instance.Personalities.Find(member.Personality);
@@ -161,7 +160,7 @@ internal static partial class CharacterModel
         bool editable = wardrobeMode != WardrobePreviewMode.Neutral && wardrobe is not null && poseBytes is not null;
         int editingClip = male ? 1 : editable ? PreviewClip(personality, true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
-        int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && CharacterPose.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
+        int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && XaAnimation.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
         Dictionary<string, Transform3D> rig = encounter?.Replacing?.BasePose ?? ReadPreviewRig(initialClip);
 
         var model = new Node3D
@@ -182,7 +181,7 @@ internal static partial class CharacterModel
         Dictionary<string, Transform3D> ReadPreviewRig(int clip)
         {
             byte[]? motion = dialoguePoses ?? poseBytes;
-            Dictionary<string, Transform3D>? pose = encounter != null ? new Dictionary<string, Transform3D>(encounter.Pose, StringComparer.Ordinal) : motion is null ? null : CharacterPose.Read(motion, clip);
+            Dictionary<string, Transform3D>? pose = encounter != null ? new Dictionary<string, Transform3D>(encounter.Pose, StringComparer.Ordinal) : motion is null ? null : NativeAnimation.InitialPose(motion, clip);
 
             if (cardPose is not null && pose is null)
             {
@@ -762,7 +761,7 @@ internal static partial class CharacterModel
 
                 changeConversationPose = (clip, faceExpression) =>
                 {
-                    if (CharacterPose.IsClipIndex(clip))
+                    if (XaAnimation.IsClipIndex(clip))
                     {
                         bodyAnimation?.SelectClip(clip);
                         geometry?.SelectAccessory?.Invoke(clip);
@@ -856,7 +855,7 @@ internal static partial class CharacterModel
                 bool UpdateShape(byte[] updatedCardFields, RosterMember updatedMember)
                 {
                     using var shapeAssetContext = new Assets.CharacterAssetContext(updatedMember);
-                    var changes = new OriginalCardFields.Changes(currentShape, updatedCardFields);
+                    var changes = new CardAppearanceChanges(currentShape, updatedCardFields);
                     bool faceLayersChanged = changes.FaceLayers;
                     bool faceChanged = changes.Face;
                     bool glassesChanged = changes.Glasses;
@@ -1448,7 +1447,7 @@ internal static partial class CharacterModel
                     if (conversationClip.HasValue)
                         dialoguePoses ??= ReadDialoguePoses();
 
-                    int openingPose = dialoguePoses is not null && conversationClip is { } selected ? CharacterPose.IsClipIndex(selected) ? selected : PreviewClip(personality, conversation: true) : openingClip;
+                    int openingPose = dialoguePoses is not null && conversationClip is { } selected ? XaAnimation.IsClipIndex(selected) ? selected : PreviewClip(personality, conversation: true) : openingClip;
 
                     model.SetMeta("preview_clip", openingPose);
 

@@ -45,7 +45,7 @@ internal static class XaAppearance
             int vertexCount = ReadCount(reader, 24);
             var morphKey = new MorphKey(reader.BaseStream.Position, vertexCount);
             int morphPayloadBytes = 24 * vertexCount;
-            Skip(reader, morphPayloadBytes);
+            BinaryFormat.Skip(reader, morphPayloadBytes);
             string declaredMorphKeyName = ReadName(reader);
             keys.TryAdd(declaredMorphKeyName, morphKey);
         }
@@ -99,20 +99,20 @@ internal static class XaAppearance
         if (reader.ReadByte() != 0)
             for (int remainingNamedRecords = ReadCount(reader, 8); remainingNamedRecords > 0; remainingNamedRecords--)
             {
-                Skip(reader, ReadNameLength(reader));
+                BinaryFormat.Skip(reader, ReadNameLength(reader));
                 int recordPayloadBytes = 72 * ReadCount(reader, 72);
-                Skip(reader, recordPayloadBytes);
+                BinaryFormat.Skip(reader, recordPayloadBytes);
             }
 
         if (reader.ReadByte() != 0)
             for (int remainingBlockRecords = ReadCount(reader, 25); remainingBlockRecords > 0; remainingBlockRecords--)
             {
-                Skip(reader, 4);
-                Skip(reader, ReadNameLength(reader));
-                Skip(reader, 8);
+                BinaryFormat.Skip(reader, 4);
+                BinaryFormat.Skip(reader, ReadNameLength(reader));
+                BinaryFormat.Skip(reader, 8);
                 int blocks = ReadCount(reader, 5);
                 int blockPayloadBytes = 5 + 5 * blocks;
-                Skip(reader, blockPayloadBytes);
+                BinaryFormat.Skip(reader, blockPayloadBytes);
             }
 
         return reader;
@@ -139,7 +139,7 @@ internal static class XaAppearance
             for (int remainingExtensionBlocks = ReadCount(reader, 4); remainingExtensionBlocks > 0; remainingExtensionBlocks--)
             {
                 int extensionPayloadBytes = ReadCount(reader, 172) * 172;
-                Skip(reader, extensionPayloadBytes);
+                BinaryFormat.Skip(reader, extensionPayloadBytes);
             }
 
         return reader.ReadByte() != 0;
@@ -156,19 +156,20 @@ internal static class XaAppearance
         if (!ReadAnimationHeader(reader, version))
             return tracks;
 
-        int versionedTableBytes = (version == 3 ? 1024 : 512) * 108;
-        Skip(reader, versionedTableBytes);
+        const int legacyClipCount = 512;
+        int versionedTableBytes = (version == 3 ? XaAnimation.ClipCount : legacyClipCount) * XaAnimation.ClipSize;
+        BinaryFormat.Skip(reader, versionedTableBytes);
 
         for (int remainingTracks = ReadCount(reader, 12); remainingTracks > 0; remainingTracks--)
         {
             string name = ReadName(reader);
-            int keyCount = ReadCount(reader, 52);
-            Skip(reader, 4);
+            int keyCount = ReadCount(reader, XaAnimation.KeySize);
+            BinaryFormat.Skip(reader, 4);
 
             if (!includesName(name) || tracks.ContainsKey(name))
             {
-                int skippedTrackBytes = keyCount * 52;
-                Skip(reader, skippedTrackBytes);
+                int skippedTrackBytes = keyCount * XaAnimation.KeySize;
+                BinaryFormat.Skip(reader, skippedTrackBytes);
 
                 continue;
             }
@@ -184,7 +185,7 @@ internal static class XaAppearance
                 float rotationZ = reader.ReadSingle();
                 float rotationW = reader.ReadSingle();
                 var rotation = new Quaternion(rotationX, rotationY, rotationZ, rotationW);
-                Skip(reader, 8);
+                BinaryFormat.Skip(reader, 8);
                 Quaternion normalizedRotation = rotation.Normalized();
                 Vector3 localPosition = ReadVector(reader);
                 Vector3 localScale = ReadVector(reader);
@@ -229,14 +230,6 @@ internal static class XaAppearance
             throw new InvalidDataException("Invalid character animation count.");
 
         return count;
-    }
-
-    private static void Skip(BinaryReader reader, int byteCount)
-    {
-        if (byteCount > reader.BaseStream.Length - reader.BaseStream.Position)
-            throw new EndOfStreamException();
-
-        reader.BaseStream.Position += byteCount;
     }
 
     internal readonly record struct MorphIndices(ushort[] Mesh, ushort[] Morph)

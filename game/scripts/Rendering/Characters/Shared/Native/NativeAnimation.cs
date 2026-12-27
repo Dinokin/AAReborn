@@ -1,7 +1,7 @@
 ﻿using System.Buffers;
 using System.Runtime.InteropServices;
 using AAReborn.Characters.Appearance;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.Shared.Native;
@@ -34,7 +34,23 @@ internal static unsafe partial class NativeAnimation
         return api;
     }
 
-    internal static Dictionary<string, Transform3D> InitialPose(byte[] animation, CharacterPose.Track[] tracks, float frame)
+    internal static Dictionary<string, Transform3D>? InitialPose(byte[] animationBytes, int clip)
+    {
+        // The native SchoolIn HAE/HSE files use XA v3 with only an animation section.
+        if (!XaAnimation.IsClipIndex(clip) || !XaAnimation.IsAnimationOnly(animationBytes))
+            return null;
+
+        float sampleFrame = XaAnimation.ReadClip(animationBytes, clip).InitialFrame;
+
+        if (!float.IsFinite(sampleFrame) || sampleFrame < 0)
+            return null;
+
+        XaAnimation.Track[] tracks = XaAnimation.ReadTrackArray(animationBytes, "Invalid character pose track count.");
+
+        return InitialPose(animationBytes, tracks, sampleFrame);
+    }
+
+    private static Dictionary<string, Transform3D> InitialPose(byte[] animation, XaAnimation.Track[] tracks, float frame)
     {
         var poses = new Dictionary<string, Transform3D>(tracks.Length, StringComparer.Ordinal);
 
@@ -285,6 +301,8 @@ internal static unsafe partial class NativeAnimation
         }
     }
 
+    internal readonly record struct KeyBlock(int SourceBytes, int Destination, int Count);
+
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct ChestRange(Transform3D First, Transform3D Last, int Present);
 
@@ -420,13 +438,13 @@ internal static unsafe partial class NativeAnimation
     {
         internal int Offset;
         internal int Count;
-        internal CharacterPose.TrackMode Encoding;
+        internal XaAnimation.TrackMode Encoding;
         internal int Dense;
         internal int Destination;
         internal Segment Current;
         internal Segment Incoming;
 
-        internal Track(CharacterPose.Track track, byte[] motion)
+        internal Track(XaAnimation.Track track, byte[] motion)
         {
             Offset = track.KeysByteOffset;
             Count = track.SamplingKeyCount(motion);
@@ -510,7 +528,7 @@ internal static unsafe partial class NativeAnimation
         private Transform3D[]? _previousPoses;
         private Playback? _previousSample;
 
-        internal Motion(byte[] motion, CharacterPose.Track[] tracks)
+        internal Motion(byte[] motion, XaAnimation.Track[] tracks)
         {
             _bytes = motion;
             _tracks = new Track[tracks.Length];

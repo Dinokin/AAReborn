@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using Godot;

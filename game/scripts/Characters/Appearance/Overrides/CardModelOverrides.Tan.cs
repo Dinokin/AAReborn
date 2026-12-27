@@ -1,6 +1,6 @@
 using System.Globalization;
 using AAReborn.AssetLoading;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Characters.Appearance.Overrides;
@@ -22,7 +22,7 @@ internal sealed partial class CardModelOverrides
 
         var stem = $"tan/{TanName}/{component.ToString("D2", CultureInfo.InvariantCulture)}";
 
-        foreach (string extension in CharacterTextureFormat.Extensions)
+        foreach (string extension in TextureFormat.Extensions)
         {
             string path = stem + extension;
 

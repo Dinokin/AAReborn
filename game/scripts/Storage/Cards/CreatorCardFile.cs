@@ -3,6 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Creator;
+using AAReborn.Formats.Images;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Installation;
 
@@ -172,7 +173,7 @@ internal static class CreatorCardFile
         if (previewBytes.Length == 0)
             throw new InvalidDataException("A card preview image is required before saving.");
 
-        if (!RosterCard.IsBoundedPng(previewBytes, int.MaxValue) || RosterCard.PreviewLength(previewBytes) != previewBytes.Length)
+        if (!PngFormat.IsBoundedPng(previewBytes, int.MaxValue) || RosterCard.PreviewLength(previewBytes) != previewBytes.Length)
             throw new InvalidDataException("Invalid character preview image.");
     }
 

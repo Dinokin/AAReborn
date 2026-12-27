@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
-using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
+using AAReborn.Rendering.Characters.Mmd;
 using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Rendering.Poser.Motion;
 using Godot;
@@ -72,7 +72,7 @@ internal static unsafe class NativeSequence
         internal const int SightlineCount = 7;
         internal ulong Rig, Node, Pivot;
         internal Vector3 Offset, Reference;
-        internal VmdMotion.FocusGroup FocusGroup;
+        internal NativeMmd.FocusGroup FocusGroup;
         internal int HasReference;
         internal fixed int Bones[SightlineCount];
         internal int Clearance;

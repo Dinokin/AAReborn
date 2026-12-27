@@ -1,4 +1,4 @@
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Appearance;
 
@@ -24,7 +24,7 @@ internal readonly record struct CharacterAppearanceState(WardrobeSlot Outfit, Cl
 
     internal WardrobeOutfit ReadOutfit(RosterMember member)
     {
-        WardrobeOutfit outfit = ResolveStyle(member) is { } styled ? WardrobeFile.ReadNativeOutfit(styled.NativeCard, Outfit) : member.Wardrobe?[(int)Outfit] ?? WardrobeFile.ReadOutfit(member, Outfit);
+        WardrobeOutfit outfit = ResolveStyle(member) is { } styled ? WardrobeFormat.ReadNativeOutfit(styled.NativeCard, Outfit) : member.Wardrobe?[(int)Outfit] ?? WardrobeFormat.ReadOutfit(member, Outfit);
 
         return Skirt is >= 0
             ? outfit with

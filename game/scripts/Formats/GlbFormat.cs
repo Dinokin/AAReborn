@@ -12,6 +12,18 @@ internal static class GlbFormat
 
     internal static ReadOnlySpan<byte> Signature => "glTF"u8;
 
+    internal static BinaryDocument? ReadBinary(byte[] bytes)
+    {
+        const int jsonStart = HeaderSize + ChunkHeaderSize;
+
+        if (ReadDocument(bytes, null).Length != bytes.Length || bytes.Length <= jsonStart)
+            return null;
+
+        int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(HeaderSize));
+
+        return new BinaryDocument(bytes.AsMemory(jsonStart, length), bytes.AsMemory(jsonStart + length + ChunkHeaderSize));
+    }
+
     internal static ReadOnlySpan<byte> ReadDocument(ReadOnlySpan<byte> bytes, Action<string>? resolveDependency)
     {
         if (bytes.Length < HeaderSize + ChunkHeaderSize || !bytes.StartsWith(Signature) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != 2 || BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != bytes.Length)
@@ -70,4 +82,6 @@ internal static class GlbFormat
             return [];
         }
     }
+
+    internal readonly record struct BinaryDocument(ReadOnlyMemory<byte> Json, ReadOnlyMemory<byte> Buffer);
 }

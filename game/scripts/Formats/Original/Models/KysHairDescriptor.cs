@@ -40,7 +40,7 @@ internal sealed record KysHairDescriptor(KysHairDescriptor.Chain[] Chains, KysHa
 
                 for (var boneIndex = 0; boneIndex < bones.Length; boneIndex++)
                 {
-                    string frame = ReadName(reader);
+                    string frame = BinaryFormat.ReadInvertedName(reader, reader.ReadByte(), ShiftJis);
 
                     float gravityScale = reader.ReadSingle();
                     float longFrameDamping = reader.ReadSingle();
@@ -56,7 +56,7 @@ internal sealed record KysHairDescriptor(KysHairDescriptor.Chain[] Chains, KysHa
                     bones[boneIndex] = new Bone(frame, new BoneMotion(gravityScale, longFrameDamping, shortFrameDamping, angleLimit));
                 }
 
-                string directionName = version >= DirectionFrameVersion ? ReadName(reader) : "";
+                string directionName = version >= DirectionFrameVersion ? BinaryFormat.ReadInvertedName(reader, reader.ReadByte(), ShiftJis) : "";
                 chains[chainIndex] = new Chain(bones, directionName);
             }
 
@@ -83,17 +83,6 @@ internal sealed record KysHairDescriptor(KysHairDescriptor.Chain[] Chains, KysHa
         {
             return null;
         }
-    }
-
-    private static string ReadName(BinaryReader reader)
-    {
-        Span<byte> name = stackalloc byte[reader.ReadByte()];
-        reader.BaseStream.ReadExactly(name);
-
-        for (var index = 0; index < name.Length; index++)
-            name[index] = (byte)~name[index];
-
-        return ShiftJis.GetString(name.TrimEnd((byte)0));
     }
 
     internal readonly record struct BoneMotion(float GravityScale, float LongFrameDamping, float ShortFrameDamping, float AngleLimit);

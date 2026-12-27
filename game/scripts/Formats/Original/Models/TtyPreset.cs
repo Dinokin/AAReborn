@@ -33,7 +33,7 @@ internal sealed record TtyPreset(string[,][] Names, Dictionary<int, TtyPreset.Pr
                 var frames = new string[chainCounts[chain]];
 
                 for (var frameNameIndex = 0; frameNameIndex < frames.Length; frameNameIndex++)
-                    frames[frameNameIndex] = ReadName(reader);
+                    frames[frameNameIndex] = BinaryFormat.ReadInvertedName(reader, reader.ReadByte(), Encoding.ASCII);
 
                 names[side, chain] = frames;
             }
@@ -70,20 +70,6 @@ internal sealed record TtyPreset(string[,][] Names, Dictionary<int, TtyPreset.Pr
         }
 
         return new TtyPreset(names, presets);
-    }
-
-    private static string ReadName(BinaryReader reader)
-    {
-        byte nameByteCount = reader.ReadByte();
-        byte[] nameBytes = reader.ReadBytes(nameByteCount);
-
-        if (nameBytes.Length != nameByteCount)
-            throw new EndOfStreamException();
-
-        for (var byteIndex = 0; byteIndex < nameBytes.Length; byteIndex++)
-            nameBytes[byteIndex] ^= byte.MaxValue;
-
-        return Encoding.ASCII.GetString(nameBytes.AsSpan().TrimEnd((byte)0));
     }
 
     private static void SkipName(BinaryReader reader)

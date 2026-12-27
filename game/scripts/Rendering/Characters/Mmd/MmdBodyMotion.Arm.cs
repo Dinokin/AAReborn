@@ -33,9 +33,9 @@ internal sealed partial class MmdBodyMotion
             Little = Finger("Ko")
         };
 
-        var fit = new VmdMotion.ArmFit();
+        var fit = new NativeMmd.ArmFit();
 
-        if (VmdMotion.Native->Arm(_rig.Handle, &joints, side.LateralSign, ref fit) == 0)
+        if (NativeMmd.Runtime->Arm(_rig.Handle, &joints, side.LateralSign, ref fit) == 0)
             throw new InvalidOperationException("Missing MMD rig joint.");
 
         _bindings.Add(new Binding(joints.Collar, new Calibration(Quaternion.Identity, Quaternion.Identity), [shoulderParent, shoulder], collarSpine));

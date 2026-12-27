@@ -79,7 +79,7 @@ public partial class Assets
 
         internal static UInt128 PatternDigest(AssetFile? file) =>
             // Images without a signature use the winning file's extension to select the decoder.
-            file is null ? 0 : XxHash128.HashToUInt128(file.Bytes, CharacterTextureFormat.ExtensionPriority(Path.GetExtension(file.Name.AsSpan())));
+            file is null ? 0 : XxHash128.HashToUInt128(file.Bytes, TextureFormat.ExtensionPriority(Path.GetExtension(file.Name.AsSpan())));
 
         internal static UInt128 PackDigest(IEnumerable<string> packs)
         {

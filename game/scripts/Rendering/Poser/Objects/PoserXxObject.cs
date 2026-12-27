@@ -106,7 +106,7 @@ internal static class PoserXxObject
 
             if (bytes is not null)
             {
-                using Image? image = CharacterTextureFormat.DecodeImage(name, bytes, true);
+                using Image? image = TextureFormat.DecodeImage(name, bytes, true);
 
                 if (image is not null)
                 {

@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering.Creator;
 
@@ -68,7 +68,7 @@ internal sealed partial class CreatorDocument
             IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(look.Card);
             byte[] native = RosterCard.ReadNative(look.Card, "").NativeCard!;
 
-            if (styles.Count == 0 && !RosterCard.AauChunkFromCard(native).IsEmpty)
+            if (styles.Count == 0 && !AauCardEnvelope.AauChunkFromCard(native).IsEmpty)
                 throw new InvalidDataException("This card's AA2U styles cannot be edited.");
 
             byte[] projectionBase = RosterCard.CreateStyleProjectionBase(native, CreatorPhotoImage.BlankPreview());

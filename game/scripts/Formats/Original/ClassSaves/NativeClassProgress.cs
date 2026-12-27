@@ -6,10 +6,6 @@ namespace AAReborn.Formats.Original.ClassSaves;
 
 internal static partial class NativeClassProgress
 {
-    private const int RelationshipAxisCount = 4;
-    private const int NeutralRelationshipLevel = 2;
-    private const int LoverRecordSize = sizeof(byte) + sizeof(int);
-
     private const int OpinionTimerOffset = ClassSaveFile.OpinionBytes - sizeof(int);
     private const int FirstOpinionFlagOffset = sizeof(int);
     private const int OmittedOpinionId = 0x4f;
@@ -49,7 +45,7 @@ internal static partial class NativeClassProgress
             if (progress.Opinions.TryGetValue(member.CharacterId, out OpinionProgress? opinion))
                 WriteOpinion(opinions, target, opinion);
 
-            Span<byte> lover = lovers.AsSpan(target * LoverRecordSize, LoverRecordSize);
+            Span<byte> lover = lovers.AsSpan(target * ClassSaveFile.LoverRecordBytes, ClassSaveFile.LoverRecordBytes);
 
             if (progress.Lovers.TryGetValue(member.CharacterId, out LoverProgress saved))
             {
@@ -89,7 +85,7 @@ internal static partial class NativeClassProgress
             if (original.Opinions.TryGetValue(target, out byte[]? opinion))
                 opinions.Add(identity, ReadOpinion(opinion));
 
-            Span<byte> lover = original.Lovers.AsSpan(target * LoverRecordSize, LoverRecordSize);
+            Span<byte> lover = original.Lovers.AsSpan(target * ClassSaveFile.LoverRecordBytes, ClassSaveFile.LoverRecordBytes);
             int dayWord = BinaryPrimitives.ReadInt32LittleEndian(lover[1..]);
 
             if (lover[0] != 0 || dayWord != 0)
@@ -108,10 +104,10 @@ internal static partial class NativeClassProgress
     {
         using var reader = new BinaryReader(new MemoryStream(relationship, false));
         reader.ReadInt32();
-        int[] pending = ReadWords(reader, RelationshipAxisCount);
+        int[] pending = ReadWords(reader, ClassSaveFile.RelationshipAxisCount);
         int[] tokens = ReadVector(reader);
-        int[] counts = ReadWords(reader, RelationshipAxisCount);
-        int[] levels = ReadWords(reader, RelationshipAxisCount);
+        int[] counts = ReadWords(reader, ClassSaveFile.RelationshipAxisCount);
+        int[] levels = ReadWords(reader, ClassSaveFile.RelationshipAxisCount);
 
         return new RelationProgress(pending, tokens, counts, levels)
         {
@@ -139,7 +135,7 @@ internal static partial class NativeClassProgress
 
     private static bool IsNeutral(RelationProgress relationship)
     {
-        return relationship.Tokens.Length == 0 && relationship.TiedAxes.Length == 0 && relationship.MaxCount == 0 && relationship.PendingPoints.All(points => points == 0) && relationship.Counts.All(count => count == 0) && relationship.Levels.All(level => level == NeutralRelationshipLevel);
+        return relationship.Tokens.Length == 0 && relationship.TiedAxes.Length == 0 && relationship.MaxCount == 0 && relationship.PendingPoints.All(points => points == 0) && relationship.Counts.All(count => count == 0) && relationship.Levels.All(level => level == ClassSaveFile.InitialRelationshipLevel);
     }
 
     private static OpinionProgress ReadOpinion(ReadOnlySpan<byte> record)

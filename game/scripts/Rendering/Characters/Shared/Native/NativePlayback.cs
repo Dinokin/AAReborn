@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
@@ -9,9 +8,9 @@ internal static unsafe class NativePlayback
 {
     private static Api* Runtime => (Api*)NativeAnimation.PlaybackApi;
 
-    internal static float MatchPhase(in CharacterPose.ClipFields clip, in CharacterPose.ClipFields source, float frame)
+    internal static float MatchPhase(in XaAnimation.ClipFields clip, in XaAnimation.ClipFields source, float frame)
     {
-        fixed (CharacterPose.ClipFields* targetClip = &clip, sourceClip = &source)
+        fixed (XaAnimation.ClipFields* targetClip = &clip, sourceClip = &source)
         {
             return Runtime->Match(targetClip, sourceClip, frame);
         }
@@ -55,11 +54,11 @@ internal static unsafe class NativePlayback
         }
     }
 
-    internal static void AdvanceConversation(ref Clock clock, CharacterPose.ClipFields[] clips, in ConversationTick tick)
+    internal static void AdvanceConversation(ref Clock clock, XaAnimation.ClipFields[] clips, in ConversationTick tick)
     {
         fixed (Clock* body = &clock)
         {
-            fixed (CharacterPose.ClipFields* source = clips)
+            fixed (XaAnimation.ClipFields* source = clips)
             {
                 Runtime->Step(body, source, tick);
             }
@@ -264,11 +263,11 @@ internal static unsafe class NativePlayback
             Pending = new Cursor(-1, 0);
         }
 
-        internal bool Select(CharacterPose.ClipFields[] clips, Command command, int slot, float frame = 0)
+        internal bool Select(XaAnimation.ClipFields[] clips, Command command, int slot, float frame = 0)
         {
             var selection = new Selection(command, slot, frame);
 
-            fixed (CharacterPose.ClipFields* source = clips)
+            fixed (XaAnimation.ClipFields* source = clips)
             {
                 fixed (Clock* clock = &this)
                 {
@@ -290,12 +289,12 @@ internal static unsafe class NativePlayback
     [StructLayout(LayoutKind.Sequential)]
     private struct Api
     {
-        internal delegate* unmanaged[Cdecl]<Clock*, CharacterPose.ClipFields*, in ConversationTick, void> Step;
+        internal delegate* unmanaged[Cdecl]<Clock*, XaAnimation.ClipFields*, in ConversationTick, void> Step;
         internal delegate* unmanaged[Cdecl]<Appearance*, void> Sample;
         internal delegate* unmanaged[Cdecl]<Voice*, byte*, float> Voice;
         internal delegate* unmanaged[Cdecl]<ulong, ulong, ulong, ulong*, ulong> Texture;
-        internal delegate* unmanaged[Cdecl]<Clock*, CharacterPose.ClipFields*, Selection*, int> Select;
-        internal delegate* unmanaged[Cdecl]<CharacterPose.ClipFields*, CharacterPose.ClipFields*, float, float> Match;
+        internal delegate* unmanaged[Cdecl]<Clock*, XaAnimation.ClipFields*, Selection*, int> Select;
+        internal delegate* unmanaged[Cdecl]<XaAnimation.ClipFields*, XaAnimation.ClipFields*, float, float> Match;
         internal delegate* unmanaged[Cdecl]<ref Turn, double, void> Turn;
         internal delegate* unmanaged[Cdecl]<ref Wind, double, void> Wind;
         internal delegate* unmanaged[Cdecl]<ref Wind, void> SeedWind;

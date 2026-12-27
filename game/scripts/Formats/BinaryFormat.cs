@@ -18,6 +18,16 @@ internal static class BinaryFormat
         return encoding.GetString(bytes.TrimEnd((byte)0));
     }
 
+    internal static void Skip(BinaryReader reader, int byteCount)
+    {
+        Stream stream = reader.BaseStream;
+
+        if (byteCount > stream.Length - stream.Position)
+            throw new EndOfStreamException();
+
+        stream.Position += byteCount;
+    }
+
     internal static MemoryStream Open(ReadOnlyMemory<byte> bytes)
     {
         if (MemoryMarshal.TryGetArray(bytes, out ArraySegment<byte> segment) && segment.Array is { } array)

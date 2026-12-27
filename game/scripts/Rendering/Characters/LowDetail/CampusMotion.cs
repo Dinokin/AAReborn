@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -19,14 +19,14 @@ internal sealed class CampusMotion
     private const float StaticPosePeriod = 0.001f;
     private static readonly ConditionalWeakTable<byte[], MotionFile> SharedMotions = new();
 
-    private readonly CharacterPose.ClipFields[] _clips;
+    private readonly XaAnimation.ClipFields[] _clips;
 
     // A roster submission borrows these pinned arrays until the synchronous batch returns.
     private readonly NativePlayback.Clock[] _playback = GC.AllocateArray<NativePlayback.Clock>(1, true);
     private ulong _rig;
     private MotionData? _source;
 
-    private CampusMotion(CharacterPose.ClipFields[] clips, OriginalCampusClips locomotion, MotionData source)
+    private CampusMotion(XaAnimation.ClipFields[] clips, OriginalCampusClips locomotion, MotionData source)
     {
         _clips = clips;
         _source = source;
@@ -47,18 +47,18 @@ internal sealed class CampusMotion
 
     internal int PendingSlot => _clock.Weight > 0 ? _clock.Pending.Slot : -1;
 
-    private static MotionData IndexTracks(CharacterPose.Track[] tracks, ReadOnlySpan<int> selection, byte[] bytes)
+    private static MotionData IndexTracks(XaAnimation.Track[] tracks, ReadOnlySpan<int> selection, byte[] bytes)
     {
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var blocks = new CharacterPose.KeyBlock[selection.Length];
+        var blocks = new NativeAnimation.KeyBlock[selection.Length];
         var total = 0;
 
         for (var index = 0; index < selection.Length; index++)
         {
-            CharacterPose.Track source = tracks[selection[index]];
+            XaAnimation.Track source = tracks[selection[index]];
             int count = source.SamplingKeyCount(bytes);
-            blocks[index] = new CharacterPose.KeyBlock(source.KeysByteOffset, total, count);
-            digest.AppendData(bytes.AsSpan(source.KeysByteOffset, count * CharacterPose.KeySize));
+            blocks[index] = new NativeAnimation.KeyBlock(source.KeysByteOffset, total, count);
+            digest.AppendData(bytes.AsSpan(source.KeysByteOffset, count * XaAnimation.KeySize));
             total += count;
         }
 
@@ -79,14 +79,14 @@ internal sealed class CampusMotion
 
     internal static CampusMotion Read(byte[] animationBytes, IReadOnlySet<string> boneNames, RosterMember member, int height)
     {
-        if (!CharacterPose.IsAnimationOnly(animationBytes))
+        if (!XaAnimation.IsAnimationOnly(animationBytes))
             throw new InvalidDataException("Unsupported campus avatar animation format.");
 
         MotionFile file = SharedMotions.GetValue(animationBytes, ReadFile);
-        CharacterPose.ClipFields[] clips = file.Clips;
+        XaAnimation.ClipFields[] clips = file.Clips;
         OriginalCampusClips requested = Assets.Instance.Personalities.CampusClips(member.Personality, member.Gender != 0, height);
         OriginalCampusClips defaults = OriginalPersonalityCatalog.DefaultCampusClips;
-        int standing = CharacterPose.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
+        int standing = XaAnimation.IsClipIndex(requested.Standing) && CanStand(clips[requested.Standing]) ? requested.Standing : defaults.Standing;
         int walking = HasMotion(clips[requested.Walking]) ? requested.Walking : defaults.Walking;
         int running = HasMotion(clips[requested.Running]) ? requested.Running : defaults.Running;
 
@@ -101,12 +101,12 @@ internal sealed class CampusMotion
 
         for (var i = 0; i < file.Tracks.Length; i++)
         {
-            ref readonly CharacterPose.Track track = ref file.Tracks[i];
+            ref readonly XaAnimation.Track track = ref file.Tracks[i];
 
             if (!boneNames.Contains(track.Name))
                 continue;
 
-            if (track.TransformEncoding != CharacterPose.TrackMode.Quaternion)
+            if (track.TransformEncoding != XaAnimation.TrackMode.Quaternion)
                 throw new InvalidDataException($"Unsupported campus animation track mode for '{track.Name}'.");
 
             selection[count++] = i;
@@ -128,20 +128,20 @@ internal sealed class CampusMotion
 
     private static MotionFile ReadFile(byte[] animationBytes)
     {
-        CharacterPose.ClipFields[] clips = GC.AllocateArray<CharacterPose.ClipFields>(CharacterPose.ClipCount, true);
+        XaAnimation.ClipFields[] clips = GC.AllocateArray<XaAnimation.ClipFields>(XaAnimation.ClipCount, true);
 
         const int firstStanding = 59;
         const int lastStanding = 80;
 
         for (var slot = 0; slot < clips.Length; slot++)
         {
-            clips[slot] = CharacterPose.ReadClip(animationBytes, slot) with
+            clips[slot] = XaAnimation.ReadClip(animationBytes, slot) with
             {
                 StandingSway = slot is >= firstStanding and <= lastStanding
             };
         }
 
-        return new MotionFile(clips, CharacterPose.ReadTrackArray(animationBytes, "Invalid campus animation track count."));
+        return new MotionFile(clips, XaAnimation.ReadTrackArray(animationBytes, "Invalid campus animation track count."));
     }
 
     internal unsafe void Bind(CharacterSkeleton rig, string rigPrefix)
@@ -155,7 +155,7 @@ internal sealed class CampusMotion
 
         fixed (byte* bytes = source.Bytes, digest = source.Digest)
         {
-            fixed (CharacterPose.KeyBlock* blocks = source.Blocks)
+            fixed (NativeAnimation.KeyBlock* blocks = source.Blocks)
             {
                 fixed (int* bones = indices)
                 {
@@ -198,7 +198,7 @@ internal sealed class CampusMotion
     {
         fixed (NativePlayback.Clock* clock = _playback)
         {
-            fixed (CharacterPose.ClipFields* clips = _clips)
+            fixed (XaAnimation.ClipFields* clips = _clips)
             {
                 fixed (CampusHairPhysics.Hair* parts = hair)
                 {
@@ -212,19 +212,19 @@ internal sealed class CampusMotion
 
     internal static float ReadGestureDuration(byte[]? animationBytes, CampusGesture gesture)
     {
-        if (animationBytes is null || !CharacterPose.IsAnimationOnly(animationBytes))
+        if (animationBytes is null || !XaAnimation.IsAnimationOnly(animationBytes))
             return 0;
 
-        return GestureDuration(CharacterPose.ReadClip(animationBytes, (int)gesture));
+        return GestureDuration(XaAnimation.ReadClip(animationBytes, (int)gesture));
     }
 
-    private static bool HasBounds(CharacterPose.ClipFields clip) => float.IsFinite(clip.Duration) && float.IsFinite(clip.StartFrame) && float.IsFinite(clip.EndFrame) && clip.Duration >= 0 && clip.StartFrame >= 0 && clip.EndFrame >= clip.StartFrame;
+    private static bool HasBounds(XaAnimation.ClipFields clip) => float.IsFinite(clip.Duration) && float.IsFinite(clip.StartFrame) && float.IsFinite(clip.EndFrame) && clip.Duration >= 0 && clip.StartFrame >= 0 && clip.EndFrame >= clip.StartFrame;
 
-    private static bool HasMotion(CharacterPose.ClipFields clip) => HasBounds(clip) && clip.Duration > 0 && clip.EndFrame > clip.StartFrame;
+    private static bool HasMotion(XaAnimation.ClipFields clip) => HasBounds(clip) && clip.Duration > 0 && clip.EndFrame > clip.StartFrame;
 
-    private static bool CanStand(CharacterPose.ClipFields clip) => HasMotion(clip) || (HasBounds(clip) && clip.StartFrame == clip.EndFrame && (clip.StartFrame > 0 || clip.Duration > 0));
+    private static bool CanStand(XaAnimation.ClipFields clip) => HasMotion(clip) || (HasBounds(clip) && clip.StartFrame == clip.EndFrame && (clip.StartFrame > 0 || clip.Duration > 0));
 
-    private static float GestureDuration(CharacterPose.ClipFields clip)
+    private static float GestureDuration(XaAnimation.ClipFields clip)
     {
         if (HasMotion(clip))
             return clip.Duration;
@@ -254,12 +254,12 @@ internal sealed class CampusMotion
         }
     }
 
-    private sealed record MotionFile(CharacterPose.ClipFields[] Clips, CharacterPose.Track[] Tracks)
+    private sealed record MotionFile(XaAnimation.ClipFields[] Clips, XaAnimation.Track[] Tracks)
     {
         internal MotionData? Selection;
     }
 
-    private sealed record MotionData(byte[] Bytes, CharacterPose.Track[] Tracks, int[] Indices, CharacterPose.KeyBlock[] Blocks, int KeyCount, byte[] Digest);
+    private sealed record MotionData(byte[] Bytes, XaAnimation.Track[] Tracks, int[] Indices, NativeAnimation.KeyBlock[] Blocks, int KeyCount, byte[] Digest);
 
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
     private readonly record struct Binding(nint Bytes, nint Blocks, nint Bones, nint Digest, int KeyCount, int Spine);

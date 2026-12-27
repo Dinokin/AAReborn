@@ -1,5 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;

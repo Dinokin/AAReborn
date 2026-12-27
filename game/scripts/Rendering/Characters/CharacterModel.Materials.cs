@@ -22,6 +22,7 @@ namespace AAReborn.Rendering.Characters;
 
 internal static partial class CharacterModel
 {
+    private const int DefaultMosaicSlot = 0;
     private const int CardSkinColorOffset = OriginalCardFields.SkinColor;
     private const int CardMosaicOffset = OriginalCardFields.Mosaic;
     private const int CardIrisShapeOffset = OriginalCardFields.IrisShape;
@@ -527,8 +528,8 @@ internal static partial class CharacterModel
                 texture = MosaicTexture(_bodyTextureSlot);
 
                 // DEVIATION: original AA2Edit clamps the mosaic value on load (0x4210C0); now missing textures render with slot 0. Reason: preserve saved selections across installations.
-                if (texture is null && _bodyTextureSlot != OriginalCardFields.DefaultMosaicSlot)
-                    texture = MosaicTexture(OriginalCardFields.DefaultMosaicSlot);
+                if (texture is null && _bodyTextureSlot != DefaultMosaicSlot)
+                    texture = MosaicTexture(DefaultMosaicSlot);
             }
 
             Color tint = texture is null || part == "mayu" ? layer.Tint : Colors.White;
@@ -1134,7 +1135,7 @@ internal static partial class CharacterModel
         {
             ImageTexture? texture = Decode(name, pixels);
 
-            if (StageLighting && texture is not null && CharacterBitmap.HasUnusedAlpha(pixels))
+            if (StageLighting && texture is not null && BitmapFormat.HasUnusedAlpha(pixels))
                 texture.SetMeta(UnusedBitmapAlpha, true);
 
             return texture;

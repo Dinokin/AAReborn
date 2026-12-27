@@ -80,48 +80,6 @@ internal static class AauClassStorageJson
         return imported;
     }
 
-    internal static AauModuleSave Merge(AauModuleSave? saved, AauModuleSave imported)
-    {
-        if (saved is null)
-            return imported;
-
-        var members = new Dictionary<int, AauModuleMemberSave>(saved.Members);
-
-        foreach ((int seat, AauModuleMemberSave member) in imported.Members)
-        {
-            members[seat] = members.TryGetValue(seat, out AauModuleMemberSave? existing)
-                ? existing with
-                {
-                    CardStorage = AddMissing(existing.CardStorage, member.CardStorage),
-                    ActiveStyle = existing.ActiveStyle == 0 ? member.ActiveStyle : existing.ActiveStyle,
-                    Modifiers = AddMissing(existing.Modifiers, member.Modifiers)
-                }
-                : member;
-        }
-
-        return saved with
-        {
-            ClassStorage = AddMissing(saved.ClassStorage, imported.ClassStorage),
-            Members = members
-        };
-
-        static IReadOnlyDictionary<string, T> AddMissing<T>(IReadOnlyDictionary<string, T> current, IReadOnlyDictionary<string, T> additions)
-        {
-            if (current.Count == 0)
-                return additions;
-
-            if (additions.Count == 0)
-                return current;
-
-            var combined = new Dictionary<string, T>(current, StringComparer.Ordinal);
-
-            foreach ((string key, T entry) in additions)
-                combined.TryAdd(key, entry);
-
-            return combined;
-        }
-    }
-
     private static AauModuleMemberSave ReadMember(Dictionary<string, AauStoredValue> storage)
     {
         AauStoredValue style = storage.GetValueOrDefault(AauModuleSave.CardStyleStorageKey);

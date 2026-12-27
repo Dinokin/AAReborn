@@ -4,7 +4,7 @@ using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using Godot.NativeInterop;
-using static AAReborn.Formats.Original.CharacterGazeFormat;
+using static AAReborn.Formats.Original.Models.CharacterGazeFormat;
 
 namespace AAReborn.Rendering.Characters.Shared.Native;
 

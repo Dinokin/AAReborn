@@ -1,5 +1,4 @@
 using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class.Social;
 using Invocation = AAReborn.Gameplay.Modules.AauModuleSession.Invocation;
 using ModuleMember = AAReborn.Gameplay.Modules.AauModuleSession.ModuleMember;

@@ -284,7 +284,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
                 file = _overrides.ReadArchive(TextureArchive, name);
             }
 
-            using Image? overlayImage = file is null ? null : CharacterTextureFormat.DecodeImage(file);
+            using Image? overlayImage = file is null ? null : TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
             if (overlayImage is null)
                 throw new InvalidDataException("An original skin liquid texture could not be decoded.");

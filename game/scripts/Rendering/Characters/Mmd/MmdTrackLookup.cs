@@ -29,21 +29,21 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
 
     internal VmdMotion.Track? Bone(string name, string? alias = null, string? alternate = null)
     {
-        _bones ??= new Catalog<VmdMotion.Track>(motion.Bones, IsActive, VmdMotion.Track.Equivalent);
+        _bones ??= new Catalog<VmdMotion.Track>(motion.Bones, IsActive, Equivalent);
 
         return Find(_bones, MmdChannelKind.Bone, new Names(name, alias, alternate));
     }
 
     internal VmdMotion.MorphTrack? Morph(string name, string? alias = null, string? alternate = null)
     {
-        _morphs ??= new Catalog<VmdMotion.MorphTrack>(motion.Morphs, IsActive, VmdMotion.MorphTrack.Equivalent);
+        _morphs ??= new Catalog<VmdMotion.MorphTrack>(motion.Morphs, IsActive, Equivalent);
 
         return Find(_morphs, MmdChannelKind.Morph, new Names(name, alias, alternate));
     }
 
     internal VmdMotion.IkTrack? Ik(string name, string? alias = null, string? alternate = null)
     {
-        _ik ??= new Catalog<VmdMotion.IkTrack>(motion.Ik, IsActive, VmdMotion.IkTrack.Equivalent);
+        _ik ??= new Catalog<VmdMotion.IkTrack>(motion.Ik, IsActive, Equivalent);
 
         return Find(_ik, MmdChannelKind.Ik, new Names(name, alias, alternate));
     }
@@ -131,6 +131,67 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
         }
 
         return false;
+    }
+
+    private static bool Equivalent(VmdMotion.Track left, VmdMotion.Track right)
+    {
+        ReadOnlySpan<VmdMotion.Key<VmdMotion.BoneKey>> firstKeys = left.Keys;
+        ReadOnlySpan<VmdMotion.Key<VmdMotion.BoneKey>> secondKeys = right.Keys;
+
+        if (SamePose(firstKeys[0].Sample.Pose, secondKeys[0].Sample.Pose) && IsConstant(firstKeys) && IsConstant(secondKeys))
+            return true;
+
+        if (firstKeys.Length != secondKeys.Length)
+            return false;
+
+        for (var index = 0; index < firstKeys.Length; index++)
+        {
+            ref readonly VmdMotion.Key<VmdMotion.BoneKey> first = ref firstKeys[index];
+            ref readonly VmdMotion.Key<VmdMotion.BoneKey> second = ref secondKeys[index];
+
+            if (first.Frame != second.Frame || !SamePose(first.Sample.Pose, second.Sample.Pose))
+                return false;
+
+            if (index > 0 && !SamePose(firstKeys[index - 1].Sample.Pose, first.Sample.Pose) && first.Sample.Curves != second.Sample.Curves)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsConstant(ReadOnlySpan<VmdMotion.Key<VmdMotion.BoneKey>> keys)
+    {
+        foreach (ref readonly VmdMotion.Key<VmdMotion.BoneKey> key in keys[1..])
+        {
+            if (!SamePose(keys[0].Sample.Pose, key.Sample.Pose))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool SamePose(VmdMotion.BonePose first, VmdMotion.BonePose second) => first.Position == second.Position && (first.Rotation == second.Rotation || first.Rotation == -second.Rotation);
+
+    private static unsafe bool Equivalent(VmdMotion.MorphTrack left, VmdMotion.MorphTrack right)
+    {
+        fixed (VmdMotion.Key<float>* first = left.Keys)
+        {
+            fixed (VmdMotion.Key<float>* second = right.Keys)
+            {
+                return NativeMmd.Runtime->SameMorph(new VmdMotion.TrackView((nint)first, left.Keys.Length), new VmdMotion.TrackView((nint)second, right.Keys.Length)) != 0;
+            }
+        }
+    }
+
+    private static unsafe bool Equivalent(VmdMotion.IkTrack left, VmdMotion.IkTrack right)
+    {
+        fixed (VmdMotion.Key<bool>* first = left.Keys)
+        {
+            fixed (VmdMotion.Key<bool>* second = right.Keys)
+            {
+                return NativeMmd.Runtime->SameIk(new VmdMotion.TrackView((nint)first, left.Keys.Length), new VmdMotion.TrackView((nint)second, right.Keys.Length)) != 0;
+            }
+        }
     }
 
     private readonly record struct Names(string Name, string? Alias, string? Alternate);

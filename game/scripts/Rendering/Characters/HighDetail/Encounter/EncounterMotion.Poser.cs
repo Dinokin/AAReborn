@@ -1,5 +1,5 @@
 ﻿using System.Buffers.Binary;
-using AAReborn.Formats.Original;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -37,7 +37,7 @@ internal sealed partial class EncounterMotion
             }
             else
             {
-                Span<ushort> visited = stackalloc ushort[CharacterPose.ClipCount];
+                Span<ushort> visited = stackalloc ushort[XaAnimation.ClipCount];
                 visited.Clear();
                 int slot = slots[0];
 

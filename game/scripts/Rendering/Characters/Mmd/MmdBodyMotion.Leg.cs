@@ -32,7 +32,7 @@ internal sealed partial class MmdBodyMotion
             FootSwitch = Switch("足")
         };
 
-        if (VmdMotion.Native->Leg(_rig.Handle, &leg) == 0)
+        if (NativeMmd.Runtime->Leg(_rig.Handle, &leg) == 0)
             throw new InvalidOperationException("Missing MMD rig joint.");
 
         Bind(leg.Thigh, new Influence(_waist, -1f), read("腰キャンセル" + side.Japanese), read(side.Japanese + "足"));

@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 using ModuleMember = AAReborn.Gameplay.Modules.AauModuleSession.ModuleMember;

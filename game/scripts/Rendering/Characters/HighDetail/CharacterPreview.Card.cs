@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
 
@@ -46,7 +45,7 @@ public partial class CharacterPreview
         _model = capture.Model;
         _updateCardGaze = capture.UpdateCardGaze;
         _viewport.AddChild(_model);
-        CharacterConversationCamera native = pose.Camera;
+        IcfCamera native = pose.Camera;
         // AA2Edit 4D2E90 consumes the same eight ICF floats as the conversation
         // camera. The CCameraNormal orbit is Tz * RyRxRz around the stored anchor.
         Basis rotation = new Basis(Vector3.Up, native.Yaw) * new Basis(Vector3.Right, native.Pitch) * new Basis(Vector3.Back, native.Roll);

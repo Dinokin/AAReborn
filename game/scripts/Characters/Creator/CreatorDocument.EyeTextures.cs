@@ -1,6 +1,6 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
-using AAReborn.Formats.AA2U;
+using AAReborn.Formats.AA2U.Cards;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Characters.Creator;
@@ -39,7 +39,7 @@ internal sealed partial class CreatorDocument
             }
             else
             {
-                CardModelOverrides? packed = RosterCard.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
+                CardModelOverrides? packed = AauCardEnvelope.HasEmbeddedAssets(ImportedCard) ? CardModelOverrides.Read(ImportedCard, RosterCard.PreviewLength(ImportedCard)) : null;
                 _importedIris = packed?.EmbeddedAssets(CharacterEyeTextures.IrisDirectory) ?? [];
             }
 

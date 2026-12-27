@@ -37,7 +37,7 @@ internal sealed unsafe partial class MmdBodyMotion
             Head = Bone("Neck_03")
         };
 
-        if (VmdMotion.Native->Joints(skeleton.Handle, &core, sizeof(CoreJoints) / sizeof(Joint)) == 0)
+        if (NativeMmd.Runtime->Joints(skeleton.Handle, &core, sizeof(CoreJoints) / sizeof(Joint)) == 0)
             throw new InvalidOperationException("Missing MMD rig joint.");
 
         Channel parent = Read("全ての親");
@@ -109,7 +109,7 @@ internal sealed unsafe partial class MmdBodyMotion
         {
             fixed (Binding* bindings = CollectionsMarshal.AsSpan(_bindings))
             {
-                VmdMotion.Native->Calibrate(body, core.LowerBody.Origin, bindings, _bindings.Count);
+                NativeMmd.Runtime->Calibrate(body, core.LowerBody.Origin, bindings, _bindings.Count);
             }
         }
 
@@ -145,7 +145,7 @@ internal sealed unsafe partial class MmdBodyMotion
         var shin = new Joint(rig, "a01_J_LegL_01");
         Joint foot = Ankle(rig, "L");
 
-        float scale = VmdMotion.Native->Scale(rig.Handle, thigh.Index, shin.Index, foot.Index);
+        float scale = NativeMmd.Runtime->Scale(rig.Handle, thigh.Index, shin.Index, foot.Index);
 
         return scale < 0 ? throw new InvalidOperationException("Missing MMD rig joint.") : scale;
     }
@@ -179,7 +179,7 @@ internal sealed unsafe partial class MmdBodyMotion
                                 ResetHead = reset ? 1 : 0
                             };
 
-                            VmdMotion.Native->Body(&playback, frame);
+                            NativeMmd.Runtime->Body(&playback, frame);
                             GC.KeepAlive(this);
                         }
                     }

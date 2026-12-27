@@ -763,8 +763,8 @@ public partial class Assets : Node
 
         try
         {
-            string extension = CharacterTextureFormat.Extension(name, bytes);
-            Error error = extension == ".bmp" ? image.LoadBmpFromBuffer(bytes) : CharacterTextureFormat.Load(image, extension, bytes, true);
+            string extension = TextureFormat.Extension(name, bytes);
+            Error error = extension == ".bmp" ? image.LoadBmpFromBuffer(bytes) : TextureFormat.Load(image, extension, bytes, true);
 
             if (error != Error.Ok)
                 throw new InvalidDataException($"Could not decode {name} ({error}).");
@@ -829,6 +829,7 @@ public partial class Assets : Node
 
     private sealed partial class Installation : IDisposable
     {
+        private const string StockArchive = "00_Data.ppx";
         private readonly ArchiveFileCache _archiveFiles;
         private readonly string _backgroundDirectory;
         private readonly bool _ownsArchiveFiles;
@@ -962,7 +963,7 @@ public partial class Assets : Node
             return null;
         }
 
-        internal byte[]? ReadOverride(string pack, string member) => ReadLooseMember(pack, member) ?? (_packed.HasBackgroundOverride(pack, member) ? _packed.Read(pack, member).Bytes : null);
+        internal byte[]? ReadOverride(string pack, string member) => ReadLooseMember(pack, member) ?? (_packed.HasOverride(pack, member, StockArchive) ? _packed.Read(pack, member).Bytes : null);
 
         public byte[]? Read(string pack, string member) => Read(pack, member, false);
 
@@ -971,7 +972,7 @@ public partial class Assets : Node
             if (ReadLooseMember(pack, member, shareBytes) is { } loose)
                 return loose;
 
-            if (pack == OriginalCampusRooms.Artwork && !_packed.HasBackgroundOverride(pack, member))
+            if (pack == OriginalCampusRooms.Artwork && !_packed.HasOverride(pack, member, StockArchive))
             {
                 string? path = ResolveLoosePath(_backgroundDirectory, Path.ChangeExtension(member, ".png"));
 
@@ -1080,9 +1081,9 @@ public partial class Assets : Node
                     continue;
 
                 ReadOnlySpan<char> extension = Path.GetExtension(path.AsSpan());
-                int priority = CharacterTextureFormat.ExtensionPriority(extension);
+                int priority = TextureFormat.ExtensionPriority(extension);
 
-                if (priority == CharacterTextureFormat.Extensions.Length)
+                if (priority == TextureFormat.Extensions.Length)
                     continue;
 
                 if (mod && extension.Equals(".png", StringComparison.OrdinalIgnoreCase))
@@ -1090,7 +1091,7 @@ public partial class Assets : Node
                 else if (!mod && extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase))
                     priority = legacyBitmapPriority;
                 else if (!mod)
-                    priority += CharacterTextureFormat.Extensions.Length;
+                    priority += TextureFormat.Extensions.Length;
 
                 if (priority < bestPriority)
                 {
@@ -1117,7 +1118,7 @@ public partial class Assets : Node
             {
                 InstallationEntry entry = entries[index];
 
-                if (entry.IsDirectory || !CharacterTextureFormat.IsSupported(entry.Path))
+                if (entry.IsDirectory || !TextureFormat.IsSupported(entry.Path))
                     continue;
 
                 ReadOnlySpan<char> stem = Path.GetFileNameWithoutExtension(entry.Path.AsSpan());

@@ -68,13 +68,13 @@ internal sealed partial class CampusRoomGeometry
             return default;
         }
 
-        string extension = CharacterTextureFormat.Extension(name, textureBytes);
+        string extension = TextureFormat.Extension(name, textureBytes);
 
         if (extension == ".bmp")
-            textureBytes = CharacterBitmap.RestoreSignature(textureBytes, true);
+            textureBytes = BitmapFormat.RestoreSignature(textureBytes, true);
 
         using var image = new Image();
-        Error decodeResult = extension == ".dds" ? CharacterDds.Load(image, textureBytes, true) : CharacterTextureFormat.Load(image, extension, textureBytes);
+        Error decodeResult = extension == ".dds" ? DdsFormat.Load(image, textureBytes, true) : TextureFormat.Load(image, extension, textureBytes);
 
         if (decodeResult != Error.Ok)
         {
