@@ -27,12 +27,12 @@ internal sealed record CreatorThumbnailRequest(string CacheKey, string CatalogFi
     {
         get
         {
-            return CatalogField switch
+            return ThumbnailField(CatalogField) switch
             {
                 "outfit" => CatalogThumbnailKind.Outfit,
                 "face" => CatalogThumbnailKind.Face,
                 "glasses" => CatalogThumbnailKind.Glasses,
-                "irisShape" or "eyeTexture" or CreatorCatalog.RightIrisField or "eyeHighlight" or "eyelid" or "upperLash" or "lowerLash" => CatalogThumbnailKind.Eye,
+                "irisShape" or "eyeTexture" or "eyeHighlight" or "eyelid" or "upperLash" or "lowerLash" => CatalogThumbnailKind.Eye,
                 "eyebrow" => CatalogThumbnailKind.Eyebrow,
                 "lipColor" => CatalogThumbnailKind.Lips,
                 _ => (CatalogThumbnailKind)(CreatorCatalog.HairPart(CatalogField) ?? (int)CatalogThumbnailKind.General)
@@ -49,6 +49,7 @@ internal sealed record CreatorThumbnailRequest(string CacheKey, string CatalogFi
     internal int FaceSlot { get; init; }
 
     internal ulong ButtonInstanceId { get; init; }
+
     internal static string ThumbnailField(string catalogField) => catalogField == CreatorCatalog.RightIrisField ? "eyeTexture" : catalogField;
 }
 

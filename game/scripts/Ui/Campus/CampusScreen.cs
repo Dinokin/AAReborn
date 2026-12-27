@@ -5,17 +5,16 @@ using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Activities;
-using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.LowDetail;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using AAReborn.Ui.Menus;
 using Godot;
-using static AAReborn.Rendering.CampusRoomArt;
+using static AAReborn.Rendering.Rooms.CampusRoomArt;
 
 namespace AAReborn.Ui.Campus;
 
@@ -445,7 +444,7 @@ public partial class CampusScreen : Control
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: true, Echo: false } key || GameCameraShortcuts.Code(key) != Key.M || !ReadControlAvailability().CanUseRoomControls)
+        if (input is not InputEventKey { Pressed: true, Echo: false } key || ShortcutBindings.Code(key) != Key.M || !ReadControlAvailability().CanUseRoomControls)
             return;
 
         ShowMap();

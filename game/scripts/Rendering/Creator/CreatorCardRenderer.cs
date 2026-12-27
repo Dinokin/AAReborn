@@ -16,21 +16,8 @@ internal static class CreatorCardRenderer
     private const float RenderProgressRange = 40;
     private const float PortraitPreparingProgress = 50;
     private const float PortraitProgressStart = 55;
-    private const float WritingProgress = 98;
     private static readonly Vector2 PreviewPosition = new(-4000, -4000);
     private static readonly Vector2I PortraitRenderSize = new(740, 900);
-    internal static readonly Vector2I CoverOutputSize = new(200, 300);
-    internal static readonly Vector2I PortraitOutputSize = new(74, 90);
-
-    internal static async Task<Images> PrepareForSave(Node owner, CreatorDocument document, RenderOptions options, Action<float, string>? progress = null)
-    {
-        Images images = await RenderMissing(owner, document, options, progress);
-        document.Cover = document.CoverStyle.HasOverlay ? await DecorateCover(owner, document, images.Cover, document.CoverStyle) : images.Cover;
-        document.Portrait = images.Portrait;
-        progress?.Invoke(WritingProgress, "Writing card…");
-
-        return images;
-    }
 
     internal static async Task<Images> RenderMissing(Node owner, CreatorDocument document, RenderOptions options, Action<float, string>? progress)
     {
@@ -104,7 +91,7 @@ internal static class CreatorCardRenderer
         }
     }
 
-    private static async Task<byte[]> DecorateCover(Node owner, CreatorDocument document, byte[] cover, CoverStyle style)
+    internal static async Task<byte[]> DecorateCover(Node owner, CreatorDocument document, byte[] cover)
     {
         using var photo = new Image();
 
@@ -123,7 +110,7 @@ internal static class CreatorCardRenderer
 
         try
         {
-            new CreatorCoverOverlay(viewport, document).Apply(style);
+            new CreatorCoverOverlay(viewport, document).Apply(document.CoverStyle);
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using Image overlay = viewport.GetTexture().GetImage();
             overlay.Resize(photo.GetWidth(), photo.GetHeight(), Image.Interpolation.Lanczos);
@@ -164,7 +151,7 @@ internal static class CreatorCardRenderer
             viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using Image compositeImage = viewport.GetTexture().GetImage();
-            Vector2I output = portrait ? PortraitOutputSize : CoverOutputSize;
+            Vector2I output = CreatorPhotoImage.OutputSize(portrait);
             compositeImage.Resize(output.X, output.Y, Image.Interpolation.Lanczos);
 
             return compositeImage.SavePngToBuffer();

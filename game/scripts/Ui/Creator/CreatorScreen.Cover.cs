@@ -80,8 +80,8 @@ public partial class CreatorScreen
 
         ColorControl("Name color", style.NameColor, ChangeColor, fields);
         HBoxContainer axes = PhotoRow(fields, "Position");
-        SpinBox x = Number("Name position X", style.Position.X, 0, CreatorCardRenderer.CoverOutputSize.X);
-        SpinBox y = Number("Name position Y", style.Position.Y, 0, CreatorCardRenderer.CoverOutputSize.Y);
+        SpinBox x = Number("Name position X", style.Position.X, 0, CreatorPhotoImage.CoverOutputSize.X);
+        SpinBox y = Number("Name position Y", style.Position.Y, 0, CreatorPhotoImage.CoverOutputSize.Y);
         x.Format = "X %s";
         y.Format = "Y %s";
         axes.AddChild(x);

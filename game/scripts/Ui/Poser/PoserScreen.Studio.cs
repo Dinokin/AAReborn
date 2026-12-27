@@ -1,6 +1,6 @@
 ﻿using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Ui.Editors;
 using Godot;
 

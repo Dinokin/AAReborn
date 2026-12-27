@@ -1,4 +1,3 @@
-using AAReborn.Rendering;
 using AAReborn.Storage.Settings;
 using Godot;
 
@@ -73,7 +72,7 @@ public partial class GameSettings
     {
         ApplyVSync();
         Window window = GetTree().Root;
-        ApplyAntialiasing(window);
+        ApplyAntialiasing(window, ActiveAntialiasing);
         ApplyDirectionalShadowResolution();
 
         if (HasDesktopResolution)
@@ -85,9 +84,22 @@ public partial class GameSettings
         }
     }
 
-    private void ApplyAntialiasing(Window window)
+    internal static void ApplyAntialiasing(Viewport viewport, AntialiasingMode mode)
     {
-        ViewportResolution.ApplyAntialiasing(window, ActiveAntialiasing);
+        viewport.Msaa3D = mode switch
+        {
+            AntialiasingMode.Msaa2X => Viewport.Msaa.Msaa2X,
+            AntialiasingMode.Msaa4X => Viewport.Msaa.Msaa4X,
+            AntialiasingMode.Msaa8X => Viewport.Msaa.Msaa8X,
+            _ => Viewport.Msaa.Disabled
+        };
+
+        viewport.ScreenSpaceAA = mode switch
+        {
+            AntialiasingMode.Fxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
+            AntialiasingMode.Smaa => Viewport.ScreenSpaceAAEnum.Smaa,
+            _ => Viewport.ScreenSpaceAAEnum.Disabled
+        };
     }
 
     private static void ApplyDirectionalShadowResolution()

@@ -1,7 +1,9 @@
 ﻿using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.Mmd;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Motion;
+using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Storage.Poser;
 using Godot;
 
@@ -71,7 +73,7 @@ public partial class PoserScreen
         try
         {
             if (next is not null)
-                next = PoserPlayback.CaptureCameraFocusReferences(next, _scene.Items);
+                next = PoserMotionCamera.CaptureCameraFocusReferences(next, _scene.Items);
 
             if (next is not null && next.Performers != _performance?.Performers)
             {

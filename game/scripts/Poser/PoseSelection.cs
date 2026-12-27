@@ -1,7 +1,7 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
 using Godot;
 
 namespace AAReborn.Poser;

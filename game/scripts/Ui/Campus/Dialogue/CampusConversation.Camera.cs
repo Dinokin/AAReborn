@@ -1,4 +1,4 @@
-using AAReborn.Rendering;
+using AAReborn.Settings;
 using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
@@ -9,7 +9,7 @@ internal sealed partial class CampusConversation
 
     private bool HandleConversationCameraInput(InputEvent input)
     {
-        if (input is InputEventKey space && GameCameraShortcuts.Code(space) == Key.Space)
+        if (input is InputEventKey space && ShortcutBindings.Code(space) == Key.Space)
         {
             _cameraControl = space.Pressed && IsVisibleInTree();
 

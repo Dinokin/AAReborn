@@ -94,6 +94,24 @@ internal sealed class ShortcutBindings
             Assign(binding.Original, binding.Original);
     }
 
+    internal static Key Code(InputEventKey keyEvent)
+    {
+        Key key = Physical(keyEvent);
+
+        return GameSettings.Instance?.Shortcuts is { } shortcuts ? shortcuts.Resolve(key) ?? Key.None : key;
+    }
+
+    internal static Key Physical(InputEventKey keyEvent)
+    {
+        if (keyEvent.Keycode == Key.Colon)
+            return Key.Apostrophe;
+
+        if (keyEvent.Keycode is Key.Semicolon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
+            return keyEvent.Keycode;
+
+        return keyEvent.PhysicalKeycode == Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
+    }
+
     internal Key Assigned(Key original) => _assigned[original];
 
     internal Key? Resolve(Key physical) => _commands.TryGetValue(physical, out Key command) ? command : null;

@@ -5,9 +5,9 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Rooms;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.LowDetail;

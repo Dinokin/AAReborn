@@ -10,6 +10,7 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
+    private const float WritingProgress = 98;
     private const float SaveProgressMaximum = 100;
     private const int SavePanelHalfWidth = 210;
     private const int SavePanelHalfHeight = 62;
@@ -130,7 +131,10 @@ public partial class CreatorScreen
         try
         {
             CreatorDocument document = Document.Clone();
-            CreatorCardRenderer.Images sourceImages = await CreatorCardRenderer.PrepareForSave(this, document, new CreatorCardRenderer.RenderOptions(_useCase, _automaticPreviews), UpdateSaveProgress);
+            CreatorCardRenderer.Images sourceImages = await CreatorCardRenderer.RenderMissing(this, document, new CreatorCardRenderer.RenderOptions(_useCase, _automaticPreviews), UpdateSaveProgress);
+            document.Cover = document.CoverStyle.HasOverlay ? await CreatorCardRenderer.DecorateCover(this, document, sourceImages.Cover) : sourceImages.Cover;
+            document.Portrait = sourceImages.Portrait;
+            UpdateSaveProgress(WritingProgress, "Writing card…");
 
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;

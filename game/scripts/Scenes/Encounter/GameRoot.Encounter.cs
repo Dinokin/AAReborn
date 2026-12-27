@@ -3,13 +3,13 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Encounter;
 using Godot;
-using static AAReborn.Rendering.CampusRoomArt;
 
 namespace AAReborn.Scenes;
 

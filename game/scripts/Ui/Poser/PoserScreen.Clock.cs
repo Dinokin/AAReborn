@@ -1,4 +1,4 @@
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Playback;
 
 namespace AAReborn.Ui.Poser;
 

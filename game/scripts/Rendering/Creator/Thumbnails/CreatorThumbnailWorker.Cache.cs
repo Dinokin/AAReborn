@@ -45,7 +45,7 @@ internal sealed partial class CreatorThumbnailWorker
         }
     }
 
-    private void ReadCache()
+    private void ProcessCacheRequests()
     {
         Assets.BackgroundReadScope? assets = null;
         var loadedAssetRevision = 0;

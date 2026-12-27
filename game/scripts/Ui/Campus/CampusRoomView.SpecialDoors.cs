@@ -1,6 +1,5 @@
-using AAReborn.Rendering;
+using AAReborn.Rendering.Rooms;
 using Godot;
-using static AAReborn.Rendering.CampusRoomArt;
 
 namespace AAReborn.Ui.Campus;
 
@@ -57,7 +56,7 @@ public partial class CampusRoomView
             return false;
         }
 
-        PrepareActorViewport(OriginalFrame);
+        PrepareActorViewport(RoomFrame.Original);
         ActorRoot!.Hide();
         _layers?.Hide();
         _layers?.QueueFree();

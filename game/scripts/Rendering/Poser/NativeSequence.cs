@@ -1,8 +1,8 @@
 ﻿using System.Runtime.InteropServices;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Poser.Motion;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;
@@ -192,7 +192,7 @@ internal static unsafe class NativeSequence
         internal AvatarCurve* Curves;
         internal int Count;
         internal float Seconds;
-        internal PoserMotion.Channels Channels;
+        internal PoserGltfMotion.Channels Channels;
         internal Curve Look;
         internal Vector2 Limit;
     }

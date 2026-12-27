@@ -20,10 +20,7 @@ public partial class GameSettings
     internal static bool StoredAutoPlayer => Instance?.GetValue("additional", AutoPlayerKey).AsBool() == true;
     internal bool SubtitlesEnabled => GetValue("additional", SubtitlesEnabledKey).AsBool();
 
-    internal static float? CampusPlayerSpeedMultiplier()
-    {
-        return Instance?.GetValue("additional", "pc_speed_enabled").AsBool() == true ? Instance.GetValue("additional", "pc_speed").AsSingle() : null;
-    }
+    internal static float? CampusPlayerSpeedMultiplier() => Instance?.GetValue("additional", "pc_speed_enabled").AsBool() == true ? Instance.GetValue("additional", "pc_speed").AsSingle() : null;
 
     internal static void ConfigureAssetCache(AssetByteCache cache, SavedSettings saved)
     {
@@ -124,7 +121,7 @@ public partial class GameSettings
 
                 break;
             case AntialiasingKey:
-                ApplyAntialiasing(GetTree().Root);
+                ApplyAntialiasing(GetTree().Root, ActiveAntialiasing);
 
                 break;
             case ShadowResolutionKey:

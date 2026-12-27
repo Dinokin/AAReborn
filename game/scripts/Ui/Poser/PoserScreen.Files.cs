@@ -1,6 +1,7 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Objects;
+using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Poser;
 using AAReborn.Ui.Editors;
@@ -218,7 +219,7 @@ public partial class PoserScreen
         foreach (PoserItem item in scene.Items)
             Insert(item, -1);
 
-        ApplyPerformance(scene.Performance is { } performance ? PoserPlayback.CaptureCameraFocusReferences(_playback.ResolveBodyMotions(performance, _scene.Items, Notice), _scene.Items) : null);
+        ApplyPerformance(scene.Performance is { } performance ? PoserMotionCamera.CaptureCameraFocusReferences(_playback.ResolveBodyMotions(performance, _scene.Items, Notice), _scene.Items) : null);
         RestoreSession(scene.Session);
     }
 

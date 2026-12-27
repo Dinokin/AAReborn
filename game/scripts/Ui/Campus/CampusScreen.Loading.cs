@@ -4,8 +4,9 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.LowDetail;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
-using static AAReborn.Rendering.CampusRoomArt;
+using static AAReborn.Rendering.Rooms.CampusRoomArt;
 
 namespace AAReborn.Ui.Campus;
 

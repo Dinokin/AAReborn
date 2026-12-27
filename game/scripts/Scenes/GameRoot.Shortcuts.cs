@@ -1,5 +1,4 @@
 using AAReborn.Gameplay;
-using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Ui.Menus;
 using Godot;
@@ -10,7 +9,7 @@ public partial class GameRoot
 {
     private bool HandleQuicksave(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F1)
+        if (input is not InputEventKey { Pressed: false, Echo: false } key || ShortcutBindings.Code(key) != Key.F1)
             return false;
 
         return RequestQuicksave(SaveTrigger.Quicksave);
@@ -19,7 +18,7 @@ public partial class GameRoot
     private bool HandleAutoPlayerShortcut(InputEvent input)
     {
         // DEVIATION: AAU toggles on any Z release; require a plain shortcut outside text fields to preserve typing and undo.
-        if (input is not InputEventKey { Pressed: false, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } key || GameCameraShortcuts.Code(key) != Key.Z || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
+        if (input is not InputEventKey { Pressed: false, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false, ShiftPressed: false } key || ShortcutBindings.Code(key) != Key.Z || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)
             return false;
 
         return GameSession.Instance.ToggleAutoPlayer();
@@ -30,7 +29,7 @@ public partial class GameRoot
         if (input is not InputEventKey { Pressed: true, Echo: false } key || key.CtrlPressed || key.AltPressed || key.MetaPressed)
             return false;
 
-        Key physical = GameCameraShortcuts.Physical(key);
+        Key physical = ShortcutBindings.Physical(key);
 
         if (GameSettings.Instance.Shortcuts.Resolve(physical) is not { } code)
             return false;

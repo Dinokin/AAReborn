@@ -19,11 +19,23 @@ internal static class PoserLighting
     private const int ConeVertices = (GuideSegments + GuideSides) * 2;
     private static readonly StringName PoserAmbientLight = "poser_ambient_light";
 
+    internal static DirectionalLight3D CreateDirectionalLight() =>
+        // Keep the first cascades on the cast and set even in shots with a distant background.
+        new()
+        {
+            DirectionalShadowMaxDistance = PoserItem.CameraFarDistance,
+            DirectionalShadowSplit1 = 48f / PoserItem.CameraFarDistance,
+            DirectionalShadowSplit2 = 256f / PoserItem.CameraFarDistance,
+            DirectionalShadowSplit3 = 1_500f / PoserItem.CameraFarDistance,
+            DirectionalShadowBlendSplits = true,
+            DirectionalShadowFadeStart = 0.98f
+        };
+
     internal static Node3D LightVisual(PoserItem item)
     {
         Node3D visual = item.LightKind switch
         {
-            PoserLightKind.Directional => PoserSkyLighting.CreateDirectionalLight(),
+            PoserLightKind.Directional => CreateDirectionalLight(),
             PoserLightKind.Point => new OmniLight3D
             {
                 OmniAttenuation = InverseSquareFalloff

@@ -1,5 +1,5 @@
 ﻿using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Objects;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -63,10 +63,7 @@ public partial class PoserScreen
         return list;
     }
 
-    private static PoserPart CurrentPart(SceneEntry entry)
-    {
-        return entry.Item.Parts.GetValueOrDefault(entry.Parts!.Selected, PoserPart.Identity);
-    }
+    private static PoserPart CurrentPart(SceneEntry entry) => entry.Item.Parts.GetValueOrDefault(entry.Parts!.Selected, PoserPart.Identity);
 
     private void EditPart(SceneEntry entry, PoserPart part)
     {
@@ -80,16 +77,14 @@ public partial class PoserScreen
 
     private void PartsInspector(SceneEntry entry)
     {
-        FrameSection("Parts", _partsFolded,
-            folded => _partsFolded = folded,
-            panel => PartFields(panel, entry));
+        FrameSection("Parts", _partsFolded, folded => _partsFolded = folded, panel => PartFields(panel, entry));
     }
 
     private void PartFields(VBoxContainer panel, SceneEntry entry)
     {
         PoserObjectParts parts = entry.Parts ??= PoserObjectParts.Index(entry.Visual!);
-        var search = FrameSearch(panel, "Find part");
-        var list = FrameList(panel, "Model parts");
+        LineEdit search = FrameSearch(panel, "Find part");
+        ItemList list = FrameList(panel, "Model parts");
         var fields = new VBoxContainer();
         panel.AddChild(fields);
         var spins = new SpinBox[_transformFields.Length];
@@ -98,7 +93,12 @@ public partial class PoserScreen
         VectorFields(fields, TransformField.Scale, Vector3.One, spins);
         var actions = new HBoxContainer();
         fields.AddChild(actions);
-        var hidden = new CheckBox { Text = "Hidden" };
+
+        var hidden = new CheckBox
+        {
+            Text = "Hidden"
+        };
+
         actions.AddChild(hidden);
         Command(actions, "Reset part", ResetPart);
         hidden.Toggled += SetHidden;
@@ -158,7 +158,10 @@ public partial class PoserScreen
 
         void SetHidden(bool enabled)
         {
-            EditPart(entry, CurrentPart(entry) with { Hidden = enabled });
+            EditPart(entry, CurrentPart(entry) with
+            {
+                Hidden = enabled
+            });
         }
 
         void ResetPart()

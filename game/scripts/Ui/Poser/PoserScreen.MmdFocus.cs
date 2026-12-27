@@ -1,5 +1,6 @@
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Playback;
 using Godot;
 
 namespace AAReborn.Ui.Poser;

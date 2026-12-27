@@ -2,6 +2,8 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Objects;
 using AAReborn.Storage.Cards;
 using AAReborn.Storage.Poser;
 using Godot;

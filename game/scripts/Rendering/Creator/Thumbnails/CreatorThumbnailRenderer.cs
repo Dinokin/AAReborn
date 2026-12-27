@@ -1,12 +1,8 @@
-using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
-using AAReborn.Content.Original;
-using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
-using AAReborn.Rendering.Characters;
 using AAReborn.Settings;
 using Godot;
 using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
@@ -15,13 +11,8 @@ using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.Characte
 
 namespace AAReborn.Rendering.Creator.Thumbnails;
 
-internal sealed class CreatorThumbnailRenderer : IDisposable
+internal sealed partial class CreatorThumbnailRenderer : IDisposable
 {
-    private const int NeutralHairPartCount = 4;
-    private const float ThumbnailFrameScale = 0.6f;
-    private const float SingleEyeFrameScale = 0.78f;
-    private const float FaceFrameScale = 0.51f;
-    private const float LipFrameScale = 0.44f;
     private readonly Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> _baseSkeletons = [];
     private readonly CharacterDrawOrder.DrawQueue _drawQueue = new();
     private readonly Rid _scenario = RenderingServer.ScenarioCreate();
@@ -29,10 +20,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
     private readonly Dictionary<(CharacterSkeleton Rig, Skin Skin), Rid> _skeletons = [];
     private readonly Rid _viewport = RenderingServer.ViewportCreate();
     private readonly Action _waitForFrame;
-    private PreviewBase? _base;
     private CharacterLightingBinding? _lighting;
-    private int _styleGender;
-    private Dictionary<int, OriginalWardrobeCatalog.Style>? _styles;
 
     internal CreatorThumbnailRenderer(RenderingServer.ViewportMsaa msaa, Action waitForFrame)
     {
@@ -55,12 +43,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
     internal Image Render(CreatorThumbnailRequest request)
     {
-        CreatorDocument document = Neutral(request);
-
-        if (request.EmbeddedTexture is { } embedded)
-            document.EmbeddedAssets = [embedded];
-
-        RosterMember member = document.ToMember();
+        RosterMember member = CreatePreviewMember(request);
 
         if (_lighting is null)
         {
@@ -70,7 +53,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
         CharacterLightingBinding binding = _lighting;
         CatalogThumbnailKind kind = request.RenderKind;
-        PreviewBase preview = CatalogModel(request, member, binding);
+        PreviewBase preview = CatalogModel(request, member, binding, kind);
         Node3D model = preview.Catalog.Model;
         Camera3D? camera = null;
         DirectionalLight3D? light = null;
@@ -83,7 +66,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
                 preview.Catalog.Select?.Invoke(member);
 
             CharacterLighting.ForModel(model)?.Refresh();
-            camera = CreateCatalogCamera(model, kind);
+            camera = CreatorThumbnailCamera.Create(model, kind);
             int shadowMapPixels = GameSettings.EnabledShadowMapSize;
             CharacterShadows? shadows = model.GetNodeOrNull<CharacterShadows>("CharacterShadows");
             Vector3 direction = binding.ShadowSource.ShadowDirection;
@@ -142,174 +125,6 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
             light?.Free();
             ReleaseSkeletons(_skeletons);
         }
-    }
-
-    private PreviewBase CatalogModel(CreatorThumbnailRequest request, RosterMember member, CharacterLightingBinding lighting)
-    {
-        string field = CreatorCatalog.HairPart(request.CatalogField).HasValue ? "hair" : CreatorThumbnailRequest.ThumbnailField(request.CatalogField);
-        int face = field == "face" ? request.ChoiceId : request.FaceSlot;
-
-        if (_base is { } cached && cached.Field == field && cached.Gender == request.Gender && cached.FaceSlot == face)
-        {
-            CharacterLighting.ForModel(cached.Catalog.Model)!.Configure(lighting);
-
-            return cached;
-        }
-
-        _base?.Catalog.Model.Free();
-        _base = null;
-        ReleaseSkeletons(_baseSkeletons);
-        CharacterModel.CatalogModel catalog;
-
-        if (request.RenderKind == CatalogThumbnailKind.Outfit)
-        {
-            CharacterModel.BuildResult mannequin = CharacterModel.Build(member, (int)WardrobeSlot.Uniform, false, CharacterModel.WardrobePreviewMode.Catalog, null, lighting: lighting);
-            catalog = new CharacterModel.CatalogModel(mannequin.Model, mannequin.DressCatalogModel);
-        }
-        else
-        {
-            catalog = CharacterModel.BuildCatalogHead(member, lighting, field);
-        }
-
-        _base = new PreviewBase(catalog, field, request.Gender, face, catalog.Model.GetChildren().ToHashSet());
-
-        return _base;
-    }
-
-    private static Camera3D CreateCatalogCamera(Node3D model, CatalogThumbnailKind kind)
-    {
-        CatalogCameraFrame framing = CatalogFraming(model, kind)!.Value;
-        Basis basis = kind == CatalogThumbnailKind.BackHair ? new Basis(Vector3.Up, Mathf.Pi) : Basis.Identity;
-        Vector3 position = framing.Focus + basis.Z * framing.Distance;
-
-        return new Camera3D
-        {
-            Fov = Mathf.RadToDeg(CharacterPreview.NativeVerticalFovRadians),
-            Near = CharacterPreview.CameraNearPlane,
-            Far = CharacterPreview.CameraFarPlane,
-            Environment = CharacterDisplayEnvironment.Create(),
-            Transform = new Transform3D(basis, position)
-        };
-    }
-
-    private static CatalogCameraFrame? CatalogFraming(Node3D model, CatalogThumbnailKind kind)
-    {
-        if (kind == CatalogThumbnailKind.Outfit)
-        {
-            var creatorFocus = new Vector3(0, CharacterPreview.CreatorFocusHeight, 0);
-
-            return new CatalogCameraFrame(creatorFocus, CharacterPreview.CreatorCameraDistance);
-        }
-
-        MeshInstance3D[] meshes = model.GetChildren().OfType<MeshInstance3D>().ToArray();
-
-        if (meshes.Length == 0)
-            return null;
-
-        var hasDetail = false;
-
-        if (kind is not (CatalogThumbnailKind.Face or CatalogThumbnailKind.General))
-        {
-            MeshInstance3D[] details = meshes.Where(DetailMesh).ToArray();
-
-            if (details.Length > 0)
-            {
-                meshes = details;
-                hasDetail = true;
-            }
-
-            bool DetailMesh(MeshInstance3D mesh)
-            {
-                var name = mesh.Name.ToString();
-
-                return kind switch
-                {
-                    CatalogThumbnailKind.FrontHair or CatalogThumbnailKind.SideHair or CatalogThumbnailKind.BackHair or CatalogThumbnailKind.ExtraHair => name.StartsWith("A00_O_kami", StringComparison.Ordinal),
-                    CatalogThumbnailKind.Eye => name.Contains("_O_meL", StringComparison.Ordinal),
-                    CatalogThumbnailKind.Eyebrow => name.Contains("_mayu", StringComparison.Ordinal),
-                    CatalogThumbnailKind.Lips => name.Contains("_kutibil", StringComparison.Ordinal),
-                    CatalogThumbnailKind.Glasses => name.StartsWith("AS00_O_", StringComparison.Ordinal) || name.Contains("megane", StringComparison.OrdinalIgnoreCase),
-                    _ => throw new ArgumentOutOfRangeException(nameof(kind))
-                };
-            }
-        }
-
-        Aabb bounds = meshes[0].GetAabb();
-
-        foreach (MeshInstance3D mesh in meshes.Skip(1))
-        {
-            Aabb meshBounds = mesh.GetAabb();
-            bounds = bounds.Merge(meshBounds);
-        }
-
-        Vector3 focus = bounds.GetCenter();
-        float width = bounds.Size.X;
-
-        if (hasDetail && kind == CatalogThumbnailKind.Eyebrow)
-        {
-            // The brow mesh spans both sides of the face.
-            width *= 0.5f;
-            focus.X += width * 0.5f;
-        }
-
-        float frameScale = kind switch
-        {
-            CatalogThumbnailKind.Face => FaceFrameScale,
-            CatalogThumbnailKind.Eye when hasDetail => SingleEyeFrameScale,
-            CatalogThumbnailKind.Lips when hasDetail => LipFrameScale,
-            _ => ThumbnailFrameScale
-        };
-
-        float distance = Mathf.Max(width, bounds.Size.Y) * frameScale / Mathf.Tan(CharacterPreview.NativeVerticalFovRadians * 0.5f) + bounds.Size.Z * 0.5f;
-
-        return new CatalogCameraFrame(focus, distance);
-    }
-
-    private CreatorDocument Neutral(CreatorThumbnailRequest request)
-    {
-        string catalogField = CreatorThumbnailRequest.ThumbnailField(request.CatalogField);
-        var document = CreatorDocument.New(request.Gender);
-        document.Set("face", (uint)request.FaceSlot);
-
-        if (catalogField == "lipColor")
-            document.Set("lipOpacity", 100);
-
-        for (var part = 0; part < NeutralHairPartCount; part++)
-            document.Set($"hair{part}", 0);
-
-        document.Set("hairColor", 0xff685449);
-        document.Set("eyebrowColor", 0xff685449);
-
-        if (catalogField == "outfit")
-        {
-            if (_styles is null || _styleGender != document.Gender)
-            {
-                _styles = CreatorCatalog.OutfitStyles(document.Gender).ToDictionary(static style => style.Id);
-                _styleGender = document.Gender;
-            }
-
-            OriginalWardrobeCatalog.Style style = _styles[request.ChoiceId];
-            WardrobeOutfit outfit = document.Wardrobe[(int)WardrobeSlot.Uniform].SelectStyle(style);
-            bool male = request.Gender == 0;
-
-            if (OriginalWardrobeCatalog.DefaultPalette(male, request.ChoiceId, Assets.Instance.ReadOptionalMember, Assets.Instance.ReadRegisteredMember) is { } palette)
-                outfit = outfit.ResetPalette(palette);
-
-            document.Wardrobe[(int)WardrobeSlot.Uniform] = outfit;
-        }
-        else if (CreatorCatalog.EyeTextureKind(catalogField) is { } eyeKind)
-        {
-            if (request.FileName is null)
-                document.Set(catalogField, (uint)request.ChoiceId);
-            else
-                document.SetEyeTextureFile(eyeKind, request.FileName);
-        }
-        else
-        {
-            document.Set(catalogField, (uint)request.ChoiceId);
-        }
-
-        return document;
     }
 
     private static void AttachCamera(Rid viewport, Camera3D camera)
@@ -388,8 +203,4 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
 
         bindings.Clear();
     }
-
-    private sealed record PreviewBase(CharacterModel.CatalogModel Catalog, string Field, int Gender, int FaceSlot, HashSet<Node> Permanent);
-
-    private readonly record struct CatalogCameraFrame(Vector3 Focus, float Distance);
 }

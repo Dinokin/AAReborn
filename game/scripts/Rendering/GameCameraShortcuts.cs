@@ -47,23 +47,7 @@ internal static class GameCameraShortcuts
     private const float MinimumFov = 1;
     private const float MaximumFov = 170;
 
-    internal static Key Code(InputEventKey keyEvent)
-    {
-        Key key = Physical(keyEvent);
-
-        return GameSettings.Instance?.Shortcuts is { } shortcuts ? shortcuts.Resolve(key) ?? Key.None : key;
-    }
-
-    internal static Key Physical(InputEventKey keyEvent)
-    {
-        if (keyEvent.Keycode == Key.Colon)
-            return Key.Apostrophe;
-
-        if (keyEvent.Keycode is Key.Semicolon or Key.Bracketright or Key.Period or Key.Slash or Key.Backslash or Key.Apostrophe)
-            return keyEvent.Keycode;
-
-        return keyEvent.PhysicalKeycode == Key.None ? keyEvent.Keycode : keyEvent.PhysicalKeycode;
-    }
+    internal static Key Code(InputEventKey keyEvent) => ShortcutBindings.Code(keyEvent);
 
     internal static CameraShortcut Command(Key keyCode)
     {

@@ -3,11 +3,10 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Creator;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Storage.Images;
 using AAReborn.Ui.Editors;
 using Godot;
@@ -164,7 +163,7 @@ public partial class CreatorScreen
         if (_photoPanel is null || _photoFrame is null)
             return;
 
-        Vector2I output = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
+        Vector2I output = CreatorPhotoImage.OutputSize(_photoPortrait);
         UiLayout.ControlInsets insets = _inspectorPanel.Insets;
         _photoPanel.Visible = !_toggleInspector.ButtonPressed;
         _photoPanel.Size = new Vector2(InspectorWidth, Size.Y - insets.Top - insets.Bottom);
@@ -482,7 +481,7 @@ public partial class CreatorScreen
         _automaticPhoto!.Disabled = png.Length == 0;
         _exportPhoto.Disabled = png.Length == 0;
         const float mobileCoverScale = 0.6f;
-        _shotThumbnail!.CustomMinimumSize = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : (Vector2)CreatorCardRenderer.CoverOutputSize * (Mobile ? mobileCoverScale : 1);
+        _shotThumbnail!.CustomMinimumSize = _photoPortrait ? CreatorPhotoImage.PortraitOutputSize : (Vector2)CreatorPhotoImage.CoverOutputSize * (Mobile ? mobileCoverScale : 1);
         _coverSettings.Visible = !_photoPortrait;
 
         if (png.Length == 0 && _automaticPreviews is { } previews)

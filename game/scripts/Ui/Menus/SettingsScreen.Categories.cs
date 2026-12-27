@@ -2,7 +2,6 @@ using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Rendering;
 using AAReborn.Settings;
 using AAReborn.Storage.Cache;
 using Godot;
@@ -593,7 +592,7 @@ public partial class SettingsScreen
         if (input is not InputEventKey key || (_capture is null && _consumeRelease == Key.None))
             return;
 
-        Key physical = GameCameraShortcuts.Physical(key);
+        Key physical = ShortcutBindings.Physical(key);
 
         if (physical == Key.None)
             return;

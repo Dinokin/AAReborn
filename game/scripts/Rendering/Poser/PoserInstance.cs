@@ -1,5 +1,8 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Objects;
+using AAReborn.Rendering.Poser.Playback;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;
@@ -84,30 +87,9 @@ internal class PoserInstance(PoserItem item, Node3D pivot) : PoserBranch(item)
 
     internal PoserItem? ApplyPropFrames(AauPhotoPose.Prop prop)
     {
-        PoserObjectParts frames = Parts ??= PoserObjectParts.Index(Visual!);
-        var overrides = Item.Parts.ToBuilder();
-        var matched = false;
+        Parts ??= PoserObjectParts.Index(Visual!);
 
-        for (var index = 0; index < frames.Count; index++)
-        {
-            if (!prop.Joints.TryGetValue(frames.Name(index), out Transform3D transform))
-                continue;
-
-            var part = PoserPart.FromOffset(transform, Item.Parts.GetValueOrDefault(index).Hidden);
-            matched = true;
-
-            if (part == PoserPart.Identity)
-                overrides.Remove(index);
-            else
-                overrides[index] = part;
-        }
-
-        return matched
-            ? Item with
-            {
-                Parts = overrides.ToImmutable()
-            }
-            : null;
+        return Parts.ApplyPropFrames(Item, prop);
     }
 
     internal PoserItem? AttachedTo(PoserInstance parent, string bone, bool snap)

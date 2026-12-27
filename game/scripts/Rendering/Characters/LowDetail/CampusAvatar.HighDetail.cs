@@ -6,6 +6,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using Godot;
 using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;

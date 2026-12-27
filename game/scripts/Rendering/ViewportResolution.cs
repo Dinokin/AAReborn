@@ -7,24 +7,6 @@ internal static class ViewportResolution
 {
     private const int MinimumDimension = 2;
 
-    internal static void ApplyAntialiasing(Viewport viewport, AntialiasingMode mode)
-    {
-        viewport.Msaa3D = mode switch
-        {
-            AntialiasingMode.Msaa2X => Viewport.Msaa.Msaa2X,
-            AntialiasingMode.Msaa4X => Viewport.Msaa.Msaa4X,
-            AntialiasingMode.Msaa8X => Viewport.Msaa.Msaa8X,
-            _ => Viewport.Msaa.Disabled
-        };
-
-        viewport.ScreenSpaceAA = mode switch
-        {
-            AntialiasingMode.Fxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
-            AntialiasingMode.Smaa => Viewport.ScreenSpaceAAEnum.Smaa,
-            _ => Viewport.ScreenSpaceAAEnum.Disabled
-        };
-    }
-
     internal static void FitWindow(SubViewport viewport, Vector2I? logicalSize, Control? surface = null)
     {
         if (viewport.IsInsideTree())
@@ -48,7 +30,7 @@ internal static class ViewportResolution
             }
 
             viewport.TreeExiting += Detach;
-            ApplyAntialiasing(viewport, settings?.ActiveAntialiasing ?? GameSettings.DefaultAntialiasing);
+            GameSettings.ApplyAntialiasing(viewport, settings?.ActiveAntialiasing ?? GameSettings.DefaultAntialiasing);
             Resize();
 
             void Detach()
@@ -68,7 +50,7 @@ internal static class ViewportResolution
             void RefreshAntialiasing(string group, string key)
             {
                 if (group == "additional" && key == GameSettings.AntialiasingKey)
-                    ApplyAntialiasing(viewport, settings.ActiveAntialiasing);
+                    GameSettings.ApplyAntialiasing(viewport, settings.ActiveAntialiasing);
             }
 
             void Resize()

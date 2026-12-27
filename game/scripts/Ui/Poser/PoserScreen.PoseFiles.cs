@@ -1,6 +1,7 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Storage.Poses;
 using AAReborn.Ui.Editors;
 using Godot;

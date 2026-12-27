@@ -3,7 +3,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Storage.Poser;
 using AAReborn.Storage.Presets;
 using AAReborn.Ui.Editors;

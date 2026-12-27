@@ -1,4 +1,4 @@
-using AAReborn.Rendering;
+using AAReborn.Rendering.Rooms;
 using Godot;
 
 namespace AAReborn.Ui;

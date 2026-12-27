@@ -16,20 +16,18 @@ internal sealed partial class CreatorThumbnailWorker
     private readonly Dictionary<string, ulong> _fulfilledTargets = [];
     private readonly RenderingServer.ViewportMsaa _msaa;
     private readonly Queue<QueuedRequest> _renderRequests = [];
+    private readonly Thread _renderThread;
     private readonly Dictionary<string, ulong> _requestedTargets = [];
     private readonly Queue<QueuedRequest> _requests = [];
     private readonly Queue<CreatorThumbnailResult> _results = [];
     private readonly Assets _source;
     private readonly object _sync = new();
-    private readonly Thread _thread;
     private readonly Task _writer;
 
-    private QueuedRequest? _activeRenderRequest;
     private int _assetRevision;
     private int _catalogGeneration = NoCatalogGeneration;
     private int _revision;
     private bool _stopping;
-    private bool _waitingForDraw;
 
     private CreatorThumbnailWorker(Assets source, RenderingServer.ViewportMsaa msaa)
     {
@@ -37,14 +35,14 @@ internal sealed partial class CreatorThumbnailWorker
         _msaa = msaa;
         _writer = Task.Run(WriteCache);
 
-        _thread = new Thread(Run)
+        _renderThread = new Thread(ProcessRenderRequests)
         {
             Name = "Creator thumbnails",
             IsBackground = true,
             Priority = ThreadPriority.BelowNormal
         };
 
-        _cacheThread = new Thread(ReadCache)
+        _cacheThread = new Thread(ProcessCacheRequests)
         {
             Name = "Creator thumbnail cache",
             IsBackground = true,
@@ -53,7 +51,7 @@ internal sealed partial class CreatorThumbnailWorker
 
         RenderingServer.FramePostDraw += FrameDrawn;
         _cacheThread.Start();
-        _thread.Start();
+        _renderThread.Start();
     }
 
     internal static CreatorThumbnailWorker ForInstallation(Assets assets)
@@ -149,36 +147,6 @@ internal sealed partial class CreatorThumbnailWorker
         }
     }
 
-    private void FrameDrawn()
-    {
-        lock (_sync)
-        {
-            if (!_waitingForDraw)
-                return;
-
-            _waitingForDraw = false;
-            Monitor.PulseAll(_sync);
-        }
-    }
-
-    private void WaitForFrame()
-    {
-        QueuedRequest request = _activeRenderRequest!;
-
-        lock (_sync)
-        {
-            _waitingForDraw = true;
-
-            while (_waitingForDraw && IsCurrentRequest(request))
-                Monitor.Wait(_sync);
-
-            _waitingForDraw = false;
-
-            if (!IsCurrentRequest(request))
-                throw new OperationCanceledException();
-        }
-    }
-
     private bool IsCurrentRequest(QueuedRequest request)
     {
         lock (_sync)
@@ -225,108 +193,6 @@ internal sealed partial class CreatorThumbnailWorker
         Publish(request, thumbnailResult);
     }
 
-    private void QueueRender(QueuedRequest request)
-    {
-        lock (_sync)
-        {
-            if (!IsCurrentRequest(request) || Fulfilled(request) || _renderRequests.Contains(request))
-                return;
-
-            _renderRequests.Enqueue(request);
-            Monitor.PulseAll(_sync);
-        }
-    }
-
-    private void Run()
-    {
-        Assets.BackgroundReadScope? assets = null;
-        CreatorThumbnailRenderer? renderer = null;
-        var loadedAssetRevision = 0;
-        int renderRevision = NoCatalogGeneration;
-
-        try
-        {
-            while (true)
-            {
-                QueuedRequest? request;
-                int assetRevision;
-                int revision;
-
-                lock (_sync)
-                {
-                    while (!_stopping && _renderRequests.Count == 0 && renderRevision == _revision)
-                        Monitor.Wait(_sync);
-
-                    if (_stopping)
-                        return;
-
-                    assetRevision = _assetRevision;
-                    revision = _revision;
-                    _renderRequests.TryDequeue(out request);
-                    _activeRenderRequest = request;
-                }
-
-                if (renderRevision != revision)
-                {
-                    renderer?.Dispose();
-                    renderer = null;
-                    renderRevision = revision;
-                }
-
-                if (loadedAssetRevision != assetRevision)
-                {
-                    assets?.Dispose();
-                    assets = null;
-                    loadedAssetRevision = assetRevision;
-                }
-
-                if (request is null)
-                    continue;
-
-                Image? image = null;
-
-                try
-                {
-                    if (!IsCurrentRequest(request) || Fulfilled(request))
-                        continue;
-
-                    assets ??= new Assets.BackgroundReadScope(_source, true);
-                    renderer ??= new CreatorThumbnailRenderer(_msaa, WaitForFrame);
-                    image = renderer.Render(request.Request);
-
-                    if (!IsCurrentRequest(request) || Fulfilled(request))
-                        continue;
-
-                    QueueCacheWrite(request, null, image);
-                    PublishImage(request, image);
-                    image = null;
-                }
-                catch (OperationCanceledException)
-                {
-                    // Retiring the catalog also wakes a render waiting for a frame.
-                }
-                catch (Exception error)
-                {
-                    PublishError(request, error);
-                }
-                finally
-                {
-                    image?.Dispose();
-
-                    lock (_sync)
-                    {
-                        _activeRenderRequest = null;
-                    }
-                }
-            }
-        }
-        finally
-        {
-            renderer?.Dispose();
-            assets?.Dispose();
-        }
-    }
-
     private void ClearResults()
     {
         while (_results.TryDequeue(out CreatorThumbnailResult? thumbnailResult))
@@ -350,7 +216,7 @@ internal sealed partial class CreatorThumbnailWorker
 
         // Only application shutdown waits for the worker. Flush server commands
         // so a worker finishing a resource read cannot wait on the main thread.
-        while (!_thread.Join(ShutdownJoinMilliseconds) || !_cacheThread.Join(ShutdownJoinMilliseconds))
+        while (!_renderThread.Join(ShutdownJoinMilliseconds) || !_cacheThread.Join(ShutdownJoinMilliseconds))
             RenderingServer.ForceSync();
 
         _writes.Writer.Complete();

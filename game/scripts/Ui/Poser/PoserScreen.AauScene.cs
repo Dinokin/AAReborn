@@ -1,7 +1,9 @@
 ﻿using System.Collections.Immutable;
 using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Objects;
+using AAReborn.Rendering.Poser.Playback;
 using Godot;
 
 namespace AAReborn.Ui.Poser;

@@ -9,7 +9,7 @@ namespace AAReborn.Rendering.Creator;
 internal sealed class CreatorCoverOverlay
 {
     private const int RenderScale = 4;
-    internal static readonly Vector2I RenderSize = new(800, 1200);
+    internal static readonly Vector2I RenderSize = CreatorPhotoImage.CoverOutputSize * RenderScale;
 
     private readonly TextureRect _badge = new()
     {

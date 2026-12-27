@@ -3,13 +3,14 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using Godot;
 using static AAReborn.Content.Original.OriginalCampusRooms;
-using static AAReborn.Rendering.CampusRoomArt;
-using static AAReborn.Rendering.RoomBackdrop;
+using static AAReborn.Rendering.Rooms.CampusRoomArt;
+using static AAReborn.Rendering.Rooms.RoomBackdrop;
+using static AAReborn.Rendering.Rooms.RoomViewport;
 using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
 using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
@@ -23,7 +24,7 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameBottom = 0.88f;
     private readonly List<TextureRect> _roomImages = [];
     private SubViewport? _actorViewport;
-    private RoomFrame _artworkFrame = OriginalFrame;
+    private RoomFrame _artworkFrame = RoomFrame.Original;
     private Camera3D? _camera;
     private CharacterLightingBinding? _campusLighting;
     private CharacterDrawOrder? _characterOrder;
@@ -310,7 +311,7 @@ public partial class CampusRoomView : Control
                 return null;
             }
 
-            RoomFrame frame = OriginalFrame;
+            RoomFrame frame = RoomFrame.Original;
 
             foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
             {
@@ -376,7 +377,7 @@ public partial class CampusRoomView : Control
             if (room.ClubChange is { } clubChange)
                 AddClubChange(hotspots, clubChange, hint);
 
-            if (frame != OriginalFrame)
+            if (frame != RoomFrame.Original)
                 FitHotspots(hotspots, frame);
             else
                 UiLayout.CenterFrame(hotspots);

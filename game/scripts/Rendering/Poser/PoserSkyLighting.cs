@@ -34,18 +34,6 @@ internal sealed class PoserSkyLighting
         RenderingServer.GlobalShaderParameterSet(PoserStarPhase, (float)_starPhase);
     }
 
-    internal static DirectionalLight3D CreateDirectionalLight() =>
-        // Keep the first cascades on the cast and set even in shots with a distant background.
-        new()
-        {
-            DirectionalShadowMaxDistance = PoserItem.CameraFarDistance,
-            DirectionalShadowSplit1 = 48f / PoserItem.CameraFarDistance,
-            DirectionalShadowSplit2 = 256f / PoserItem.CameraFarDistance,
-            DirectionalShadowSplit3 = 1_500f / PoserItem.CameraFarDistance,
-            DirectionalShadowBlendSplits = true,
-            DirectionalShadowFadeStart = 0.98f
-        };
-
     internal void Apply(SubViewport stage, PoserEnvironment settings, PoserEnvironment current, bool skyChanged)
     {
         Environment environment = stage.World3D.Environment;
@@ -74,7 +62,7 @@ internal sealed class PoserSkyLighting
 
         if (_celestialLight is null)
         {
-            _celestialLight = CreateDirectionalLight();
+            _celestialLight = PoserLighting.CreateDirectionalLight();
             _celestialLight.Name = "CelestialLight";
             _celestialLight.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
             stage.AddChild(_celestialLight);

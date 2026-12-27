@@ -2,9 +2,9 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Ui.Editors;
 using Godot;
 

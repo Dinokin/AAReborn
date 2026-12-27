@@ -1,7 +1,8 @@
 ﻿using System.Collections.Immutable;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
+using AAReborn.Rendering.Poser.Motion;
 using AAReborn.Storage.Poser;
 using Godot;
 

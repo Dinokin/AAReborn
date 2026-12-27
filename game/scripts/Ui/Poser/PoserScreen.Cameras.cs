@@ -1,7 +1,7 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Poser;
-using AAReborn.Rendering;
 using AAReborn.Rendering.Poser;
+using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Settings;
 using AAReborn.Storage.Images;
 using AAReborn.Ui.Editors;
@@ -102,7 +102,7 @@ public partial class PoserScreen
 
     private static void ApplyViewportSettings(SubViewport viewport)
     {
-        ViewportResolution.ApplyAntialiasing(viewport, GameSettings.Instance.ActiveAntialiasing);
+        GameSettings.ApplyAntialiasing(viewport, GameSettings.Instance.ActiveAntialiasing);
         viewport.PositionalShadowAtlasSize = GameSettings.EnabledShadowMapSize;
     }
 

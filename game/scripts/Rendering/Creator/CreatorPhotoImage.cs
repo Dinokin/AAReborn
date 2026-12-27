@@ -1,4 +1,3 @@
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -7,6 +6,10 @@ namespace AAReborn.Rendering.Creator;
 internal static class CreatorPhotoImage
 {
     private const int BlankPreviewDimension = 1;
+    internal static readonly Vector2I CoverOutputSize = new(200, 300);
+    internal static readonly Vector2I PortraitOutputSize = new(74, 90);
+
+    internal static Vector2I OutputSize(bool portrait) => portrait ? PortraitOutputSize : CoverOutputSize;
 
     internal static byte[] BlankPreview()
     {
@@ -19,7 +22,7 @@ internal static class CreatorPhotoImage
 
     internal static byte[] Import(Image image, bool portrait)
     {
-        Vector2I output = portrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
+        Vector2I output = OutputSize(portrait);
         Vector2I dimensions = image.GetSize();
         float scale = Math.Min((float)output.X / dimensions.X, (float)output.Y / dimensions.Y);
         var fitted = new Vector2I(Math.Max(1, Mathf.RoundToInt(dimensions.X * scale)), Math.Max(1, Mathf.RoundToInt(dimensions.Y * scale)));
@@ -39,7 +42,7 @@ internal static class CreatorPhotoImage
     internal static byte[] Crop(Image screen, Rect2I region, bool portrait, bool transparent)
     {
         using Image photo = screen.GetRegion(region);
-        Vector2I output = portrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
+        Vector2I output = OutputSize(portrait);
         photo.Resize(output.X, output.Y, Image.Interpolation.Lanczos);
 
         if (transparent)
