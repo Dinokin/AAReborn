@@ -1,6 +1,5 @@
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Settings;
 using Godot;
 
 namespace AAReborn.Characters.Rendering.HighDetail;
@@ -18,8 +17,7 @@ internal static class EncounterPropMaterial
     internal static Material Create(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture, CharacterLightingBinding? lighting, Texture2D? secondary = null)
     {
         ShaderMaterial material = Create(surface, native, texture, secondary);
-        bool receiveShadow = frame.ShadowReceiver && surface.ShadowReceiver && GameSettings.Instance.GetValue("system", "show_shadows").AsBool();
-        material.SetShaderParameter("receive_native_shadow", receiveShadow);
+        material.SetShaderParameter("receive_native_shadow", frame.ShadowReceiver && surface.ShadowReceiver);
 
         if (lighting is not null)
             CharacterLighting.ApplyTo([material], lighting);

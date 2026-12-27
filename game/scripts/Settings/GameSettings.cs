@@ -38,7 +38,6 @@ public partial class GameSettings : Node
     {
         ["system"] = new Dictionary<string, Setting>
         {
-            ["show_shadows"] = new(true),
             ["show_outlines"] = new(true),
             ["show_focus_point"] = new(true),
             ["show_current_character"] = new(true),

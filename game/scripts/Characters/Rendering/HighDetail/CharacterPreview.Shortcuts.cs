@@ -21,7 +21,6 @@ public partial class CharacterPreview
         {
             case Key.Key1:
             case Key.Key2:
-            case Key.Key3:
                 return DisplayShortcuts.Toggle(code);
             default:
                 return false;

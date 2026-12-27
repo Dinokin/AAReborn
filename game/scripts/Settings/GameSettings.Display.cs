@@ -47,8 +47,7 @@ public partial class GameSettings
     private bool _windowSettingsPending;
     internal static bool HasDesktopResolution => OS.HasFeature("pc");
     internal static bool ShadowsEnabled => EnabledShadowMapSize > 0;
-    internal static int EnabledShadowMapSize => Instance is not { } settings || settings.GetValue("system", "show_shadows").AsBool() ? ConfiguredShadowMapSize : 0;
-    private static int ConfiguredShadowMapSize => ShadowPixels((ShadowResolution)(Instance?.GetValue("additional", ShadowResolutionKey).AsInt32() ?? (int)DefaultShadowResolution));
+    internal static int EnabledShadowMapSize => ShadowPixels((ShadowResolution)(Instance?.GetValue("additional", ShadowResolutionKey).AsInt32() ?? (int)DefaultShadowResolution));
 
     internal Vector2I Resolution => new(GetValue("additional", ResolutionWidthKey).AsInt32(), GetValue("additional", ResolutionHeightKey).AsInt32());
 
@@ -61,7 +60,7 @@ public partial class GameSettings
 
     internal event Action? WindowSettingsApplied;
 
-    internal static bool IsShadowSetting(string group, string key) => (group, key) is ("system", "show_shadows") or ("additional", ShadowResolutionKey);
+    internal static bool IsShadowSetting(string group, string key) => (group, key) is ("additional", ShadowResolutionKey);
 
     internal static int ShadowPixels(ShadowResolution resolution)
     {
@@ -103,7 +102,7 @@ public partial class GameSettings
     {
         bool use16Bits = ProjectSettings.GetSettingWithOverride("rendering/lights_and_shadows/directional_shadow/16_bits").AsBool();
         // A thumbnail render in flight can still have shadow casting enabled when the setting changes to Off.
-        int atlasSize = Math.Max(ConfiguredShadowMapSize, ShadowPixels(ShadowResolution.Pixels256));
+        int atlasSize = Math.Max(EnabledShadowMapSize, ShadowPixels(ShadowResolution.Pixels256));
         RenderingServer.DirectionalShadowAtlasSetSize(atlasSize, use16Bits);
     }
 

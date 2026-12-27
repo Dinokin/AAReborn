@@ -27,6 +27,7 @@ public partial class SettingsScreen
             Heading("display", "Display");
             Resolution();
             Switch(GameSettings.FullscreenKey, "Fullscreen");
+            Switch("cursor_unlocked", "Unlock cursor from window");
         }
 
         Heading("performance", "Performance");
@@ -66,7 +67,6 @@ public partial class SettingsScreen
         }
 
         BindPicker(shadows, GameSettings.ShadowResolutionKey);
-        Switch("show_shadows", "Show shadows", SystemGroup);
         Switch("show_outlines", "Character outlines", SystemGroup);
         Switch(GameSettings.BuiltInBackgroundsKey, "Use built-in backgrounds");
         Button models = Switch(GameSettings.CampusModelsKey, "High-poly models");
@@ -288,9 +288,6 @@ public partial class SettingsScreen
         Heading("movement", "Movement");
         OverrideNumber("pc_speed_enabled", "pc_speed", "PC movement speed");
         OverrideNumber("npc_speed_enabled", "npc_speed", "NPC movement speed");
-
-        if (GameSettings.HasDesktopResolution)
-            Switch("cursor_unlocked", "Unlock cursor from window");
 
         Switch(GameSettings.AutoPlayerKey, "Auto PC");
         Heading("time", "Time");

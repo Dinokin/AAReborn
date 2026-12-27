@@ -8,12 +8,10 @@ internal sealed class ShortcutBindings
     internal static readonly Binding[] Entries =
     [
         new(Key.Escape, "exit", "Menu"),
-        new(Key.F1, "heading", "Settings"),
-        new(Key.F3, "quicksave", "Quicksave"),
+        new(Key.F1, "quicksave", "Quicksave"),
         new(Key.Z, "auto_pc", "Toggle Auto PC"),
         new(Key.M, "map", "Map"),
         new(Key.Print, "screenshot", "Screenshot"),
-        new(Key.F11, "screenshot_alt", "Screenshot (alternate)"),
         new(Key.A, "wheel_down", "Mouse wheel down / slow down"),
         new(Key.S, "wheel_up", "Mouse wheel up / speed up"),
         new(Key.Space, "camera_control", "Conversation camera / encounter lighting"),
@@ -40,16 +38,15 @@ internal sealed class ShortcutBindings
         new(Key.Q, "focus_head", "Focus on head"),
         new(Key.W, "focus_chest", "Focus on chest"),
         new(Key.E, "focus_pelvis", "Focus on pelvis"),
-        new(Key.Key1, "show_shadows", "Show shadows"),
-        new(Key.Key2, "show_outlines", "Show character outlines"),
-        new(Key.Key3, "show_focus_point", "Show focus point"),
-        new(Key.Key4, "show_current_character", "Toggle PC"),
-        new(Key.Key5, "show_partner", "Toggle partner"),
-        new(Key.Key6, "show_body_detail", "Show penis/toy"),
-        new(Key.Key7, "show_background_characters", "Show background characters"),
-        new(Key.Key8, "show_3d_objects", "Show 3D objects"),
-        new(Key.Key9, "click_to_move_focus", "Move focus point on click"),
-        new(Key.Key0, "boy_transparency_enabled", "Toggle transparency")
+        new(Key.Key1, "show_outlines", "Show character outlines"),
+        new(Key.Key2, "show_focus_point", "Show focus point"),
+        new(Key.Key3, "show_current_character", "Toggle PC"),
+        new(Key.Key4, "show_partner", "Toggle partner"),
+        new(Key.Key5, "show_body_detail", "Show penis/toy"),
+        new(Key.Key6, "show_background_characters", "Show background characters"),
+        new(Key.Key7, "show_3d_objects", "Show 3D objects"),
+        new(Key.Key8, "click_to_move_focus", "Move focus point on click"),
+        new(Key.Key9, "boy_transparency_enabled", "Toggle transparency")
     ];
 
     // The scene handlers already dispatch on the original controls. Resolve both press and release through the same map.

@@ -19,7 +19,7 @@ public partial class GameRoot
 
     private bool HandleQuicksave(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F3)
+        if (input is not InputEventKey { Pressed: false, Echo: false } key || GameCameraShortcuts.Code(key) != Key.F1)
             return false;
 
         return RequestQuicksave(SaveTrigger.Quicksave);

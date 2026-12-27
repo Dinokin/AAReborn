@@ -9,16 +9,15 @@ internal static class DisplayShortcuts
     {
         string? setting = key switch
         {
-            Key.Key1 => "show_shadows",
-            Key.Key2 => "show_outlines",
-            Key.Key3 => "show_focus_point",
-            Key.Key4 => "show_current_character",
-            Key.Key5 => "show_partner",
-            Key.Key6 => "show_body_detail",
-            Key.Key7 => "show_background_characters",
-            Key.Key8 => "show_3d_objects",
-            Key.Key9 => "click_to_move_focus",
-            Key.Key0 => "boy_transparency_enabled",
+            Key.Key1 => "show_outlines",
+            Key.Key2 => "show_focus_point",
+            Key.Key3 => "show_current_character",
+            Key.Key4 => "show_partner",
+            Key.Key5 => "show_body_detail",
+            Key.Key6 => "show_background_characters",
+            Key.Key7 => "show_3d_objects",
+            Key.Key8 => "click_to_move_focus",
+            Key.Key9 => "boy_transparency_enabled",
             _ => null
         };
 

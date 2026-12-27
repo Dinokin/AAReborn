@@ -146,7 +146,7 @@ public partial class PoserScreen
 
         CardSheet? activeSheet = _discardSheet ?? _characterSheet ?? _cubemapSheet ?? _albumSheet;
 
-        if (input is InputEventKey { Keycode: Key.Print or Key.F11, Pressed: true, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false })
+        if (input is InputEventKey { Keycode: Key.Print, Pressed: true, Echo: false, CtrlPressed: false, AltPressed: false, MetaPressed: false })
         {
             if (activeSheet is null)
             {
