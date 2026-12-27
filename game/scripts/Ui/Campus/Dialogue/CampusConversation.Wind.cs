@@ -8,6 +8,8 @@ internal sealed partial class CampusConversation
 {
     private NativePlayback.Wind _wind;
 
+    internal CampusWind? RoomWind { get; init; }
+
     private bool AmbientWindActive => CampusConversationSession.IsOutdoorWindRoom(RoomId) && _session.Action != (int)CampusAction.GustOfWind;
 
     public override void _PhysicsProcess(double delta)
@@ -20,6 +22,6 @@ internal sealed partial class CampusConversation
         if (!gust && !AmbientWindActive)
             return;
 
-        NativeCharacter.ApplyWind(_wind, gust, _preview.ConversationWindTarget, gust ? default : _interruptionPreview?.ConversationWindTarget ?? default);
+        NativeCharacter.ApplyWind(RoomWind?.State ?? _wind, gust, _preview.ConversationWindTarget, gust ? default : _interruptionPreview?.ConversationWindTarget ?? default);
     }
 }

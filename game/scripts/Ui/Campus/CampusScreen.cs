@@ -967,6 +967,7 @@ public partial class CampusScreen : Control
         {
             Name = "Conversation",
             RoomId = conversationRoom,
+            RoomWind = _population.WindForRoom(conversationRoom),
             Period = Period,
             RoomOccupants = roomOccupants,
             MeetingWorld = _world,

@@ -60,6 +60,7 @@ public partial class CampusScreen
         {
             Name = "EndingConversation",
             RoomId = _currentRoom,
+            RoomWind = _population.WindForRoom(_currentRoom),
             Period = Period
         };
 

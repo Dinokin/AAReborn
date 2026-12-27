@@ -130,6 +130,7 @@ public partial class CampusScreen
         {
             Name = "TeacherDismissal",
             RoomId = _currentRoom,
+            RoomWind = _population.WindForRoom(_currentRoom),
             Period = Period
         };
 

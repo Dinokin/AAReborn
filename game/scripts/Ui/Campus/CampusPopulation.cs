@@ -5,6 +5,7 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
+using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Settings;
@@ -14,6 +15,16 @@ using Environment = System.Environment;
 namespace AAReborn.Ui.Campus;
 
 internal readonly record struct CampusAnimationPresentation(CampusAvatar? PlayerAvatar, bool AdvancesWhileRoomPaused);
+
+internal sealed class CampusWind
+{
+    internal NativePlayback.Wind State;
+
+    internal CampusWind()
+    {
+        State.Initialize();
+    }
+}
 
 public partial class CampusPopulation : Node3D
 {
@@ -41,6 +52,7 @@ public partial class CampusPopulation : Node3D
     private Node3D? _visibleActors;
     private int _visibleRoom = -1;
     private bool _warmingModels;
+    private CampusWind? _wind;
 
     private CampusWorld _world = null!;
 
@@ -232,6 +244,19 @@ public partial class CampusPopulation : Node3D
         return avatar is not null && avatar.Appearance == SchoolDay.Appearance(seat) ? avatar.ConversationModel : null;
     }
 
+    internal CampusWind? WindForRoom(int room) => room == _visibleRoom ? _wind : null;
+
+    private void RefreshWind()
+    {
+        _wind = _highPoly && CampusConversationSession.IsOutdoorWindRoom(_visibleRoom) ? new CampusWind() : null;
+        SetPhysicsProcess(_wind is not null);
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        _wind?.State.Advance(delta);
+    }
+
     public override void _Process(double delta)
     {
         CampusAnimationPresentation presentation = _readAnimationPresentation?.Invoke() ?? default;
@@ -249,6 +274,7 @@ public partial class CampusPopulation : Node3D
         if (changed)
         {
             _highPoly = highPoly;
+            RefreshWind();
 
             if (!highPoly)
             {
@@ -304,6 +330,7 @@ public partial class CampusPopulation : Node3D
             frustum = [];
         }
 
+        CampusWind? wind = settings.CampusPhysics ? _wind : null;
         bool requestModel = available >= 0;
         int standbySeat = -1;
         var originalCount = 0;
@@ -335,7 +362,12 @@ public partial class CampusPopulation : Node3D
                 continue;
 
             if (detailed)
+            {
                 _detailed[detailedCount++] = avatar;
+
+                if (wind is not null)
+                    NativeCharacter.ApplyWind(wind.State, false, avatar.CampusWindTarget, default);
+            }
 
             // Keep original rigs in roster order for hair simulation. All other clocks can advance together.
             if (!avatar.SamplesOriginal)
@@ -650,7 +682,13 @@ public partial class CampusPopulation : Node3D
     internal void ShowRoom(int roomId, Node3D actorRoot)
     {
         MarkClassmate(null);
-        _visibleRoom = roomId;
+
+        if (_visibleRoom != roomId)
+        {
+            _visibleRoom = roomId;
+            RefreshWind();
+        }
+
         _visibleActors = actorRoot;
 
         foreach (int seat in _world.Locations.Keys)

@@ -22,6 +22,7 @@ public partial class CampusAvatar
     private int _variant;
 
     internal CharacterModel.PreparedEncounterModels? ConversationModel => LoadingModel ? null : _campusModel?.Sources;
+    internal NativeCharacter.WindTarget CampusWindTarget => _campusModel!.Physics.WindTarget;
     internal bool PreparingWardrobe => _pendingWardrobe.HasValue;
 
     internal bool LoadingModel { get; set; }

@@ -72,6 +72,7 @@ public partial class CampusScreen
         {
             Name = "Conversation",
             RoomId = _currentRoom,
+            RoomWind = _population.WindForRoom(_currentRoom),
             Period = Period,
             RoomOccupants = _autonomy.RoomOccupants(_currentRoom)
         };

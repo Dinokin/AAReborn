@@ -238,6 +238,7 @@ public partial class CampusScreen
             {
                 Name = "Newcomer",
                 RoomId = _currentRoom,
+                RoomWind = _population.WindForRoom(_currentRoom),
                 Period = Period,
                 IsIntroduction = true
             };

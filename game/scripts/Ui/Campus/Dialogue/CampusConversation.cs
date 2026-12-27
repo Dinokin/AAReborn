@@ -202,7 +202,9 @@ internal sealed partial class CampusConversation : Control
         if (!IsIntroduction)
         {
             _session.BeginTalk();
-            _wind.Initialize();
+
+            if (RoomWind is null)
+                _wind.Initialize();
         }
 
         MouseFilter = MouseFilterEnum.Stop;
@@ -660,7 +662,7 @@ internal sealed partial class CampusConversation : Control
                     preview.ApplyConversationWardrobe(change);
             }
 
-        if (AmbientWindActive)
+        if (RoomWind is null && AmbientWindActive)
             _wind.Advance(delta);
 
         if (TickPreparedLineVoice() || TickGameEnding(delta) || TickTeacherDismissal(delta) || TickManualIntervention(delta) || TickPublicSlap(delta) || TickEncounterInterruption(delta) || TickInterruption(delta) || AdvanceGust(delta) || TickIncoming(delta) || TickNativeDialoguePlayback(delta) || TickActionChoice(delta) || _remaining <= 0)
