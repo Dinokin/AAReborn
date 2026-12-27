@@ -2,26 +2,9 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using AAReborn.Storage.Installation;
+using Texture = AAReborn.Storage.Hardlinker.HardlinkerMetadata.Texture;
 
 namespace AAReborn.Storage.Hardlinker;
-
-internal enum TransferPhase
-{
-    Idle,
-    Checking,
-    Available,
-    Downloading,
-    Waiting,
-    Cancelling,
-    Complete,
-    Cancelled,
-    Failed
-}
-
-internal sealed record TransferStatus(TransferPhase Phase, string Message, int Percent = -1)
-{
-    internal bool Active => Phase is TransferPhase.Checking or TransferPhase.Downloading or TransferPhase.Waiting or TransferPhase.Cancelling;
-}
 
 internal sealed class HardlinkerDownload(IInstallationFiles files)
 {
@@ -29,8 +12,6 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
     private const int MaxWorkers = 4;
     private const int VerificationBatchSize = 128;
     private const int BufferSize = 65536;
-    private static readonly SearchValues<char> FileCharacters = SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ ().-");
-    private static readonly SearchValues<char> HexCharacters = SearchValues.Create("0123456789abcdefABCDEF");
 
     private static readonly HttpClient Client = new(new HttpClientHandler
     {
@@ -55,7 +36,7 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
         if (_count == 0)
             throw new InvalidDataException("Empty texture list.");
 
-        string root = Path.Combine(files.DataDirectory, "texture", HardlinkerMap.TextureFolder);
+        string root = Path.Combine(files.DataDirectory, "texture", HardlinkerPaths.TextureFolder);
         HashSet<string> seen = new(_count, StringComparer.OrdinalIgnoreCase);
 
         var options = new ParallelOptions
@@ -77,7 +58,7 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
         foreach (JsonElement row in rows.EnumerateArray())
         {
             cancellation.ThrowIfCancellationRequested();
-            Texture texture = ParseTexture(row, root);
+            Texture texture = HardlinkerMetadata.ParseTexture(row, root);
 
             if (!seen.Add(texture.Relative))
                 throw new InvalidDataException("Duplicate texture path.");
@@ -132,7 +113,8 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
             byte[] map = await Client.GetByteArrayAsync(HardlinkerMap.FileName, cancellation);
             HardlinkerMap.Validate(map);
 
-            string root = DirectoryUnder(DirectoryUnder(files.DataDirectory, "texture"), HardlinkerMap.TextureFolder);
+            string textures = HardlinkerPaths.CreateDirectoryUnder(files, files.DataDirectory, "texture");
+            string root = HardlinkerPaths.CreateDirectoryUnder(files, textures, HardlinkerPaths.TextureFolder);
             HashSet<string> folders = new(StringComparer.Ordinal);
             int installed = _count - _updates.Count;
             long received = 0;
@@ -156,10 +138,10 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
                 lock (folders)
                 {
                     if (!folders.GetAlternateLookup<ReadOnlySpan<char>>().Contains(folder))
-                        folders.Add(DirectoryUnder(root, Path.GetFileName(folder).ToString()));
+                        folders.Add(HardlinkerPaths.CreateDirectoryUnder(files, root, Path.GetFileName(folder).ToString()));
                 }
 
-                CheckLink(texture.Path);
+                HardlinkerPaths.CheckLink(files, texture.Path);
                 byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
 
                 try
@@ -182,24 +164,7 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
             ReportProgress();
             await Parallel.ForEachAsync(_updates, options, Install);
             cancellation.ThrowIfCancellationRequested();
-            string reborn = files.GetRebornDirectory();
-            CheckLink(reborn);
-            string cache = Path.Combine(DirectoryUnder(reborn, HardlinkerMap.CacheFolder), HardlinkerMap.FileName);
-            CheckLink(cache);
-            string part = cache + "." + Guid.NewGuid().ToString("N");
-
-            try
-            {
-                files.WriteNewFile(part, map);
-                files.MoveFile(part, cache, true);
-            }
-            catch
-            {
-                files.TryDeleteFile(part);
-
-                throw;
-            }
-
+            HardlinkerMap.Publish(files, map);
             _status = new TransferStatus(TransferPhase.Complete, $"{_count:N0} textures installed", 100);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -210,38 +175,6 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
         {
             _status = new TransferStatus(TransferPhase.Failed, error.Message);
         }
-    }
-
-    private string DirectoryUnder(string root, string name)
-    {
-        string path = Path.Combine(root, name);
-        CheckLink(path);
-        files.CreateDirectory(path);
-
-        return path;
-    }
-
-    private void CheckLink(string path)
-    {
-        if (files.IsLink(path))
-            throw new IOException($"Cannot update linked path {Path.GetFileName(path)}.");
-    }
-
-    private static Texture ParseTexture(JsonElement row, string root)
-    {
-        string relative = HardlinkerMap.Field(row, "path");
-        int slash = relative.IndexOf('/');
-
-        if (slash < 1 || relative.Length <= slash + ".png".Length + 1 || !HardlinkerMap.IsFolder(relative.AsSpan(0, slash)) || !relative.EndsWith(".png", StringComparison.Ordinal) || relative.AsSpan(slash + 1).ContainsAnyExcept(FileCharacters))
-            throw new InvalidDataException("Invalid Hardlinker texture path.");
-
-        string hash = HardlinkerMap.Field(row, "md5");
-        long size = row.GetProperty("size").GetInt64();
-
-        if (size <= 0 || hash.Length != MD5.HashSizeInBytes * 2 || hash.AsSpan().ContainsAnyExcept(HexCharacters))
-            throw new InvalidDataException("Invalid texture metadata.");
-
-        return new Texture(relative, Path.Join(root, relative.AsSpan(0, slash), relative.AsSpan(slash + 1)), size, hash);
     }
 
     private bool Matches(Texture texture)
@@ -312,6 +245,4 @@ internal sealed class HardlinkerDownload(IInstallationFiles files)
             throw;
         }
     }
-
-    private readonly record struct Texture(string Relative, string Path, long Size, string Hash);
 }

@@ -4,7 +4,7 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Settings;
-using AAReborn.Storage;
+using AAReborn.Storage.Cache;
 using Godot;
 
 namespace AAReborn.Ui.Menus;

@@ -1,5 +1,5 @@
 ﻿using AAReborn.Poser;
-using AAReborn.Storage.Poser;
+using AAReborn.Storage.Poses;
 using AAReborn.Ui.Editors;
 using Godot;
 
@@ -90,7 +90,7 @@ public partial class PoserScreen
                 return;
 
             using Image image = _stage.GetTexture().GetImage();
-            PoserLibrary.SavePreview(path, image);
+            PoseLibrary.SavePreview(path, image);
             RefreshLibrary();
         }
     }
@@ -159,7 +159,7 @@ public partial class PoserScreen
             {
                 confirm.QueueFree();
 
-                if (PoserLibrary.Delete(path))
+                if (PoseLibrary.Delete(path))
                     RefreshLibrary();
                 else
                     Notice("Could not delete the file.");
@@ -173,7 +173,7 @@ public partial class PoserScreen
 
         try
         {
-            PoserLibrary.List(_poseFolder, _poseFiles);
+            PoseLibrary.List(_poseFolder, _poseFiles);
         }
         catch (Exception error) when (IsFileError(error))
         {
@@ -195,7 +195,7 @@ public partial class PoserScreen
             if (!title.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            using Image? image = PoserLibrary.LoadPreview(file);
+            using Image? image = PoseLibrary.LoadPreview(file);
             Texture2D icon = image is null ? EditorIcons.Get("Body") : ImageTexture.CreateFromImage(image);
             int index = _library.AddItem(title, icon);
             _library.SetItemMetadata(index, file);

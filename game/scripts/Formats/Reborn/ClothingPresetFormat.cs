@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original;
 
@@ -14,11 +13,11 @@ internal static class ClothingPresetFormat
     private const int RecordFlagsOffset = 0x48;
     private const int RecordShadowOffset = 0x4b;
 
-    internal static int? ReadStyle(ReadOnlySpan<byte> packed, byte gender) => packed.Length == FileSize && gender <= 1 && packed[0] == gender ? BinaryPrimitives.ReadInt32LittleEndian(packed[1..]) : null;
+    internal static bool MatchesGender(ReadOnlySpan<byte> packed, byte gender) => packed.Length == FileSize && gender <= 1 && packed[0] == gender;
 
     internal static WardrobeOutfit? Decode(ReadOnlySpan<byte> packed, byte gender)
     {
-        if (packed.Length != FileSize || gender > 1 || packed[0] != gender)
+        if (!MatchesGender(packed, gender))
             return null;
 
         Span<byte> record = stackalloc byte[WardrobeFile.RecordSize];

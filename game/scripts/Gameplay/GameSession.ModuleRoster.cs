@@ -1,5 +1,4 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Gameplay.Modules.Compatibility;
@@ -27,7 +26,7 @@ public partial class GameSession
         if (seat is < 0 or >= SeatCount)
             return;
 
-        if (CharacterCards.FindTransferCard(Assets.DataDirectory, female, filename) is { Member: var member })
+        if (CharacterCards.FindTransferCard(female, filename) is { Member: var member })
             ChangeModuleRoster(signal, seat, AauModuleRosterOperation.Add, member);
     }
 
@@ -36,7 +35,7 @@ public partial class GameSession
         if (_active is null || _active.Roster.ContainsKey(seat) || _active.Roster.Values.Any(member => member.CharacterId == returning.CharacterId))
             return;
 
-        if (CharacterCards.FindTransferCard(Assets.DataDirectory, returning.Female, returning.FileName, MatchesSource) is not { Member: var member })
+        if (CharacterCards.FindTransferCard(returning.Female, returning.FileName, MatchesSource) is not { Member: var member })
             return;
 
         try

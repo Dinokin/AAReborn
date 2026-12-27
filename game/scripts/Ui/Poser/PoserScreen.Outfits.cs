@@ -1,8 +1,11 @@
+using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
+using AAReborn.Content.Original;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
+using AAReborn.Storage.Presets;
 using AAReborn.Ui.Editors;
 using Godot;
 
@@ -12,11 +15,21 @@ public partial class PoserScreen
 {
     private bool _showRegions;
 
+    private static PoserOutfit ReadOutfit(string path, byte gender)
+    {
+        using var asset = new PoserAssetSource(path);
+        using Stream stream = asset.OpenRead();
+        WardrobeOutfit outfit = ClothingPresetStore.Read(stream, gender) ?? throw new InvalidDataException("Choose a compatible clothing preset for this character.");
+        WardrobeOutfit compatible = outfit.CompatiblePreset(gender, OriginalWardrobeCatalog.Styles(gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks)) ?? throw new InvalidDataException("This clothing style is not installed.");
+
+        return new PoserOutfit(Path.GetFileNameWithoutExtension(asset.Name), gender, compatible);
+    }
+
     private void OutfitFields(SceneEntry entry, PoserCharacter actor, Action<PoserItem> apply)
     {
         var actions = new HBoxContainer();
         _properties.AddChild(actions);
-        Command(actions, "Import .cloth…", Browse);
+        Command(actions, $"Import {ClothingPresetStore.Extension}…", Browse);
         Command(actions, "Reset clothing", Reset);
         OutfitEdits edits = entry.Item.CurrentOutfit;
         OutfitGarments garments = actor.Outfit.Garments;
@@ -57,12 +70,12 @@ public partial class PoserScreen
 
         void Browse()
         {
-            PickFile("Import outfit", ["*.cloth ; Clothing preset"], Import);
+            PickFile("Import outfit", [$"*{ClothingPresetStore.Extension} ; Clothing preset"], Import);
         }
 
         void Import(string path)
         {
-            PoserOutfit preset = PoserLibrary.ReadOutfit(path, (byte)actor.Document.Gender);
+            PoserOutfit preset = ReadOutfit(path, (byte)actor.Document.Gender);
             int slot = _scene.Outfits.Count;
             _scene.Outfits.Add(preset);
 

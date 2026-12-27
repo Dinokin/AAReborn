@@ -2,12 +2,11 @@
 using Microsoft.Win32.SafeHandles;
 using FileAccess = Godot.FileAccess;
 
-namespace AAReborn.Storage;
+namespace AAReborn.Storage.Poses;
 
 internal static class PoseFiles
 {
-    // Godot appends unmatched extensions to the entire document URI.
-    internal static string[] SaveFilters => OperatingSystem.IsAndroid() ? ["* ; Pose ; application/octet-stream"] : ["*.pose ; Pose"];
+    internal const string Extension = ".pose";
 
     internal static bool HasEmbeddedPose(string path)
     {
@@ -47,8 +46,8 @@ internal static class PoseFiles
             return path;
         }
 
-        if (!path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase))
-            path += ".pose";
+        if (!path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+            path += Extension;
 
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
 

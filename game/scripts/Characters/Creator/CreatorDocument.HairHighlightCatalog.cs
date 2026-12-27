@@ -18,7 +18,7 @@ internal sealed partial class CreatorDocument
 
         try
         {
-            AddDirectory(CharacterCardAssets.AssetPath(files.DataDirectory, CardModelOverrides.HairHighlightDirectory), "");
+            AddDirectory(CharacterAssetFiles.AssetPath(files.DataDirectory, CardModelOverrides.HairHighlightDirectory), "");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

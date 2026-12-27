@@ -1,8 +1,6 @@
-using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Creator;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class;
@@ -10,47 +8,8 @@ using AAReborn.Storage.Installation;
 
 namespace AAReborn.Storage.Cards;
 
-internal static class CharacterCardAssets
+internal static class CardAssetInstaller
 {
-    internal static readonly object PublicationLock = new();
-
-    internal static string OverrideRoot => Path.Combine(Assets.Files.DataDirectory, "override");
-
-    internal static string OverrideFolder(string target)
-    {
-        IInstallationFiles files = Assets.Files;
-        string root = OverrideRoot;
-
-        try
-        {
-            if (!files.DirectoryExists(root))
-                files.CreateDirectory(root);
-
-            if (target.Length > 0)
-            {
-                string parent = Path.GetDirectoryName(AssetPath(files.DataDirectory, "override/" + target))!;
-
-                if (files.DirectoryExists(parent))
-                    return parent;
-            }
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            return root;
-        }
-
-        return root;
-    }
-
-    internal static IEnumerable<InstallationEntry> ListOverrides(string folder)
-    {
-        IInstallationFiles files = Assets.Files;
-
-        return files.List(folder).Where(Visible).OrderByDescending(static entry => entry.IsDirectory).ThenBy(static entry => entry.Path, StringComparer.OrdinalIgnoreCase);
-
-        bool Visible(InstallationEntry entry) => !entry.IsHidden && !files.IsLink(entry.Path);
-    }
-
     internal static RosterMember Install(RosterMember member, string directory)
     {
         byte[] native = member.NativeCard!;
@@ -73,7 +32,7 @@ internal static class CharacterCardAssets
             metadata = packed.WithoutEmbeddedAssets(sourceCardBytes);
         }
 
-        lock (PublicationLock)
+        lock (CharacterAssetFiles.PublicationLock)
         {
             InstallFiles(directory, packed, member.EmbeddedAssets);
         }
@@ -94,7 +53,7 @@ internal static class CharacterCardAssets
 
         AauCardMetadata packed = ReadPackedAssets(card, previewLength ?? RosterCard.PreviewLength(card));
 
-        lock (PublicationLock)
+        lock (CharacterAssetFiles.PublicationLock)
         {
             InstallFiles(directory, packed, []);
         }
@@ -111,20 +70,6 @@ internal static class CharacterCardAssets
         {
             Roster = roster
         };
-    }
-
-    internal static ComposedCreatorCard BuildCard(CreatorDocument document, string directory, byte[]? existingCard, bool packImportedCard = false)
-    {
-        return document.ComposeSavedCard(ReadLooseAsset, CharacterEyeTextures.ReadPackedIris, existingCard, packImportedCard);
-
-        byte[]? ReadLooseAsset(string asset) => ReadAsset(directory, asset);
-    }
-
-    internal static byte[]? ReadAsset(string directory, string relative)
-    {
-        string path = AssetPath(directory, relative);
-
-        return Assets.Files.FileExists(path) ? Assets.Files.ReadAllBytes(path) : null;
     }
 
     private static AauCardMetadata ReadPackedAssets(byte[] card, int preview)
@@ -147,7 +92,7 @@ internal static class CharacterCardAssets
         if (packed is not null)
             foreach (AauCardMetadata.Blob blob in packed.Blobs.Values)
             {
-                string path = ResolveAssetPath(directory, blob.Path, folders);
+                string path = CharacterAssetFiles.ResolveNormalizedPath(directory, blob.Path, folders);
 
                 if (Assets.Files.FileExists(path))
                     continue;
@@ -163,7 +108,7 @@ internal static class CharacterCardAssets
         string[] destinations = assets.Length == 0 ? [] : new string[assets.Length];
 
         for (var index = 0; index < assets.Length; index++)
-            destinations[index] = ResolveAssetPath(directory, AauCardMetadata.ValidateCardAsset(assets[index]), folders);
+            destinations[index] = CharacterAssetFiles.ResolveNormalizedPath(directory, AauCardMetadata.ValidateCardAsset(assets[index]), folders);
 
         var installed = false;
 
@@ -216,58 +161,5 @@ internal static class CharacterCardAssets
 
             throw;
         }
-    }
-
-    internal static string AssetPath(string directory, string relative) => ResolveAssetPath(directory, AauCardMetadata.NormalizeAssetPath(relative), null);
-
-    private static string ResolveAssetPath(string directory, ReadOnlySpan<char> normalized, Dictionary<string, Dictionary<string, string>>? folders)
-    {
-        string resolvedPath = directory;
-
-        foreach (Range segment in normalized.Split('/'))
-        {
-            if (Assets.Files.IsLink(resolvedPath))
-                throw new InvalidDataException("Character assets cannot use linked folders.");
-
-            ReadOnlySpan<char> part = normalized[segment];
-
-            if (folders is not null)
-            {
-                if (!folders.TryGetValue(resolvedPath, out Dictionary<string, string>? children))
-                {
-                    children = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                    foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
-                        children.TryAdd(Path.GetFileName(entry.Path), entry.Path);
-
-                    folders.Add(resolvedPath, children);
-                }
-
-                ref string? child = ref CollectionsMarshal.GetValueRefOrAddDefault(children.GetAlternateLookup<ReadOnlySpan<char>>(), part, out _);
-                resolvedPath = child ??= Path.Join(resolvedPath, part);
-
-                continue;
-            }
-
-            string nextPath = Path.Join(resolvedPath, part);
-
-            if (!OperatingSystem.IsWindows())
-                foreach (InstallationEntry entry in Assets.Files.List(resolvedPath))
-                {
-                    if (!Path.GetFileName(entry.Path.AsSpan()).Equals(part, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    nextPath = entry.Path;
-
-                    break;
-                }
-
-            resolvedPath = nextPath;
-        }
-
-        if (Assets.Files.IsLink(resolvedPath))
-            throw new InvalidDataException("Character assets cannot use linked files.");
-
-        return resolvedPath;
     }
 }

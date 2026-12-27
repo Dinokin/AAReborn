@@ -1,11 +1,11 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Content.Original;
+using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
-using AAReborn.Storage.Saves;
 
 namespace AAReborn.Gameplay.Campus;
 

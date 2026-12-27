@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text.Json;
 using AAReborn.AssetLoading;
 using AAReborn.Poser;
@@ -26,7 +25,7 @@ internal sealed class PoserAssetSource : IDisposable
                 throw new IOException("Relink this Android document to a file on this device.");
 
             Reference = source;
-            Name = DocumentName(source);
+            Name = AndroidPickedDocument.DisplayName(source);
         }
         else
         {
@@ -51,78 +50,18 @@ internal sealed class PoserAssetSource : IDisposable
 
     internal Stream OpenRead()
     {
-        if (!_document)
-            return _installationPath is null ? File.OpenRead(Reference) : _installation!.OpenRead(_installationPath);
+        if (_document)
+            return AndroidPickedDocument.OpenRead(Reference, Name);
 
-        using GodotObject resolver = ContentResolver();
-        using GodotObject uri = ParseDocument(Reference);
-
-        return AndroidDocuments.OpenRead(resolver, uri, Name);
+        return _installationPath is null ? File.OpenRead(Reference) : _installation!.OpenRead(_installationPath);
     }
 
     internal byte[] Read()
     {
         if (_document)
-        {
-            using Stream input = OpenRead();
-
-            if (input.CanSeek)
-            {
-                if (input.Length > Array.MaxLength)
-                    throw new InvalidDataException($"'{Name}' is too large to read.");
-
-                var bytes = new byte[(int)input.Length];
-                input.ReadExactly(bytes);
-
-                return bytes;
-            }
-
-            return ReadUnseekable(input);
-        }
+            return AndroidPickedDocument.ReadAllBytes(Reference, Name);
 
         return _installationPath is null ? File.ReadAllBytes(Reference) : _installation!.ReadAllBytes(_installationPath);
-    }
-
-    private static byte[] ReadUnseekable(Stream input)
-    {
-        const int blockSize = 64 * 1024;
-        var blocks = new List<byte[]>();
-        var length = 0;
-
-        try
-        {
-            while (true)
-            {
-                byte[] block = ArrayPool<byte>.Shared.Rent(blockSize);
-                blocks.Add(block);
-                int read = input.ReadAtLeast(block.AsSpan(0, blockSize), blockSize, false);
-
-                if (read > Array.MaxLength - length)
-                    throw new InvalidDataException("The document is too large to read.");
-
-                length += read;
-
-                if (read < blockSize)
-                    break;
-            }
-
-            byte[] result = GC.AllocateUninitializedArray<byte>(length);
-            var offset = 0;
-
-            foreach (byte[] block in blocks)
-            {
-                int count = Math.Min(length - offset, blockSize);
-                block.AsSpan(0, count).CopyTo(result.AsSpan(offset));
-                offset += count;
-            }
-
-            return result;
-        }
-        finally
-        {
-            foreach (byte[] block in blocks)
-                ArrayPool<byte>.Shared.Return(block);
-        }
     }
 
     internal bool HasSibling(string relative)
@@ -199,56 +138,9 @@ internal sealed class PoserAssetSource : IDisposable
         return Path.GetRelativePath("/", path);
     }
 
-    private static string DocumentName(string source)
-    {
-        using GodotObject resolver = ContentResolver();
-        using GodotObject uri = ParseDocument(source);
-
-        using GodotObject? cursor = resolver.Call("query", uri, new[]
-        {
-            "_display_name"
-        }, "", Array.Empty<string>(), "").AsGodotObject();
-
-        if (cursor is not null)
-            try
-            {
-                if (cursor.Call("moveToFirst").AsBool() && cursor.Call("getString", 0).AsString() is { Length: > 0 } name)
-                    return name;
-            }
-            finally
-            {
-                cursor.Call("close");
-            }
-
-        return Path.GetFileName(Uri.UnescapeDataString(source));
-    }
-
-    private static GodotObject ContentResolver()
-    {
-        using GodotObject activity = Engine.GetSingleton("AndroidRuntime").Call("getActivity").AsGodotObject();
-
-        return activity.Call("getContentResolver").AsGodotObject();
-    }
-
-    private static GodotObject ParseDocument(string source)
-    {
-        using JavaClass uriClass = JavaClassWrapper.Wrap("android.net.Uri");
-
-        return uriClass.Call("parse", source).AsGodotObject();
-    }
-
     internal static void RememberPick(string source)
     {
-        if (!PoserItem.IsDocumentSource(source))
-            return;
-
-        const int grantReadUriPermission = 1;
-        using GodotObject resolver = ContentResolver();
-        using GodotObject uri = ParseDocument(source);
-        resolver.Call("takePersistableUriPermission", uri, grantReadUriPermission);
-        using JavaObject? failure = JavaClassWrapper.GetException();
-
-        if (failure is not null)
-            throw new UnauthorizedAccessException("Android could not retain read access to this linked model.");
+        if (PoserItem.IsDocumentSource(source))
+            AndroidPickedDocument.PersistReadAccess(source);
     }
 }

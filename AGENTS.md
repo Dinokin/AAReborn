@@ -205,17 +205,20 @@ For Android, configure the JDK and SDK paths in Godot's editor settings. The sig
 
 ### Storage
 
-| Folder under `game/scripts` | Responsibility                                                                              |
-|-----------------------------|---------------------------------------------------------------------------------------------|
-| `Storage`                   | File management for game data, user content and engine logs.                                |
-| `Storage/Cards`             | Local card management, BepisDB downloads, bundled asset installation and thumbnail storage. |
-| `Storage/Hardlinker`        | Clothing texture updates and management of the mapping between slots and texture folders.   |
-| `Storage/Installation`      | Platform-specific file access and permissions for the AA2 installation.                     |
-| `Storage/Modules`           | Discovery and loading of installed AA2U modules.                                            |
-| `Storage/Presets`           | Clothing preset storage and retrieval.                                                      |
-| `Storage/Saves`             | Class save discovery, loading, writing and deletion.                                        |
-| `Storage/Screenshots`       | Screenshot encoding and file storage.                                                       |
-| `Storage/Settings`          | Reading and writing player preferences in the AA2 installation.                             |
+| Folder under `game/scripts` | Responsibility                                                                            |
+|-----------------------------|-------------------------------------------------------------------------------------------|
+| `Storage`                   | File management for game data, user content and engine logs.                              |
+| `Storage/Cache`             | Disk cache limits, cleanup, publication and Creator catalog thumbnails.                   |
+| `Storage/Cards`             | Local cards, BepisDB downloads, Creator exports and bundled asset installation.           |
+| `Storage/Hardlinker`        | Clothing texture updates and management of the mapping between slots and texture folders. |
+| `Storage/Images`            | Photo imports, PNG exports and screenshot storage.                                        |
+| `Storage/Installation`      | Desktop configuration, platform file access, Android documents and permissions.           |
+| `Storage/Logging`           | Godot log capture and background engine log writing.                                      |
+| `Storage/Modules`           | Discovery and loading of installed AA2U modules.                                          |
+| `Storage/Poses`             | Pose import, export and library previews for Creator and Poser.                           |
+| `Storage/Presets`           | Clothing preset storage and retrieval.                                                    |
+| `Storage/Saves`             | Class save discovery, loading, writing and deletion.                                      |
+| `Storage/Settings`          | Installation preferences and the desktop startup display override.                        |
 
 ### Native module
 

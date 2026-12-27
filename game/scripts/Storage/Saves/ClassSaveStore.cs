@@ -10,21 +10,25 @@ using Godot;
 
 namespace AAReborn.Storage.Saves;
 
+internal sealed record ClassSaveSummary(string Id, long SavedAt, long PlaytimeMs, string University, int Year, int ClassNumber, int Boys, int Girls);
+
 internal static class ClassSaveStore
 {
     private const string Extension = ".sav";
     private static readonly Lock CatalogGate = new();
     private static Dictionary<string, CatalogEntry> _catalog = [];
-    private static string Folder => Path.Combine(Assets.DataDirectory, "save", "class");
 
     internal static bool HasSaves()
     {
         try
         {
-            if (!Assets.Files.DirectoryExists(Folder))
-                return Assets.Files.FileExists(Folder);
+            IInstallationFiles files = Assets.Files;
+            string folder = SaveFolder(files);
 
-            return Assets.Files.TryVisibleFilesIn(Folder)?.Any(IsUnlinkedSave) ?? true;
+            if (!files.DirectoryExists(folder))
+                return files.FileExists(folder);
+
+            return files.TryVisibleFilesIn(folder)?.Any(IsUnlinkedSave) ?? true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -35,7 +39,7 @@ internal static class ClassSaveStore
     internal static List<ClassSaveSummary> Catalog()
     {
         IInstallationFiles files = Assets.Files;
-        string folder = Path.Combine(files.DataDirectory, "save", "class");
+        string folder = SaveFolder(files);
 
         lock (CatalogGate)
         {
@@ -249,7 +253,7 @@ internal static class ClassSaveStore
         }
     }
 
-    internal static bool ValidName(string id)
+    private static bool ValidName(string id)
     {
         return id.Length > 0 && id is not ("." or "..") && id.AsSpan().IndexOfAny("/\\:*?\"<>|") < 0 && id.All(character => !char.IsControl(character));
     }
@@ -312,9 +316,11 @@ internal static class ClassSaveStore
         }
     }
 
+    private static string SaveFolder(IInstallationFiles files) => Path.Combine(files.DataDirectory, "save", "class");
+
     private static string SavePath(IInstallationFiles files, string id)
     {
-        string folder = Path.Combine(files.DataDirectory, "save", "class");
+        string folder = SaveFolder(files);
         string name = id + Extension;
         string? exact = null;
         string? fallback = null;

@@ -112,46 +112,10 @@ public partial class Assets
                     return null;
             }
 
-            return ResolveLoosePath(root, parts.AsSpan());
+            return Files.ResolveLoosePath(root, parts);
         }
 
         private static bool InvalidLooseName(string name) => name.AsSpan().IndexOfAny("\0*?\"<>|") >= 0;
-
-        private string? ResolveLoosePath(string root, ReadOnlySpan<string> parts)
-        {
-            if (Files is AndroidInstallationFiles android)
-                return android.ResolveLoosePath(root, parts);
-
-            string combined = parts.Length switch
-            {
-                1 => Path.Combine(root, parts[0]),
-                2 => Path.Combine(root, parts[0], parts[1]),
-                _ => Path.Combine(root, Path.Combine(parts))
-            };
-
-            if (Files.FileExists(combined) || Files.DirectoryExists(combined))
-                return combined;
-
-            if (OperatingSystem.IsWindows())
-                return null;
-
-            string resolvedPath = root;
-
-            foreach (string part in parts)
-            {
-                if (!Files.DirectoryExists(resolvedPath))
-                    return null;
-
-                string? match = Files.List(resolvedPath).Select(entry => entry.Path).FindPathByName(part);
-
-                if (match is null)
-                    return null;
-
-                resolvedPath = match;
-            }
-
-            return resolvedPath;
-        }
 
         private string[] EnabledSets()
         {

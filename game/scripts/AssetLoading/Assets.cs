@@ -7,9 +7,9 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Archives;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
-using AAReborn.Storage;
 using AAReborn.Storage.Hardlinker;
 using AAReborn.Storage.Installation;
+using AAReborn.Storage.Logging;
 using AAReborn.Storage.Settings;
 using Godot;
 using Environment = System.Environment;
@@ -558,7 +558,7 @@ public partial class Assets : Node
 
         // A replacement starts caching only after the previous installation releases its budget.
         if (firstMount)
-            source.Cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+            GameSettings.ConfigureAssetCache(source.Cache, settings);
 
         var reader = new Installation(source, new UiAppearance(source.Files, settings.Ui), null, cancellation);
 
@@ -660,7 +660,7 @@ public partial class Assets : Node
             {
                 ResetClassCaches(_classVoices is not null);
                 previous.Dispose();
-                _installation.Cache.Configure(settings.AutomaticAssetCache, GameSettings.AssetCacheSizeMiB(settings.AssetCacheSize));
+                GameSettings.ConfigureAssetCache(_installation.Cache, settings);
             }
             else
             {
@@ -915,7 +915,7 @@ public partial class Assets : Node
         {
             try
             {
-                return TextureDirectory(HardlinkerMap.TextureFolder) is null ? null : HardlinkerMap.Load(Files);
+                return TextureDirectory(HardlinkerPaths.TextureFolder) is null ? null : HardlinkerMap.Load(Files);
             }
             catch (Exception error) when (IsAssetError(error))
             {
@@ -946,14 +946,14 @@ public partial class Assets : Node
                 return null;
 
             ReadOnlySpan<string> parts = [pack, member];
-            string? path = ResolveLoosePath(DataPath, parts);
+            string? path = Files.ResolveLoosePath(DataPath, parts);
 
             if (path is not null && ReadLoose(path, shareBytes: shareBytes) is { } unpacked)
                 return unpacked;
 
             foreach (string directory in EnabledSets())
             {
-                string? resolved = ResolveLoosePath(directory, parts);
+                string? resolved = Files.ResolveLoosePath(directory, parts);
 
                 if (resolved is not null && ReadLoose(resolved, shareBytes: shareBytes) is { } shadowed)
                     return shadowed;
@@ -1025,7 +1025,7 @@ public partial class Assets : Node
 
         private string? TextureDirectory(string name)
         {
-            string? directory = OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", name) : ResolveLoosePath(DataPath, ["texture", name]);
+            string? directory = OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", name) : Files.ResolveLoosePath(DataPath, ["texture", name]);
 
             return directory is not null && Files.DirectoryExists(directory) ? directory : null;
         }
@@ -1040,7 +1040,7 @@ public partial class Assets : Node
             if (_patternPaths.Value is not { } paths || !paths.TryGetValue(patternDirectoryName, out string? mapped))
                 return null;
 
-            return OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", HardlinkerMap.TextureFolder, mapped) : ResolveLoosePath(DataPath, ["texture", HardlinkerMap.TextureFolder, mapped]);
+            return OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", HardlinkerPaths.TextureFolder, mapped) : Files.ResolveLoosePath(DataPath, ["texture", HardlinkerPaths.TextureFolder, mapped]);
         }
 
         private static string ClothingPatternPrefix(bool skirt) => skirt ? "スカート_" : "下着_";
@@ -1155,7 +1155,7 @@ public partial class Assets : Node
 
         internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes, bool shareBytes = false)
         {
-            using FileStream? stream = Files is AndroidInstallationFiles android ? android.OpenLoose(path) : Files.FileExists(path) ? Files.OpenRead(path) : null;
+            using FileStream? stream = Files.OpenLoose(path);
 
             if (stream is null)
                 return null;

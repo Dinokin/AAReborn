@@ -40,11 +40,11 @@ public partial class CreatorScreen
 
     private void LoadOutfitPreset(List<OriginalWardrobeCatalog.Style> styles)
     {
-        List<ClothingPresetFile.Preset> presets;
+        List<ClothingPresetStore.Preset> presets;
 
         try
         {
-            presets = ClothingPresetFile.Catalog((byte)Document.Gender);
+            presets = ClothingPresetStore.Catalog((byte)Document.Gender);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -72,7 +72,7 @@ public partial class CreatorScreen
 
         sheet.Content.AddChild(choices);
 
-        foreach (ClothingPresetFile.Preset preset in presets)
+        foreach (ClothingPresetStore.Preset preset in presets)
             choices.AddItem($"{preset.Name}    {preset.ModifiedAt:d}");
 
         choices.Select(0);
@@ -85,7 +85,7 @@ public partial class CreatorScreen
 
             try
             {
-                outfit = ClothingPresetFile.Read(presets[choices.Selected].FileName, (byte)Document.Gender)?.CompatiblePreset(Document.Gender, styles);
+                outfit = ClothingPresetStore.Read(presets[choices.Selected].FileName, (byte)Document.Gender)?.CompatiblePreset(Document.Gender, styles);
 
                 if (outfit is null)
                 {
@@ -129,7 +129,7 @@ public partial class CreatorScreen
             if (stem.Length == 0)
                 stem = DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss", CultureInfo.InvariantCulture);
 
-            if (ClothingPresetFile.FileName(stem) is not { } file)
+            if (ClothingPresetStore.FileName(stem) is not { } file)
             {
                 sheet.ShowError("Enter a valid preset name.");
 
@@ -138,7 +138,7 @@ public partial class CreatorScreen
 
             try
             {
-                if (ClothingPresetFile.Exists(file))
+                if (ClothingPresetStore.Exists(file))
                 {
                     sheet.Close();
                     Confirm(OpenCardSheet("Overwrite preset?", OutfitPresetDialogSize), file, "Overwrite", () => Write(true));
@@ -157,7 +157,7 @@ public partial class CreatorScreen
             {
                 try
                 {
-                    ClothingPresetFile.Save(file, Document.Wardrobe[_useCase], (byte)Document.Gender, overwrite);
+                    ClothingPresetStore.Save(file, Document.Wardrobe[_useCase], (byte)Document.Gender, overwrite);
 
                     if (!overwrite)
                         sheet.Close();

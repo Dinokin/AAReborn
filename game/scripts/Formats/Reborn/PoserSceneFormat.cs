@@ -42,7 +42,7 @@ internal static partial class PoserSceneFormat
 
     private const int CoverageLow = 1 << 7;
     private const int CoverageHigh = 1 << 2;
-    private static readonly UTF8Encoding Encoding = new(false, true);
+    internal static readonly UTF8Encoding Encoding = new(false, true);
     internal static ReadOnlySpan<byte> Signature => "AARPOSER"u8;
 
     internal static void ValidateSignature(ReadOnlySpan<byte> signature)

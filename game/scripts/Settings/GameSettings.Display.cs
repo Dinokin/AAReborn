@@ -147,6 +147,6 @@ public partial class GameSettings
 
     private void RememberStartupDisplay()
     {
-        SettingsFile.WriteStartupDisplay(WindowedResolution(), ConfiguredWindowMode());
+        StartupDisplayFile.Write(WindowedResolution(), ConfiguredWindowMode());
     }
 }

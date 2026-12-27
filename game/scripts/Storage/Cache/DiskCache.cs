@@ -1,7 +1,7 @@
 ﻿using System.IO.Enumeration;
 using Godot;
 
-namespace AAReborn.Storage;
+namespace AAReborn.Storage.Cache;
 
 internal readonly record struct DiskCacheUsage(long CharacterBytes, long ThumbnailBytes);
 internal readonly record struct DiskCacheCleanup(long FreedBytes, bool Complete);

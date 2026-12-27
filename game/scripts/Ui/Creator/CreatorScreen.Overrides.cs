@@ -287,7 +287,7 @@ public partial class CreatorScreen
 
     private void BrowseOverrides(Button trigger, LineEdit target)
     {
-        string root = CharacterCardAssets.OverrideRoot;
+        string root = CharacterAssetFiles.OverrideRoot;
         VBoxContainer content = OpenCreatorPopover(trigger, new Vector2(300, 300), InspectorPopoverTop);
         Label directory = Text(content, "override");
 
@@ -298,7 +298,7 @@ public partial class CreatorScreen
         };
 
         content.AddChild(list);
-        string folder = CharacterCardAssets.OverrideFolder(target.Text);
+        string folder = CharacterAssetFiles.OverrideFolder(target.Text);
         Refresh();
         list.ItemActivated += Activate;
         list.GrabFocus();
@@ -313,7 +313,7 @@ public partial class CreatorScreen
 
             try
             {
-                foreach (InstallationEntry entry in CharacterCardAssets.ListOverrides(folder))
+                foreach (InstallationEntry entry in CharacterAssetFiles.ListOverrides(folder))
                 {
                     int index = list.AddItem(Path.GetFileName(entry.Path) + (entry.IsDirectory ? "/" : ""));
                     list.SetItemMetadata(index, entry.Path);

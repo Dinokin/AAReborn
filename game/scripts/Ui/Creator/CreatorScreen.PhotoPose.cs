@@ -1,6 +1,6 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Storage;
+using AAReborn.Storage.Poses;
 using AAReborn.Ui.Editors;
 using Godot;
 using static AAReborn.Ui.Editors.EditorDialogs;
@@ -67,12 +67,12 @@ public partial class CreatorScreen
 
     private void OpenPoseFile()
     {
-        PhotoFileDialog("Load pose", FileDialog.FileModeEnum.OpenFile, ["*.pose,*.scene,*.png ; AA2U poses and scenes ; image/png,application/json,application/octet-stream"], LoadShotPose);
+        PhotoFileDialog("Load pose", FileDialog.FileModeEnum.OpenFile, OpenPoseFilters, LoadShotPose);
     }
 
     private void ChoosePoseDestination()
     {
-        PhotoFileDialog("Save pose", FileDialog.FileModeEnum.SaveFile, PoseFiles.SaveFilters, SaveShotPose);
+        PhotoFileDialog("Save pose", FileDialog.FileModeEnum.SaveFile, SavePoseFilters, SaveShotPose);
     }
 
     private void LoadShotPose(string path)

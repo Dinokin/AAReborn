@@ -3,7 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
-using AAReborn.Storage;
+using AAReborn.Storage.Cache;
 using AAReborn.Storage.Settings;
 using Godot;
 
@@ -155,11 +155,12 @@ public partial class GameSettings : Node
         LoadInstallationSettings();
     }
 
-    internal static int AssetCacheSizeMiB(Variant saved)
+    internal static void ConfigureAssetCache(AssetByteCache cache, SavedSettings saved)
     {
-        Variant normalized = AssetCacheSizeSetting.Normalize(saved);
+        Variant automatic = saved.Values.GetValueOrDefault(("additional", AutomaticAssetCacheKey));
+        Variant size = AssetCacheSizeSetting.Normalize(saved.Values.GetValueOrDefault(("additional", AssetCacheSizeKey)));
 
-        return normalized.VariantType == Variant.Type.Nil ? AssetByteCache.DefaultSizeMiB : normalized.AsInt32();
+        cache.Configure(automatic.VariantType != Variant.Type.Bool || automatic.AsBool(), size.VariantType == Variant.Type.Nil ? AssetByteCache.DefaultSizeMiB : size.AsInt32());
     }
 
     private void LoadInstallationSettings()

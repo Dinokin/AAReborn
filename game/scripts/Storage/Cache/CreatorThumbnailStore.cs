@@ -3,7 +3,7 @@ using System.Text;
 using AAReborn.AssetLoading;
 using Godot;
 
-namespace AAReborn.Storage.Cards;
+namespace AAReborn.Storage.Cache;
 
 internal sealed class CreatorThumbnailStore(string recipe)
 {

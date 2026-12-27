@@ -1,5 +1,4 @@
-﻿using System.Buffers;
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Text.Json;
 using AAReborn.Storage.Installation;
 using FileAccess = Godot.FileAccess;
@@ -8,12 +7,10 @@ namespace AAReborn.Storage.Hardlinker;
 
 internal static class HardlinkerMap
 {
-    internal const string TextureFolder = "harderlinker";
-    internal const string CacheFolder = "hardlinker";
-    private const string SourcePrefix = TextureFolder + "/";
+    private const string CacheFolder = "hardlinker";
+    private const string SourcePrefix = HardlinkerPaths.TextureFolder + "/";
     internal const string FileName = "pathmap.json";
     private const string BundlePath = "res://game/scripts/Storage/Hardlinker/" + FileName;
-    private static readonly SearchValues<char> FolderCharacters = SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
     private static readonly Lazy<Dictionary<string, string>?> Bundled = new(ReadBundle);
 
     internal static Dictionary<string, string>? Load(IInstallationFiles files)
@@ -58,7 +55,28 @@ internal static class HardlinkerMap
     internal static void Validate(ReadOnlyMemory<byte> mapping)
     {
         using var document = JsonDocument.Parse(mapping);
-        ReadMappings(document.RootElement, validateOnly: true);
+        ReadMappings(document.RootElement, true);
+    }
+
+    internal static void Publish(IInstallationFiles files, ReadOnlySpan<byte> mapping)
+    {
+        string reborn = files.GetRebornDirectory();
+        HardlinkerPaths.CheckLink(files, reborn);
+        string cache = Path.Combine(HardlinkerPaths.CreateDirectoryUnder(files, reborn, CacheFolder), FileName);
+        HardlinkerPaths.CheckLink(files, cache);
+        string part = cache + "." + Guid.NewGuid().ToString("N");
+
+        try
+        {
+            files.WriteNewFile(part, mapping);
+            files.MoveFile(part, cache, true);
+        }
+        catch
+        {
+            files.TryDeleteFile(part);
+
+            throw;
+        }
     }
 
     private static Dictionary<string, string>? ReadMappings(JsonElement rows, bool validateOnly = false)
@@ -66,16 +84,16 @@ internal static class HardlinkerMap
         if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() == 0)
             throw new InvalidDataException("Empty Hardlinker mapping.");
 
-        Dictionary<string, string>? paths = validateOnly ? null : new(rows.GetArrayLength(), StringComparer.Ordinal);
-        Dictionary<string, string>? folders = validateOnly ? null : new(StringComparer.Ordinal);
+        Dictionary<string, string>? paths = validateOnly ? null : new Dictionary<string, string>(rows.GetArrayLength(), StringComparer.Ordinal);
+        Dictionary<string, string>? folders = validateOnly ? null : new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (JsonElement row in rows.EnumerateArray())
         {
-            string slot = Field(row, "target");
-            string source = Field(row, "source");
+            string slot = HardlinkerMetadata.Field(row, "target");
+            string source = HardlinkerMetadata.Field(row, "source");
             int prefix = slot.StartsWith("skirt", StringComparison.Ordinal) ? 5 : slot.StartsWith("sitagi", StringComparison.Ordinal) ? 6 : 0;
 
-            if (prefix == 0 || slot.Length <= prefix || slot.AsSpan(prefix).ContainsAnyExceptInRange('0', '9') || !source.StartsWith(SourcePrefix, StringComparison.Ordinal) || !IsFolder(source.AsSpan(SourcePrefix.Length)))
+            if (prefix == 0 || slot.Length <= prefix || slot.AsSpan(prefix).ContainsAnyExceptInRange('0', '9') || !source.StartsWith(SourcePrefix, StringComparison.Ordinal) || !HardlinkerMetadata.IsFolder(source.AsSpan(SourcePrefix.Length)))
                 throw new InvalidDataException("Invalid Hardlinker mapping.");
 
             if (validateOnly)
@@ -89,25 +107,5 @@ internal static class HardlinkerMap
         }
 
         return paths;
-    }
-
-    internal static bool IsFolder(ReadOnlySpan<char> folder)
-    {
-        return !folder.IsEmpty && !folder.ContainsAnyExcept(FolderCharacters);
-    }
-
-    internal static string Field(JsonElement row, string key)
-    {
-        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty(key, out JsonElement field) || field.ValueKind != JsonValueKind.String)
-            throw new InvalidDataException("Invalid Hardlinker metadata.");
-
-        try
-        {
-            return field.GetString()!;
-        }
-        catch (InvalidOperationException error)
-        {
-            throw new InvalidDataException("Invalid Hardlinker metadata.", error);
-        }
     }
 }

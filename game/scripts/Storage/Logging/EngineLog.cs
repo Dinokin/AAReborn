@@ -2,7 +2,7 @@
 using System.Text.Unicode;
 using AAReborn.Storage.Installation;
 
-namespace AAReborn.Storage;
+namespace AAReborn.Storage.Logging;
 
 internal sealed class EngineLog(IInstallationFiles files)
 {
@@ -16,17 +16,6 @@ internal sealed class EngineLog(IInstallationFiles files)
     private static EngineLog? _owner;
     private static FileStream? _stream;
 
-    private readonly record struct Entry(EngineLog Destination, DateTime TimestampUtc, string Message, string? Subject);
-
-    private sealed class Batch
-    {
-        // The final slot holds the overflow warning without displacing an accepted entry.
-        internal readonly Entry[] Entries = new Entry[BatchCapacity + 1];
-        internal int Count;
-        internal int Skipped;
-        internal int? CloseAfter;
-    }
-
     internal static void Start()
     {
         _writer = new Thread(Run)
@@ -34,6 +23,7 @@ internal sealed class EngineLog(IInstallationFiles files)
             IsBackground = true,
             Name = "Engine log"
         };
+
         _writer.Start();
     }
 
@@ -113,7 +103,11 @@ internal sealed class EngineLog(IInstallationFiles files)
 
             if (batch.Skipped > 0)
             {
-                batch.Entries[BatchCapacity] = batch.Entries[BatchCapacity] with { Message = $"Log queue full. Skipped {batch.Skipped} entries." };
+                batch.Entries[BatchCapacity] = batch.Entries[BatchCapacity] with
+                {
+                    Message = $"Log queue full. Skipped {batch.Skipped} entries."
+                };
+
                 batch.Count++;
                 batch.Skipped = 0;
             }
@@ -130,7 +124,7 @@ internal sealed class EngineLog(IInstallationFiles files)
 
     private static void WriteBatch(ReadOnlySpan<Entry> entries, Span<byte> buffer, bool close)
     {
-        int index = 0;
+        var index = 0;
 
         while (index < entries.Length)
         {
@@ -172,7 +166,6 @@ internal sealed class EngineLog(IInstallationFiles files)
         _stream = files.OpenOrCreateFile(Path.Combine(directory, Filename));
 
         if (StartedInstallations.Add(files.Identity))
-        {
             try
             {
                 _stream.SetLength(0);
@@ -183,11 +176,8 @@ internal sealed class EngineLog(IInstallationFiles files)
 
                 throw;
             }
-        }
         else
-        {
             _stream.Seek(0, SeekOrigin.End);
-        }
 
         _owner = this;
     }
@@ -227,7 +217,7 @@ internal sealed class EngineLog(IInstallationFiles files)
 
     private static int Append(FileStream stream, Span<byte> buffer, int length, ReadOnlySpan<char> text)
     {
-        bool firstLine = true;
+        var firstLine = true;
 
         foreach (ReadOnlySpan<char> line in text.EnumerateLines())
         {
@@ -252,5 +242,16 @@ internal sealed class EngineLog(IInstallationFiles files)
         }
 
         return length;
+    }
+
+    private readonly record struct Entry(EngineLog Destination, DateTime TimestampUtc, string Message, string? Subject);
+
+    private sealed class Batch
+    {
+        // The final slot holds the overflow warning without displacing an accepted entry.
+        internal readonly Entry[] Entries = new Entry[BatchCapacity + 1];
+        internal int? CloseAfter;
+        internal int Count;
+        internal int Skipped;
     }
 }

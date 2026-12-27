@@ -1,8 +1,9 @@
-﻿using AAReborn.Poser;
+﻿using AAReborn.AssetLoading;
+using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
-using AAReborn.Storage.Screenshots;
+using AAReborn.Storage.Images;
 using AAReborn.Ui.Editors;
 using Godot;
 using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
@@ -283,7 +284,7 @@ public partial class PoserScreen
         try
         {
             using Image image = await CaptureImage(camera, camera.Item.Output);
-            ScreenshotFile.SavedImage result = ScreenshotFile.Save(image);
+            ScreenshotFile.SavedImage result = ScreenshotFile.Save(image, Assets.Files);
             Notice(result.Status == Error.Ok ? $"Saved photo to {result.Path}" : $"Could not save photo ({result.Status}).");
         }
         catch (Exception error) when (IsFileError(error))

@@ -1,13 +1,12 @@
 using System.Globalization;
-using AAReborn.AssetLoading;
 using AAReborn.Storage.Installation;
 using Godot;
 
-namespace AAReborn.Storage.Screenshots;
+namespace AAReborn.Storage.Images;
 
 internal static class ScreenshotFile
 {
-    internal static Task<Error> SaveCapture(Image screenshot, IInstallationFiles installation)
+    internal static Task<Error> SaveAndDisposeAsync(Image screenshot, IInstallationFiles installation)
     {
         return Task.Run(Encode);
 
@@ -20,10 +19,9 @@ internal static class ScreenshotFile
         }
     }
 
-    internal static SavedImage Save(Image screenshot, IInstallationFiles? installation = null)
+    internal static SavedImage Save(Image screenshot, IInstallationFiles installation)
     {
         var timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
-        installation ??= Assets.Files;
         string directory = Path.Combine(installation.GetRebornDirectory(), "screenshots");
         string path = Path.Combine(directory, $"AAReborn_{timestamp}.png");
 

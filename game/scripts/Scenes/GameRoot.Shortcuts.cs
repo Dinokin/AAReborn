@@ -2,7 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Rendering;
 using AAReborn.Settings;
-using AAReborn.Storage.Screenshots;
+using AAReborn.Storage.Images;
 using Godot;
 
 namespace AAReborn.Scenes;
@@ -144,7 +144,7 @@ public partial class GameRoot
             if (!IsInstanceValid(this) || !IsInsideTree())
                 return;
 
-            _screenshotWrite = ScreenshotFile.SaveCapture(GetViewport().GetTexture().GetImage(), Assets.Files);
+            _screenshotWrite = ScreenshotFile.SaveAndDisposeAsync(GetViewport().GetTexture().GetImage(), Assets.Files);
             result = await _screenshotWrite;
         }
         finally

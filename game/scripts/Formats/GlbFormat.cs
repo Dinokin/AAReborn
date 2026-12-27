@@ -10,9 +10,11 @@ internal static class GlbFormat
     private const uint JsonChunk = 0x4E4F534A;
     private const uint BinaryChunk = 0x004E4942;
 
+    internal static ReadOnlySpan<byte> Signature => "glTF"u8;
+
     internal static ReadOnlySpan<byte> ReadDocument(ReadOnlySpan<byte> bytes, Action<string>? resolveDependency)
     {
-        if (bytes.Length < HeaderSize + ChunkHeaderSize || !bytes.StartsWith("glTF"u8) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != 2 || BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != bytes.Length)
+        if (bytes.Length < HeaderSize + ChunkHeaderSize || !bytes.StartsWith(Signature) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) != 2 || BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != bytes.Length)
             return [];
 
         ReadOnlySpan<byte> chunks = bytes[HeaderSize..];

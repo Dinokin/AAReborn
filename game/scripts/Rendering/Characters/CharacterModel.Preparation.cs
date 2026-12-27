@@ -7,7 +7,7 @@ using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Storage;
+using AAReborn.Storage.Cache;
 
 namespace AAReborn.Rendering.Characters;
 

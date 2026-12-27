@@ -7,7 +7,7 @@ using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Creator;
-using AAReborn.Storage;
+using AAReborn.Storage.Images;
 using AAReborn.Ui.Editors;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
@@ -20,6 +20,7 @@ public partial class CreatorScreen
     private const string NoBackdrop = "None";
 
     private static readonly string[] ImageFilters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.tga,*.dds ; Images ; image/png,image/jpeg,image/webp,image/bmp,image/x-ms-bmp,image/tga,image/x-tga,image/vnd-ms.dds,image/x-dds,application/octet-stream"];
+    private static readonly string[] ExportPngFilters = OperatingSystem.IsAndroid() ? ["* ; PNG image ; image/png"] : ["*.png ; PNG image ; image/png"];
     private readonly OriginalCampusRooms _photoRooms = new();
     private Button? _automaticPhoto;
     private CreatorCardRenderer.Images? _automaticPreviews;
@@ -556,7 +557,7 @@ public partial class CreatorScreen
     private void ExportPhoto()
     {
         byte[] png = _photoPortrait ? Document.Portrait : Document.Cover;
-        FileDialog dialog = EditorDialogs.CreateFileDialog(this, "Export PNG", PhotoFiles.SaveFilters, FileDialog.FileModeEnum.SaveFile);
+        FileDialog dialog = EditorDialogs.CreateFileDialog(this, "Export PNG", ExportPngFilters, FileDialog.FileModeEnum.SaveFile);
         dialog.CurrentFile = _photoPortrait ? "Portrait.png" : "Cover.png";
         EditorDialogs.ShowFileDialog(dialog, SavePhoto);
 

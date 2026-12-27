@@ -46,7 +46,7 @@ public partial class GameSession
 
         try
         {
-            loaded = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
+            loaded = CardAssetInstaller.InstallClass(record.SavedClass, Assets.DataDirectory);
         }
         catch
         {
@@ -226,7 +226,7 @@ public partial class GameSession
 
     private ClassData CaptureClass(ClassData classToSave)
     {
-        classToSave = CharacterCardAssets.InstallClass(classToSave, Assets.DataDirectory);
+        classToSave = CardAssetInstaller.InstallClass(classToSave, Assets.DataDirectory);
         RosterMember? selected = classToSave.Roster.GetValueOrDefault(classToSave.PlayerSeat);
         var members = new Dictionary<int, RosterMember>();
 

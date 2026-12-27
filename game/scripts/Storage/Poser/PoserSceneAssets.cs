@@ -1,5 +1,5 @@
-﻿using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
+﻿using AAReborn.Formats.Reborn;
+using AAReborn.Poser;
 using AAReborn.Storage.Cards;
 
 namespace AAReborn.Storage.Poser;
@@ -18,13 +18,20 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
 
         var pages = new PoserPage[scene.Album.Count];
 
-        for (int index = 0; index < pages.Length; index++)
+        for (var index = 0; index < pages.Length; index++)
         {
             PoserPage page = scene.Album[index];
-            pages[index] = page with { Still = PackStage(page.Still) };
+
+            pages[index] = page with
+            {
+                Still = PackStage(page.Still)
+            };
         }
 
-        return PackStage(scene) with { Album = pages };
+        return PackStage(scene) with
+        {
+            Album = pages
+        };
     }
 
     private PoserScene PackStage(PoserScene scene)
@@ -92,7 +99,12 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             };
         }
 
-        return scene with { Items = items, Environment = environment, Performance = performance };
+        return scene with
+        {
+            Items = items,
+            Environment = environment,
+            Performance = performance
+        };
     }
 
     private PoserEnvironment PackSky(PoserEnvironment environment)
@@ -137,12 +149,12 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             case AssetKind.File:
                 using (Stream input = asset.OpenRead())
                 {
-                    WriteStream(path, input);
+                    PoserSceneFormat.WriteEmbeddedAsset(writer, _paths, path, input);
                 }
 
                 break;
             case AssetKind.Card:
-                WriteBytes(path, CreatorCardFile.ReadPortableCard(source));
+                PoserSceneFormat.WriteEmbeddedAsset(writer, _paths, path, CreatorCardFile.ReadPortableCard(source));
 
                 break;
             case AssetKind.Object:
@@ -166,7 +178,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
         byte[] bytes = model.Read();
         var siblings = new Dictionary<SiblingPath, SiblingSource>();
         var depth = 0;
-        string extension = PoserObjectLoader.CollectDependencies(model, bytes, host, Collect);
+        string extension = PoserObjectSource.CollectDependencies(model, bytes, host, Collect);
         // Give parent-relative texture references room inside this model's private directory.
         var directories = new string[depth + 1];
         directories[0] = group;
@@ -176,7 +188,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
 
         string filename = model.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? model.Name : model.Name + extension;
         string path = directories[depth] + filename;
-        WriteBytes(path, bytes);
+        PoserSceneFormat.WriteEmbeddedAsset(writer, _paths, path, bytes);
 
         foreach ((SiblingPath sibling, SiblingSource source) in siblings)
         {
@@ -185,7 +197,7 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             if (input.Length > Array.MaxLength)
                 throw new IOException("The file is too large to read into memory.");
 
-            WriteStream(directories[depth - sibling.ParentLevels] + sibling.Name, input);
+            PoserSceneFormat.WriteEmbeddedAsset(writer, _paths, directories[depth - sibling.ParentLevels] + sibling.Name, input);
         }
 
         return path;
@@ -221,36 +233,6 @@ internal sealed class PoserSceneAssets(BinaryWriter writer)
             depth = Math.Max(depth, parents);
             siblings.TryAdd(new SiblingPath(parents, string.Join('/', parts)), source);
         }
-    }
-
-    private void WriteBytes(string path, byte[] bytes)
-    {
-        WritePath(path);
-        writer.Write(bytes.LongLength);
-        writer.Write(bytes);
-    }
-
-    private void WriteStream(string path, Stream input)
-    {
-        WritePath(path);
-        Stream output = writer.BaseStream;
-        long header = output.Position;
-        writer.Write(0L);
-        input.CopyTo(output);
-        long end = output.Position;
-        output.Position = header;
-        writer.Write(end - header - sizeof(long));
-        output.Position = end;
-    }
-
-    private void WritePath(string path)
-    {
-        PoserSceneStore.ValidateEmbeddedPath(path);
-
-        if (!_paths.Add(path))
-            throw new InvalidDataException($"Conflicting embedded asset names at '{path}'.");
-
-        writer.Write(path);
     }
 
     private enum AssetKind

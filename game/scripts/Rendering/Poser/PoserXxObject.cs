@@ -42,7 +42,7 @@ internal static class PoserXxObject
             if (!frame.Hidden)
                 foreach (XxSurface surface in frame.Surfaces)
                 {
-                    if (!IsVisibleSurface(surface))
+                    if (!surface.IsRenderable)
                         continue;
 
                     mesh ??= new ArrayMesh();
@@ -122,8 +122,6 @@ internal static class PoserXxObject
             return texture;
         }
     }
-
-    internal static bool IsVisibleSurface(XxSurface surface) => !surface.Disabled && surface.MaterialIndex >= 0 && surface.Indices.Length != 0 && surface.Vertices.Length != 0;
 
     private static MeshInstance3D NativeMesh(ArrayMesh mesh, XxFrame frame) => new()
     {

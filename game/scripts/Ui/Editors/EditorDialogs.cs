@@ -1,3 +1,4 @@
+using AAReborn.Storage.Poses;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
 using static Godot.Control;
@@ -19,6 +20,11 @@ internal static class EditorDialogs
     internal const int ModalOverlayZIndex = 100;
     private const int PhotoPromptPadding = 16;
     private const int PopoverPadding = 8;
+
+    internal static readonly string[] OpenPoseFilters = [$"*{PoseFiles.Extension},*.scene,*.png ; AA2U poses and scenes ; image/png,application/json,application/octet-stream"];
+
+    // Godot appends unmatched extensions to the entire document URI.
+    internal static readonly string[] SavePoseFilters = OperatingSystem.IsAndroid() ? ["* ; Pose ; application/octet-stream"] : [$"*{PoseFiles.Extension} ; Pose"];
 
     internal static Button DialogAction(CardSheet sheet, string label)
     {

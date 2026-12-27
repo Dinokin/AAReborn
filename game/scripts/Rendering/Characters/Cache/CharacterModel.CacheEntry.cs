@@ -1,5 +1,5 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Storage;
+using AAReborn.Storage.Cache;
 
 namespace AAReborn.Rendering.Characters;
 

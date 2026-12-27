@@ -54,7 +54,7 @@ internal sealed partial class CreatorDocument
             return;
 
         string relative = AauCardMetadata.NormalizeAssetPath("override/" + rule.OutputPath);
-        string path = CharacterCardAssets.AssetPath(Assets.Files.DataDirectory, relative);
+        string path = CharacterAssetFiles.AssetPath(Assets.Files.DataDirectory, relative);
         var bitmap = false;
 
         if (rule.Kind == AauFileOverrideKind.TextureReplacement)

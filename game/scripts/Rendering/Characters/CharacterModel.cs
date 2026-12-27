@@ -7,7 +7,7 @@ using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Storage;
+using AAReborn.Storage.Cache;
 using Godot;
 using Array = System.Array;
 

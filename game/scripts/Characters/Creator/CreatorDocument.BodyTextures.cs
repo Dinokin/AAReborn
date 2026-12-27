@@ -49,7 +49,7 @@ internal sealed partial class CreatorDocument
     {
         const string folder = "override/tan";
         var sets = new SortedDictionary<string, SortedDictionary<int, CreatorCatalog.TanMask>>(StringComparer.OrdinalIgnoreCase);
-        string directory = CharacterCardAssets.AssetPath(Assets.DataDirectory, folder);
+        string directory = CharacterAssetFiles.AssetPath(Assets.DataDirectory, folder);
 
         foreach (string path in Assets.Files.DirectoriesIn(directory))
         {

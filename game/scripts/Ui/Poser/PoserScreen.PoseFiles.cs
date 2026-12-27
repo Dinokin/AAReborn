@@ -1,7 +1,8 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Storage;
+using AAReborn.Storage.Poses;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -12,7 +13,7 @@ public partial class PoserScreen
 
     private void SavePoseAs(SceneEntry target)
     {
-        PickFile("Save pose", PoseFiles.SaveFilters, Save, FileDialog.FileModeEnum.SaveFile);
+        PickFile("Save pose", EditorDialogs.SavePoseFilters, Save, FileDialog.FileModeEnum.SaveFile);
 
         void Save(string path)
         {
@@ -22,7 +23,7 @@ public partial class PoserScreen
 
     private void BrowsePose(SceneEntry target)
     {
-        PickFile("Load pose", ["*.pose,*.scene,*.png ; AA2U poses and scenes ; image/png,application/json,application/octet-stream"], path => LoadCharacterPose(target, path));
+        PickFile("Load pose", EditorDialogs.OpenPoseFilters, path => LoadCharacterPose(target, path));
     }
 
     private void LoadCharacterPose(SceneEntry target, string path)

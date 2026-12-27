@@ -2,13 +2,10 @@
 using Godot;
 using FileAccess = Godot.FileAccess;
 
-namespace AAReborn.Storage;
+namespace AAReborn.Storage.Images;
 
 internal static class PhotoFiles
 {
-    // Godot appends unmatched extensions to the entire document URI.
-    internal static string[] SaveFilters => OperatingSystem.IsAndroid() ? ["* ; PNG image ; image/png"] : ["*.png ; PNG image ; image/png"];
-
     internal static Image ReadImage(string path)
     {
         // TGA has no required signature. For opaque Android document URIs, the other five formats identify themselves.

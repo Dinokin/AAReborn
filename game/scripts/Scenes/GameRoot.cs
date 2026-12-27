@@ -9,7 +9,7 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
-using AAReborn.Storage;
+using AAReborn.Storage.Cache;
 using AAReborn.Storage.Hardlinker;
 using AAReborn.Storage.Saves;
 using AAReborn.Ui;

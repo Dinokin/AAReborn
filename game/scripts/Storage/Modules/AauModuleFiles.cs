@@ -10,7 +10,7 @@ internal static class AauModuleFiles
     private const int MaximumLooseModuleBytes = 16 * 1024 * 1024;
     private static readonly ConditionalWeakTable<byte[], AauModule> Installed = new();
 
-    internal static IEnumerable<string> InstalledPaths(string dataDirectory)
+    private static IEnumerable<string> InstalledPaths(string dataDirectory)
     {
         if (dataDirectory.Length == 0)
             return [];
@@ -48,7 +48,7 @@ internal static class AauModuleFiles
         return AauModuleReader.ReadLoose(stream, bytes.Length);
     }
 
-    internal static AauModule Read(string path)
+    private static AauModule Read(string path)
     {
         using FileStream stream = Assets.Files.OpenRead(path);
         long length = stream.Length;

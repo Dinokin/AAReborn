@@ -370,7 +370,7 @@ public partial class CardDownloadScreen
 
         try
         {
-            bool[] saved = await Task.Run(() => CharacterCards.FindSavedCards(results.Cards, cancellation), cancellation);
+            bool[] saved = await Task.Run(() => BepisCardImport.FindSavedCards(results.Cards, cancellation), cancellation);
             cancellation.ThrowIfCancellationRequested();
 
             for (var index = 0; index < saved.Length; index++)
@@ -721,7 +721,7 @@ public partial class CardDownloadScreen
             CardImportResult result = await Task.Run(Import, cancellation);
             cancellation.ThrowIfCancellationRequested();
 
-            CardImportResult Import() => CharacterCards.ImportBepisCard(card, bytes, confirmed is not null, cancellation);
+            CardImportResult Import() => BepisCardImport.Save(card, bytes, confirmed is not null, cancellation);
 
             if (result == CardImportResult.NeedsConfirmation)
             {

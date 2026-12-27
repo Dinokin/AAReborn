@@ -236,11 +236,36 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         }
     }
 
-    internal FileStream? OpenLoose(string path)
+    public FileStream? OpenLoose(string path)
     {
         lock (_sync)
         {
             return Find(path) is { IsDirectory: false } document ? _documents.OpenRead(document) : null;
+        }
+    }
+
+    public string? ResolveLoosePath(string root, ReadOnlySpan<string> parts)
+    {
+        lock (_sync)
+        {
+            if (Find(root) is not { IsDirectory: true } parent)
+                return null;
+
+            if (Find(parent, parts) is not null)
+                return Path.Combine(root, Path.Combine(parts));
+
+            string path = root;
+
+            foreach (string name in parts)
+            {
+                if (!parent.IsDirectory || !Children(parent).ByLooseName.TryGetValue(name, out AndroidDocument? child))
+                    return null;
+
+                path = Path.Combine(path, child.Name);
+                parent = child;
+            }
+
+            return path;
         }
     }
 
@@ -270,31 +295,6 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
         string pending = RememberedFolderPath + ".tmp";
         File.WriteAllText(pending, Identity);
         File.Move(pending, RememberedFolderPath, true);
-    }
-
-    internal string? ResolveLoosePath(string root, ReadOnlySpan<string> parts)
-    {
-        lock (_sync)
-        {
-            if (Find(root) is not { IsDirectory: true } parent)
-                return null;
-
-            if (Find(parent, parts) is not null)
-                return Path.Combine(root, Path.Combine(parts));
-
-            string path = root;
-
-            foreach (string name in parts)
-            {
-                if (!parent.IsDirectory || !Children(parent).ByLooseName.TryGetValue(name, out AndroidDocument? child))
-                    return null;
-
-                path = Path.Combine(path, child.Name);
-                parent = child;
-            }
-
-            return path;
-        }
     }
 
     internal string? RelativeDocumentPath(string source)

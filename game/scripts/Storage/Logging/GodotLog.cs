@@ -2,7 +2,7 @@
 using Godot;
 using Godot.Collections;
 
-namespace AAReborn.Storage;
+namespace AAReborn.Storage.Logging;
 
 internal sealed partial class GodotLog : Logger
 {

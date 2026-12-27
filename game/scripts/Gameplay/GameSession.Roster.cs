@@ -18,7 +18,7 @@ public partial class GameSession
                 CharacterId = Guid.NewGuid()
             };
 
-        RosterMember installed = CharacterCardAssets.Install(normalized, Assets.DataDirectory);
+        RosterMember installed = CardAssetInstaller.Install(normalized, Assets.DataDirectory);
 
         if (_active.Roster.GetValueOrDefault(seat)?.CharacterId != installed.CharacterId)
         {
@@ -82,7 +82,7 @@ public partial class GameSession
         if (ClassData.Normalize(candidate) is not { } normalized)
             return false;
 
-        ClassData installed = CharacterCardAssets.InstallClass(normalized, Assets.DataDirectory);
+        ClassData installed = CardAssetInstaller.InstallClass(normalized, Assets.DataDirectory);
 
         foreach ((int seat, RosterMember departing) in _active.Roster.ToArray())
         {

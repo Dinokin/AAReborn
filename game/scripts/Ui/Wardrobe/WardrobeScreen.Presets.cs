@@ -9,14 +9,14 @@ public partial class WardrobeScreen
 {
     private void OpenPresetSave()
     {
-        NameDialog(W("save", "Save preset"), 249, Save);
+        NameDialog(W("save", "Save preset"), ClothingPresetStore.MaximumFileStemCharacters, Save);
 
         void Save(string name, Label error)
         {
             if (name.Length == 0)
                 name = DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss", CultureInfo.InvariantCulture);
 
-            if (ClothingPresetFile.FileName(name) is not { } file)
+            if (ClothingPresetStore.FileName(name) is not { } file)
             {
                 error.Text = W("invalid", "Enter a valid preset name.");
 
@@ -25,7 +25,7 @@ public partial class WardrobeScreen
 
             try
             {
-                if (ClothingPresetFile.Exists(file))
+                if (ClothingPresetStore.Exists(file))
                 {
                     Confirm(W("overwrite", "Overwrite preset?"), name, () => Write(true));
                 }
@@ -44,7 +44,7 @@ public partial class WardrobeScreen
             {
                 try
                 {
-                    ClothingPresetFile.Save(file, CurrentOutfit, (byte)_gender, overwrite);
+                    ClothingPresetStore.Save(file, CurrentOutfit, (byte)_gender, overwrite);
                     PresetCue?.Invoke(MenuSound.Confirm);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -57,11 +57,11 @@ public partial class WardrobeScreen
 
     private void OpenPresetLoad()
     {
-        List<ClothingPresetFile.Preset> presets;
+        List<ClothingPresetStore.Preset> presets;
 
         try
         {
-            presets = ClothingPresetFile.Catalog((byte)_gender);
+            presets = ClothingPresetStore.Catalog((byte)_gender);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -73,7 +73,7 @@ public partial class WardrobeScreen
         ShowPresets(presets);
     }
 
-    private void ShowPresets(List<ClothingPresetFile.Preset> presets)
+    private void ShowPresets(List<ClothingPresetStore.Preset> presets)
     {
         if (presets.Count == 0)
         {
@@ -103,7 +103,7 @@ public partial class WardrobeScreen
 
             for (var index = 0; index < presets.Count; index++)
             {
-                ClothingPresetFile.Preset preset = presets[index];
+                ClothingPresetStore.Preset preset = presets[index];
 
                 if (rows.TryGetValue(preset.FileName, out Button? row))
                 {
@@ -127,7 +127,7 @@ public partial class WardrobeScreen
                     {
                         try
                         {
-                            ClothingPresetFile.Delete(preset.FileName);
+                            ClothingPresetStore.Delete(preset.FileName);
                             presets.Remove(preset);
                             ShowPresets(presets);
                         }
@@ -141,7 +141,7 @@ public partial class WardrobeScreen
                     {
                         try
                         {
-                            WardrobeOutfit? outfit = ClothingPresetFile.Read(preset.FileName, (byte)_gender)?.CompatiblePreset(_gender, _catalog);
+                            WardrobeOutfit? outfit = ClothingPresetStore.Read(preset.FileName, (byte)_gender)?.CompatiblePreset(_gender, _catalog);
 
                             if (outfit is null)
                             {

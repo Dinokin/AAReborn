@@ -1,6 +1,7 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
@@ -10,7 +11,6 @@ using AAReborn.Rendering;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.LowDetail;
 using AAReborn.Settings;
-using AAReborn.Storage.Saves;
 using AAReborn.Ui.Menus;
 using Godot;
 using static AAReborn.Rendering.CampusRoomArt;

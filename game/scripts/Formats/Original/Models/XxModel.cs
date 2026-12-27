@@ -7,6 +7,7 @@ namespace AAReborn.Formats.Original.Models;
 internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<string, byte[]> Textures)
 {
     private const int ObjectOverrideFormat = 8;
+    private const int MaximumSupportedFormat = 8;
 
     private const int MaximumBytes = 128 * 1024 * 1024;
 
@@ -15,6 +16,16 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
     internal bool IsReplacement { get; init; }
 
     internal bool SupportsObjectOverrides { get; init; }
+
+    internal static int? DetectFormat(ReadOnlySpan<byte> header)
+    {
+        if (header.Length <= sizeof(int) || header[sizeof(int)] != 0)
+            return null;
+
+        int format = BinaryPrimitives.ReadInt32LittleEndian(header);
+
+        return format is 1 or >= 5 and <= MaximumSupportedFormat ? format : null;
+    }
 
     internal static XxModel DecodeNative(byte[] bytes, string modelName, Func<string, byte[]?>? readGlobalTexture = null, bool skipTextures = false)
     {
@@ -74,10 +85,7 @@ internal sealed record XxModel(XxFrame Root, XxMaterial[] Materials, Dictionary<
         public XxModel ReadModel(string modelName, Func<string, byte[]?>? readGlobalTexture, bool skipTextures)
         {
             ReadOnlySpan<byte> header = Take(HeaderBytes);
-            _format = BinaryPrimitives.ReadInt32LittleEndian(header);
-
-            if (_format is not (1 or >= 5 and <= 8) || header[4] != 0)
-                throw new InvalidDataException("Unsupported AA2 model format.");
+            _format = DetectFormat(header) ?? throw new InvalidDataException("Unsupported AA2 model format.");
 
             XxFrame root = ReadFrame(1);
             Skip(sizeof(uint)); // Material section metadata.
@@ -579,6 +587,8 @@ internal sealed record XxSurface(int MaterialIndex, int[] Indices, XxVertex[] Ve
     private const byte DisabledFlag = 1;
 
     internal bool Disabled => (Flags & DisabledFlag) != 0;
+
+    internal bool IsRenderable => !Disabled && MaterialIndex >= 0 && Indices.Length != 0 && Vertices.Length != 0;
 
     internal byte DrawPriority { get; init; }
 

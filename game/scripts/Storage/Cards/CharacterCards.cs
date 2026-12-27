@@ -4,115 +4,44 @@ using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Installation;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Storage.Cards;
 
 internal sealed record CharacterCard(RosterMember Member, string Path, ulong Modified);
 
-internal sealed record CharacterCardSummary(RosterCard.CatalogEntry Entry, string Path, ulong Modified, UInt128 Revision)
-{
-    internal string Family => Entry.Name.Family;
-    internal string Given => Entry.Name.Given;
-    internal int Gender => Entry.Name.Gender;
-    internal int Personality => Entry.Personality;
-    internal byte[] Portrait => Entry.Portrait;
-
-    internal CharacterCard? Load() => CharacterCards.Read(Path, Revision);
-
-    internal byte[]? ReadCover()
-    {
-        try
-        {
-            // DEVIATION: highlighting a card used to unpack its assets. Browsing must leave the installation unchanged.
-            return CreatorCardFile.ReadBytes(Path, Revision);
-        }
-        catch (Exception error) when (CharacterCards.IsCardError(error))
-        {
-            return null;
-        }
-    }
-
-    internal RosterMember? ReadPreview()
-    {
-        if (ReadCover() is not { } bytes)
-            return null;
-
-        try
-        {
-            // Keep the packed tail available to the model resolver until the transfer is confirmed.
-            return RosterCard.ProjectPreview(bytes, System.IO.Path.GetFileName(Path));
-        }
-        catch (Exception error) when (CharacterCards.IsCardError(error))
-        {
-            return null;
-        }
-    }
-}
-
-internal enum CardImportResult
-{
-    Saved,
-    NeedsConfirmation
-}
-
 internal static class CharacterCards
 {
+    internal const string Extension = ".png";
+
     internal static string SaveDirectory => Path.Combine(Assets.DataDirectory, "save");
 
-    internal static string SaveDirectoryForGender(int gender) => Path.Combine(SaveDirectory, gender == 0 ? "Male" : "Female");
+    internal static string SaveDirectoryForGender(bool female) => Path.Combine(SaveDirectory, female ? "Female" : "Male");
 
-    internal static bool[] FindSavedCards(ReadOnlySpan<BepisCard> cards, CancellationToken cancellation)
+    internal static byte[] ReadBytes(string path, UInt128? revision = null)
     {
-        string male = SaveDirectoryForGender(0);
-        string female = SaveDirectoryForGender(1);
-        IInstallationFiles files = Assets.Files;
-        var found = new bool[cards.Length];
+        byte[] bytes;
 
-        for (var index = 0; index < cards.Length; index++)
+        if (path.StartsWith("content://", StringComparison.Ordinal))
         {
-            cancellation.ThrowIfCancellationRequested();
-            string filename = cards[index].Filename;
-            found[index] = files.FileExists(Path.Combine(female, filename)) || files.FileExists(Path.Combine(male, filename));
+            bytes = FileAccess.GetFileAsBytes(path);
+        }
+        else
+        {
+            using FileStream stream = Path.IsPathFullyQualified(path) ? File.OpenRead(path) : Assets.Files.OpenRead(path);
+            long length = stream.Length;
+
+            if (length > Array.MaxLength)
+                throw new InvalidDataException("Character card is too large.");
+
+            bytes = GC.AllocateUninitializedArray<byte>((int)length);
+            stream.ReadExactly(bytes);
         }
 
-        return found;
-    }
+        if (revision.HasValue && XxHash128.HashToUInt128(bytes) != revision.Value)
+            throw new InvalidDataException("This card changed. Reopen the card list.");
 
-    internal static CardImportResult ImportBepisCard(BepisCard card, byte[] bytes, bool overwrite, CancellationToken cancellation)
-    {
-        cancellation.ThrowIfCancellationRequested();
-
-        if (!RosterCard.IsBoundedPng(bytes, int.MaxValue))
-            throw new InvalidDataException("Invalid character card preview.");
-
-        // Validate the native layout without projecting a second copy of the bundled assets.
-        string directory = SaveDirectoryForGender(RosterCard.ReadLayout(bytes).Gender);
-        string path = Path.Combine(directory, card.Filename);
-        IInstallationFiles files = Assets.Files;
-
-        if (files.IsLink(SaveDirectory) || files.IsLink(directory) || files.IsLink(path))
-            throw new IOException("Cannot save a card through a link.");
-
-        if (!overwrite && files.FileExists(path))
-            return CardImportResult.NeedsConfirmation;
-
-        files.CreateDirectory(directory);
-        string staging = Path.Combine(directory, $".aareborn-{Guid.NewGuid():N}.tmp");
-
-        try
-        {
-            files.WriteNewFile(staging, bytes);
-            cancellation.ThrowIfCancellationRequested();
-            files.MoveFile(staging, path, overwrite);
-        }
-        catch
-        {
-            files.TryDeleteFile(staging);
-
-            throw;
-        }
-
-        return CardImportResult.Saved;
+        return bytes;
     }
 
     internal static List<CharacterCardSummary> CatalogSummaries(bool rosterOnly = false)
@@ -123,7 +52,7 @@ internal static class CharacterCards
         {
             try
             {
-                byte[] bytes = CreatorCardFile.ReadBytes(path);
+                byte[] bytes = ReadBytes(path);
                 RosterCard.CatalogEntry entry = RosterCard.ReadCatalogEntry(bytes, path.GetFile(), rosterOnly);
                 summaries.Add(new CharacterCardSummary(entry, path, Modified(path), XxHash128.HashToUInt128(bytes)));
             }
@@ -137,10 +66,10 @@ internal static class CharacterCards
 
     private static IEnumerable<string> CatalogPaths()
     {
-        foreach (string path in CardPaths(SaveDirectoryForGender(0)))
+        foreach (string path in CardPaths(SaveDirectoryForGender(false)))
             yield return path;
 
-        foreach (string path in CardPaths(SaveDirectoryForGender(1)))
+        foreach (string path in CardPaths(SaveDirectoryForGender(true)))
             yield return path;
     }
 
@@ -164,7 +93,7 @@ internal static class CharacterCards
             yield return entry.Path;
     }
 
-    private static bool IsCandidate(InstallationEntry entry) => !entry.IsDirectory && !entry.IsHidden && !entry.IsLink && Path.GetExtension(entry.Path.AsSpan()).Equals(CreatorCardFile.Extension, StringComparison.OrdinalIgnoreCase);
+    private static bool IsCandidate(InstallationEntry entry) => !entry.IsDirectory && !entry.IsHidden && !entry.IsLink && Path.GetExtension(entry.Path.AsSpan()).Equals(Extension, StringComparison.OrdinalIgnoreCase);
 
     private static ulong Modified(string path) => (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
@@ -174,11 +103,11 @@ internal static class CharacterCards
     {
         try
         {
-            byte[] bytes = CreatorCardFile.ReadBytes(path, revision);
+            byte[] bytes = ReadBytes(path, revision);
 
             RosterCard.NativeCardLayout layout = RosterCard.ReadLayout(bytes);
             RosterMember member = RosterCard.ProjectMember(bytes.AsSpan(0, layout.PreviewBytes + layout.NativeBytes), path.GetFile(), layout);
-            CharacterCardAssets.InstallEmbeddedFiles(bytes, Assets.DataDirectory, layout.PreviewBytes);
+            CardAssetInstaller.InstallEmbeddedFiles(bytes, Assets.DataDirectory, layout.PreviewBytes);
 
             return new CharacterCard(member, path, Modified(path));
         }
@@ -188,14 +117,12 @@ internal static class CharacterCards
         }
     }
 
-    internal static CharacterCard? FindTransferCard(string dataDirectory, bool female, string filename, Predicate<RosterMember>? matches = null)
+    internal static CharacterCard? FindTransferCard(bool female, string filename, Predicate<RosterMember>? matches = null)
     {
         if (filename.Length == 0 || filename is "." or ".." || filename.AsSpan().IndexOfAny("/\\:\0") >= 0)
             return null;
 
-        string directory = female ? "Female" : "Male";
-        string saveDirectory = Path.Combine(dataDirectory, "save");
-        string path = Path.Combine(saveDirectory, directory);
+        string path = SaveDirectoryForGender(female);
 
         if (Assets.Files.IsLink(path))
             return null;

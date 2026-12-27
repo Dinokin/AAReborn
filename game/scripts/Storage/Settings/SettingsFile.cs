@@ -1,20 +1,15 @@
 using System.Text.Json;
 using AAReborn.AssetLoading;
-using AAReborn.Settings;
 using AAReborn.Storage.Installation;
+using AAReborn.Storage.Logging;
 using Godot;
 
 namespace AAReborn.Storage.Settings;
 
-internal sealed record SavedSettings(Dictionary<(string Group, string Key), Variant> Values, JsonElement Ui, bool Missing = false)
-{
-    internal bool AutomaticAssetCache => !Values.TryGetValue(("additional", GameSettings.AutomaticAssetCacheKey), out Variant automatic) || automatic.VariantType != Variant.Type.Bool || automatic.AsBool();
-    internal Variant AssetCacheSize => Values.GetValueOrDefault(("additional", GameSettings.AssetCacheSizeKey));
-}
+internal sealed record SavedSettings(Dictionary<(string Group, string Key), Variant> Values, JsonElement Ui, bool Missing = false);
 
 internal static class SettingsFile
 {
-    private const string StartupDisplayPath = "user://startup-display.cfg";
     private const string FileName = "settings.json";
     private const string UiGroup = "ui";
 
@@ -150,41 +145,6 @@ internal static class SettingsFile
             files.TryDeleteFile(pending);
 
             return error is UnauthorizedAccessException ? Error.FileNoPermission : Error.FileCantWrite;
-        }
-    }
-
-    internal static void WriteStartupDisplay(Vector2I size, Window.ModeEnum mode)
-    {
-        string path = ProjectSettings.GlobalizePath(StartupDisplayPath);
-
-        string contents = FormattableString.Invariant($"""
-                                                       config_version=5
-                                                       [display]
-                                                       window/size/window_width_override={size.X}
-                                                       window/size/window_height_override={size.Y}
-                                                       window/size/mode={(int)mode}
-                                                       """);
-
-        try
-        {
-            if (File.Exists(path) && File.ReadAllText(path) == contents)
-                return;
-
-            string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-
-            try
-            {
-                File.WriteAllText(pending, contents);
-                File.Move(pending, path, true);
-            }
-            finally
-            {
-                File.Delete(pending);
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // The game can still load the installation's settings at startup.
         }
     }
 }
