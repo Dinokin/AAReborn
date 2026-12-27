@@ -257,7 +257,7 @@ internal sealed partial class CampusConversation : Control
             _caption = AddCaptionLabel(this);
         }
 
-        CampusHud.AddWeekday(this, _details.Weekday, GetThemeDefaultFont()).Texture = CampusHud.TimeIcon(Period);
+        CampusHud.SetTimeIcon(CampusHud.AddWeekday(this, _details.Weekday, GetThemeDefaultFont()), Period);
         _speaker.Hide();
 
         _chance = new Control

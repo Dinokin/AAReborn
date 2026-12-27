@@ -27,7 +27,7 @@ public partial class CampusScreen
             CreateScheduledPresentation();
 
         if (active)
-            _scheduledTime!.Texture = CampusHud.TimeIcon(Period);
+            CampusHud.SetTimeIcon(_scheduledTime!, Period);
 
         UpdateScheduledPresentation();
     }

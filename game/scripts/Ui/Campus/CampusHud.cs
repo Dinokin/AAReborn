@@ -201,7 +201,22 @@ public partial class CampusHud : Control
             MouseFilter = MouseFilterEnum.Ignore
         };
 
-        Place(marker, timeIcon, new Rect2(6, 3, 25, 25));
+        if (Mobile)
+        {
+            var ring = new PeriodRing
+            {
+                Position = new Vector2(3, 0)
+            };
+
+            marker.AddChild(ring);
+            ring.AddChild(timeIcon);
+            timeIcon.Size = new Vector2(20, 20);
+        }
+        else
+        {
+            Place(marker, timeIcon, new Rect2(6, 3, 25, 25));
+        }
+
         Label day = Caption(marker, "Day", new Rect2(32, 0, DayWidth - 36, StripHeight), font);
         day.AddThemeFontSizeOverride("font_size", 16);
         var weekday = dayOfWeek.ToString();
@@ -211,16 +226,45 @@ public partial class CampusHud : Control
         return timeIcon;
     }
 
-    internal static Texture2D TimeIcon(CampusPeriod period)
+    internal static void SetTimeIcon(TextureRect icon, CampusPeriod period)
     {
-        return period switch
+        // Offset the artwork by its visible bounds within each 144px SVG.
+        switch (period)
         {
-            CampusPeriod.BeforeClass or CampusPeriod.Homeroom or CampusPeriod.MorningLessons or CampusPeriod.Exam => GD.Load<Texture2D>("res://game/textures/svgs/sunrise.svg"),
-            CampusPeriod.Lunch or CampusPeriod.AfternoonLessons => GD.Load<Texture2D>("res://game/textures/svgs/sun.svg"),
-            CampusPeriod.BeforeClubs or CampusPeriod.ClubActivity => GD.Load<Texture2D>("res://game/textures/svgs/sunset.svg"),
-            CampusPeriod.Evening or CampusPeriod.Home => GD.Load<Texture2D>("res://game/textures/svgs/moon.svg"),
-            _ => throw new ArgumentOutOfRangeException(nameof(period))
-        };
+            case CampusPeriod.BeforeClass:
+            case CampusPeriod.Homeroom:
+            case CampusPeriod.MorningLessons:
+            case CampusPeriod.Exam:
+                SetArtwork("res://game/textures/svgs/sunrise.svg", new Vector2(0, 7.875f));
+
+                break;
+            case CampusPeriod.Lunch:
+            case CampusPeriod.AfternoonLessons:
+                SetArtwork("res://game/textures/svgs/sun.svg", Vector2.Zero);
+
+                break;
+            case CampusPeriod.BeforeClubs:
+            case CampusPeriod.ClubActivity:
+                SetArtwork("res://game/textures/svgs/sunset.svg", new Vector2(0, 4.125f));
+
+                break;
+            case CampusPeriod.Evening:
+            case CampusPeriod.Home:
+                SetArtwork("res://game/textures/svgs/moon.svg", new Vector2(-2.794f, 0.851f));
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(period));
+        }
+
+        void SetArtwork(string path, Vector2 offset)
+        {
+            const float artworkSize = 144;
+            icon.Texture = GD.Load<Texture2D>(path);
+
+            if (Mobile)
+                icon.Position = (icon.GetParent<PeriodRing>().Size - icon.Size) / 2 + offset * (icon.Size.X / artworkSize);
+        }
     }
 
     internal void Refresh(CampusPeriod period, bool interactive, bool canAdvance, bool forcedTravel)
@@ -235,7 +279,7 @@ public partial class CampusHud : Control
         {
             _period = period;
 
-            _timeIcon.Texture = TimeIcon(period);
+            SetTimeIcon(_timeIcon, period);
 
             // 565320 groups the advance art by schedule, including Saturday lunch and Sunday morning.
             string caption = period switch

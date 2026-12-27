@@ -14,8 +14,12 @@ public partial class EncounterScreen
     private const float PreferenceHeartScaleRate = 3.5f;
     private const float PreferenceHeartDamping = 0.1f;
     private const float PreferenceHeartLifetime = 1;
-
-    private readonly List<PreferenceHeart> _preferenceHearts = [];
+    private float _beatPhase;
+    private float _beatsPerSecond;
+    private Texture2D? _heartFill;
+    private Texture2D? _heartGradient;
+    private Texture2D? _heartOutline;
+    private TextureRect? _mobileHeart;
     private Texture2D? _partnerHeart;
     private Texture2D? _playerHeart;
     private int _preferenceHeartCount;
@@ -24,12 +28,75 @@ public partial class EncounterScreen
     private int _preferenceHeartIndex;
     private Control? _preferenceHeartLayer;
 
+    private List<PreferenceHeart> _preferenceHearts = null!;
+
+    private void InitializeMobileHeart()
+    {
+        _heartOutline = GD.Load<Texture2D>("res://game/textures/svgs/heart-outline.svg");
+        _heartFill = GD.Load<Texture2D>("res://game/textures/svgs/heart-fill.svg");
+        _heartGradient = GD.Load<Texture2D>("res://game/textures/svgs/heart-gradient.svg");
+
+        var ring = new PeriodRing();
+        AddChild(ring);
+        ring.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop, LayoutPresetMode.KeepSize);
+        ring.Position = new Vector2(ring.Position.X, _insets.Top);
+
+        const int heartSize = 18;
+
+        _mobileHeart = new TextureRect
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Size = Vector2.One * heartSize,
+            PivotOffset = Vector2.One * (heartSize / 2f)
+        };
+
+        ring.AddChild(_mobileHeart);
+        _mobileHeart.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
+    }
+
+    private void RefreshMobileHeart(CampusEncounterSession.PreferenceMatches matches)
+    {
+        const int male = 0;
+        bool blueInitiator = Session.Initiator.Gender == Session.Recipient.Gender ? Session.Request.RecipientSeat != _playerSeat : Session.Initiator.Gender == male;
+        bool blue = (blueInitiator ? matches.Initiator : matches.Recipient) > 0;
+        bool pink = (blueInitiator ? matches.Recipient : matches.Initiator) > 0;
+
+        if (blue == pink)
+        {
+            _mobileHeart!.Texture = blue ? _heartGradient : _heartOutline;
+            _mobileHeart.Modulate = Colors.White;
+        }
+        else
+        {
+            _mobileHeart!.Texture = _heartFill;
+            _mobileHeart.Modulate = blue ? new Color("50b6ff") : new Color("ff75ad");
+        }
+
+        _mobileHeart.Scale = Vector2.One;
+        _beatPhase = 0;
+
+        const float baseRate = 0.8f;
+        const float ratePerMatch = 0.2f;
+        const float maximumRate = 1.8f;
+        _beatsPerSecond = _preferenceHeartCount == 0 ? 0 : Math.Min(maximumRate, baseRate + ratePerMatch * _preferenceHeartCount);
+    }
+
     private void InitializePreferenceHearts()
     {
-        if (_preferenceHeartLayer is not null)
+        if (_preferenceHeartLayer is not null || _mobileHeart is not null)
             return;
 
+        if (UiStyle.Mobile)
+        {
+            InitializeMobileHeart();
+            RefreshPreferenceHearts();
+
+            return;
+        }
+
         // 47BB50 loads the original UI sprites; 47FC70 emits them along the cursor path.
+        _preferenceHearts = [];
         _playerHeart = Assets.Instance.Texture("Heart_Blue.bmp");
         _partnerHeart = Assets.Instance.Texture("Heart_Red.bmp");
 
@@ -53,15 +120,15 @@ public partial class EncounterScreen
     {
         _preferenceHeartIndex = 0;
 
-        if (_style is null)
+        CampusEncounterSession.PreferenceMatches matches = _style is null ? default : Session.CurrentPreferenceMatches;
+        _preferenceHeartCount = matches.Initiator + matches.Recipient;
+
+        if (_mobileHeart is not null)
         {
-            _preferenceHeartCount = 0;
+            RefreshMobileHeart(matches);
 
             return;
         }
-
-        CampusEncounterSession.PreferenceMatches matches = Session.CurrentPreferenceMatches;
-        _preferenceHeartCount = matches.Initiator + matches.Recipient;
 
         if (_preferenceHeartCount == 0)
             return;
@@ -148,6 +215,29 @@ public partial class EncounterScreen
 
     private void TickPreferenceHearts(double delta)
     {
+        if (_mobileHeart is not null)
+        {
+            if (_beatsPerSecond == 0)
+                return;
+
+            const float pulseDuration = 0.16f;
+            const float secondPulse = 0.23f;
+            const float firstGrowth = 0.13f;
+            const float secondGrowth = 0.08f;
+            float previousPhase = _beatPhase;
+            _beatPhase = (_beatPhase + (float)delta * _beatsPerSecond) % 1;
+
+            if (previousPhase >= secondPulse + pulseDuration && _beatPhase >= secondPulse + pulseDuration)
+                return;
+
+            bool first = _beatPhase < secondPulse;
+            float phase = first ? _beatPhase : _beatPhase - secondPulse;
+            float pulse = phase < pulseDuration ? Mathf.Sin(Mathf.Pi * phase / pulseDuration) : 0;
+            _mobileHeart.Scale = Vector2.One * (1 + (first ? firstGrowth : secondGrowth) * pulse);
+
+            return;
+        }
+
         var seconds = (float)Math.Max(0, delta);
 
         if (_preferenceHearts.Count == 0)

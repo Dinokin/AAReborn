@@ -5,7 +5,8 @@ namespace AAReborn.Ui;
 
 internal static class PeriodCursor
 {
-    private const float DegreesPerTurn = 360f;
+    internal const int MaximumHue = 240;
+    internal const float DegreesPerTurn = 360f;
 
     internal static Texture2D Create(Texture2D cursor, int hue)
     {

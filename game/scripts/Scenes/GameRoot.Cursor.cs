@@ -29,6 +29,13 @@ public partial class GameRoot
 
         int? hue = _settings is null && _roster is null && !_prompt.Visible && _campus is { } campus && (campus.Visible || campus.HasActiveEncounter) && campus.CanProcess() ? campus.CursorHue : null;
 
+        if (UiStyle.Mobile)
+        {
+            PeriodRing.CursorHue = hue;
+
+            return;
+        }
+
         if (hue == _cursorHue)
             return;
 

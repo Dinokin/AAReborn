@@ -6,8 +6,6 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const int MaximumCursorHue = 240;
-
     internal bool CountsPlaytime => RoomAvailable && (Visible || HasActiveEncounter) && CanProcess() && !_map.Visible && _groupSubject is null;
     private bool TimedPeriod => _simulation.PeriodTiming.Timed;
 
@@ -21,7 +19,7 @@ public partial class CampusScreen
             double remaining = _periodClock.RemainingFraction(_simulation.PeriodTiming);
 
             // 4E6F90/4E70A0 convert remaining capacity/time into integer HSV degrees, blue to red.
-            return (int)(MaximumCursorHue * Math.Clamp(remaining, 0, 1));
+            return (int)(PeriodCursor.MaximumHue * Math.Clamp(remaining, 0, 1));
         }
     }
 
