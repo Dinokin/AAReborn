@@ -1,5 +1,6 @@
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -405,7 +406,7 @@ internal sealed partial class CampusAutonomy
             if (HasManualPlayer(gathering) && !group.PlayerResponded)
             {
                 int announcementSpeakerSeat = group.Initiator;
-                int announcementRow = group.ActionId == NativeFriendIntroductionAction ? FriendIntroductionAnnouncementRow : NpcGatherAnnouncementRow;
+                int announcementRow = group.ActionId == NativeFriendIntroductionAction ? CampusConversationLines.GroupInvitationRow(group.ActionId) : NpcGatherAnnouncementRow;
                 PlayGroupSpeech(gathering, announcementSpeakerSeat, announcementRow, group.SubjectSeat);
             }
 
@@ -675,7 +676,10 @@ internal sealed partial class CampusAutonomy
                         _ => gathering.Group is not null || !gathering.Failed
                     };
 
-                    finished(completedAction, initiator, invitees, activityAccepted, activityOutcomeTier);
+                    finished(new CampusActivityResult(completedAction, initiator, invitees, activityAccepted)
+                    {
+                        Outcome = activityOutcomeTier
+                    });
                 }
 
             if (!gathering.Failed && gathering.DeferredFollowCommand is { } command)

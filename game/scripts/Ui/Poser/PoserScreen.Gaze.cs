@@ -6,74 +6,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private void UpdateGaze()
-    {
-        Vector3? viewport = null;
-
-        foreach (SceneEntry entry in _sceneCharacters)
-        {
-            if (entry.Visual is not PoserCharacter actor)
-                continue;
-
-            PoserFaceOptions options = entry.Item.FaceOptions;
-
-            if (options.Gaze == PoserGazeMode.Manual && !actor.TrackingGaze)
-                continue;
-
-            if (entry.Player?.AnimatedGaze == true)
-                continue;
-
-            actor.TrackGaze(GazeTarget(options), entry.Item.Pose.Face.Expression.PhotoGaze);
-        }
-
-        Vector3? GazeTarget(PoserFaceOptions options)
-        {
-            switch (options.Gaze)
-            {
-                case PoserGazeMode.Manual:
-                    return null;
-                case PoserGazeMode.Viewport:
-                    return viewport ??= _editor.GlobalPosition;
-                case PoserGazeMode.Camera:
-                case PoserGazeMode.Object:
-                    if (!_byId.TryGetValue(options.Target, out SceneEntry? target) || target.Visual is null || target.Item.Kind != TargetKind(options.Gaze))
-                        return null;
-
-                    Node3D? root = target.Player?.Current?.Binding?.Grip ?? target.Player?.BlendSource?.Grip;
-
-                    // Mount publication runs later in the frame. Use this sample's hand pose.
-                    if (target.Item.ParentBone.Length != 0 && _byId.GetValueOrDefault(target.Item.ParentId)?.Visual is PoserCharacter holder && holder.BoneTransform(target.Item.ParentBone) is { } grip)
-                    {
-                        Vector3 local = root is null ? Vector3.Zero : GripPlacement(root, target.Pivot).Origin;
-
-                        return grip * (target.Pivot.Transform * local);
-                    }
-
-                    return root?.GlobalPosition ?? target.Pivot.GlobalPosition;
-                case PoserGazeMode.Character:
-                case PoserGazeMode.Bone:
-                    if (_byId.GetValueOrDefault(options.Target)?.Visual is not PoserCharacter actor)
-                        return null;
-
-                    return options.Gaze == PoserGazeMode.Character ? actor.EyeCenter() : actor.BoneTransform(options.Bone)?.Origin;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(options));
-            }
-        }
-    }
-
-    private static PoserItemKind? TargetKind(PoserGazeMode mode)
-    {
-        return mode switch
-        {
-            PoserGazeMode.Manual or PoserGazeMode.Viewport => null,
-            PoserGazeMode.Camera => PoserItemKind.Camera,
-            PoserGazeMode.Character or PoserGazeMode.Bone => PoserItemKind.Character,
-            PoserGazeMode.Object => PoserItemKind.Object,
-            _ => throw new ArgumentOutOfRangeException(nameof(mode))
-        };
-    }
-
     private void EditFaceOptions(SceneEntry entry, PoserFaceOptions options)
     {
         EditItem(entry.Item with
@@ -156,14 +88,14 @@ public partial class PoserScreen
         modes.Select((int)options.Gaze);
         modes.ItemSelected += ChangeMode;
 
-        if (TargetKind(options.Gaze) is not { } kind)
+        if (PoserFaceOptions.TargetKind(options.Gaze) is not { } kind)
             return;
 
         OptionButton targets = TargetPicker(_properties, "Gaze target");
         targets.AddItem("Choose target…");
         List<SceneEntry> choices = [];
 
-        foreach (SceneEntry candidate in _byId.Values)
+        foreach (SceneEntry candidate in _scene.Items.Values)
         {
             if (candidate.Item.Kind != kind || candidate.Visual is null || (candidate == entry && options.Gaze == PoserGazeMode.Character))
                 continue;
@@ -259,7 +191,7 @@ public partial class PoserScreen
         picker.AddItem("Viewport");
         List<SceneEntry> cameras = [];
 
-        foreach (SceneEntry candidate in _byId.Values)
+        foreach (SceneEntry candidate in _scene.Items.Values)
         {
             if (candidate.Item.Kind != PoserItemKind.Camera)
                 continue;

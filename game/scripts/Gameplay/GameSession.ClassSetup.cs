@@ -5,6 +5,15 @@ using Godot;
 
 namespace AAReborn.Gameplay;
 
+internal enum RosterTransferResult
+{
+    Changed,
+    CardUnavailable,
+    InvalidSeat
+}
+
+internal readonly record struct RosterDeparture(RosterMember? Farewell);
+
 internal enum RosterRandomization
 {
     Changed,
@@ -14,9 +23,37 @@ internal enum RosterRandomization
 
 public partial class GameSession
 {
+    internal RosterTransferResult TryTransferIn(int seat, CharacterCardSummary card, int club)
+    {
+        // Check the live roster before loading a confirmed card, which installs its packed files.
+        if (_phase != ClassPhase.Night || _active is not { } active || seat is < 0 or >= SeatCount || (uint)club >= active.Clubs.Count || active.Roster.ContainsKey(seat))
+            return RosterTransferResult.InvalidSeat;
+
+        if (card.Load() is not { } loaded)
+            return RosterTransferResult.CardUnavailable;
+
+        return SetMember(seat, loaded.Member with
+        {
+            Club = club
+        })
+            ? RosterTransferResult.Changed
+            : RosterTransferResult.InvalidSeat;
+    }
+
+    internal RosterDeparture? TransferOutMember(int seat, Guid characterId)
+    {
+        // DEVIATION: a delayed confirmation used to act on the current occupant. Only remove the character named by the prompt.
+        if (_phase != ClassPhase.Night || _active is not { } active || !active.Roster.TryGetValue(seat, out RosterMember? departing) || departing.CharacterId != characterId)
+            return null;
+
+        bool playFarewell = active.SelectedPlayer is { } selected && active.Roster.TryGetValue(selected.Seat, out RosterMember? player) && selected.CharacterId == player.CharacterId && Social.HasStrongLove(seat, selected.Seat);
+
+        return TryRemoveMember(seat, characterId) ? new RosterDeparture(playFarewell ? departing : null) : null;
+    }
+
     internal RosterRandomization RandomizeRoster()
     {
-        if (_active is not { } active)
+        if (_phase != ClassPhase.Night || _active is not { } active)
             return RosterRandomization.InvalidRoster;
 
         Dictionary<int, RosterMember> roster = active.Roster.Count == SeatCount ? new Dictionary<int, RosterMember>() : new Dictionary<int, RosterMember>(active.Roster);

@@ -2,6 +2,7 @@ using System.Globalization;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using Godot;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 

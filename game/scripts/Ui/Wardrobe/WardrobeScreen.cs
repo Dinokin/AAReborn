@@ -1,49 +1,44 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Content.Original;
-using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Original;
-using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Modules;
-using AAReborn.Ui.Menus;
 using Godot;
 using OutfitView = AAReborn.Characters.Rendering.HighDetail.CharacterPreview.OutfitView;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Wardrobe;
 
-public partial class WardrobeScreen : ClassSetupScreen
+public partial class WardrobeScreen : FormScreen
 {
     private const int PanelWidth = 444;
     private const int PanelHeight = 606;
     private const int TabHeight = 52;
     private static readonly Color Paper = new("fafdff");
     private static readonly Color Soft = new("e4effc");
-
-    private readonly List<WardrobeStyle> _looks = [];
-    private readonly Button[] _slots = new Button[WardrobeFile.SlotCount];
+    private readonly Button[] _slots = new Button[CharacterAppearanceState.OutfitSlotCount];
     private readonly Button[] _tabs = new Button[4];
     private Button _all = null!;
     private List<OriginalWardrobeCatalog.Style> _catalog = [];
     private Control _content = null!;
     private Panel _editor = null!;
+
+    private WardrobeEdits _edits = null!;
     private Button _framing = null!;
     private int _gender;
-    private int _look;
-    private AauModuleSession? _modulePreview;
+    private GameSession.HighDetailPreview _modulePreview = null!;
     private OutfitView _nextView;
     private bool _outdoor;
     private Page _page;
     private CharacterPreview _preview = null!;
     private Label _slotMarker = null!;
-    private IReadOnlyList<AauCardStyle> _sources = [];
     private Button _style = null!;
     private ColorRect _underline = null!;
     private WardrobeSlot _useCase;
-    private WardrobeOutfit[] Outfits => _looks[_look].Outfits;
+    private WardrobeOutfit[] Outfits => _edits.Outfits;
 
     private WardrobeOutfit CurrentOutfit
     {
@@ -63,15 +58,8 @@ public partial class WardrobeScreen : ClassSetupScreen
     {
         SetProcessInput(false);
         ApplyControlTheme();
-        _sources = AauCardMetadata.ReadStyles(Member.ImportedCardData ?? Member.NativeCard!);
-        _looks.Add(new WardrobeStyle(W("default", "Default"), 0, WardrobeFile.Read(Member)));
-
-        for (var index = 1; index < _sources.Count; index++)
-        {
-            AauCardStyle style = _sources[index];
-            ReadOnlySpan<byte> fields = RosterCard.NativeFields(style.ProjectAppearance(Member.NativeCard!));
-            _looks.Add(new WardrobeStyle(style.Name, index, WardrobeFile.Decode(fields.Slice(WardrobeFile.Offset, WardrobeFile.Size))));
-        }
+        _edits = new WardrobeEdits(Member, W("default", "Default"));
+        _modulePreview = new GameSession.HighDetailPreview(Seat, Member.CharacterId);
 
         Theme.SetStylebox("normal", "Button", Box(Soft, 10));
         Theme.SetStylebox("hover", "Button", Box(Primary.Lightened(.75f), 10));
@@ -132,11 +120,11 @@ public partial class WardrobeScreen : ClassSetupScreen
 
         AddChild(close);
         close.Pressed += Back;
-        new RosterBars(this, close, false).Refresh(TextFor("roster.wardrobe", "Wardrobe"));
+        new RosterBars(this, close, BarLayout.Close).Refresh(TextFor("roster.wardrobe", "Wardrobe"));
 
         _style = Command(this, "Style", "", new Rect2(32, 94, 196, 42));
         _style.Pressed += ChooseStyle;
-        _style.Disabled = _looks.Count == 1;
+        _style.Disabled = _edits.Count == 1;
         _style.SetMeta(DisabledButtons.KeepColor, true);
         StyleBoxFlat pill = Surface(21);
         _style.AddThemeStyleboxOverride("normal", pill);
@@ -340,18 +328,16 @@ public partial class WardrobeScreen : ClassSetupScreen
 
     private void SelectLook(int index)
     {
-        _look = index;
-        _style.GetNode<Label>("Selection").Text = _style.AccessibilityName = _looks[index].Name;
+        int gender = _edits.Select(index);
+        _preview.WardrobeStyle = _edits.Style;
+        _style.GetNode<Label>("Selection").Text = _style.AccessibilityName = _edits.Name(index);
         _all.Disabled = index != 0;
         _all.Modulate = _all.Disabled ? UiAppearance.DisabledTint : Colors.White;
-        int source = _looks[index].Source;
-        _preview.WardrobeStyle = source > 0 ? new AauMemberAppearance(source, _sources[source].ProjectNative(Member.NativeCard!)) : null;
-        int gender = _preview.WardrobeStyle is { } appearance ? RosterCard.CardGender(appearance.NativeCard) : Member.Gender;
 
         if (_catalog.Count == 0 || _gender != gender)
         {
             _gender = gender;
-            _catalog = OriginalWardrobeCatalog.Styles(gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+            _catalog = CreatorCatalog.OutfitStyles(gender);
             _catalog.Sort(static (left, right) => left.Id.CompareTo(right.Id));
         }
 
@@ -437,36 +423,23 @@ public partial class WardrobeScreen : ClassSetupScreen
         if (!keepGrid)
             RefreshPage();
 
-        EndModulePreview();
+        _modulePreview.End();
+        RosterMember previewMember = _edits.Preview();
 
-        RosterMember previewMember = Member with
+        CharacterAppearanceState appearance = _modulePreview.Initialize(CharacterAppearanceState.Uniform with
         {
-            Wardrobe = Outfits
-        };
-
-        if (_preview.WardrobeStyle is { } projected && !ReferenceEquals(projected.NativeCard, Member.NativeCard))
-            WardrobeFile.Encode(Outfits, projected.NativeCard.AsSpan(RosterCard.PreviewLength(projected.NativeCard) + WardrobeFile.Offset));
+            Outfit = _useCase
+        });
 
         CharacterModel.ConversationClothing? clothing = null;
-        GameSession? game = GameSession.Instance;
 
-        if (game?.Modules is { } modules && game.ModuleMemberAt(Seat)?.CharacterId == Member.CharacterId)
-        {
-            _modulePreview = modules;
-
-            CharacterAppearanceState appearance = game.BeginModuleHighDetail(Seat, Member.CharacterId, CharacterAppearanceState.Uniform with
-            {
-                Outfit = _useCase
-            });
-
-            if (appearance.Clothing != ClothingPreviewState.Dressed || appearance.Skirt.HasValue)
-                clothing = new CharacterModel.ConversationClothing(appearance.Clothing, _outdoor ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);
-        }
+        if (appearance.Clothing != ClothingPreviewState.Dressed || appearance.Skirt.HasValue)
+            clothing = new CharacterModel.ConversationClothing(appearance.Clothing, _outdoor ? CampusFootwearMode.Outdoor : CampusFootwearMode.Indoor, null, appearance.Skirt);
 
         _preview.Display(previewMember, (int)_useCase, resetCamera, _outdoor, conversationClothing: clothing);
 
-        if (_modulePreview is not null && _preview.PreviewAvailable)
-            game?.ModuleHighDetailLoaded(Seat, Member.CharacterId);
+        if (_preview.PreviewAvailable)
+            _modulePreview.Loaded();
 
         _framing.Disabled = !_preview.PreviewAvailable;
 
@@ -474,19 +447,11 @@ public partial class WardrobeScreen : ClassSetupScreen
             SetNextView(OutfitView.Face);
     }
 
-    private void EndModulePreview()
-    {
-        if (_modulePreview is not null && GameSession.Instance is { } game && ReferenceEquals(game.Modules, _modulePreview))
-            game.EndModuleHighDetail(Seat, Member.CharacterId);
-
-        _modulePreview = null;
-    }
-
     public override void _ExitTree()
     {
         ClearThumbnails();
         _worker?.ReleaseCreatorResources();
-        EndModulePreview();
+        _modulePreview?.End();
         base._ExitTree();
     }
 

@@ -1,8 +1,7 @@
-﻿using System.Buffers.Binary;
+﻿using AAReborn.Formats.Original.Cards;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 using Timer = Godot.Timer;
 
@@ -34,48 +33,10 @@ public partial class PoserScreen
 
     private PoserScene AlbumStill()
     {
-        var items = new List<PoserItem>(_byId.Count);
+        var items = new List<PoserItem>(_scene.Items.Count);
 
-        foreach (TreeItem row in DescendantRows(_treeRoot))
-        {
-            SceneEntry entry = _byId[RowId(row)];
-            PoserItem item = VisibleTransform(entry);
-
-            if (entry.Visual is PoserCharacter actor)
-            {
-                if (entry.Player is { } player && _previewing)
-                {
-                    player.CaptureJoints();
-
-                    item = item with
-                    {
-                        Pose = CapturePose(entry, player)
-                    };
-
-                    if (player.AnimatedGaze)
-                        item = item with
-                        {
-                            FaceOptions = item.FaceOptions with
-                            {
-                                Gaze = PoserGazeMode.Manual
-                            }
-                        };
-                }
-                else if (!item.Pose.PhysicsPaused)
-                {
-                    item = item with
-                    {
-                        Pose = actor.PausePhysics(item.Pose)
-                    };
-                }
-            }
-            else if (entry.Player is not null && entry.Parts is { } parts)
-            {
-                item = parts.Capture(item);
-            }
-
-            items.Add(item);
-        }
+        foreach (SceneEntry entry in _scene.Hierarchy.Descendants())
+            items.Add(entry.CaptureStill(_previewing));
 
         Camera3D view = _watchCamera ? _performanceCamera : _editor;
 
@@ -89,7 +50,7 @@ public partial class PoserScreen
     {
         PoserScene stage = page.Still with
         {
-            Outfits = _outfits.ToArray(),
+            Outfits = _scene.Outfits.ToArray(),
             Album = _album.ToArray()
         };
 
@@ -100,24 +61,24 @@ public partial class PoserScreen
     private void OpenAlbum()
     {
         EndInteraction();
-        CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Picture album", new Vector2I(800, 490), "Close"), () => _albumSheet = null);
+        CardSheet sheet = EditorDialogs.OpenSheet(this, new EditorDialogs.SheetOptions("Picture album", new Vector2I(800, 490), "Close"), () => _albumSheet = null);
         _albumSheet = sheet;
         sheet.Content.SizeFlagsVertical = SizeFlags.ExpandFill;
 
         var top = new HBoxContainer();
-        top.AddThemeConstantOverride("separation", CreatorScreen.PanelHorizontalMargin);
+        top.AddThemeConstantOverride("separation", EditorTheme.PanelHorizontalMargin);
         sheet.Content.AddChild(top);
-        SpinBox chapter = Field(top, "Chapter", 9999, 1);
-        SpinBox number = Field(top, "Page", 9999, 1);
+        SpinBox chapter = Field(top, "Chapter", PoserPage.MaximumNumber, 1);
+        SpinBox number = Field(top, "Page", PoserPage.MaximumNumber, 1);
 
         var capture = new Button
         {
             Text = "Capture",
-            Icon = CreatorIcons.Get("photo"),
+            Icon = EditorIcons.Get("photo"),
             TooltipText = "Capture the current view. If this page is taken, use the next free page."
         };
 
-        capture.AddThemeConstantOverride("icon_max_width", CreatorScreen.ToolbarIconSize);
+        capture.AddThemeConstantOverride("icon_max_width", EditorTheme.ToolbarIconSize);
         top.AddChild(capture);
 
         top.AddChild(new Control
@@ -162,10 +123,10 @@ public partial class PoserScreen
         };
 
         frame.AddChild(preview);
-        Label hint = CreatorScreen.Text(frame, "Capture the current view to add the first page.");
+        Label hint = EditorTheme.Text(frame, "Capture the current view to add the first page.");
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        hint.AddThemeColorOverride("font_color", CreatorScreen.Muted);
+        hint.AddThemeColorOverride("font_color", EditorTheme.Muted);
 
         var timer = new Timer
         {
@@ -182,9 +143,9 @@ public partial class PoserScreen
 
         sheet.Actions.AddChild(bar);
         sheet.Actions.MoveChild(bar, 0);
-        Button previous = CreatorScreen.ToolbarAction(bar, "Previous page", "previous");
-        Button play = CreatorScreen.ToolbarAction(bar, "Play", "play");
-        Button next = CreatorScreen.ToolbarAction(bar, "Next page", "next");
+        Button previous = EditorToolbar.ToolbarAction(bar, "Previous page", "previous");
+        Button play = EditorToolbar.ToolbarAction(bar, "Play", "play");
+        Button next = EditorToolbar.ToolbarAction(bar, "Next page", "next");
 
         var repeat = new CheckBox
         {
@@ -193,7 +154,7 @@ public partial class PoserScreen
 
         bar.AddChild(repeat);
         bar.AddChild(new VSeparator());
-        SpinBox delay = Field(bar, "Delay (s)", 3600, .1);
+        SpinBox delay = Field(bar, "Delay (s)", PoserPage.MaximumDelay, .1);
         delay.Value = 3;
 
         var timing = new Button
@@ -202,7 +163,7 @@ public partial class PoserScreen
         };
 
         bar.AddChild(timing);
-        Button load = CreatorScreen.DialogAction(sheet, "Load still…");
+        Button load = EditorDialogs.DialogAction(sheet, "Load still…");
 
         capture.Pressed += Capture;
         delete.Pressed += Delete;
@@ -221,7 +182,7 @@ public partial class PoserScreen
 
         static SpinBox Field(HBoxContainer row, string label, int maximum, double step)
         {
-            CreatorScreen.Text(row, label).VerticalAlignment = VerticalAlignment.Center;
+            EditorTheme.Text(row, label).VerticalAlignment = VerticalAlignment.Center;
 
             var field = new SpinBox
             {
@@ -289,7 +250,7 @@ public partial class PoserScreen
             byte[] thumbnail = page.Still.Preview;
             using Image image = new();
 
-            if (BinaryPrimitives.ReadUInt32BigEndian(thumbnail.AsSpan(16)) <= AlbumImageSize && BinaryPrimitives.ReadUInt32BigEndian(thumbnail.AsSpan(20)) <= AlbumImageSize && image.LoadPngFromBuffer(thumbnail) == Error.Ok)
+            if (RosterCard.IsBoundedPng(thumbnail, AlbumImageSize) && image.LoadPngFromBuffer(thumbnail) == Error.Ok)
                 ShowPreview(image);
             else
                 preview.Texture = null;
@@ -308,29 +269,9 @@ public partial class PoserScreen
 
             Pause();
             var section = (int)chapter.Value;
-            var page = (int)number.Value;
             var seconds = (float)delay.Value;
-            var index = 0;
-            int end = _album.Count;
 
-            while (index < end)
-            {
-                int middle = (index + end) / 2;
-                PoserPage candidate = _album[middle];
-
-                if (candidate.Chapter < section || (candidate.Chapter == section && candidate.Number < page))
-                    index = middle + 1;
-                else
-                    end = middle;
-            }
-
-            while (index < _album.Count && _album[index].Chapter == section && _album[index].Number == page)
-            {
-                page++;
-                index++;
-            }
-
-            if (page > number.MaxValue)
+            if (PoserPage.FindSpace(_album, section, (int)number.Value) is not { } space)
             {
                 sheet.ShowError("Choose another chapter or a free page number.");
 
@@ -350,18 +291,18 @@ public partial class PoserScreen
                 if (_albumSheet != sheet)
                     return;
 
-                var captured = new PoserPage(section, page, seconds, still with
+                var captured = new PoserPage(section, space.Number, seconds, still with
                 {
                     Preview = image.SavePngToBuffer()
                 });
 
-                ChangePage(new PageEdit(index, null, captured));
+                ChangePage(new PageEdit(space.Index, null, captured));
                 int appended = AddPage(captured);
 
-                if (appended != index)
-                    list.MoveItem(appended, index);
+                if (appended != space.Index)
+                    list.MoveItem(appended, space.Index);
 
-                RefreshPages(index, image);
+                RefreshPages(space.Index, image);
             }
             catch (Exception error) when (IsFileError(error))
             {
@@ -390,7 +331,7 @@ public partial class PoserScreen
         void Pause()
         {
             timer.Stop();
-            play.Icon = CreatorIcons.Get("play");
+            play.Icon = EditorIcons.Get("play");
             play.TooltipText = play.AccessibilityName = "Play";
         }
 
@@ -406,7 +347,7 @@ public partial class PoserScreen
             if (selected == _album.Count - 1)
                 Display(0);
 
-            play.Icon = CreatorIcons.Get("pause");
+            play.Icon = EditorIcons.Get("pause");
             play.TooltipText = play.AccessibilityName = "Pause";
             timer.Start(_album[selected].Delay);
         }
@@ -454,10 +395,10 @@ public partial class PoserScreen
             PoserPage page = _album[selected];
             sheet.Close();
 
-            CardSheet warning = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Load still", new Vector2I(400, 0)), () => _albumSheet = null);
+            CardSheet warning = EditorDialogs.OpenSheet(this, new EditorDialogs.SheetOptions("Load still", new Vector2I(400, 0)), () => _albumSheet = null);
             _albumSheet = warning;
-            CreatorScreen.Text(warning.Content, "Replace the working stage, animation and undo history with this still? The album will stay available.").AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            CreatorScreen.DialogAction(warning, "Load still").Pressed += Confirm;
+            EditorTheme.Text(warning.Content, "Replace the working stage, animation and undo history with this still? The album will stay available.").AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            EditorDialogs.DialogAction(warning, "Load still").Pressed += Confirm;
 
             void Confirm()
             {

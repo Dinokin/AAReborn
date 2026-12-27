@@ -39,6 +39,18 @@ internal static class CampusGroupRules
 
     internal static bool Supports(int action) => action is >= FirstGroupAction and <= (int)CampusAction.GatherAround or GroupEncounterAction;
 
+    internal static bool CanIntroduce(int classSize) => classSize >= IntroductionMinimumRoster;
+
+    internal static bool AvailableDuring(int action, CampusPeriod period)
+    {
+        return (CampusAction)action switch
+        {
+            CampusAction.GroupHaveLunch => period == CampusPeriod.Lunch,
+            CampusAction.GroupTakeRest => period == CampusPeriod.BeforeClubs,
+            _ => true
+        };
+    }
+
     internal static bool UsesRoomArrival(int action) => action is >= (int)CampusAction.GroupStudyTogether and <= (int)CampusAction.GroupTakeRest;
 
     internal static bool IsOuting(int action) => action is >= FirstGroupOutingAction and <= LastGroupOutingAction;
@@ -75,7 +87,7 @@ internal static class CampusGroupRules
         (int action, NpcCandidate initiator, CampusPeriod period, int? subjectSeat) = proposal;
         int destinationRoom = Destination(action, initiator.Seat, context.Class, initiator.Room);
 
-        if (!CampusSchedule.IsFreeTime(period) || destinationRoom is not (>= 0 and < PublicRoomCount) || (action == 56 && period != CampusPeriod.Lunch) || (action == 57 && period != CampusPeriod.BeforeClubs) || (action == GroupIntroductionAction && (context.Class.Roster.Count < IntroductionMinimumRoster || subjectSeat is not { } subject || subject == initiator.Seat || !context.Class.Roster.ContainsKey(subject))))
+        if (!CampusSchedule.IsFreeTime(period) || destinationRoom is not (>= 0 and < PublicRoomCount) || !AvailableDuring(action, period) || (action == GroupIntroductionAction && (!CanIntroduce(context.Class.Roster.Count) || subjectSeat is not { } subject || subject == initiator.Seat || !context.Class.Roster.ContainsKey(subject))))
             return null;
 
         // 5A8F50 excludes the person being introduced. 5A91B0 checks direct room exits for Gather Around.

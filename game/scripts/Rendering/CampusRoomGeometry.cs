@@ -6,7 +6,6 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Settings;
-using AAReborn.Ui;
 using Godot;
 using Godot.Collections;
 using Array = Godot.Collections.Array;
@@ -231,7 +230,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
                 lit.SetShaderParameter("light_overlay", additive!);
 
             if (ArtworkWidth > OriginalCampusRooms.FrameSize.X)
-                lit.SetShaderParameter("cover_aspects", new Vector2(ArtworkWidth / OriginalCampusRooms.FrameSize.Y, UiLayout.MaximumCoverAspect));
+                lit.SetShaderParameter("cover_aspects", new Vector2(ArtworkWidth / OriginalCampusRooms.FrameSize.Y, RoomArtwork.MaximumCoverAspect));
 
             lit.SetShaderParameter("overlay_center", ArtworkFrame.GetCenter());
             lit.SetShaderParameter("overlay_scale", ArtworkFrame.Size / OriginalCampusRooms.FrameSize);

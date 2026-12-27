@@ -1,5 +1,6 @@
 ﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
@@ -8,8 +9,6 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Modules;
 
 namespace AAReborn.Gameplay.Actions;
-
-internal readonly record struct CampusGustAnswer(CampusResponse Response, bool WantsReaction);
 
 internal enum EncounterPartnerSelection
 {
@@ -39,14 +38,14 @@ internal enum CampusReplyContinuation
 }
 
 internal sealed record CampusReplyResult(CampusReplyContinuation Continuation, CampusSocialOutcome? Outcome = null, CampusEncounterRequest? Encounter = null);
+internal readonly record struct CampusActionChoice(CampusAction Action, bool TimedOut, bool HadSelection);
 internal readonly record struct CampusContestAnswer(int Choice, bool TimedOut);
 internal readonly record struct CampusEncounterDecision(EncounterPartnerSelection Choice, int? Winner = null);
 
-internal sealed class CampusConversationSession(ClassData details, CampusSocialState social, int partner)
+internal sealed partial class CampusConversationSession(ClassData details, CampusSocialState social, int partner)
 {
     private const int ExploitableTraitIndex = 35;
-    internal const double IncomingTimeout = 10;
-    internal const int ConversationInterventionResponseRow = 351;
+    private const double IncomingTimeout = 10;
     internal const int DeafInterruptionTrait = 34;
     private const int LoveAxis = 0;
     private const int LikeAxis = 1;
@@ -56,11 +55,13 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     private const int GustDelayChoices = 1001;
     private const int GustMinimumDelayMilliseconds = 1000;
     private const double GustMillisecondsPerSecond = 1000;
+    private const double ActionChoiceTimeoutSeconds = 60;
     private const double ContestChoiceTimeout = 10;
     private const int ManualContestDecisionMinimumMilliseconds = 1000;
     private const int ManualContestDecisionDelayChoices = 1001;
     private const double ManualContestMillisecondsPerSecond = 1000;
     private readonly CampusConversationActions _actions = new(social);
+    private double _actionChoiceElapsed;
     private double _contestChoiceElapsed;
     private int _contestDefaultChoice;
     private int _defaultIncomingAnswer;
@@ -69,7 +70,9 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
     private double _gustElapsed;
     private double _incomingElapsed;
     private bool _manualTerminalCompleted;
+    private CampusAction? _pendingActionChoice;
     private int? _pendingContestChoice;
+    private int? _pendingIncomingAnswer;
     private int _playerAnswer = -1;
     private int _selectedAction = (int)CampusAction.None;
     private int _talkLine;
@@ -77,17 +80,17 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     private AauPlayerTalkState _talkState;
 
-    internal int Partner { get; set; } = partner;
-    internal int Action { get; set; }
-    internal int? Subject { get; set; }
-    internal int? MeetingRoom { get; set; }
-    internal CampusDeferredCommand? DisplacedCommand { get; set; }
-    internal CampusSocialOutcome? Outcome { get; set; }
+    internal int Partner { get; private set; } = partner;
+    internal int Action { get; private set; }
+    internal int? Subject { get; private set; }
+    internal int? MeetingRoom { get; private set; }
+    internal bool GustReaction { get; private set; }
+    internal CampusDeferredCommand? DisplacedCommand { get; private set; }
+    internal CampusSocialOutcome? Outcome { get; private set; }
     internal int? ModuleRouteFlags { get; set; }
-    internal AauConversationActors? ModuleActors { get; set; }
-    internal bool Incoming { get; set; }
-    internal int? PendingIncomingAnswer { get; set; }
-    internal CampusConversationContestResult ManualContestResult { get; private set; }
+    private AauConversationActors? ModuleActors { get; set; }
+    internal bool Incoming { get; private set; }
+    private CampusConversationContestResult ManualContestResult { get; set; }
     internal int? InterruptedPartner { get; private set; }
     internal int? ResolvedInterruptionPartner { get; private set; }
     internal CampusEncounterRequest? InterruptedEncounter { get; private set; }
@@ -105,13 +108,20 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return intervention.Selected == details.PlayerSeat ? intervention.OtherSeat : intervention.Selected;
     }
 
+    internal AauConversationActors SetModuleActor(bool first, AauModuleSession.ModuleActorIdentity? actor)
+    {
+        ModuleActors = first ? new AauConversationActors(actor, ModuleActors?.Second) : new AauConversationActors(ModuleActors?.First, actor);
+
+        return ModuleActors;
+    }
+
     internal void BeginTalk()
     {
         _talkStarted = true;
         social.Modules?.BeginPlayerTalk(this);
     }
 
-    internal void ObserveTalk(AauPlayerTalkState state, int line)
+    private void ObserveTalk(AauPlayerTalkState state, int line)
     {
         if (social.Modules is not { } modules)
             return;
@@ -127,13 +137,16 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         ObserveTalk(AauPlayerTalkState.Choosing, _talkLine);
     }
 
-    internal void FinishIncomingTalk()
+    private void FinishIncomingTalk()
     {
         ObserveTalk(AauPlayerTalkState.Finished, _talkLine);
     }
 
-    internal void SelectTalkAction()
+    internal void SelectTalkAction(int action, int? subject, int? meetingRoom)
     {
+        Action = action;
+        MeetingRoom = meetingRoom;
+        Subject = subject;
         ModuleRouteFlags = null;
         _selectedAction = Action;
         ObserveTalk(AauPlayerTalkState.Reply, _talkLine);
@@ -184,11 +197,49 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         };
     }
 
-    internal bool CanChoose(int action, int? subject, CampusConversationContext context) => _actions.CanChoose(new CampusConversationRequest((CampusAction)action, details.PlayerSeat, Partner, subject), WithPendingState(context));
+    internal static bool NeedsSubject(int action) => action is >= (int)CampusAction.SpreadGoodRumor and <= (int)CampusAction.AskAboutLove or (int)CampusAction.AskToIgnore;
 
-    internal void ResolvePlayer(CampusConversationContext context, Action<CampusSocialOutcome> beforeEffects)
+    internal bool ActionAvailable(int action, CampusConversationContext context, bool canDisplayMap)
     {
-        Outcome = _actions.ResolvePlayer(new CampusConversationRequest((CampusAction)Action, details.PlayerSeat, Partner, Subject), WithPendingState(context), beforeEffects);
+        if (!NeedsSubject(action))
+            return CanChoose(action, null, context, canDisplayMap);
+
+        foreach (int seat in details.Roster.Keys)
+        {
+            if (CanChoose(action, seat, context, canDisplayMap))
+                return true;
+        }
+
+        return false;
+    }
+
+    internal bool CanChoose(int action, int? subject, CampusConversationContext context, bool canDisplayMap)
+    {
+        switch ((CampusAction)action)
+        {
+            case CampusAction.NeverMind:
+                return true;
+            case CampusAction.MeetLater when !canDisplayMap:
+                return false;
+            default:
+                return _actions.CanChoose(new CampusConversationRequest((CampusAction)action, details.PlayerSeat, Partner, subject), WithPendingState(context));
+        }
+    }
+
+    internal CampusConversationLine[] ResolvePlayer(CampusConversationContext context, CampusConversationLines lines, Action<CampusSocialOutcome> resolved)
+    {
+        CampusConversationLine[]? reply = null;
+        Outcome = _actions.ResolvePlayer(new CampusConversationRequest((CampusAction)Action, details.PlayerSeat, Partner, Subject), WithPendingState(context), SelectReply);
+
+        if (Outcome is not null)
+            resolved(Outcome);
+
+        return reply ?? lines.Reply(Action, Partner, details.PlayerSeat, Subject, Outcome?.Response ?? (int)CampusResponse.Refused, Outcome?.Score ?? 0, Outcome);
+
+        void SelectReply(CampusSocialOutcome outcome)
+        {
+            reply = lines.Reply(Action, Partner, details.PlayerSeat, Subject, outcome.Response, outcome.Score, outcome);
+        }
     }
 
     internal CampusResponse ChooseIncomingReply(CampusResponse response, Func<bool> readEncounterAiEnabled)
@@ -242,12 +293,35 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         };
     }
 
+    internal void QueueActionChoice(CampusAction action)
+    {
+        _pendingActionChoice ??= action;
+    }
+
+    internal CampusActionChoice? TickActionChoice(double delta)
+    {
+        _actionChoiceElapsed += delta;
+        CampusAction? selection = _pendingActionChoice;
+        _pendingActionChoice = null;
+
+        // 45AE80 gives the timeout priority over an action selected in the same update.
+        if (_actionChoiceElapsed >= ActionChoiceTimeoutSeconds)
+            return new CampusActionChoice(CampusAction.NeverMind, true, selection.HasValue);
+
+        return selection is { } action ? new CampusActionChoice(action, false, true) : null;
+    }
+
+    internal void QueueIncomingAnswer(CampusResponse response)
+    {
+        _pendingIncomingAnswer ??= (int)response;
+    }
+
     internal int? TickIncoming(double delta)
     {
         _incomingElapsed += delta;
 
         // 458D70 resolves an expired prompt before a choice from the same frame.
-        return _incomingElapsed >= IncomingTimeout ? _defaultIncomingAnswer : PendingIncomingAnswer;
+        return _incomingElapsed >= IncomingTimeout ? _defaultIncomingAnswer : _pendingIncomingAnswer;
     }
 
     internal void ResetIncomingTimer()
@@ -258,13 +332,20 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal void BeginContestChoice(bool fight)
     {
+        ObserveTalk(InterruptionTalkState, 0);
         _contestChoiceElapsed = 0;
         _contestDefaultChoice = fight ? (int)(CanPardon ? EncounterFightChoice.Pardon : EncounterFightChoice.Avoid) : (int)(CanPardon ? EncounterPartnerSelection.Pardon : EncounterPartnerSelection.Neither);
     }
 
-    internal void QueueContestChoice(int choice)
+    internal bool SubmitContestChoice(int choice)
     {
+        // Conversation contests wait for the timer tick. Encounter choices take effect on press.
+        if (Action != (int)CampusAction.ContestConversation)
+            return true;
+
         _pendingContestChoice ??= choice;
+
+        return false;
     }
 
     internal CampusContestAnswer? TickContestChoice(double delta)
@@ -282,11 +363,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal int ThirdContestChoice(bool fight) => fight ? (int)EncounterFightChoice.Pardon : (int)(CanPardon && Action != (int)CampusAction.ContestConversation ? EncounterPartnerSelection.Pardon : EncounterPartnerSelection.Neither);
 
-    internal static double DrawManualContestDecisionDelay() =>
-        // 44FB60 seeds this once per conversation for the NPC decision at 44D210.
-        (ManualContestDecisionMinimumMilliseconds + CampusRandom.Draw() % ManualContestDecisionDelayChoices) / ManualContestMillisecondsPerSecond;
-
-    internal CampusResponse ResolveManualContestChallenge()
+    private CampusResponse ResolveManualContestChallenge()
     {
         CampusResponse response = social.ResolveManualContestChallenge(ManualIntervention!, CampusRandom.Draw);
 
@@ -296,7 +373,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return response;
     }
 
-    internal bool SetManualContestChallengeAnswer(EncounterFightChoice choice)
+    private bool SetManualContestChallengeAnswer(EncounterFightChoice choice)
     {
         if (choice == EncounterFightChoice.Fight)
             return false;
@@ -311,7 +388,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return true;
     }
 
-    internal int? DecideManualContest(EncounterPartnerSelection? selection)
+    private int? DecideManualContest(EncounterPartnerSelection? selection)
     {
         CampusManualIntervention task = ManualIntervention!;
 
@@ -340,9 +417,9 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal bool CompleteManualContest() => social.CompleteManualContest(ManualIntervention!, ManualContestResult, CampusRandom.Draw);
 
-    internal CampusConversationReservation Reservation(bool encounterInterruption, bool publicSlap, bool promisedDate)
+    internal CampusConversationReservation Reservation(bool promisedDate)
     {
-        int action = encounterInterruption || InterruptedEncounter is not null ? Action : ManualIntervention?.ActionId ?? (publicSlap || Incoming || promisedDate ? Action : Outcome?.Action ?? (int)CampusAction.None);
+        int action = EncounterInterruption is not null || InterruptedEncounter is not null ? Action : ManualIntervention?.ActionId ?? (PublicSlap || Incoming || promisedDate ? Action : Outcome?.Action ?? (int)CampusAction.None);
 
         return new CampusConversationReservation(Partner, action, InterruptedPartner, AdditionalParticipant())
         {
@@ -372,15 +449,43 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         }
     }
 
-    internal void BeginIncoming(int room)
+    internal void ConfigureIncoming(NpcPlan proposal, int initiator)
     {
+        Incoming = true;
+        Action = proposal.Action;
+        Partner = initiator;
+        Subject = proposal.AboutSeat;
+        MeetingRoom = proposal.OrderRoom;
+        DisplacedCommand = proposal.DisplacedCommand;
+    }
+
+    internal CampusConversationLine[] BeginIncoming(int room, CampusConversationLines lines)
+    {
+        InitializeConversationContact(Partner, details.PlayerSeat, room);
+
         if (CampusSocialState.IsForcedConversation(Action))
             social.BeginManualForcedConversation(Action, Partner, details.PlayerSeat);
         else if (Action != (int)CampusAction.NeverMind)
             TryArmGust(room);
+
+        return lines.Opening(Action, Partner, details.PlayerSeat, Subject);
     }
 
-    internal int BeginThreeCharacterEncounter(CampusEncounterInterruption task, Action<CampusThreeCharacterEncounter>? begin)
+    internal bool FinishIncoming(bool reply, int room)
+    {
+        CancelPendingGust();
+
+        if (reply)
+            FinishIncomingTalk();
+        else if (Action != (int)CampusAction.NeverMind && !CampusSocialState.IsForcedConversation(Action))
+            return false;
+
+        CompleteManualTerminal(null, room);
+
+        return true;
+    }
+
+    private int BeginThreeCharacterEncounter(CampusEncounterInterruption task, Action<CampusThreeCharacterEncounter>? begin)
     {
         int additional = task.ObserverSeat == details.PlayerSeat ? task.OtherSeat : task.ObserverSeat;
         var encounter = new CampusThreeCharacterEncounter(details.PlayerSeat, task.TargetSeat, additional);
@@ -424,9 +529,15 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return new CampusReplyResult(continuation, accepted);
     }
 
-    internal void ResolveIncoming(CampusConversationContext context, CampusResponse response, Action<CampusSocialOutcome> beforeEffects)
+    internal CampusConversationLine[]? ResolveIncoming(CampusConversationContext context, CampusResponse response, CampusConversationLines lines, Action<CampusSocialOutcome>? beforeEffects)
     {
         Outcome = _actions.ResolveIncoming(new CampusConversationRequest((CampusAction)Action, Partner, details.PlayerSeat, Subject), WithPendingState(context), response, beforeEffects);
+
+        // 458D70 switches to the fight controller on acceptance.
+        if (Action == (int)CampusAction.Fight && Outcome?.Response == (int)CampusResponse.Accepted)
+            return null;
+
+        return lines.IncomingReply(Action, Partner, Subject, (int)response, Outcome);
     }
 
     internal void CompleteManualTerminal(CampusSocialOutcome? homeContinuation, int room)
@@ -520,15 +631,27 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return true;
     }
 
-    internal CampusResponse DefaultGustResponse() => CanPardon ? CampusResponse.Pardon : CampusResponse.Refused;
+    internal void BeginGustChoice()
+    {
+        ObserveTalk(AauPlayerTalkState.Reply, 0);
+        _gustElapsed = 0;
+    }
 
-    internal CampusGustAnswer ResolveGust(CampusResponse response, int room)
+    internal CampusResponse? TickGustChoice(double delta)
+    {
+        _gustElapsed += delta;
+
+        if (_gustElapsed < IncomingTimeout)
+            return null;
+
+        return CanPardon ? CampusResponse.Pardon : CampusResponse.Refused;
+    }
+
+    internal void ResolveGust(CampusResponse response, int room)
     {
         _playerAnswer = (int)NativeAnswer(response);
         Outcome = social.ResolveConflict((int)CampusAction.GustOfWind, Partner, details.PlayerSeat, conversationRoom: room, cycleDay: details.CycleDay, playerResponse: (int)response);
-        bool wantsReaction = response == CampusResponse.Accepted && social.RelationshipLevel(Partner, details.PlayerSeat, LoveAxis) == GustReactionRelationshipLevel && social.RelationshipLevel(Partner, details.PlayerSeat, LikeAxis) == GustReactionRelationshipLevel;
-
-        return new CampusGustAnswer(response, wantsReaction);
+        GustReaction = response == CampusResponse.Accepted && social.RelationshipLevel(Partner, details.PlayerSeat, LoveAxis) == GustReactionRelationshipLevel && social.RelationshipLevel(Partner, details.PlayerSeat, LikeAxis) == GustReactionRelationshipLevel;
     }
 
     internal void ConfigureObservedInterruption(int secondParticipant, CampusEncounterRequest? encounter)
@@ -542,18 +665,27 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
 
     internal bool CanJoinInterruptedEncounter() => InterruptedEncounter is not null && social.CanJoinEncounterGroup(details.PlayerSeat, Partner, InterruptedPartner!.Value);
 
-    internal IEnumerable<CampusInterruptionReply> ResolveConversationInterruption(bool contest)
+    internal void BeginObservedInterruption()
     {
+        if (InterruptedEncounter is null)
+            Action = (int)CampusAction.EndInterruptedConversation;
+
+        ObserveTalk(AauPlayerTalkState.Opening, 0);
+    }
+
+    internal IEnumerable<CampusInterruptionReply> ResolveConversationInterruption(CampusAction response)
+    {
+        InterruptionTalkState = AauPlayerTalkState.Opening;
         int secondParticipant = InterruptedPartner!.Value;
         ResolvedInterruptionPartner = secondParticipant;
-        Action = (int)(contest ? CampusAction.ContestConversation : CampusAction.ConversationIntervention);
+        Action = (int)response;
 
-        if (contest)
+        if (response == CampusAction.ContestConversation)
             return social.InterruptionContest(details.PlayerSeat, Partner, secondParticipant);
 
         CampusInterruptionResponses responses = social.InterruptionResponses(details.PlayerSeat, Partner, secondParticipant);
 
-        return [new CampusInterruptionReply(Partner, ConversationInterventionResponseRow + responses.Selected), new CampusInterruptionReply(secondParticipant, ConversationInterventionResponseRow + responses.Partner)];
+        return [new CampusInterruptionReply(Partner, CampusConversationLines.ConversationInterventionResponseRow + responses.Selected), new CampusInterruptionReply(secondParticipant, CampusConversationLines.ConversationInterventionResponseRow + responses.Partner)];
     }
 
     internal CampusEncounterInterruption PreparePlayerEncounterInterruption(int action)
@@ -563,23 +695,24 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return new CampusEncounterInterruption(details.PlayerSeat, action, Partner, InterruptedPartner!.Value);
     }
 
-    internal CampusEncounterInterruption? ConfigureManualIntervention(CampusManualIntervention task)
+    internal void ConfigureManualIntervention(CampusManualIntervention task)
     {
         ManualIntervention = task;
         Action = task.ActionId;
 
         if (task.ActionId != (int)CampusAction.ContestConversation)
-            return null;
+            return;
 
         // The original conversation partner stays in the first visible slot.
         Partner = task.Selected == details.PlayerSeat ? task.OtherSeat : task.Selected;
         InterruptedPartner = task.Observer;
 
-        return new CampusEncounterInterruption(task.Observer, task.ActionId, task.Selected, task.OtherSeat);
+        EncounterInterruption = new CampusEncounterInterruption(task.Observer, task.ActionId, task.Selected, task.OtherSeat);
     }
 
     internal void ConfigureEncounterInterruption(CampusEncounterInterruption interruption, CampusEncounterRequest encounter)
     {
+        EncounterInterruption = interruption;
         InterruptedEncounter = encounter;
         Action = interruption.ActionId;
 
@@ -595,7 +728,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         InterruptedPartner = classmates[1];
     }
 
-    internal CampusResponse ChooseEncounterFight(EncounterFightChoice choice)
+    private CampusResponse ChooseEncounterFight(EncounterFightChoice choice)
     {
         _playerAnswer = (int)choice;
 
@@ -614,25 +747,20 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return response;
     }
 
-    internal void RecordNpcEncounterContestAcceptance()
-    {
-        _encounterContestNpcResponse = CampusResponse.Accepted;
-    }
-
-    internal CampusEncounterDecision SelectEncounterPartner(CampusEncounterInterruption interruption, int answer, bool firstParticipant)
+    private CampusEncounterDecision SelectEncounterPartner(CampusEncounterInterruption interruption, int answer)
     {
         _playerAnswer = answer;
 
         if (answer >= (int)EncounterPartnerSelection.Neither)
             return new CampusEncounterDecision((EncounterPartnerSelection)answer);
 
-        int chosen = firstParticipant ? Partner : InterruptedPartner!.Value;
+        int chosen = answer == (int)EncounterPartnerSelection.ApproachedParticipant ? Partner : InterruptedPartner!.Value;
         EncounterPartnerSelection selection = chosen == interruption.TargetSeat ? EncounterPartnerSelection.ApproachedParticipant : EncounterPartnerSelection.Observer;
 
         return new CampusEncounterDecision(selection, chosen);
     }
 
-    internal CampusEncounterDecision ResolveNpcEncounterDecision(CampusEncounterInterruption interruption)
+    private CampusEncounterDecision ResolveNpcEncounterDecision(CampusEncounterInterruption interruption)
     {
         int resultCode = social.ContestResult(interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat);
 
@@ -654,7 +782,7 @@ internal sealed class CampusConversationSession(ClassData details, CampusSocialS
         return decision;
     }
 
-    internal CampusEncounterInterruptionResult ResolveEncounterInterruption(CampusEncounterInterruption task, int response, CampusEncounterDecision decision)
+    private CampusEncounterInterruptionResult ResolveEncounterInterruption(CampusEncounterInterruption task, int response, CampusEncounterDecision decision)
     {
         // 44DC90 starts another high-detail scene only when the winning pair includes the player.
         bool restart = task.ActionId == (int)CampusAction.ContestEncounter && decision.Winner is { } winner && (winner == details.PlayerSeat || task.OtherSeat == details.PlayerSeat);

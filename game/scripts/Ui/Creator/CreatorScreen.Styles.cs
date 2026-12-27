@@ -1,5 +1,8 @@
 using AAReborn.Formats.AA2U;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorDialogs;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -13,7 +16,7 @@ public partial class CreatorScreen
     {
         _stylePicker = new OptionButton
         {
-            CustomMinimumSize = new Vector2(StylePickerWidth, CreatorControlHeight),
+            CustomMinimumSize = new Vector2(StylePickerWidth, EditorControlHeight),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             AccessibilityName = "Card style",
             FitToLongestItem = false
@@ -51,7 +54,7 @@ public partial class CreatorScreen
         var add = new Button
         {
             Text = "Add style",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            CustomMinimumSize = new Vector2(0, EditorControlHeight),
             SizeFlagsHorizontal = SizeFlags.ShrinkBegin
         };
 
@@ -77,7 +80,7 @@ public partial class CreatorScreen
             AccessibilityName = $"Remove {name}",
             Disabled = index == 0,
             TooltipText = index == 0 ? "The default style is required." : $"Remove {name}",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         row.AddChild(remove);
@@ -98,7 +101,7 @@ public partial class CreatorScreen
             PlaceholderText = "New style name",
             AccessibilityName = "New style name",
             MaxLength = AauCardMetadata.MaximumStyleNameLength,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         sheet.Content.AddChild(name);

@@ -1,6 +1,6 @@
 using AAReborn.AssetLoading;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 

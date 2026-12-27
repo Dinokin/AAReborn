@@ -6,8 +6,9 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Settings;
 using Godot;
-using Godot.Collections;
 using static AAReborn.Content.Original.OriginalCampusRooms;
+using static AAReborn.Rendering.CampusRoomArt;
+using static AAReborn.Rendering.RoomBackdrop;
 
 namespace AAReborn.Ui.Campus;
 
@@ -19,22 +20,8 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameRight = 0.90f;
     private const float VisibleFrameTop = 0.20f;
     private const float VisibleFrameBottom = 0.88f;
-    private const float RoomCameraFar = 10000;
-    private const int RecentRoomLimit = 16;
-    private static readonly RoomFrame OriginalFrame = new(new Rect2(-UiLayout.Frame / 2, UiLayout.Frame), UiLayout.Frame.X);
-
-    private static readonly CanvasItemMaterial RoomComposite = new()
-    {
-        BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha
-    };
-
-    private readonly System.Collections.Generic.Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
-    private readonly HashSet<Texture2D> _retainedBackdrops = [];
-    private readonly System.Collections.Generic.Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private readonly List<TextureRect> _roomImages = [];
     private SubViewport? _actorViewport;
-    private bool _artChanged;
     private RoomFrame _artworkFrame = OriginalFrame;
     private Camera3D? _camera;
     private CharacterLightingBinding? _campusLighting;
@@ -88,10 +75,11 @@ public partial class CampusRoomView : Control
     internal Action<InputEvent>? TouchInput { get; set; }
     internal List<TouchDoor>? TouchDoors { get; private set; }
 
-    private System.Collections.Generic.Dictionary<int, Room> Rooms => CampusRooms.Rooms;
+    private Dictionary<int, Room> Rooms => CampusRooms.Rooms;
     internal CampusRoomRoutes Routes => CampusRooms.Routes;
 
-    internal OriginalCampusRooms CampusRooms { get; } = new();
+    internal CampusRoomArt Art { get; } = new();
+    internal OriginalCampusRooms CampusRooms => Art.CampusRooms;
 
     internal event Action<int>? DoorSelected;
     internal event Action<int>? SpecialDoorSelected;
@@ -100,31 +88,11 @@ public partial class CampusRoomView : Control
     internal event Action? ClothesSelected;
     internal event Action? ClubChangeSelected;
 
-    internal CampusAnchorPath PathToStatue(Vector3 start) => PathToHotspot(start, Rooms.GetValueOrDefault(PresentedRoom)?.Statue);
+    internal CampusAnchorPath PathToStatue(Vector3 start) => Routes.PathToHotspot(PresentedRoom, start, Rooms.GetValueOrDefault(PresentedRoom)?.Statue?.Anchor);
 
-    internal CampusAnchorPath PathToClubDesk(Vector3 start) => PathToHotspot(start, Rooms.GetValueOrDefault(PresentedRoom)?.ClubChange);
+    internal CampusAnchorPath PathToClubDesk(Vector3 start) => Routes.PathToHotspot(PresentedRoom, start, Rooms.GetValueOrDefault(PresentedRoom)?.ClubChange?.Anchor);
 
-    private CampusAnchorPath PathToHotspot(Vector3 start, Hotspot? hotspot)
-    {
-        Transform3D pose = Transform3D.Identity;
-
-        if (hotspot is null || CampusRooms.Navigation(PresentedRoom) is not { } navigation || !navigation.TryAnchor(hotspot.Anchor, out pose))
-            return new CampusAnchorPath([], pose);
-
-        return new CampusAnchorPath(navigation.PathTo(start, pose.Origin, hotspot.Anchor), pose);
-    }
-
-    internal CampusAnchorPath PathToClothes(Vector3 start)
-    {
-        Transform3D pose = Transform3D.Identity;
-
-        if (!Rooms.TryGetValue(PresentedRoom, out Room? room) || room.Clothes is not { } clothes || CampusRooms.Navigation(PresentedRoom) is not { } navigation || !navigation.TryAnchor(clothes.Anchor, out pose))
-            return new CampusAnchorPath([], pose);
-
-        IReadOnlyList<Vector3> points = navigation.PathTo(start, pose.Origin, clothes.Anchor);
-
-        return new CampusAnchorPath(points, pose);
-    }
+    internal CampusAnchorPath PathToClothes(Vector3 start) => Routes.PathToHotspot(PresentedRoom, start, Rooms.GetValueOrDefault(PresentedRoom)?.Clothes?.Anchor);
 
     internal void SetHotspotsVisible(bool visible)
     {
@@ -199,8 +167,6 @@ public partial class CampusRoomView : Control
         return new CampusPointerRay(camera.Origin, (camera.Basis * direction).Normalized());
     }
 
-    internal IReadOnlyList<Vector3> PathToClassmate(Vector3 start, Vector3 destination) => Routes.PathToClassmate(PresentedRoom, start, destination);
-
     internal IReadOnlyList<Vector3> PathIntoView(Vector3 start)
     {
         if (_camera is null)
@@ -210,21 +176,7 @@ public partial class CampusRoomView : Control
         Vector2 canvas = Size;
         Rect2 frame = _artworkFrame.Fit(canvas);
 
-        if (IsInView(start) || CampusRooms.Navigation(PresentedRoom) is not { } navigation)
-            return [];
-
-        // Some reciprocal doors enter from beyond the fixed camera. Continue to a native URO anchor.
-        IOrderedEnumerable<Vector3> candidates = navigation.WanderPoints.Select(point => point.Origin).Where(IsInView).OrderBy(start.DistanceSquaredTo);
-
-        foreach (Vector3 candidate in candidates)
-        {
-            IReadOnlyList<Vector3> path = navigation.PathTo(start, candidate);
-
-            if (path.Count > 0)
-                return path;
-        }
-
-        return [];
+        return Routes.PathIntoView(PresentedRoom, start, IsInView);
 
         bool IsInView(Vector3 position)
         {
@@ -240,263 +192,10 @@ public partial class CampusRoomView : Control
 
     internal IReadOnlyList<Vector3> PathToSpecialDoor(Vector3 start, int destination) => Routes.PathToSpecialDoor(PresentedRoom, start, destination, _clickedDoor?.Route);
 
-    internal Func<PreparedRoomArt?>? PrepareRoomArt(int roomId, bool evening)
-    {
-        var key = new RoomArtKey(roomId, evening);
-
-        if (_roomArt.ContainsKey(key) || !Rooms.TryGetValue(roomId, out Room? room))
-            return null;
-
-        System.Collections.Generic.Dictionary<string, RoomFrame?> cachedBackdrops = CachedBackdrops(room.Backdrops, evening);
-        bool readNavigation = !CampusRooms.HasNavigation(roomId);
-
-        var request = new RoomRead(room.Backdrops, room, readNavigation, GameSettings.Instance.HighPolyCampus);
-
-        return () => ReadPreparedRoomArt(key, request, cachedBackdrops);
-    }
-
-    internal Task<PreparedRoomArt?>? PrepareEncounterBackdrop(int roomId, bool evening, CancellationToken cancellation)
-    {
-        Backdrop[] layers;
-
-        try
-        {
-            layers = Rooms.TryGetValue(roomId, out Room? room) ? room.Backdrops : ReadPrivateBackdrops(roomId).ToArray();
-        }
-        catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
-        {
-            return null;
-        }
-
-        System.Collections.Generic.Dictionary<string, RoomFrame?> cached = CachedBackdrops(layers, evening);
-
-        foreach (Backdrop layer in layers)
-        {
-            if (evening && cached.GetValueOrDefault("U_" + layer.File) is not null)
-                continue;
-
-            if (!cached.ContainsKey(layer.File) || (evening && !cached.ContainsKey("U_" + layer.File)))
-                return Assets.Instance.PrepareInBackground(ReadLayers, cancellation);
-        }
-
-        return null;
-
-        PreparedRoomArt? ReadLayers(CancellationToken stop) => ReadPreparedRoomArt(new RoomArtKey(roomId, evening), new RoomRead(layers, null, false), cached, stop);
-    }
-
-    private System.Collections.Generic.Dictionary<string, RoomFrame?> CachedBackdrops(Backdrop[] layers, bool evening)
-    {
-        // A worker can outlive the live texture cache. Snapshot only the projection and availability.
-        var cachedBackdrops = new System.Collections.Generic.Dictionary<string, RoomFrame?>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (Backdrop backdrop in layers)
-        {
-            CaptureBackdrop(backdrop.File);
-
-            if (evening)
-                CaptureBackdrop("U_" + backdrop.File);
-        }
-
-        return cachedBackdrops;
-
-        void CaptureBackdrop(string file)
-        {
-            if (_backdropTextures.TryGetValue($"{Artwork}/{file}", out Texture2D? texture))
-                cachedBackdrops[file] = texture is null ? null : ArtworkFrame(texture);
-        }
-    }
-
-    private static PreparedRoomArt? ReadPreparedRoomArt(RoomArtKey key, RoomRead request, System.Collections.Generic.Dictionary<string, RoomFrame?> cachedBackdrops, CancellationToken cancellation = default)
-    {
-        var prepared = new PreparedRoomArt(key);
-
-        try
-        {
-            foreach (Backdrop backdrop in request.Layers)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                RoomFrame? projection = key.Evening ? ReadBackdrop("U_" + backdrop.File) : null;
-                projection ??= ReadBackdrop(backdrop.File);
-
-                if (projection is null)
-                {
-                    if (backdrop.Mode == BackdropMode.Base)
-                        return prepared;
-
-                    continue;
-                }
-
-                if (request.Geometry is null || backdrop.Bounds != new Rect2(Vector2.Zero, FrameSize))
-                    continue;
-
-                if (backdrop.Mode == BackdropMode.Base)
-                    prepared.Frame = projection.Value;
-                else if (backdrop.Mode == BackdropMode.Additive)
-                    prepared.AdditiveMaterials ??= [];
-            }
-
-            if (request.Geometry is { } room)
-            {
-                prepared.Navigation = request.Navigation ? ReadNavigation(room) : null;
-
-                if (ReadRoomModel(room, key.Evening) is { } modelBytes)
-                    prepared.Geometry = prepared.Frame.BuildGeometry(modelBytes, null, prepared.AdditiveMaterials, request.PrepareCollisions);
-            }
-
-            return prepared;
-        }
-        catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
-        {
-            // A direct room load still handles failed assets and reports their errors.
-            prepared.Dispose();
-
-            return null;
-        }
-        catch
-        {
-            prepared.Dispose();
-
-            throw;
-        }
-
-        RoomFrame? ReadBackdrop(string file)
-        {
-            if (cachedBackdrops.TryGetValue(file, out RoomFrame? cached))
-                return cached;
-
-            if (!prepared.Backdrops.TryGetValue(file, out Resource? resource))
-            {
-                if (request.Geometry is not null)
-                {
-                    resource = Assets.Instance.ReadTexture(Artwork, file);
-                }
-                else
-                {
-                    // Encounter tasks have no render-thread pump at shutdown. Leave GPU resources to the room view.
-                    if (Assets.FindBuiltInBackground(file) is not null)
-                        return OriginalFrame;
-
-                    resource = Assets.DecodeTextureImage(Assets.Instance.ReadSharedMember(Artwork, file), file);
-                }
-
-                prepared.Backdrops.Add(file, resource);
-            }
-
-            if (resource is null)
-                return null;
-
-            return resource is Texture2D texture ? ArtworkFrame(texture) : OriginalFrame;
-        }
-    }
-
-    internal void CacheBackdropImages(PreparedRoomArt prepared)
-    {
-        foreach ((string file, Resource? resource) in prepared.Backdrops)
-        {
-            var textureKey = $"{Artwork}/{file}";
-
-            if (_backdropTextures.ContainsKey(textureKey))
-                continue;
-
-            if (resource is Texture2D texture)
-            {
-                _backdropTextures.Add(textureKey, texture);
-                prepared.Backdrops.Remove(file);
-            }
-            else
-            {
-                _backdropTextures.Add(textureKey, resource is Image image ? Assets.CreateTexture(image, file) : null);
-            }
-        }
-    }
-
-    internal void CachePreparedRoomArt(PreparedRoomArt? prepared)
-    {
-        if (prepared is null)
-            return;
-
-        using (prepared)
-        {
-            prepared.ApplyInitialTables(this);
-            RoomArtKey key = prepared.Key;
-
-            if (_roomArt.ContainsKey(key))
-                return;
-
-            try
-            {
-                CacheBackdropImages(prepared);
-
-                if (prepared.Navigation is { } navigation)
-                    CampusRooms.InstallNavigation(key.RoomId, navigation);
-
-                LoadRoomArt(key, Rooms[key.RoomId], prepared);
-            }
-            catch (Exception error) when (IsRoomAssetError(error))
-            {
-                // Entering the room reports an asset failure if it is still present.
-            }
-        }
-    }
-
-    internal void RetainRoomArt(List<RoomArtKey> rooms, bool windowChanged)
-    {
-        if (!_artChanged && !windowChanged)
-            return;
-
-        _artChanged = false;
-        var removed = false;
-
-        foreach ((RoomArtKey key, RoomArt art) in _roomArt)
-        {
-            if (rooms.Contains(key) || _recentRooms.Contains(key))
-                continue;
-
-            art.Geometry?.Free();
-            _roomArt.Remove(key);
-            removed = true;
-        }
-
-        if (!removed)
-            return;
-
-        // A room can share its base texture with another room or its evening variant.
-        foreach (RoomArt art in _roomArt.Values)
-        {
-            foreach (LoadedBackdrop backdrop in art.Backdrops)
-                _retainedBackdrops.Add(backdrop.Texture);
-        }
-
-        foreach ((string file, Texture2D? texture) in _backdropTextures)
-        {
-            if (texture is not null && _retainedBackdrops.Contains(texture))
-                continue;
-
-            _backdropTextures.Remove(file);
-            texture?.Dispose();
-        }
-
-        _retainedBackdrops.Clear();
-    }
-
     public override void _ExitTree()
     {
-        ClearRoomArt();
+        Art.ClearRoomArt();
         CampusRooms.ClearNavigation();
-    }
-
-    internal void ClearRoomArt()
-    {
-        foreach (RoomArt art in _roomArt.Values)
-            art.Geometry?.Free();
-
-        _roomArt.Clear();
-        _recentRooms.Clear();
-
-        foreach (Texture2D? texture in _backdropTextures.Values)
-            texture?.Dispose();
-
-        _backdropTextures.Clear();
     }
 
     internal void ApplyCampusShadows()
@@ -601,7 +300,7 @@ public partial class CampusRoomView : Control
 
         try
         {
-            RoomArt? art = LoadRoomArt(new RoomArtKey(roomId, evening), room);
+            RoomArt? art = Art.LoadRoomArt(new RoomArtKey(roomId, evening), room);
 
             if (art is null)
             {
@@ -711,18 +410,8 @@ public partial class CampusRoomView : Control
                 _roomFov = roomFov;
                 PresentedRoom = roomId;
 
-                if (PresentedEvening != evening)
-                    _recentRooms.Clear();
-
+                Art.Remember(new RoomArtKey(roomId, evening), PresentedEvening != evening);
                 PresentedEvening = evening;
-                var key = new RoomArtKey(roomId, evening);
-                _recentRooms.Remove(key);
-
-                if (_recentRooms.Count == RecentRoomLimit)
-                    _recentRooms.RemoveAt(0);
-
-                _recentRooms.Add(key);
-                _artChanged = true;
                 SpawnTransform = spawn;
                 ApplyCampusModels();
                 ArrivalPath = [];
@@ -738,324 +427,11 @@ public partial class CampusRoomView : Control
         }
     }
 
-    private RoomArt? LoadRoomArt(RoomArtKey key, Room room, PreparedRoomArt? prepared = null)
+    internal Control CreateEncounterBackdrop(int roomId, bool evening) => Create(Art, new RoomArtKey(roomId, evening), roomId == PresentedRoom && _scenery is not null ? BindLiveRoom : null);
+
+    private void BindLiveRoom(Control layers)
     {
-        if (_roomArt.TryGetValue(key, out RoomArt? art))
-            return art;
-
-        var backdrops = new List<LoadedBackdrop>(room.Backdrops.Length);
-        Texture2D? additive = null;
-        RoomFrame frame = OriginalFrame;
-
-        foreach (Backdrop backdrop in room.Backdrops)
-        {
-            if (LoadBackdrop(backdrop.File, key.Evening) is not { } texture)
-            {
-                if (backdrop.Mode == BackdropMode.Base)
-                {
-                    // DEVIATION: original AAReborn cached missing base art. Entry now retries reading it. Reason: a backdrop can become available later.
-                    _backdropTextures.Remove($"{Artwork}/{backdrop.File}");
-
-                    if (key.Evening)
-                        _backdropTextures.Remove($"{Artwork}/U_{backdrop.File}");
-
-                    return null;
-                }
-
-                continue;
-            }
-
-            backdrops.Add(new LoadedBackdrop(backdrop, texture));
-
-            if (backdrop.Mode == BackdropMode.Base && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
-                frame = ArtworkFrame(texture);
-            else if (backdrop.Mode == BackdropMode.Additive && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
-                additive = texture;
-        }
-
-        Node3D? geometry = null;
-
-        if (prepared is not null)
-        {
-            if (prepared.Frame != frame || prepared.AdditiveMaterials is not null != additive is not null)
-                return null;
-
-            if (prepared.AdditiveMaterials is { } materials)
-                foreach (ShaderMaterial material in materials)
-                    material.SetShaderParameter("light_overlay", additive!);
-
-            geometry = prepared.Geometry;
-            prepared.Geometry = null;
-        }
-        else if (ReadRoomModel(room, key.Evening) is { } modelBytes)
-        {
-            geometry = frame.BuildGeometry(modelBytes, additive);
-        }
-
-        art = new RoomArt(backdrops, geometry);
-        _roomArt.Add(key, art);
-        _artChanged = true;
-
-        return art;
-    }
-
-    private static byte[]? ReadRoomModel(Room room, bool evening)
-    {
-        if (room.Model.Length == 0)
-            return null;
-
-        Assets assets = Assets.Instance;
-
-        if (evening && assets.ReadSharedMember(Artwork, "U_" + room.Model, true) is { } alternate)
-            return alternate;
-
-        return assets.ReadSharedMember(Artwork, room.Model);
-    }
-
-    private static bool IsRoomAssetError(Exception error) => error is IOException or ArgumentException or InvalidDataException or NotSupportedException;
-
-    private Texture2D? LoadBackdrop(string file, bool evening)
-    {
-        Assets assets = Assets.Instance;
-
-        if (evening && assets.Texture(Artwork, "U_" + file, _backdropTextures) is { } alternate)
-            return alternate;
-
-        return assets.Texture(Artwork, file, _backdropTextures);
-    }
-
-    internal static SubViewport CreateBackdropSnapshot(Node parent, int roomId)
-    {
-        var viewport = new SubViewport
-        {
-            Size = FrameSize,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
-            OwnWorld3D = true
-        };
-
-        parent.AddChild(viewport);
-
-        try
-        {
-            var room = new CampusRoomView
-            {
-                Size = FrameSize
-            };
-
-            viewport.AddChild(room);
-            Control layers = room.CreateEncounterBackdrop(roomId, false, true);
-            room.AddChild(layers);
-            viewport.Size = (Vector2I)layers.Size;
-            // Keep the rendered texture without retaining the room model or its nested viewport.
-            RenderingServer.Singleton.Connect(RenderingServer.SignalName.FramePostDraw, new Callable(room, MethodName.QueueFree), (uint)ConnectFlags.OneShot);
-
-            return viewport;
-        }
-        catch
-        {
-            viewport.QueueFree();
-
-            throw;
-        }
-    }
-
-    internal Control CreateEncounterBackdrop(int roomId, bool evening, bool includeStaticGeometry = false)
-    {
-        var layers = new Control
-        {
-            Name = "CampusBackdrop",
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        if (!Rooms.TryGetValue(roomId, out Room? room))
-        {
-            RoomFrame home = AddPrivateBackdrop(layers, roomId, evening);
-
-            if (includeStaticGeometry)
-                layers.Size = home.PhotoSize;
-
-            return layers;
-        }
-
-        RoomFrame frame = OriginalFrame;
-
-        foreach (Backdrop backdrop in room.Backdrops.Where(layer => layer.Mode != BackdropMode.Foreground))
-        {
-            if (LoadBackdrop(backdrop.File, evening) is not { } texture)
-                continue;
-
-            frame = AddBackdrop(layers, backdrop, texture, frame);
-        }
-
-        if (includeStaticGeometry)
-            layers.Size = frame.PhotoSize;
-
-        // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
-        // its viewport texture keeps moving background actors live; duplicating
-        // their current meshes here freezes both movement and animation.
-        if (roomId == PresentedRoom && _scenery is not null)
-        {
-            BindRoomImage(AddViewportImage(layers, _artworkFrame, "LiveRoomGeometry"));
-        }
-        else if (includeStaticGeometry && room.Model.Length > 0 && LoadRoomArt(new RoomArtKey(roomId, evening), room)?.Geometry is { } geometry)
-        {
-            SubViewport viewport = AddViewport(layers, frame, frame.PhotoSize);
-            viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-            Camera3D camera = MakeCamera(room.Camera);
-            viewport.AddChild(camera);
-            FitCamera(layers, camera, frame);
-            viewport.AddChild(geometry.Duplicate());
-        }
-
-        foreach (Backdrop backdrop in room.Backdrops.Where(layer => layer.Mode == BackdropMode.Foreground))
-        {
-            if (LoadBackdrop(backdrop.File, evening) is { } texture)
-                AddBackdrop(layers, backdrop, texture, frame);
-        }
-
-        return layers;
-    }
-
-    private static RoomFrame ArtworkFrame(Texture2D texture)
-    {
-        Vector2 pixels = texture.GetSize();
-        Vector2 artwork = UiLayout.ArtworkSize(pixels);
-
-        Vector2 scale = artwork / pixels;
-        Rect2 overlay = texture.HasMeta(Assets.ArtworkFrame) ? ToCanvas(texture.GetMeta(Assets.ArtworkFrame).AsRect2()) : OriginalFrame.Source;
-        Rect2 projection = texture.HasMeta(Assets.BundledBackground) ? BundledProjection(texture.ResourceName) : default;
-
-        return projection == default ? new RoomFrame(overlay, artwork.X) : new RoomFrame(ToCanvas(projection), artwork.X, overlay);
-
-        Rect2 ToCanvas(Rect2 bounds) => new(bounds.Position * scale - artwork / 2, bounds.Size * scale);
-    }
-
-    private static Rect2 BundledProjection(ReadOnlySpan<char> backgroundId)
-    {
-        if (backgroundId.StartsWith("U_"))
-            backgroundId = backgroundId[2..];
-
-        // Camera bounds in bundled pixels, weighted toward landmarks near walking anchors and shared across lighting variants.
-        return backgroundId switch
-        {
-            "MP00_00" => new Rect2(320, -2.4f, 2421.4f, 1332.6f),
-            "MP01_00" => new Rect2(354, 0, 2384, 1328),
-            "MP02_00" => new Rect2(298.8f, -0.3f, 2403.7f, 1336.2f),
-            "MP03_00" => new Rect2(383, 91, 2315, 1233),
-            "MP04_00" => new Rect2(175.5f, 2.3f, 2433, 1348.2f),
-            "MP05_00" => new Rect2(328.9f, -0.6f, 2338.4f, 1341.7f),
-            "MP06_00" => new Rect2(335.9f, 0.7f, 2387.7f, 1343.8f),
-            "MP08_00" => new Rect2(328.5f, -0.9f, 2442.1f, 1349),
-            "MP09_00" => new Rect2(407, 80.6f, 2257.3f, 1255.1f),
-            "MP10_00" => new Rect2(360.3f, 6.2f, 2447.1f, 1340.7f),
-            "MP11_00" => new Rect2(363, -0.3f, 2401.7f, 1340.7f),
-            "MP13_00" => new Rect2(266.1f, -5.9f, 2450, 1353.2f),
-            "MP15_00" => new Rect2(292.9f, 7.9f, 2439.4f, 1339.8f),
-            "MP16_00" => new Rect2(322.3f, 21.7f, 2382.2f, 1313),
-            "MP21_00" => new Rect2(286, -6.4f, 2401.6f, 1345.8f),
-            "MP23_00" => new Rect2(353.5f, 0.4f, 2362.9f, 1339.4f),
-            "MP27_00" => new Rect2(286.9f, -1.6f, 2420.2f, 1348.8f),
-            "MP28_00" => new Rect2(161.6f, 7, 2445.6f, 1346.5f),
-            "MP30_00" => new Rect2(274.7f, -12.1f, 2346.5f, 1350.9f),
-            "MP32_00" => new Rect2(290.7f, 13.2f, 2486, 1350.8f),
-            "MP38_00" => new Rect2(372.9f, 0, 2355.8f, 1347.5f),
-            "MP39_00" => new Rect2(383.4f, 13.7f, 2402.6f, 1334.6f),
-            _ => default
-        };
-    }
-
-    private static RoomFrame AddBackdrop(Control parent, Backdrop backdrop, Texture2D texture, RoomFrame frame)
-    {
-        var image = new TextureRect
-        {
-            Name = Path.GetFileNameWithoutExtension(backdrop.File),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Texture = texture,
-            Position = backdrop.Bounds.Position,
-            Size = backdrop.Bounds.Size,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        parent.AddChild(image);
-
-        if (backdrop.Mode == BackdropMode.Base && backdrop.Bounds == new Rect2(Vector2.Zero, FrameSize))
-        {
-            UiLayout.ExtendArtwork(image);
-
-            return ArtworkFrame(texture);
-        }
-
-        // Preserve the artwork's own layer alignment independently of the walking projection.
-        RoomFrame overlay = new(frame.OverlaySource ?? frame.Source, frame.Width);
-
-        // Wide foregrounds keep their inner edge fixed at the original overlap.
-        float extra = backdrop.Bounds.Size.Y * texture.GetSize().Aspect() - backdrop.Bounds.Size.X;
-
-        if (extra > 1 && (backdrop.Bounds.Position.X == 0 || backdrop.Bounds.End.X == FrameSize.X))
-        {
-            image.Size += new Vector2(extra, 0);
-
-            if (backdrop.Bounds.Position.X == 0)
-                image.Position -= new Vector2(backdrop.Bounds.End.X == FrameSize.X ? extra / 2 : extra, 0);
-        }
-
-        Rect2 bounds = new(image.Position, image.Size);
-        parent.Resized += FitLayer;
-        FitLayer();
-
-        void FitLayer()
-        {
-            Rect2 fitted = overlay.Fit(parent.Size);
-            Vector2 stretch = fitted.Size / UiLayout.Frame;
-            image.Position = parent.Size / 2 + fitted.Position + bounds.Position * stretch;
-            image.Size = bounds.Size * stretch;
-        }
-
-        if (backdrop.Mode == BackdropMode.Additive)
-        {
-            image.Material = new CanvasItemMaterial
-            {
-                BlendMode = CanvasItemMaterial.BlendModeEnum.Add
-            };
-        }
-        else if (backdrop.Mode == BackdropMode.Foreground && extra > 1 && (backdrop.Bounds.Position.Y == 0 || backdrop.Bounds.End.Y == FrameSize.Y))
-        {
-            var edges = new ShaderMaterial
-            {
-                Shader = GD.Load<Shader>("res://game/shaders/ui/foreground_edges.gdshader")
-            };
-
-            edges.SetShaderParameter("height", bounds.Size.Y * overlay.Source.Size.Y / FrameSize.Y);
-            edges.SetShaderParameter("extend_top", backdrop.Bounds.Position.Y == 0);
-            edges.SetShaderParameter("extend_bottom", backdrop.Bounds.End.Y == FrameSize.Y);
-            image.Material = edges;
-        }
-
-        return frame;
-    }
-
-    private static void FitCamera(Control layers, Camera3D camera, RoomFrame frame)
-    {
-        float nearHeight = 2 * camera.Near * Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
-        layers.Resized += Resize;
-        Resize();
-
-        void Resize()
-        {
-            if (layers.Size.Y <= 0)
-                return;
-
-            Rect2 fitted = frame.Fit(layers.Size);
-            float unitsPerPixel = nearHeight / fitted.Size.Y;
-            Vector2 offset = fitted.GetCenter() * new Vector2(-unitsPerPixel * frame.ViewportWidthFactor, unitsPerPixel);
-
-            float height = unitsPerPixel * layers.Size.Y * frame.ProjectionScale.Y;
-
-            if (offset == Vector2.Zero)
-                camera.SetPerspective(Mathf.RadToDeg(2 * Mathf.Atan(height / (2 * camera.Near))), camera.Near, camera.Far);
-            else
-                camera.SetFrustum(height, offset, camera.Near, camera.Far);
-        }
+        BindRoomImage(AddViewportImage(layers, _artworkFrame, "LiveRoomGeometry"));
     }
 
     private void PrepareActorViewport(RoomFrame frame)
@@ -1177,77 +553,6 @@ public partial class CampusRoomView : Control
         }
 
         return false;
-    }
-
-    private static SubViewport AddViewport(Control parent, RoomFrame frame, Vector2I logicalSize)
-    {
-        TextureRect image = AddViewportImage(parent, frame);
-        SubViewport viewport = CreateViewport();
-        image.AddChild(viewport);
-        ViewportResolution.FitWindow(viewport, logicalSize);
-        BindViewport(image, viewport);
-
-        return viewport;
-    }
-
-    private static TextureRect AddViewportImage(Control parent, RoomFrame frame, string name = "RoomGeometry")
-    {
-        Vector2 margin = (Vector2.One - frame.ProjectionScale) / 2;
-
-        var viewportImage = new TextureRect
-        {
-            Name = name,
-            Material = RoomComposite,
-            AnchorLeft = margin.X,
-            AnchorRight = 1 - margin.X,
-            AnchorTop = margin.Y,
-            AnchorBottom = 1 - margin.Y,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        parent.AddChild(viewportImage);
-
-        return viewportImage;
-    }
-
-    private static SubViewport CreateViewport() => new()
-    {
-        Size = FrameSize,
-        OwnWorld3D = true,
-        TransparentBg = true,
-        RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible
-    };
-
-    private static void BindViewport(TextureRect viewportImage, SubViewport viewport)
-    {
-        viewportImage.Texture = viewport.GetTexture();
-        viewportImage.VisibilityChanged += RefreshViewportUpdateMode;
-
-        void RefreshViewportUpdateMode()
-        {
-            // WhenVisible waits until the texture has been sampled, leaving the first room frame undrawn.
-            viewport.RenderTargetUpdateMode = viewportImage.IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
-        }
-    }
-
-    private static Camera3D MakeCamera(float[] cameraValues)
-    {
-        var frame = new RoomCameraFrame(cameraValues);
-
-        var camera = new Camera3D
-        {
-            Name = "RoomCamera",
-            Current = true,
-            Near = RoomCameraNear,
-            Far = RoomCameraFar,
-            Fov = frame.Fov,
-            KeepAspect = Camera3D.KeepAspectEnum.Height
-        };
-
-        camera.Transform = frame.Transform;
-
-        return camera;
     }
 
     private static void FitHotspots(Control hotspots, RoomFrame frame)
@@ -1455,52 +760,6 @@ public partial class CampusRoomView : Control
     private readonly record struct HotspotBounds(TextureButton Button, Rect2 Bounds);
     internal readonly record struct TouchDoor(TextureButton Button, Door Exit);
 
-    private readonly record struct RoomRead(Backdrop[] Layers, Room? Geometry, bool Navigation, bool PrepareCollisions = false);
-
-    internal readonly record struct RoomFrame(Rect2 Source, float Width, Rect2? OverlaySource = null)
-    {
-        internal float ViewportWidthFactor => UiLayout.Frame.Aspect() / Source.Size.Aspect();
-
-        // Cover the canvas on both axes without resizing the GPU target between rooms.
-        internal Vector2 ProjectionScale
-        {
-            get
-            {
-                Vector2 scale = Source.Size / UiLayout.Frame;
-
-                return scale / Mathf.Min(scale.X, scale.Y);
-            }
-        }
-
-        internal Vector2I PhotoSize => new(Mathf.RoundToInt(Width), FrameSize.Y);
-
-        internal Node3D BuildGeometry(byte[] modelBytes, Texture2D? additive, List<ShaderMaterial>? additiveMaterials = null, bool prepareCollisions = false)
-        {
-            using Dictionary? builtInTextures = CampusRoomGeometry.FindBuiltInTextures(modelBytes);
-            XxModel model = Assets.Instance.ReadModel(modelBytes, skipTextures: builtInTextures is not null);
-
-            return new CampusRoomGeometry(model, additive)
-            {
-                BuiltInTextures = builtInTextures,
-                ArtworkFrame = Source,
-                ArtworkWidth = Width,
-                AdditiveMaterials = additiveMaterials,
-                PrepareCollisions = prepareCollisions
-            }.Build();
-        }
-
-        internal Rect2 Fit(Vector2 canvas)
-        {
-            UiLayout.ArtworkFit fit = UiLayout.FitRoom(canvas, Width);
-
-            return new Rect2(Source.Position * fit.Zoom + fit.Offset, Source.Size * fit.Zoom);
-        }
-    }
-
-    internal readonly record struct RoomArtKey(int RoomId, bool Evening);
-    private readonly record struct LoadedBackdrop(Backdrop Definition, Texture2D Texture);
-    private sealed record RoomArt(List<LoadedBackdrop> Backdrops, Node3D? Geometry);
-
     internal sealed class PreparedRoomEntry(Control layers, Action attach) : IDisposable
     {
         private bool _attached;
@@ -1516,69 +775,6 @@ public partial class CampusRoomView : Control
         {
             attach();
             _attached = true;
-        }
-    }
-
-    internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
-    {
-        private System.Collections.Generic.Dictionary<int, CampusRoomNavigation>? _arrivalNavigation;
-        private System.Collections.Generic.Dictionary<int, Room>? _roomDefinitions;
-        internal RoomArtKey Key { get; } = key;
-        internal System.Collections.Generic.Dictionary<string, Resource?> Backdrops { get; } = new(StringComparer.OrdinalIgnoreCase);
-        internal RoomFrame Frame { get; set; } = OriginalFrame;
-        internal List<ShaderMaterial>? AdditiveMaterials { get; set; }
-        internal Node3D? Geometry { get; set; }
-        internal CampusRoomNavigation? Navigation { get; set; }
-
-        public void Dispose()
-        {
-            Geometry?.Free();
-            Geometry = null;
-
-            foreach (Resource? resource in Backdrops.Values)
-                resource?.Dispose();
-
-            Backdrops.Clear();
-        }
-
-        internal static PreparedRoomArt? ReadInitial(int roomId, bool evening, IEnumerable<int>? arrivalRooms)
-        {
-            System.Collections.Generic.Dictionary<int, Room> rooms = ReadRooms();
-
-            if (!rooms.TryGetValue(roomId, out Room? room))
-                return null;
-
-            PreparedRoomArt? prepared = ReadPreparedRoomArt(new RoomArtKey(roomId, evening), new RoomRead(room.Backdrops, room, true, arrivalRooms is null), []);
-
-            if (prepared is null)
-                return null;
-
-            prepared._roomDefinitions = rooms;
-            prepared._arrivalNavigation = [];
-
-            // Door selection needs the reciprocal anchor before the next room's artwork is requested.
-            foreach (int arrivalRoomId in arrivalRooms ?? rooms.Keys)
-            {
-                if (arrivalRoomId == roomId || !rooms.TryGetValue(arrivalRoomId, out Room? arrivalRoom))
-                    continue;
-
-                try
-                {
-                    if (ReadNavigation(arrivalRoom) is { } navigation)
-                        prepared._arrivalNavigation.Add(arrivalRoomId, navigation);
-                }
-                catch (Exception error) when (IsRoomAssetError(error) || error is UnauthorizedAccessException)
-                {
-                    // A room still loads its navigation on demand if preparation fails.
-                }
-            }
-
-            return prepared;
-        }
-
-        internal void ApplyInitialTables(CampusRoomView view)
-        {
-            view.CampusRooms.InstallInitial(_roomDefinitions, _arrivalNavigation);
         }
     }
 }

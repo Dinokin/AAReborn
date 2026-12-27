@@ -1,12 +1,11 @@
-using AAReborn.AssetLoading;
-using AAReborn.Characters;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class;
+using AAReborn.Rendering;
 using Godot;
 using Timer = Godot.Timer;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 
@@ -51,7 +50,7 @@ public partial class BedroomScreen : Control
     public override void _Ready()
     {
         _background = GetNode<TextureRect>("Background");
-        UiLayout.ExtendArtwork(_background);
+        RoomArtwork.ExtendArtwork(_background);
         _timer = GetNode<Timer>("SavedTimer");
         _timer.Timeout += _saved.Hide;
 
@@ -229,21 +228,19 @@ public partial class BedroomScreen : Control
     private void LoadRoom()
     {
         GameSession saves = GameSession.Instance;
-        ClassData? active = saves.ActiveDetails();
-        CampusRoom room = active is not null && active.Roster.TryGetValue(active.PlayerSeat, out RosterMember? player) && player.Gender == 1 ? CampusRoom.FemaleHome : CampusRoom.MaleHome;
-        LoadBackground(_background, room, saves.IsMorning);
+        LoadBackground(_background, saves.Bedroom, saves.IsMorning);
         _hud.Visible = _background.Texture is not null;
         GetNode<Label>("MissingAssets").Visible = !_hud.Visible;
     }
 
-    internal static void LoadBackground(TextureRect background, CampusRoom room, bool morning)
+    private static void LoadBackground(TextureRect background, CampusRoom room, bool morning)
     {
         string file = OriginalCampusRooms.ReadPrivateBackdrops((int)room).FirstOrDefault()?.File ?? $"MP{(int)room}_00.bmp";
         background.Texture = Assets.Instance.Texture(OriginalCampusRooms.Artwork, morning ? file : "Y_" + file);
         bool wide = background.Texture is { } texture && texture.GetSize().Aspect() > UiLayout.Frame.Aspect();
         background.StretchMode = wide ? TextureRect.StretchModeEnum.Scale : TextureRect.StretchModeEnum.KeepAspectCovered;
 
-        UiLayout.FitArtwork(background);
+        RoomArtwork.FitArtwork(background);
     }
 
     private void RefreshHud()

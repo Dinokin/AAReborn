@@ -10,7 +10,7 @@ namespace AAReborn.Ui.Menus;
 
 internal readonly record struct CampusRosterStatus(bool AtHome, bool CanTrack);
 
-public partial class RosterScreen : ClassMenuScreen
+public partial class RosterScreen : Control
 {
     private static readonly Vector2 RosterSeatSize = new(210, 101);
     private static readonly Color RosterLabelColor = new("#17233b");
@@ -30,8 +30,12 @@ public partial class RosterScreen : ClassMenuScreen
     private WardrobeScreen? _wardrobe;
     private CreatorThumbnailCache? _wardrobeThumbnails;
 
+    [Export] public string BackgroundArt { get; set; } = "sp_01_05_00.bmp";
+
+    internal bool CloseOnEscape { get; set; } = true;
     internal Func<int, CampusRosterStatus>? ReadCampusStatus { get; set; }
 
+    public event Action? Closed;
     public event Action<string>? OperationFailed;
     public event Action<string>? TransferOutRequested;
     public event Action? MemberChanged;
@@ -97,6 +101,8 @@ public partial class RosterScreen : ClassMenuScreen
         return ReferenceEquals(before, after) || (before.CharacterId == after.CharacterId && before.Gender == after.Gender && before.Family == after.Family && before.Given == after.Given && before.PortraitImage == after.PortraitImage && before.Personality == after.Personality);
     }
 
+    private CampusRosterStatus ReadTargetStatus(int seat) => _conversationSubject is { } eligible ? new CampusRosterStatus(false, eligible(seat)) : ReadCampusStatus!(seat);
+
     private void ActivateSeat(int seatIndex)
     {
         if (_statueRoster)
@@ -108,7 +114,7 @@ public partial class RosterScreen : ClassMenuScreen
 
         if (_campusRoster)
         {
-            if (_draft is not null && _draft.Roster.ContainsKey(seatIndex) && (_conversationSubject?.Invoke(seatIndex) ?? ReadCampusStatus?.Invoke(seatIndex).CanTrack ?? seatIndex != _draft.PlayerSeat))
+            if (_draft is not null && _draft.Roster.ContainsKey(seatIndex) && ReadTargetStatus(seatIndex).CanTrack)
                 CampusTargetSelected?.Invoke(seatIndex);
 
             return;
@@ -173,14 +179,19 @@ public partial class RosterScreen : ClassMenuScreen
         _wardrobe.PresetCue += cue => WardrobePresetCue?.Invoke(cue);
         _wardrobe.Closed += () => WardrobeClosing?.Invoke(CloseWardrobe, false);
 
-        _wardrobe.Applied += (clothes, all) => WardrobeClosing?.Invoke(() =>
-        {
-            if (GameSession.Instance.ModuleMemberAt(seat)?.CharacterId == member.CharacterId)
-                GameSession.Instance.ApplyWardrobe(seat, clothes, all);
+        _wardrobe.Applied += RequestApply;
 
-            ReloadRoster(true);
-            CloseWardrobe();
-        }, true);
+        void RequestApply(RosterMember clothes, bool all)
+        {
+            WardrobeClosing?.Invoke(Apply, true);
+
+            void Apply()
+            {
+                GameSession.Instance.ApplyWardrobe(seat, clothes, all);
+                ReloadRoster(true);
+                CloseWardrobe();
+            }
+        }
 
         GetViewport().GuiGetFocusOwner()?.ReleaseFocus();
         ProcessMode = ProcessModeEnum.Disabled;
@@ -232,42 +243,43 @@ public partial class RosterScreen : ClassMenuScreen
         RestoreActionFocus();
     }
 
-    private void TransferIn(RosterMember member, int club)
+    private void TransferIn(CharacterCardSummary card, int club)
     {
-        ClosePicker();
-        bool invalid = _draft is null || _draft.Roster.ContainsKey(_selected) || club < 0 || club >= _draft.Clubs.Count;
+        RosterTransferResult result;
 
-        if (!invalid)
+        try
         {
-            GameSession saves = GameSession.Instance;
-            int seat = _selected;
-
-            RosterMember selectedMember = member with
-            {
-                Club = club
-            };
-
-            try
-            {
-                invalid = !saves.SetMember(seat, selectedMember);
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                OperationFailed?.Invoke(error.Message);
-
-                return;
-            }
+            result = GameSession.Instance.TryTransferIn(_selected, card, club);
         }
-
-        if (invalid)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            OperationFailed?.Invoke("The character could not be added to this class.");
+            ClosePicker();
+            OperationFailed?.Invoke(error.Message);
 
             return;
         }
 
-        ReloadRoster();
-        MemberChanged?.Invoke();
+        switch (result)
+        {
+            case RosterTransferResult.CardUnavailable:
+                _transfer!.ShowUnavailable();
+
+                return;
+            case RosterTransferResult.InvalidSeat:
+                ClosePicker();
+                ReloadRoster();
+                OperationFailed?.Invoke("The character could not be added to this class.");
+
+                return;
+            case RosterTransferResult.Changed:
+                ClosePicker();
+                ReloadRoster();
+                MemberChanged?.Invoke();
+
+                return;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(result));
+        }
     }
 
     private void Randomize()
@@ -304,7 +316,16 @@ public partial class RosterScreen : ClassMenuScreen
 
     internal bool HandlesCameraButton(InputEvent input) => _wardrobe?.HandlesCameraButton(input) == true || _transfer?.HandlesCameraButton(input) == true;
 
-    public override void Back()
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if (!CloseOnEscape || !input.IsActionPressed("ui_cancel"))
+            return;
+
+        GetViewport().SetInputAsHandled();
+        Back();
+    }
+
+    public void Back()
     {
         if (_recordModal is not null)
             CloseRecordModal();
@@ -315,19 +336,21 @@ public partial class RosterScreen : ClassMenuScreen
         else if (_recordMode == RecordMode.Pair && _recordSubjectSeat >= 0)
             ClearRecordSelection();
         else
-            EmitClosed();
+            Closed?.Invoke();
     }
 
     internal RosterMember? TransferOut()
     {
-        RosterMember? farewell = GameSession.Instance.TransferOutMember(_selected);
+        RosterDeparture? departure = GameSession.Instance.TransferOutMember(_selected, _draft!.Roster[_selected].CharacterId);
         ReloadRoster();
-        MemberChanged?.Invoke();
 
-        return farewell;
+        if (departure.HasValue)
+            MemberChanged?.Invoke();
+
+        return departure?.Farewell;
     }
 
-    public override void RestoreActionFocus(bool hideFocus = false)
+    public void RestoreActionFocus(bool hideFocus = false)
     {
         if (_selected >= 0)
             _roomSeats[_selected].Button.GrabFocus(hideFocus);

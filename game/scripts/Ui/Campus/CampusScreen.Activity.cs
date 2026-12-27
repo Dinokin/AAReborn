@@ -1,14 +1,12 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original.Cards;
-using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
+using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -28,15 +26,12 @@ public partial class CampusScreen
     private ColorRect? _fightFade;
     private double _fightRemaining;
     private int _fightStep;
-    private CampusManualFight? _manualFight;
-    private CampusManualFight? ActiveFight => _manualFight is { InProgress: true } fight ? fight : null;
+    private CampusManualFight? ActiveFight => _simulation.ActiveFight;
 
     private void StartFight(CampusSocialOutcome outcome)
     {
-        _manualFight = new CampusManualFight(GameSession.Instance.Social, outcome, _details.PlayerSeat);
+        PlayPlayerGesture(_simulation.BeginFight(outcome));
         _fightStep = (int)ManualFightPhase.FadeOut;
-        _playerActivity = true;
-        PlayFightStance();
         _fightRemaining = FightFadeDuration;
 
         _fightFade = new ColorRect
@@ -74,7 +69,7 @@ public partial class CampusScreen
 
                 break;
             case ManualFightPhase.FadeIn:
-                CompleteManualFightStep(fight);
+                CompleteManualFightStep();
 
                 break;
             case ManualFightPhase.FadeOut:
@@ -88,21 +83,12 @@ public partial class CampusScreen
         return true;
     }
 
-    private void CompleteManualFightStep(CampusManualFight fight)
+    private void CompleteManualFightStep()
     {
-        if (fight.ResolveImpact() is not { } winner)
+        if (_simulation.ResolveFightImpact() is not { } playerFell)
             return;
 
-        int player = _details.PlayerSeat;
-
-        if (winner == player)
-            _world.SetMotion(fight.Partner, new CampusActorMotion(false)
-            {
-                Action = (int)CampusAction.Fight,
-                Partner = player,
-                Gesture = CampusGesture.FightFall
-            });
-        else
+        if (playerFell)
             PlayPlayerGesture(CampusGesture.FightFall);
 
         _fightRemaining = FightFadeDuration;
@@ -110,54 +96,21 @@ public partial class CampusScreen
 
     private void FinishManualFight(CampusManualFight fight)
     {
-        fight.FinishPresentation();
+        _simulation.FinishFightPresentation();
         _fightFade?.QueueFree();
         _fightFade = null;
-        _playerActivity = false;
 
-        if (fight.PartnerWon is not { } won || !OpenConversation(fight.Partner, fightResult: new CampusConversation.FightReply(fight.Outcome, won)))
+        if (fight.PartnerWon is not { } won ||
+            !OpenConversation(fight.Partner, new ConversationPresentation(CampusContactKind.FightReply)
+            {
+                Fight = new CampusConversation.FightReply(fight.Outcome, won)
+            }))
         {
-            _manualFight = null;
             _avatar?.ClearGesture();
-            _world.SetMotion(fight.Partner, new CampusActorMotion(false));
-            fight.EndConversation();
+            _simulation.EndFightWithoutReply();
         }
 
         RefreshHud();
-    }
-
-    private bool CloseManualFight(CampusConversation conversation)
-    {
-        if (conversation.FightResult is not { } fight)
-            return false;
-
-        int winner = fight.PartnerWon ? conversation.PartnerSeat : _details.PlayerSeat;
-        _autonomy?.CompleteManualFight(fight.Outcome, winner);
-        _manualFight = null;
-
-        if (winner == _details.PlayerSeat)
-            _avatar?.ClearGesture();
-        else
-            ShowFallenPlayer();
-
-        return true;
-    }
-
-    private void PlayFightStance()
-    {
-        int player = _details.PlayerSeat;
-        int partner = _manualFight!.Partner;
-        CampusSocialState social = GameSession.Instance.Social;
-        CampusGesture playerGesture = CampusAutonomy.FightStance(social.FightStyle(player));
-        CampusGesture partnerGesture = CampusAutonomy.FightStance(social.FightStyle(partner));
-        PlayPlayerGesture(playerGesture);
-
-        _world.SetMotion(partner, new CampusActorMotion(false)
-        {
-            Action = (int)CampusAction.Fight,
-            Partner = player,
-            Gesture = partnerGesture
-        });
     }
 
     private double PlayActivitySound(int slot)
@@ -187,23 +140,8 @@ public partial class CampusScreen
 
     private void StartPairedGesture(CampusSocialOutcome outcome)
     {
-        bool isAcceptedAffection = outcome.Response == (int)CampusResponse.Accepted && outcome.Action is >= (int)CampusAction.Caress and <= (int)CampusAction.Touch or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug;
-        bool hasRefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusAutonomy.HasRefusal(outcome.Action);
-
-        if (!isAcceptedAffection && !hasRefusalGesture)
-            return;
-
-        bool playerInitiated = outcome.InitiatorSeat == _details.PlayerSeat;
-        int partner = playerInitiated ? outcome.RecipientSeat : outcome.InitiatorSeat;
-
-        if (_avatar is null || _world.Location(partner) is not { } location || location.Room != _currentRoom)
-            return;
-
-        RosterMember initiatorMember = _details.Roster[outcome.InitiatorSeat];
-        RosterMember recipientMember = _details.Roster[outcome.RecipientSeat];
-        int difference = RosterCard.ReadCampusHeightCategory(initiatorMember.NativeCard) - RosterCard.ReadCampusHeightCategory(recipientMember.NativeCard);
-        CampusAffectionGestures pairedGestures = outcome.Response == (int)CampusResponse.Refused ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond) : CampusAutonomy.Affection(outcome.Action, difference, recipientMember.Gender);
-        AlignPairedGesture(outcome.Action, partner, pairedGestures, playerInitiated);
+        if (_avatar is not null && _world.StageAffection(outcome) is { } gesture)
+            PlayPairedGesture(gesture);
     }
 
     private void StopPairedGesture()
@@ -215,9 +153,8 @@ public partial class CampusScreen
         _avatar?.ClearGesture();
     }
 
-    private void AlignPairedGesture(int actionId, int partner, CampusAffectionGestures gestures, bool playerInitiated)
+    private void PlayPairedGesture(CampusGesture playerGesture)
     {
-        CampusGesture playerGesture = _world.StagePairedGesture(actionId, partner, gestures, playerInitiated);
         _actor.Transform = _world.PlayerLocation.Pose;
         PlayPlayerGesture(playerGesture, _world.Motion(_details.PlayerSeat).EyeExpression);
     }
@@ -235,18 +172,8 @@ public partial class CampusScreen
         // satisfied here. The fade, not a second 2/4-second delay, gates UI.
         _activities.BeginEffortPrompt();
 
-        if (actionId is (int)CampusAction.Massage or (int)CampusAction.RequestMassage)
-        {
-            bool playerInitiates = initiator == _details.PlayerSeat;
-            bool playerIsGiver = playerInitiates != (actionId == (int)CampusAction.RequestMassage);
-            int partner = playerInitiates ? recipient : initiator;
-
-            if (_world.Location(partner) is { } location && location.Room == _currentRoom)
-                AlignPairedGesture(actionId, partner, new CampusAffectionGestures(CampusGesture.MassageGive, CampusGesture.MassageReceive)
-                {
-                    RecipientEyes = CampusEyeExpression.Closed
-                }, playerIsGiver);
-        }
+        if (_world.StageMassage(actionId, initiator, recipient) is { } gesture)
+            PlayPairedGesture(gesture);
 
         BeginActivityPresentation(CampusGroupRules.UsesRoomArrival(actionId));
 
@@ -356,6 +283,159 @@ public partial class CampusScreen
         }
 
         return true;
+    }
+
+    private void FinishPlayerActivity(CampusActivityResult result)
+    {
+        ClearPlayerGroupLine();
+
+        if (!result.Success && Travel.ActivityDestination is not null)
+            StopWalking();
+
+        if (result.Initiator == _details.PlayerSeat && CampusGroupRules.Supports(result.ActionId))
+            ClearPlayerGroupCall();
+
+        switch (_activities.ContinueActivity(result, _world, _autonomy!, _details.PlayerSeat))
+        {
+            case CampusActivityContinuation.SpecialDoor:
+                BeginSpecialDoorEncounter(CampusPlayerActivities.SpecialDoorInvitation(_world, result.Initiator, _details.PlayerSeat, _currentRoom));
+
+                return;
+            case CampusActivityContinuation.SkipClass:
+                BeginSkipClassActivity(_activities.SkipClassActivity);
+                _activities.ClearSkipClass();
+
+                return;
+            case CampusActivityContinuation.GroupOuting:
+                BeginCompletedGroupOuting(result.ActionId, result.Initiator, result.Participants);
+
+                return;
+            case CampusActivityContinuation.Departure:
+                CompleteStationDeparture(new StationDeparture(result.ActionId, result.Initiator, result.Participants));
+
+                return;
+            case CampusActivityContinuation.WalkToExit:
+                _avatar?.SetRunning(Travel.ManualMotion.Running);
+                _hud.Show();
+                RefreshHud();
+
+                return;
+            case CampusActivityContinuation.StopTravel:
+                StopWalking();
+
+                break;
+            case CampusActivityContinuation.Finish:
+                if (result.Success && result.Outcome is { } score && ShowActivityResult(result.ActionId, result.Initiator, score))
+                    return;
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(result));
+        }
+
+        if (_activityPresentation is not null)
+        {
+            RevealActivity();
+
+            return;
+        }
+
+        _simulation.ReleasePlayer();
+
+        if (result.Initiator == _details.PlayerSeat && CampusGroupRules.Supports(result.ActionId))
+            _hud.Show();
+
+        RefreshHud();
+    }
+
+    private void CompleteStationDeparture(StationDeparture departure)
+    {
+        _autonomy?.ReleaseStationDeparture(departure);
+        StopPlayerRunning();
+        RefreshHud();
+
+        if (departure.EndsDay)
+        {
+            _simulation.ReleasePlayer();
+            Advance(false);
+        }
+        else
+        {
+            BeginOuting(departure);
+        }
+    }
+
+    private void StartPlayerGroup(int actionId)
+    {
+        if (!CanNavigate || InDoorway)
+            return;
+
+        if (actionId == (int)CampusAction.GroupBefriend)
+        {
+            if (CampusGroupRules.CanIntroduce(_details.Roster.Count))
+                OpenGroupSubject();
+
+            return;
+        }
+
+        StartPlayerGroup(actionId, null);
+    }
+
+    private void OpenGroupSubject()
+    {
+        StopWalking();
+        StopNpcVoice();
+        PauseRoomActors(true);
+        _hud.Hide();
+        RosterScreen roster = GD.Load<PackedScene>("res://game/scenes/RosterScreen.tscn").Instantiate<RosterScreen>();
+        roster.Name = "GroupSubject";
+        roster.ConfigureConversationSubjects(seat => seat != _details.PlayerSeat && _details.Roster.ContainsKey(seat));
+
+        roster.CampusTargetSelected += seat =>
+        {
+            CloseGroupSubject();
+            StartPlayerGroup((int)CampusAction.GroupBefriend, seat);
+        };
+
+        roster.Closed += CloseGroupSubject;
+        _groupSubject = roster;
+        AddChild(roster);
+        CueRequested?.Invoke(CampusCue.Open);
+    }
+
+    private void CloseGroupSubject()
+    {
+        if (_groupSubject is not { } roster)
+            return;
+
+        _groupSubject = null;
+        RemoveChild(roster);
+        roster.QueueFree();
+        PauseRoomActors(false);
+        _hud.Show();
+        RefreshHud();
+    }
+
+    private void StartPlayerGroup(int actionId, int? subject)
+    {
+        if (!CanNavigate || InDoorway || _autonomy is not { } autonomy)
+            return;
+
+        if (autonomy.PreparePlayerGroup(actionId, _currentRoom, Period, subject) is not { } group)
+        {
+            ShowNotice("No one agreed to join.");
+
+            return;
+        }
+
+        StopWalking();
+        CueRequested?.Invoke(CampusCue.Confirm);
+
+        if (actionId != (int)CampusAction.GroupBefriend)
+            _hud.Hide();
+
+        _simulation.StartPlayerGroup(group);
+        RefreshHud();
     }
 
     private enum ManualFightPhase

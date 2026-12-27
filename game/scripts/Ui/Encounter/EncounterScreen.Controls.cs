@@ -4,34 +4,31 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
-using AAReborn.Ui.Campus;
-using AAReborn.Ui.Menus;
 using Godot;
-using static AAReborn.Ui.Encounter.EncounterPositionNames;
+using static AAReborn.Ui.EncounterPositionNames;
 
 namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private const int IconSize = CampusHud.TileSize;
+    private const int IconSize = UiStyle.TileSize;
     private const int IconStep = 56;
     private const int IconRadius = 10;
     private const int MenuHalfHeight = 272;
     private const int PositionMenuGap = 12;
-    private const int PositionGap = CampusHud.CommandGap;
+    private const int PositionGap = UiStyle.CommandGap;
     private const double PositionChoicesRevealSeconds = 0.2;
     private const int MaxVisibleRows = 10;
 
     private const int MaxColumns = 2;
 
-    private static readonly int PositionWidth = (int)CampusHud.CommandSize.X;
-    private static readonly int PositionHeight = (int)CampusHud.CommandSize.Y;
+    private static readonly int PositionWidth = (int)UiStyle.CommandSize.X;
+    private static readonly int PositionHeight = (int)UiStyle.CommandSize.Y;
     private static readonly int PositionRowStep = PositionHeight + PositionGap;
     private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
     private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
     private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
     private Node2D? _aimIndicator;
-    private bool _controlsLooping;
     private int _litChevrons;
     private Control _positionChoices = null!;
     private double _positionChoicesRevealRemaining;
@@ -63,16 +60,16 @@ public partial class EncounterScreen
         UiAppearance appearance = Assets.Instance.Appearance;
         Color blue = appearance.Primary.Darkened(.14f);
         Color pink = appearance.Selection.Darkened(.14f);
-        Theme firstTheme = CampusHud.ButtonTheme(blue, CampusHud.RowRadius);
-        Theme secondTheme = CampusHud.ButtonTheme(pink, CampusHud.RowRadius);
-        Theme togetherTheme = CampusHud.ButtonTheme(blue, CampusHud.RowRadius, true);
-        Theme specialTheme = CampusHud.ButtonTheme(appearance.Primary, IconRadius, true);
+        Theme firstTheme = UiStyle.ButtonTheme(blue, UiStyle.RowRadius);
+        Theme secondTheme = UiStyle.ButtonTheme(pink, UiStyle.RowRadius);
+        Theme togetherTheme = UiStyle.ButtonTheme(blue, UiStyle.RowRadius, true);
+        Theme specialTheme = UiStyle.ButtonTheme(appearance.Primary, IconRadius, true);
         Vector2 iconSize = new(IconSize, IconSize);
         ShaderMaterial specialFill = GradientFill(iconSize, IconRadius, true);
-        ShaderMaterial togetherFill = GradientFill(CampusHud.CommandSize, CampusHud.RowRadius, false);
+        ShaderMaterial togetherFill = GradientFill(UiStyle.CommandSize, UiStyle.RowRadius, false);
         ShaderMaterial targetFill = GradientFill(iconSize, IconRadius, false);
         PositionTarget target = PositionTarget.Together;
-        ShaderMaterial rowGloss = CampusHud.Gloss(CampusHud.CommandSize, CampusHud.RowRadius);
+        ShaderMaterial rowGloss = UiStyle.Gloss(UiStyle.CommandSize, UiStyle.RowRadius);
         int openCategoryIndex = -1;
         var scrollOffsets = new int[icons.Length];
         Control positionRows = positions;
@@ -114,7 +111,7 @@ public partial class EncounterScreen
 
             void ToggleCategory()
             {
-                if (Session.Ending || Session.ControlsLocked)
+                if (Session.Ending || UsesEncounterAi || !Session.CanShowPositionCategory(capturedCategoryIndex))
                     return;
 
                 SelectCueRequested?.Invoke();
@@ -139,7 +136,7 @@ public partial class EncounterScreen
 
         void SwapRoles()
         {
-            if (!Session.Ending && !Session.ControlsLocked && TrySwapRoles())
+            if (!UsesEncounterAi && TrySwapRoles())
                 SelectCueRequested?.Invoke();
         }
 
@@ -187,7 +184,7 @@ public partial class EncounterScreen
 
         void ToggleDrawer()
         {
-            if (!CanUseWardrobe())
+            if (!Session.CanUsePlayerWardrobe(_style))
                 return;
 
             SelectCueRequested?.Invoke();
@@ -213,7 +210,7 @@ public partial class EncounterScreen
 
             void ChooseWardrobe()
             {
-                if (CanUseWardrobe() && TryWardrobe(command))
+                if (Session.CanUsePlayerWardrobe(_style) && TryWardrobe(command))
                     SelectCueRequested?.Invoke();
             }
         }
@@ -228,7 +225,7 @@ public partial class EncounterScreen
 
         void FinishOutside()
         {
-            if (!Session.Ending && terminalChoice?.Invoke() == true)
+            if (!Session.Ending && !UsesEncounterAi && terminalChoice?.Invoke() == true)
                 SelectCueRequested?.Invoke();
         }
 
@@ -248,8 +245,7 @@ public partial class EncounterScreen
         {
             openCategoryIndex = -1;
             drawerOpen = position.Category < (int)EncounterStyleCategory.CaressClimax;
-            Session.PositionControlsPresented(position);
-            SetEncounterControlPhase(drawerOpen);
+            Refresh();
         }
 
         void Refresh()
@@ -261,12 +257,11 @@ public partial class EncounterScreen
             terminal.Position = new Vector2(CategoryLeft, (Size.Y - IconSize) / 2);
             bool manual = !UsesEncounterAi;
             var shown = 0;
-            int categoryLimit = _controlsLooping ? icons.Length : (int)EncounterStyleCategory.CaressClimax;
 
             for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
             {
                 Button button = icons[categoryIndex];
-                button.Visible = !Session.ControlsLocked && categoryIndex < categoryLimit && categoryStyles[categoryIndex].Any(Session.CanSelectPosition);
+                button.Visible = Session.CanShowPositionCategory(categoryIndex) && categoryStyles[categoryIndex].Any(Session.CanSelectPosition);
                 SetEncounterButtonEnabled(button, manual);
 
                 if (button.Visible)
@@ -300,7 +295,7 @@ public partial class EncounterScreen
 
         void SelectPosition(EncounterStyle candidate)
         {
-            if (_positionChoicesRevealRemaining > 0 || !Session.CanChangeRenderedPosition() || !Session.CanSelectPosition(candidate))
+            if (_positionChoicesRevealRemaining > 0 || !Session.CanChoosePlayerPosition(candidate))
                 return;
 
             SelectCueRequested?.Invoke();
@@ -392,7 +387,7 @@ public partial class EncounterScreen
         void StyleCaption(Control control, string text)
         {
             Font font = control.GetThemeDefaultFont();
-            int fontSize = CampusHud.CommandFontSize;
+            int fontSize = UiStyle.CommandFontSize;
 
             while (fontSize > 10 && font.GetStringSize(text, fontSize: fontSize).X > PositionWidth - 12)
                 fontSize--;
@@ -418,7 +413,7 @@ public partial class EncounterScreen
 
             positionRows.AddChild(button);
             StyleCaption(button, text);
-            ClassSetupScreen.WhiteText(button);
+            UiStyle.WhiteText(button);
 
             Theme rowTheme = color switch
             {
@@ -428,7 +423,7 @@ public partial class EncounterScreen
                 _ => throw new ArgumentOutOfRangeException(nameof(color))
             };
 
-            CampusHud.Style(button, rowTheme, rowGloss, CampusHud.CommandSize);
+            UiStyle.ApplyButtonStyle(button, rowTheme, rowGloss, UiStyle.CommandSize);
 
             if (color == PositionTarget.Together)
                 AddGradient(button, togetherFill);
@@ -446,7 +441,7 @@ public partial class EncounterScreen
             else
                 choice.Button.RemoveThemeStyleboxOverride("normal");
 
-            SetEncounterButtonEnabled(choice.Button, !UsesEncounterAi && Session.CanSelectPosition(choice.Style));
+            SetEncounterButtonEnabled(choice.Button, Session.CanChoosePlayerPosition(choice.Style));
         }
 
         void AddTarget()
@@ -470,7 +465,7 @@ public partial class EncounterScreen
                     break;
                 case PositionTarget.Second:
                     button = AddIcon(positions, "Target", "Second only", "second");
-                    button.Theme = CampusHud.ButtonTheme(pink, IconRadius);
+                    button.Theme = UiStyle.ButtonTheme(pink, IconRadius);
                     next = PositionTarget.Together;
 
                     break;
@@ -495,14 +490,13 @@ public partial class EncounterScreen
             }
         }
 
-        bool CanUseWardrobe() => _style is { Category: < (int)EncounterStyleCategory.CaressClimax } && !Session.Ending && !Session.ControlsLocked && !UsesEncounterAi;
-
         void RefreshWardrobe()
         {
-            SetEncounterButtonEnabled(drawer, CanUseWardrobe());
+            bool available = Session.CanUsePlayerWardrobe(_style);
+            SetEncounterButtonEnabled(drawer, available);
             drawer.Icon = drawerOpen ? closeDrawer : openDrawer;
             drawer.AccessibilityName = drawerOpen ? "Hide wardrobe controls" : "Show wardrobe controls";
-            wardrobe.Visible = !drawer.Disabled && drawerOpen;
+            wardrobe.Visible = available && drawerOpen;
             var shown = 0;
 
             for (var wardrobeIndex = 0; wardrobeIndex < wardrobeButtons.Length; wardrobeIndex++)
@@ -512,7 +506,7 @@ public partial class EncounterScreen
 
                 var command = (EncounterWardrobeControl)wardrobeIndex;
                 button.Visible = _motion.IsWardrobeControlVisible(command);
-                SetEncounterButtonEnabled(button, !UsesEncounterAi);
+                SetEncounterButtonEnabled(button, available);
 
                 if (button.Visible)
                 {
@@ -748,7 +742,7 @@ public partial class EncounterScreen
         if (_speedHint is null)
             return;
 
-        if (Session.Ending || _appliedInputMode != EncounterInputMode.Manual || !IsSpeedAdjustable)
+        if (Session.Ending || Session.AppliedInputMode != EncounterInputMode.Manual || !Session.CanAdjustSpeed(_style))
         {
             HideSpeedHint();
 
@@ -776,12 +770,6 @@ public partial class EncounterScreen
             _speedHint.Show();
 
         _litChevrons = lit;
-    }
-
-    private void SetEncounterControlPhase(bool looping)
-    {
-        _controlsLooping = looping;
-        _refreshEncounterControls?.Invoke();
     }
 
     private void TickPositionChoicesReveal(double delta)
@@ -829,7 +817,7 @@ public partial class EncounterScreen
         button.AddThemeConstantOverride("icon_max_width", IconSize - 8);
         var size = new Vector2(IconSize, IconSize);
         UiAppearance appearance = Assets.Instance.Appearance;
-        CampusHud.Style(button, CampusHud.ButtonTheme(appearance.Primary, IconRadius), CampusHud.Gloss(size, IconRadius), size);
+        UiStyle.ApplyButtonStyle(button, UiStyle.ButtonTheme(appearance.Primary, IconRadius), UiStyle.Gloss(size, IconRadius), size);
 
         return button;
     }

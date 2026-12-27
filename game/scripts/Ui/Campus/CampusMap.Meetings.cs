@@ -4,9 +4,8 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Ui.Menus;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 using static System.Numerics.BitOperations;
 
 namespace AAReborn.Ui.Campus;

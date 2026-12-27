@@ -2,7 +2,9 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Storage.Cards;
 using AAReborn.Storage.Installation;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -110,7 +112,7 @@ public partial class CreatorScreen
         {
             var names = new MenuButton
             {
-                Icon = CreatorIcons.Get("dropdown_1"),
+                Icon = EditorIcons.Get("dropdown_1"),
                 IconAlignment = HorizontalAlignment.Center,
                 AccessibilityName = "Loaded textures"
             };
@@ -165,7 +167,7 @@ public partial class CreatorScreen
         var list = new ItemList
         {
             AccessibilityName = OverridePageName(kind),
-            CustomMinimumSize = new Vector2(0, CreatorRowHeight * 5)
+            CustomMinimumSize = new Vector2(0, EditorRowHeight * 5)
         };
 
         _properties.AddChild(list);
@@ -182,7 +184,7 @@ public partial class CreatorScreen
             var row = new HBoxContainer();
             _properties.AddChild(row);
             Label caption = Text(row, label);
-            caption.CustomMinimumSize = new Vector2(SliderLabelWidth, CreatorRowHeight);
+            caption.CustomMinimumSize = new Vector2(SliderLabelWidth, EditorRowHeight);
             caption.VerticalAlignment = VerticalAlignment.Center;
             LineEdit edit = OverridePathEdit(label.Replace(" ", ""), "", "");
             edit.AccessibilityName = label;
@@ -285,8 +287,7 @@ public partial class CreatorScreen
 
     private void BrowseOverrides(Button trigger, LineEdit target)
     {
-        IInstallationFiles files = Assets.Files;
-        string root = Path.Combine(files.DataDirectory, "override");
+        string root = CharacterCardAssets.OverrideRoot;
         VBoxContainer content = OpenCreatorPopover(trigger, new Vector2(300, 300), InspectorPopoverTop);
         Label directory = Text(content, "override");
 
@@ -297,26 +298,7 @@ public partial class CreatorScreen
         };
 
         content.AddChild(list);
-        string folder = root;
-
-        try
-        {
-            if (!files.DirectoryExists(root))
-                files.CreateDirectory(root);
-
-            if (target.Text.Length > 0)
-            {
-                string parent = Path.GetDirectoryName(CharacterCardAssets.AssetPath(files.DataDirectory, "override/" + target.Text))!;
-
-                if (files.DirectoryExists(parent))
-                    folder = parent;
-            }
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            folder = root;
-        }
-
+        string folder = CharacterCardAssets.OverrideFolder(target.Text);
         Refresh();
         list.ItemActivated += Activate;
         list.GrabFocus();
@@ -324,20 +306,15 @@ public partial class CreatorScreen
         void Refresh()
         {
             list.Clear();
-            directory.Text = Path.GetRelativePath(files.DataDirectory, folder);
+            directory.Text = Path.GetRelativePath(Assets.DataDirectory, folder);
 
             if (folder != root)
                 list.AddItem("..");
 
             try
             {
-                IOrderedEnumerable<InstallationEntry> entries = files.List(folder).OrderByDescending(static entry => entry.IsDirectory).ThenBy(static entry => entry.Path, StringComparer.OrdinalIgnoreCase);
-
-                foreach (InstallationEntry entry in entries)
+                foreach (InstallationEntry entry in CharacterCardAssets.ListOverrides(folder))
                 {
-                    if (entry.IsHidden || files.IsLink(entry.Path))
-                        continue;
-
                     int index = list.AddItem(Path.GetFileName(entry.Path) + (entry.IsDirectory ? "/" : ""));
                     list.SetItemMetadata(index, entry.Path);
                 }
@@ -360,7 +337,7 @@ public partial class CreatorScreen
             {
                 string path = list.GetItemMetadata(index).AsString();
 
-                if (files.DirectoryExists(path))
+                if (Assets.Files.DirectoryExists(path))
                 {
                     folder = path;
                 }
@@ -382,7 +359,7 @@ public partial class CreatorScreen
         Name = name,
         Text = pathText,
         PlaceholderText = placeholder,
-        CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+        CustomMinimumSize = new Vector2(0, EditorControlHeight),
         SizeFlagsHorizontal = SizeFlags.ExpandFill
     };
 }

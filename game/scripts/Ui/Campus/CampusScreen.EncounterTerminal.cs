@@ -9,11 +9,7 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const int TeacherDismissalReason = 2;
-    private const int PlayerTeacherDismissalRow = 80;
     private const double PlayerTeacherDismissalSeconds = 5;
-    private const int PlayerTeacherAbsenceRow = 218;
-    private const int PregnancyExpulsionRow = 215;
     private bool _encounterTerminalActive;
     private bool _encounterTerminalComplete;
     private double _encounterTerminalElapsed;
@@ -23,17 +19,17 @@ public partial class CampusScreen
 
     internal event Action<bool>? EncounterTerminalFinished;
 
-    private void BeginEncounterTerminal(bool returnToTitle, CampusEndingKind endingKind = CampusEndingKind.TeacherWitness, int? subject = null)
+    private void BeginEncounterTerminal(CampusSpecialRemoval? dismissal, CampusEndingKind endingKind = CampusEndingKind.TeacherWitness, int? subject = null)
     {
-        if (!LockEncounterTerminal(returnToTitle))
+        if (!LockEncounterTerminal(dismissal is null))
             return;
 
-        _encounterTerminalText = returnToTitle;
+        _encounterTerminalText = dismissal is null;
 
-        if (returnToTitle)
+        if (dismissal is null)
             BeginPlayerEnding(endingKind, subject);
         else
-            BeginNpcTeacherDismissal();
+            BeginNpcTeacherDismissal(dismissal);
     }
 
     private bool LockEncounterTerminal(bool returnToTitle)
@@ -79,8 +75,7 @@ public partial class CampusScreen
 
     private void BeginPlayerEnding(CampusEndingKind endingKind, int? subject)
     {
-        // 448930 also shuffles the newcomer vector before the plain player-ending message.
-        GameSession.Instance.SelectTeacherDismissalTableSeat(_details);
+        CampusHomeroomSelection selection = CampusScheduledMessages.SelectPlayerEnding(GameSession.Instance.Social, _details, endingKind, subject);
         SetScheduledPresentation(true);
         _scheduledPresentation!.Show();
         _scheduledViewBlend = 1;
@@ -97,34 +92,24 @@ public partial class CampusScreen
         _periodTransition.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
 
-        int endingTextRow = endingKind switch
-        {
-            CampusEndingKind.TeacherWitness => PlayerTeacherDismissalRow,
-            CampusEndingKind.TeacherAbsence => PlayerTeacherAbsenceRow,
-            CampusEndingKind.PregnancyExpulsion => PregnancyExpulsionRow,
-            _ => throw new ArgumentOutOfRangeException(nameof(endingKind))
-        };
-
-        string name = subject is { } seat ? $"{_details.Roster[seat].Family} {_details.Roster[seat].Given}".Trim() : "";
-        var selection = new CampusHomeroomSelection(endingTextRow, null, new CampusHomeroomNotices(), name);
         string[] lines = table is null ? [] : CampusScheduledDialogue.Read(table, selection);
         ShowScheduledMessage(lines);
     }
 
     private bool TryBeginCalendarEnding()
     {
-        if (!CanCommitEncounterTerminal() || _playerActivity)
+        if (!CanCommitEncounterTerminal() || _simulation.PlayerBusy)
             return false;
 
         if (_events.TakeCalendarEnding(GameSession.Instance.Social, Period, _initialPregnancyExpulsion) is not { } ending)
             return false;
 
-        BeginEncounterTerminal(true, ending.Kind, ending.Subject);
+        BeginEncounterTerminal(null, ending.Kind, ending.Subject);
 
         return true;
     }
 
-    private void BeginNpcTeacherDismissal()
+    private void BeginNpcTeacherDismissal(CampusSpecialRemoval dismissal)
     {
         var conversation = new CampusConversation
         {
@@ -136,7 +121,7 @@ public partial class CampusScreen
 
         CampusSocialState social = GameSession.Instance.Social;
         conversation.Configure(_details, social, GameSession.TeacherSeat);
-        conversation.ConfigureTeacherDismissal(FinishNpcTeacherDismissal);
+        conversation.ConfigureTeacherDismissal(() => FinishNpcTeacherDismissal(dismissal));
         _conversation = conversation;
         AddChild(conversation);
     }
@@ -178,14 +163,13 @@ public partial class CampusScreen
         return true;
     }
 
-    private void FinishNpcTeacherDismissal()
+    private void FinishNpcTeacherDismissal(CampusSpecialRemoval dismissal)
     {
         CampusConversation conversation = _conversation!;
         _conversation = null;
         conversation.Hide();
         conversation.QueueFree();
-        var removal = new CampusSpecialRemoval(GameSession.TeacherSeat, TeacherDismissalReason);
-        ApplySpecialRemoval(removal);
+        ApplySpecialRemoval(dismissal);
         FinishEncounterTerminal();
     }
 

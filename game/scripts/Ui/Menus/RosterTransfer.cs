@@ -5,12 +5,12 @@ using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Cards;
 using Godot;
-using Array = Godot.Collections.Array;
 using Timer = Godot.Timer;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 
-public partial class RosterTransfer : ClassSetupScreen
+public partial class RosterTransfer : FormScreen
 {
     private const int Rows = 5;
     private const int BadgeSize = 14;
@@ -80,7 +80,7 @@ public partial class RosterTransfer : ClassSetupScreen
         Name = "ModelLayer"
     };
 
-    private readonly Expression _naturalCompare = new();
+    private readonly NaturalNameOrder _naturalCompare = new();
     private readonly Texture2D?[] _portraits = new Texture2D?[BufferedRows * Columns];
 
     private readonly TextureButton _previous = new()
@@ -145,9 +145,9 @@ public partial class RosterTransfer : ClassSetupScreen
     private Label _empty = null!;
     private int _firstRow;
     private CardGender _gender = CardGender.Girl;
-    private CharacterCard? _loadedCard;
     private Label _name = null!;
     private CharacterPreview? _preview;
+    private RosterMember? _previewMember;
     private bool _returnToClubs;
     private VScrollBar _scroll = null!;
     private LineEdit _search = null!;
@@ -158,7 +158,7 @@ public partial class RosterTransfer : ClassSetupScreen
 
     internal IReadOnlyList<CharacterCardSummary> Cards { get; init; } = [];
     internal IReadOnlyList<Club> Clubs { get; init; } = [];
-    internal event Action<RosterMember, int>? Completed;
+    internal event Action<CharacterCardSummary, int>? Completed;
     internal event Action? SelectionChanged;
     internal event Action? ListAction;
     internal event Action? Confirmed;
@@ -175,7 +175,6 @@ public partial class RosterTransfer : ClassSetupScreen
     public override void _Ready()
     {
         // DEVIATION: keep the roster behind the searchable card grid and load the live model only on request.
-        _naturalCompare.Parse("left.naturalnocasecmp_to(right)", ["left", "right"]);
         ApplyControlTheme();
 
         var shade = new ColorRect
@@ -412,7 +411,7 @@ public partial class RosterTransfer : ClassSetupScreen
             {
                 Name = $"ClubRow{index}",
                 Text = club.Name,
-                Icon = ClubSetupScreen.ActivityIcon(club.Category),
+                Icon = ClubIcons.ActivityIcon(club.Category),
                 ExpandIcon = true,
                 ClipText = true,
                 Alignment = HorizontalAlignment.Left,
@@ -545,35 +544,27 @@ public partial class RosterTransfer : ClassSetupScreen
 
     private void OrderCards()
     {
-        using var inputs = new Array
-        {
-            "",
-            ""
-        };
-
-        System.Array.Sort(_catalog, Compare);
+        Array.Sort(_catalog, Compare);
         _sort.Text = _choices.GetChild<Button>((int)_sortColumn).Text;
         _direction.Text = _ascending ? "↑" : "↓";
         _direction.AccessibilityName = TextFor("transfer.reverse", "Reverse sort order");
         FilterCards(_search.Text);
-
-        int CompareText(string left, string right) => CompareNatural(_naturalCompare, inputs, left, right);
 
         int Compare(Entry left, Entry right)
         {
             int order = _sortColumn switch
             {
                 SortColumn.Name => 0,
-                SortColumn.Personality => CompareText(left.Personality, right.Personality),
+                SortColumn.Personality => _naturalCompare.Compare(left.Personality, right.Personality),
                 SortColumn.Date => left.Card.Modified.CompareTo(right.Card.Modified),
                 _ => throw new InvalidOperationException()
             };
 
             if (order == 0)
-                order = CompareText(left.Name, right.Name);
+                order = _naturalCompare.Compare(left.Name, right.Name);
 
             if (order == 0)
-                order = CompareText(left.Card.Path, right.Card.Path);
+                order = _naturalCompare.Compare(left.Card.Path, right.Card.Path);
 
             return _ascending ? order : -order;
         }
@@ -729,27 +720,25 @@ public partial class RosterTransfer : ClassSetupScreen
 
         _searchDelay.Stop();
         _selected = item;
-        _loadedCard = item?.Card.Load();
-        _show.Disabled = _loadedCard is null;
-        _advance.Disabled = _loadedCard is null || Clubs.Count == 0;
-        _advance.FocusMode = _advance.Disabled ? FocusModeEnum.None : FocusModeEnum.All;
-        _advance.Modulate = _advance.Disabled ? UiAppearance.DisabledTint : Colors.White;
+        _previewMember = item?.Card.ReadPreview();
         _name.Text = item?.Name ?? "";
         _trait.Text = item?.Personality ?? "";
-        _cover.ShowPng(_loadedCard?.Member.NativeCard);
+        _cover.ShowPng(_previewMember?.NativeCard);
 
         if (item is not null && _cover.Texture is null)
             _cover.Texture = PortraitFor(item);
 
-        if (item is not null && _loadedCard is null)
+        if (item is not null && _previewMember is null)
         {
-            _trait.Text = "Card changed or removed";
+            ShowUnavailable();
 
             if (_stage.Visible)
                 HidePreview();
 
             return;
         }
+
+        RefreshSelectionActions();
 
         if (!_stage.Visible)
             return;
@@ -816,10 +805,10 @@ public partial class RosterTransfer : ClassSetupScreen
     {
         _searchDelay.Stop();
 
-        if (_preview is null || !_stage.Visible || _loadedCard is null)
+        if (_preview is null || !_stage.Visible || _previewMember is null)
             return;
 
-        _preview.Display(_loadedCard.Member);
+        _preview.Display(_previewMember);
         _zoom.SetPressedNoSignal(false);
         _zoom.Text = "+";
         _zoom.Disabled = !_preview.PreviewAvailable;
@@ -871,21 +860,12 @@ public partial class RosterTransfer : ClassSetupScreen
 
     private void Advance()
     {
-        if (_selected is null || _loadedCard is null || Clubs.Count == 0)
+        if (_selected is null || _previewMember is null || Clubs.Count == 0)
             return;
 
         if (_clubs.Visible)
         {
-            if (_selected.Card.Load() is { } card)
-            {
-                Completed?.Invoke(card.Member, _club);
-            }
-            else
-            {
-                _trait.Text = "Card changed or removed";
-                _advance.Disabled = true;
-            }
-
+            Completed?.Invoke(_selected.Card, _club);
 
             return;
         }
@@ -903,6 +883,28 @@ public partial class RosterTransfer : ClassSetupScreen
         }
 
         Confirmed?.Invoke();
+    }
+
+    private void RefreshSelectionActions()
+    {
+        _show.Disabled = _previewMember is null;
+        _advance.Disabled = _previewMember is null || Clubs.Count == 0;
+        _advance.FocusMode = _advance.Disabled ? FocusModeEnum.None : FocusModeEnum.All;
+        _advance.Modulate = _advance.Disabled ? UiAppearance.DisabledTint : Colors.White;
+    }
+
+    internal void ShowUnavailable()
+    {
+        // DEVIATION: a failed confirmation left the outdated model available for preview.
+        if (_previewMember is not null)
+        {
+            _previewMember = null;
+            _cover.ShowPng(null);
+            _cover.Texture = PortraitFor(_selected!);
+        }
+
+        _trait.Text = "Card changed or removed";
+        RefreshSelectionActions();
     }
 
     private void ClosePicker()

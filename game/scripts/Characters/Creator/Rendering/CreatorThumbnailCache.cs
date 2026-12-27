@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using AAReborn.AssetLoading;
 using Godot;
 
 namespace AAReborn.Characters.Creator.Rendering;
@@ -26,11 +27,11 @@ internal sealed class CreatorThumbnailCache
         string identity = choice.FileName is null ? choice.Id.ToString(CultureInfo.InvariantCulture) : $"file/{choice.FileName}";
 
         if (choice.EmbeddedTexture is not null)
-            identity += "/embedded";
+            identity += $"/embedded/{Assets.CharacterDependencies.Digest(choice.EmbeddedTexture.Bytes):X32}";
 
         if (choice.TanMasks is { } masks)
             foreach (CreatorCatalog.TanMask mask in masks)
-                identity += mask.Embedded is null ? "/" + mask.Path : "/" + mask.Path + "/embedded";
+                identity += mask.Embedded is null ? "/" + mask.Path : $"/{mask.Path}/embedded/{Assets.CharacterDependencies.Digest(mask.Embedded.Bytes):X32}";
 
         string variant = catalogField switch
         {

@@ -1,6 +1,8 @@
 using System.Globalization;
+using AAReborn.Characters.Creator;
 using AAReborn.Formats.AA2U;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -12,12 +14,11 @@ public partial class CreatorScreen
 
     private ModuleVariablesEditor? _moduleVariables;
 
-    private void OpenModuleVariables(ItemList attached, int index, AauModule module, IReadOnlyList<AauGlobal> cardGlobals)
+    private void OpenModuleVariables(ItemList attached, int index, CreatorDocument.ModuleVariables module)
     {
         CloseModuleVariables();
-        AauGlobal[] globals = module.Globals.DistinctBy(global => global.Name, StringComparer.Ordinal).Select(CardGlobal).Where(IsEditable).ToArray();
 
-        if (globals.Length == 0)
+        if (module.Globals.Count == 0)
             return;
 
         var panel = new PanelContainer
@@ -72,24 +73,11 @@ public partial class CreatorScreen
             Index = index
         };
 
-        foreach (AauGlobal global in globals)
+        foreach (AauGlobal global in module.Globals)
             AddModuleVariableField(fields, global);
 
         fields.MinimumSizeChanged += QueueModuleVariablesLayout;
         QueueModuleVariablesLayout();
-
-        AauGlobal CardGlobal(AauGlobal declaration)
-        {
-            foreach (AauGlobal global in cardGlobals)
-            {
-                if (global.Name == declaration.Name)
-                    return global;
-            }
-
-            return declaration;
-        }
-
-        bool IsEditable(AauGlobal global) => global.Type is AauValueKind.Integer or AauValueKind.Float or AauValueKind.Boolean or AauValueKind.String;
     }
 
     private void AddModuleVariableField(GridContainer fields, AauGlobal global)
@@ -98,7 +86,7 @@ public partial class CreatorScreen
         {
             Text = $"{global.Name}:",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            CustomMinimumSize = new Vector2(0, EditorControlHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkBegin,
             VerticalAlignment = VerticalAlignment.Center
@@ -112,7 +100,7 @@ public partial class CreatorScreen
             {
                 AccessibilityName = global.Name,
                 ButtonPressed = global.Current.Type == AauValueKind.Boolean && global.Current.Boolean,
-                CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+                CustomMinimumSize = new Vector2(0, EditorControlHeight),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 SizeFlagsVertical = SizeFlags.ShrinkBegin
             };
@@ -172,7 +160,7 @@ public partial class CreatorScreen
         {
             Text = original,
             AccessibilityName = global.Name,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         numericField.AddChild(input);

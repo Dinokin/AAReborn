@@ -4,6 +4,7 @@ using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Content.Original;
 using Godot;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Wardrobe;
 

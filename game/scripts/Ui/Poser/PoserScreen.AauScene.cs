@@ -22,12 +22,10 @@ public partial class PoserScreen
         if (_playing)
             FinishPerformance();
 
-        var cast = new List<SceneEntry>(_sceneCharacters.Count);
+        var cast = new List<SceneEntry>(_scene.Characters.Count);
 
-        foreach (TreeItem row in DescendantRows(_treeRoot))
+        foreach (SceneEntry entry in _scene.Hierarchy.Descendants())
         {
-            SceneEntry entry = _byId[RowId(row)];
-
             if (entry.Visual is PoserCharacter)
                 cast.Add(entry);
         }
@@ -199,10 +197,8 @@ public partial class PoserScreen
         SceneEntry? sun = null;
 
         if (request.Props || request.LightDirection.HasValue)
-            foreach (TreeItem row in DescendantRows(_treeRoot))
+            foreach (SceneEntry entry in _scene.Hierarchy.Descendants())
             {
-                SceneEntry entry = _byId[RowId(row)];
-
                 if (entry.Item is { Kind: PoserItemKind.Light, LightKind: PoserLightKind.Directional })
                     sun ??= entry;
 
@@ -225,14 +221,14 @@ public partial class PoserScreen
 
                 Performer? paused = PausedPlayer(entry);
                 paused?.CaptureJoints();
-                PoserPose pose = request.Selection.Apply(CapturePose(entry, paused), actor, character.ReadPose(true));
+                PoserPose pose = request.Selection.Apply(entry.CapturePose(paused), actor, character.ReadPose(true));
 
-                PoserItem next = VisibleTransform(entry) with
+                PoserItem next = entry.VisibleTransform() with
                 {
                     Pose = pose
                 };
 
-                changes.Add(new SceneEdit(entry.Row.GetIndex(), entry.Item, next));
+                changes.Add(new SceneEdit(entry.Index, entry.Item, next));
             }
 
         if (request.Props)
@@ -240,14 +236,14 @@ public partial class PoserScreen
             {
                 string name = Path.GetFileNameWithoutExtension(prop.Name);
 
-                if (!models.TryGetValue(name, out Queue<SceneEntry>? candidates) || !candidates.TryDequeue(out SceneEntry? entry) || ApplyPropFrames(entry, prop) is not { } next)
+                if (!models.TryGetValue(name, out Queue<SceneEntry>? candidates) || !candidates.TryDequeue(out SceneEntry? entry) || entry.ApplyPropFrames(prop) is not { } next)
                 {
                     missing.Add(prop.Name);
 
                     continue;
                 }
 
-                changes.Add(new SceneEdit(entry.Row.GetIndex(), entry.Item, next));
+                changes.Add(new SceneEdit(entry.Index, entry.Item, next));
             }
 
         if (request.LightDirection is { } direction)
@@ -265,7 +261,7 @@ public partial class PoserScreen
             Vector3 up = Math.Abs(direction.Normalized().Y) > .999f ? Vector3.Right : Vector3.Up;
             Vector3 rotation = Basis.LookingAt(direction, up).GetEuler() * (180 / Mathf.Pi);
 
-            changes.Add(new SceneEdit(sun?.Row.GetIndex() ?? -1, sun?.Item, light with
+            changes.Add(new SceneEdit(sun?.Index ?? -1, sun?.Item, light with
             {
                 Rotation = rotation
             }));
@@ -311,34 +307,6 @@ public partial class PoserScreen
             Notice($"Skipped {missing.Count} unmatched props or frames · {string.Join(", ", missing)}");
     }
 
-    private static PoserItem? ApplyPropFrames(SceneEntry entry, AauPhotoPose.Prop prop)
-    {
-        PoserObjectParts frames = entry.Parts ??= PoserObjectParts.Index(entry.Visual!);
-        var overrides = entry.Item.Parts.ToBuilder();
-        var matched = false;
-
-        for (var index = 0; index < frames.Count; index++)
-        {
-            if (!prop.Joints.TryGetValue(frames.Name(index), out Transform3D transform))
-                continue;
-
-            var part = PoserPart.FromOffset(transform, CollectionExtensions.GetValueOrDefault(entry.Item.Parts, index).Hidden);
-            matched = true;
-
-            if (part == PoserPart.Identity)
-                overrides.Remove(index);
-            else
-                overrides[index] = part;
-        }
-
-        return matched
-            ? entry.Item with
-            {
-                Parts = overrides.ToImmutable()
-            }
-            : null;
-    }
-
     private void RestoreAauScene(AauSceneEdit edit, bool undo)
     {
         List<PoserItem>? stills = edit.BeforePlayback != edit.AfterPlayback ? new List<PoserItem>(edit.Changes.Count) : null;
@@ -349,9 +317,9 @@ public partial class PoserScreen
 
             if (item is null)
             {
-                Remove(_byId[change.After!.Id]);
+                Remove(_scene.Items[change.After!.Id]);
             }
-            else if (_byId.TryGetValue(item.Id, out SceneEntry? entry))
+            else if (_scene.Items.TryGetValue(item.Id, out SceneEntry? entry))
             {
                 if (stills is null)
                     UpdateEntry(entry, item);

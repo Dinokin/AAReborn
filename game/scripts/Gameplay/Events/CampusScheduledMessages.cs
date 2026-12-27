@@ -1,4 +1,8 @@
+using AAReborn.Characters;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Events;
 
@@ -9,6 +13,30 @@ internal static class CampusScheduledMessages
 {
     private const int OrdinaryMessageRows = 73;
     private const int HomeroomTeacherSeat = 24;
+
+    internal static CampusHomeroomSelection SelectPlayerEnding(CampusSocialState social, ClassData details, CampusEndingKind kind, int? subject)
+    {
+        // 448930 also shuffles the newcomer vector before the plain player-ending message.
+        social.SelectNewcomer(CampusRandom.Draw);
+
+        HomeroomMessageRow row = kind switch
+        {
+            CampusEndingKind.TeacherWitness => HomeroomMessageRow.PlayerTeacherDismissal,
+            CampusEndingKind.TeacherAbsence => HomeroomMessageRow.PlayerTeacherAbsence,
+            CampusEndingKind.PregnancyExpulsion => HomeroomMessageRow.PregnancyExpulsion,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+
+        var name = "";
+
+        if (subject is { } seat)
+        {
+            RosterMember member = details.Roster[seat];
+            name = $"{member.Family} {member.Given}".Trim();
+        }
+
+        return new CampusHomeroomSelection((int)row, null, new CampusHomeroomNotices(), name);
+    }
 
     internal static CampusHomeroomSelection SelectHomeroom(DayOfWeek weekday, int cycleDay, Func<int> draw, CampusHomeroomNotices? notices = null)
     {
@@ -86,7 +114,10 @@ internal static class CampusScheduledMessages
         BothInjured = 77,
         OnlySecondInjured = 78,
         OnlyFirstInjured = 79,
+        PlayerTeacherDismissal = 80,
         DismissedTeacher = 81,
+        PregnancyExpulsion = 215,
+        PlayerTeacherAbsence = 218,
         NewTeacher = 219
     }
 }

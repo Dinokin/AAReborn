@@ -1,4 +1,5 @@
 using AAReborn.Content.Original;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Audio.Encounter;
 
@@ -19,6 +20,30 @@ internal sealed class EncounterPreferenceVoices
         // 0x498AD0 assigns each row to its key in order, so links resolve to the last matching row.
         foreach (Entry entry in entries)
             _byKey[entry.Key] = entry;
+    }
+
+    internal static bool CanRefresh(CampusEncounterSession session, bool initiator, float speed, EncounterVoiceTable.Entry? current)
+    {
+        CampusEncounterSession.PreferenceMatches matches = session.CurrentPreferenceMatches;
+
+        // 0x49574E includes the default speed in the preference voice range.
+        return (initiator ? matches.Initiator : matches.Recipient) > 0 && speed <= EncounterVoiceTable.MaximumMediumSpeed && current?.Kind != (int)EncounterVoiceKind.Preference;
+    }
+
+    internal VoicePair? SelectForPlayback(CampusEncounterSession session, EncounterVoiceTable.PlaybackState playback, bool initiator, EncounterVoiceTable.Entry? playing)
+    {
+        if (playback.Style is not { } style || session.ReceivingRouteFlags(initiator, playback.PlayerSeat) != 0 || playing is { Priority: >= PreferenceVoicePriority })
+            return null;
+
+        bool primary = initiator == playback.InitiatorIsPrimary;
+        CampusEncounterSession.Participant self = initiator ? session.Initiator : session.Recipient;
+        CampusEncounterSession.Participant partner = initiator ? session.Recipient : session.Initiator;
+        int selfPartMask = EncounterVoiceTable.PartMask(style, primary, self.Gender);
+        int partnerPartMask = EncounterVoiceTable.PartMask(style, !primary, partner.Gender);
+        bool isFirstVaginalContact = (EncounterVoiceTable.InitialContact(style, selfPartMask, self) & EncounterVoiceTable.VaginalVoicePart) != 0;
+        var context = new Context(selfPartMask, partnerPartMask, session.CompatibilityBand, self.ExpressionActive, isFirstVaginalContact, session.PairMode == (int)EncounterPairMode.Female);
+
+        return Select(context, static () => Random.Shared.Next());
     }
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.

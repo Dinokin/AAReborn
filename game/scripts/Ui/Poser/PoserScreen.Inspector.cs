@@ -1,7 +1,7 @@
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -32,7 +32,7 @@ public partial class PoserScreen
         {
             AccessibilityName = label,
             ClipText = true,
-            Icon = CreatorIcons.Get("dropdown_1"),
+            Icon = EditorIcons.Get("dropdown_1"),
             IconAlignment = HorizontalAlignment.Right,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -40,7 +40,7 @@ public partial class PoserScreen
             Flat = false
         };
 
-        CreatorScreen.PhotoRow(_properties, label).AddChild(picker);
+        EditorToolbar.PhotoRow(_properties, label).AddChild(picker);
         PopupMenu menu = picker.GetPopup();
         menu.HideOnCheckableItemSelection = false;
         var count = 0;
@@ -110,7 +110,7 @@ public partial class PoserScreen
         body.AddChild(_inspectorRail);
         _inspector.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         body.AddChild(_inspector);
-        _inspectorKind.AddThemeColorOverride("font_color", CreatorScreen.Muted);
+        _inspectorKind.AddThemeColorOverride("font_color", EditorTheme.Muted);
         Guid renamingId = Guid.Empty;
         _inspectorName.FocusEntered += () => renamingId = Inspected!.Item.Id;
         _inspectorName.TextSubmitted += _ => _inspectorName.ReleaseFocus();
@@ -129,14 +129,14 @@ public partial class PoserScreen
             {
                 AccessibilityName = title,
                 TooltipText = title,
-                Icon = CreatorIcons.Get(icon),
+                Icon = EditorIcons.Get(icon),
                 IconAlignment = HorizontalAlignment.Center,
-                CustomMinimumSize = Vector2.One * CreatorScreen.CategoryButtonHeight,
+                CustomMinimumSize = Vector2.One * EditorTheme.CategoryButtonHeight,
                 ToggleMode = true,
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
 
-            button.AddThemeConstantOverride("icon_max_width", CreatorScreen.ToolbarIconSize);
+            button.AddThemeConstantOverride("icon_max_width", EditorTheme.ToolbarIconSize);
             _inspectorRail.AddChild(button);
             button.Pressed += ChoosePage;
 
@@ -190,7 +190,7 @@ public partial class PoserScreen
             Button button = _inspectorRail.GetChild<Button>(index);
             button.Disabled = tab == CharacterTab.Pose && !canPose;
             button.SetPressedNoSignal(tab == active);
-            button.ThemeTypeVariation = tab == active ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+            button.ThemeTypeVariation = tab == active ? EditorTheme.ActiveNavigationTheme : EditorTheme.InactiveNavigationTheme;
         }
 
         return active;
@@ -254,7 +254,7 @@ public partial class PoserScreen
                 throw new ArgumentOutOfRangeException();
         }
 
-        PoserItem displayed = VisibleTransform(entry);
+        PoserItem displayed = entry.VisibleTransform();
 
         var transforms = new FoldableContainer
         {
@@ -340,7 +340,7 @@ public partial class PoserScreen
             Text = title
         };
 
-        heading.AddThemeColorOverride("font_color", CreatorScreen.Accent);
+        heading.AddThemeColorOverride("font_color", EditorTheme.Accent);
         _properties.AddChild(heading);
     }
 
@@ -369,7 +369,7 @@ public partial class PoserScreen
                 Value = coordinates[axis],
                 Format = $"{"XYZ"[axis]} %s",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight),
+                CustomMinimumSize = new Vector2(0, EditorTheme.EditorControlHeight),
                 AccessibilityName = $"{field} {"XYZ"[axis]}",
                 TooltipText = $"{field} {"XYZ"[axis]}"
             };
@@ -382,7 +382,7 @@ public partial class PoserScreen
             void Change(double amount)
             {
                 SceneEntry entry = Inspected!;
-                PoserItem item = VisibleTransform(entry);
+                PoserItem item = entry.VisibleTransform();
                 PoserPart current = partFields is null ? new PoserPart(item.Position, item.Rotation, item.Scale, item.Hidden) : CurrentPart(entry);
 
                 Vector3 vector = field switch
@@ -459,7 +459,7 @@ public partial class PoserScreen
             MaxValue = range.Maximum,
             Step = range.Step,
             Value = current,
-            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorTheme.EditorControlHeight)
         };
 
         row.AddChild(spin);
@@ -473,7 +473,7 @@ public partial class PoserScreen
         var button = new Button
         {
             Text = caption,
-            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorTheme.EditorControlHeight)
         };
 
         _properties.AddChild(button);
@@ -539,7 +539,7 @@ public partial class PoserScreen
         void Field(string name, ActorLight light, int maximum, Action<ActorLight> update)
         {
             string colorLabel = name + " color";
-            CreatorScreen.ColorControlRow color = CreatorScreen.BuildColorField(_properties, colorLabel, new CreatorScreen.ColorFieldBinding(colorLabel, light.Tint, Tint), OpenLightPicker);
+            EditorColorControls.ColorControlRow color = EditorColorControls.BuildColorField(_properties, colorLabel, new EditorColorControls.ColorFieldBinding(colorLabel, light.Tint, Tint), OpenLightPicker);
             SpinBox strength = SliderField(name + " strength", light.Strength, new NumberRange(0, maximum, .01), Strength);
             AlignLightInputs(color.Hex, strength);
 

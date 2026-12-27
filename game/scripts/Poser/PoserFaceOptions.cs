@@ -21,4 +21,16 @@ internal sealed record PoserFaceOptions
     internal bool HideIrises { get; init; }
     internal bool HideEyelids { get; init; }
     internal ImmutableHashSet<string> Emotes { get; init; } = ImmutableHashSet<string>.Empty;
+
+    internal static PoserItemKind? TargetKind(PoserGazeMode mode)
+    {
+        return mode switch
+        {
+            PoserGazeMode.Manual or PoserGazeMode.Viewport => null,
+            PoserGazeMode.Camera => PoserItemKind.Camera,
+            PoserGazeMode.Character or PoserGazeMode.Bone => PoserItemKind.Character,
+            PoserGazeMode.Object => PoserItemKind.Object,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+    }
 }

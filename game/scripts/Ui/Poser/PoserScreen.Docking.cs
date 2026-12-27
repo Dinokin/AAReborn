@@ -1,4 +1,4 @@
-﻿using AAReborn.Ui.Creator;
+﻿using AAReborn.Ui.Editors;
 using Godot;
 using Godot.Collections;
 using Array = System.Array;
@@ -25,7 +25,7 @@ public partial class PoserScreen
 
     private readonly ColorRect _dropHint = new()
     {
-        Color = new Color(CreatorScreen.Accent, .36f),
+        Color = new Color(EditorTheme.Accent, .36f),
         MouseFilter = MouseFilterEnum.Ignore,
         Visible = false
     };

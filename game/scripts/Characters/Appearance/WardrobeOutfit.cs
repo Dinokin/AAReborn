@@ -27,6 +27,7 @@ internal sealed record WardrobeOutfit
 {
     internal const int PaletteColorCount = 10;
     internal const int SkirtFlagExemptStyle = 3;
+    private const int PaletteAlphaShift = 24;
     private const int StockFemaleStyleCount = 4;
     private const int StockFemaleSkirtStyle = 0;
 
@@ -66,7 +67,20 @@ internal sealed record WardrobeOutfit
 
     internal WardrobePattern UnderwearPattern { get; init; }
 
-    internal WardrobeOutfit ApplyPresetCompatibility(int gender)
+    internal byte PantyhoseOpacity => (byte)(Palette[(int)GarmentPart.Socks] >> PaletteAlphaShift);
+
+    internal WardrobeOutfit? CompatiblePreset(int gender, List<OriginalWardrobeCatalog.Style> styles)
+    {
+        foreach (OriginalWardrobeCatalog.Style style in styles)
+        {
+            if (style.Id == Style)
+                return WardrobePatterns.MatchAvailablePatterns(ApplyPresetCompatibility(gender));
+        }
+
+        return null;
+    }
+
+    private WardrobeOutfit ApplyPresetCompatibility(int gender)
     {
         if (gender == 0 && Style == MaleOnePieceStyle)
             return this with
@@ -110,6 +124,13 @@ internal sealed record WardrobeOutfit
         {
             Palette = Palette.SetItem(part, color)
         };
+
+    internal WardrobeOutfit WithPantyhoseOpacity(byte opacity)
+    {
+        const int socks = (int)GarmentPart.Socks;
+
+        return WithColor(socks, ReplaceRgb((uint)opacity << PaletteAlphaShift, Palette[socks]));
+    }
 
     internal WardrobeOutfit WithRgb(int part, uint color) => WithColor(part, ReplaceRgb(Palette[part], color));
 

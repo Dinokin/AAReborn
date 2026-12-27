@@ -11,6 +11,7 @@ using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using AAReborn.Ui.Encounter;
 using Godot;
+using static AAReborn.Rendering.CampusRoomArt;
 
 namespace AAReborn.Scenes;
 
@@ -101,7 +102,7 @@ public partial class GameRoot
         EncounterMotion.PreparingPair? preparation = null;
         Node? parked = null;
         Task<EncounterScreen?>? viewport = null;
-        Task<CampusRoomView.PreparedRoomArt?>? backdropRead = null;
+        Task<PreparedRoomArt?>? backdropRead = null;
 
         void CancelPreparation()
         {
@@ -127,7 +128,7 @@ public partial class GameRoot
                 backdropRead = null;
             }
 
-            static void DisposeBackdrop(Task<CampusRoomView.PreparedRoomArt?> read)
+            static void DisposeBackdrop(Task<PreparedRoomArt?> read)
             {
                 read.Result?.Dispose();
             }
@@ -136,7 +137,7 @@ public partial class GameRoot
         void LoadEncounter()
         {
             bool current = assets.ClassCacheGeneration == assetGeneration;
-            using CampusRoomView.PreparedRoomArt? room = current && backdropRead is { IsCompletedSuccessfully: true } ? backdropRead.Result : null;
+            using PreparedRoomArt? room = current && backdropRead is { IsCompletedSuccessfully: true } ? backdropRead.Result : null;
 
             if (room is not null)
                 backdropRead = null;

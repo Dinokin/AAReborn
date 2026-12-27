@@ -1,7 +1,7 @@
-﻿using AAReborn.Formats.AA2U;
-using AAReborn.Ui.Creator;
+﻿using AAReborn.Poser;
+using AAReborn.Storage.Poser;
+using AAReborn.Ui.Editors;
 using Godot;
-using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Ui.Poser;
 
@@ -74,6 +74,9 @@ public partial class PoserScreen
 
     private void RememberPose(string path)
     {
+        if (PoserItem.IsDocumentSource(path))
+            return;
+
         _poseFolder = Path.GetDirectoryName(path) ?? "";
         _layouts.SetValue(LibrarySection, "folder", _poseFolder);
         _filter.Clear();
@@ -87,13 +90,10 @@ public partial class PoserScreen
                 return;
 
             using Image image = _stage.GetTexture().GetImage();
-            image.Resize(160, 90);
-            image.SavePng(Thumbnail(path));
+            PoserLibrary.SavePreview(path, image);
             RefreshLibrary();
         }
     }
-
-    private static string Thumbnail(string path) => $"user://pose-{path.Sha256Text()}.png";
 
     private void PreviewPose(long index, Vector2 position, long button)
     {
@@ -159,17 +159,10 @@ public partial class PoserScreen
             {
                 confirm.QueueFree();
 
-                if (DirAccess.RemoveAbsolute(path) == Error.Ok)
-                {
-                    if (FileAccess.FileExists(Thumbnail(path)))
-                        DirAccess.RemoveAbsolute(Thumbnail(path));
-
+                if (PoserLibrary.Delete(path))
                     RefreshLibrary();
-                }
                 else
-                {
                     Notice("Could not delete the file.");
-                }
             }
         }
     }
@@ -178,19 +171,14 @@ public partial class PoserScreen
     {
         _poseFiles.Clear();
 
-        if (Directory.Exists(_poseFolder))
-            try
-            {
-                foreach (string file in Directory.EnumerateFiles(_poseFolder))
-                {
-                    if (file.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".scene", StringComparison.OrdinalIgnoreCase) || (file.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && AauPhotoPose.HasEmbeddedPose(file)))
-                        _poseFiles.Add(file);
-                }
-            }
-            catch (Exception error) when (IsFileError(error))
-            {
-                Notice(error.Message);
-            }
+        try
+        {
+            PoserLibrary.List(_poseFolder, _poseFiles);
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            Notice(error.Message);
+        }
 
         FilterLibrary(_filter.Text);
     }
@@ -207,17 +195,8 @@ public partial class PoserScreen
             if (!title.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            string thumbnail = Thumbnail(file);
-            Texture2D icon = CreatorIcons.Get("Body");
-
-            if (FileAccess.FileExists(thumbnail))
-            {
-                using var image = Image.LoadFromFile(thumbnail);
-
-                if (image is not null)
-                    icon = ImageTexture.CreateFromImage(image);
-            }
-
+            using Image? image = PoserLibrary.LoadPreview(file);
+            Texture2D icon = image is null ? EditorIcons.Get("Body") : ImageTexture.CreateFromImage(image);
             int index = _library.AddItem(title, icon);
             _library.SetItemMetadata(index, file);
             _library.SetItemTooltip(index, $"{file}\nRight-click for file actions");

@@ -15,6 +15,49 @@ internal sealed partial class EncounterVoiceTable
     private const int CreampiesVoicePreferenceMask = 1 << (int)CreatorPreference.Creampies;
     private static readonly int[] VoiceOrientationWeights = [2, 0, 2, 1, 2, 2, 1, 2, 0, 2];
 
+    internal static bool CanRefreshVoices(EncounterStyle? style, EncounterEndingPhase phase, bool outsideFinishEffectActive) => outsideFinishEffectActive || style is not { Category: >= (int)EncounterStyleCategory.CaressClimax } || phase >= EncounterEndingPhase.Recovery;
+
+    internal static bool CanRefreshAction(EncounterStyle? style, float speed) =>
+        // Motion-boundary requests handle slow speech and speed changes.
+        style is { Category: < (int)EncounterStyleCategory.CaressClimax } && speed >= MinimumMediumSpeed;
+
+    internal static BoundaryCue? SelectBoundaryCue(Entry? current, float speed)
+    {
+        if (speed < MinimumMediumSpeed)
+            return new BoundaryCue(false);
+
+        return current is { Speed: >= 0 } && current.Speed != SpeedClass(speed) ? new BoundaryCue(true) : null;
+    }
+
+    internal static EndingCue? SelectEndingCue(CampusEncounterSession session, EncounterStyle style, EncounterEndingPhase phase, bool initiator)
+    {
+        string roles = style.ClimaxRoles;
+        bool both = roles.Contains('両');
+        bool primaryClimaxes = both || roles.Contains('責');
+        bool secondaryClimaxes = both || roles.Contains('受');
+        bool hasResultRole = primaryClimaxes || secondaryClimaxes;
+        bool primary = initiator == session.PlaybackRoles.InitiatorPrimary;
+        bool self = primary ? primaryClimaxes : secondaryClimaxes;
+
+        EncounterVoiceKind? kind = phase switch
+        {
+            EncounterEndingPhase.Initial => !hasResultRole ? EncounterVoiceKind.Breathing : both ? EncounterVoiceKind.BothBefore : self ? EncounterVoiceKind.SelfBefore : EncounterVoiceKind.PartnerBefore,
+            EncounterEndingPhase.Climax => !hasResultRole ? EncounterVoiceKind.Breathing : both ? EncounterVoiceKind.BothClimax : self ? EncounterVoiceKind.SelfClimax : EncounterVoiceKind.PartnerClimax,
+            EncounterEndingPhase.Completion => null,
+            // 496CA0 tests the zero-based role index against the mask, so only the secondary speaker can match bit zero.
+            EncounterEndingPhase.Recovery => !primary && primaryClimaxes ? EncounterVoiceKind.SelfAfter : EncounterVoiceKind.PartnerAfter,
+            _ => throw new ArgumentOutOfRangeException(nameof(phase))
+        };
+
+        if (kind is null)
+            return null;
+
+        CampusEncounterSession.Participant participant = initiator ? session.Initiator : session.Recipient;
+        bool expressionEvent = phase == EncounterEndingPhase.Initial && participant.PreClimaxExpressionEvent;
+
+        return new EndingCue(kind.Value, expressionEvent ? EncounterVoiceCondition.ExpressionEvent : EncounterVoiceCondition.None);
+    }
+
     internal static Context ContextForPlayback(CampusEncounterSession session, PlaybackState playback, bool initiator, CampusSocialState relationships)
     {
         bool primary = initiator == playback.InitiatorIsPrimary;
@@ -131,6 +174,37 @@ internal sealed partial class EncounterVoiceTable
             parts = (parts & ~PenileVoicePart) | BreathingVoicePart;
 
         return parts;
+    }
+
+    internal readonly record struct BoundaryCue(bool Interrupt);
+
+    internal readonly record struct EndingCue(EncounterVoiceKind Kind, EncounterVoiceCondition EventFlags);
+
+    internal struct PreClimaxTiming
+    {
+        private const double MinimumVariantSeconds = 10;
+        private bool _timed;
+        private double _elapsed;
+
+        internal bool RegisterVariant(bool male, bool nonLoopingPlayback)
+        {
+            // 496190 replays female variants. AA2Unlimited also starts male variants at 496360.
+            _timed |= !male || nonLoopingPlayback;
+
+            return !male;
+        }
+
+        internal bool CanAdvance(double delta, bool voicesFinished)
+        {
+            if (!_timed)
+                return voicesFinished;
+
+            // 496190 checks the elapsed time before advancing it.
+            bool ready = _elapsed >= MinimumVariantSeconds && voicesFinished;
+            _elapsed += delta;
+
+            return ready;
+        }
     }
 
     internal readonly record struct PlaybackState(EncounterStyle? Style, bool InitiatorIsPrimary, float Speed, int PlayerSeat)

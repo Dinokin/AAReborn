@@ -3,32 +3,38 @@ using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private sealed record JointControls(Action<string, PoseTool> Pick, Action Refresh, IReadOnlyDictionary<string, Transform3D>? PausedJoints);
-    private readonly record struct PoseCategory(PoseParts Part, string Title);
-
     private static readonly PoseCategory[] PoseCategories =
     [
-        new(PoseParts.Torso, "Torso"), new(PoseParts.Breasts, "Breasts"),
-        new(PoseParts.LeftArm, "Left Arm"), new(PoseParts.RightArm, "Right Arm"),
-        new(PoseParts.LeftHand, "Left Hand"), new(PoseParts.RightHand, "Right Hand"),
-        new(PoseParts.LeftLeg, "Left Leg"), new(PoseParts.RightLeg, "Right Leg"),
-        new(PoseParts.Skirt, "Skirt"), new(PoseParts.Wings, "Wings"),
-        new(PoseParts.Tail, "Tail"), new(PoseParts.Other, "Other"),
-        new(PoseParts.Custom, "Custom"), new(PoseParts.World, "World bone"),
-        new(PoseParts.Face, "Face"), new(PoseParts.BasePose, "Base pose"),
+        new(PoseParts.Torso, "Torso"),
+        new(PoseParts.Breasts, "Breasts"),
+        new(PoseParts.LeftArm, "Left Arm"),
+        new(PoseParts.RightArm, "Right Arm"),
+        new(PoseParts.LeftHand, "Left Hand"),
+        new(PoseParts.RightHand, "Right Hand"),
+        new(PoseParts.LeftLeg, "Left Leg"),
+        new(PoseParts.RightLeg, "Right Leg"),
+        new(PoseParts.Skirt, "Skirt"),
+        new(PoseParts.Wings, "Wings"),
+        new(PoseParts.Tail, "Tail"),
+        new(PoseParts.Other, "Other"),
+        new(PoseParts.Custom, "Custom"),
+        new(PoseParts.World, "World bone"),
+        new(PoseParts.Face, "Face"),
+        new(PoseParts.BasePose, "Base pose"),
         new(PoseParts.Frame, "Frame")
     ];
 
-    private bool _skeletonFolded;
     private PoseParts _boneFilter = PoseParts.All;
     private string _boneQuery = "";
+
+    private bool _skeletonFolded;
 
     private void BuildSkeleton(PoserCharacter actor, Performer? paused)
     {
@@ -93,7 +99,7 @@ public partial class PoserScreen
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        caption.AddThemeColorOverride("font_color", CreatorScreen.Accent);
+        caption.AddThemeColorOverride("font_color", EditorTheme.Accent);
         selected.AddChild(caption);
 
         var protect = new CheckBox
@@ -105,7 +111,8 @@ public partial class PoserScreen
         selected.AddChild(protect);
         PoseBone[] bones = actor.Bones;
         var shown = new List<int>(bones.Length);
-        var tools = CreatorScreen.ToolbarRow(_properties);
+        HBoxContainer tools = EditorToolbar.ToolbarRow(_properties);
+
         var toolPicker = new OptionButton
         {
             AccessibilityName = "Bone tool",
@@ -117,6 +124,7 @@ public partial class PoserScreen
         toolPicker.AddItem("Rotate");
         toolPicker.AddItem("Scale");
         toolPicker.AddItem("IK");
+
         var mirror = new CheckBox
         {
             Text = "Mirror",
@@ -128,7 +136,7 @@ public partial class PoserScreen
         _properties.AddChild(row);
         var fields = new SpinBox[3];
 
-        for (int axis = 0; axis < fields.Length; axis++)
+        for (var axis = 0; axis < fields.Length; axis++)
             AddAxis(axis);
 
         var resets = new HBoxContainer();
@@ -212,9 +220,9 @@ public partial class PoserScreen
             list.Clear();
             shown.Clear();
             IReadOnlySet<string> locked = CurrentItem.Pose.LockedBones;
-            int protectedCount = 0;
+            var protectedCount = 0;
 
-            for (int index = 0; index < bones.Length; index++)
+            for (var index = 0; index < bones.Length; index++)
             {
                 ref readonly PoseBone bone = ref bones[index];
 
@@ -332,6 +340,7 @@ public partial class PoserScreen
             RefreshRail();
 
             row.Visible = tool != PoseTool.Ik;
+
             reset.Text = tool switch
             {
                 PoseTool.Move => "Reset position",
@@ -343,7 +352,7 @@ public partial class PoserScreen
 
             reset.TooltipText = reset.AccessibilityName = reset.Text;
 
-            for (int axis = 0; axis < fields.Length; axis++)
+            for (var axis = 0; axis < fields.Length; axis++)
                 fields[axis].AccessibilityName = $"{tool} {"XYZ"[axis]}";
 
             Refresh();
@@ -360,7 +369,7 @@ public partial class PoserScreen
             if (actor.JointTool == PoseTool.Rotate)
                 vector *= 180f / Mathf.Pi;
 
-            for (int axis = 0; axis < fields.Length; axis++)
+            for (var axis = 0; axis < fields.Length; axis++)
                 fields[axis].SetValueNoSignal(vector[axis]);
         }
 
@@ -385,10 +394,7 @@ public partial class PoserScreen
         }
     }
 
-    private static Transform3D JointAdjustment(PoserCharacter actor)
-    {
-        return actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity);
-    }
+    private static Transform3D JointAdjustment(PoserCharacter actor) => actor.Adjustments.GetValueOrDefault(actor.SelectedJoint, Transform3D.Identity);
 
     private static Vector3 JointVector(PoserCharacter actor)
     {
@@ -449,7 +455,7 @@ public partial class PoserScreen
 
         if (PausedPlayer(Inspected!) is { } paused)
         {
-            KeepPausedPose(Inspected!, CapturePose(Inspected!, paused) with
+            KeepPausedPose(Inspected!, Inspected!.CapturePose(paused) with
             {
                 Clip = clip,
                 Frame = frame
@@ -467,4 +473,7 @@ public partial class PoserScreen
             RefreshInspector();
         }
     }
+
+    private sealed record JointControls(Action<string, PoseTool> Pick, Action Refresh, IReadOnlyDictionary<string, Transform3D>? PausedJoints);
+    private readonly record struct PoseCategory(PoseParts Part, string Title);
 }

@@ -4,6 +4,7 @@ using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
 using Godot;
+using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -13,17 +14,7 @@ internal sealed partial class CampusConversation
 
     internal void ConfigureIncoming(NpcPlan proposal, int initiator)
     {
-        ConfigureIncoming(proposal.Action, initiator, proposal.AboutSeat);
-        _session.MeetingRoom = proposal.OrderRoom;
-        _session.DisplacedCommand = proposal.DisplacedCommand;
-    }
-
-    internal void ConfigureIncoming(int actionId, int initiator, int? subject)
-    {
-        _session.Incoming = true;
-        _session.Action = actionId;
-        _session.Partner = initiator;
-        _session.Subject = subject;
+        _session.ConfigureIncoming(proposal, initiator);
     }
 
     private bool StartIncoming()
@@ -31,9 +22,7 @@ internal sealed partial class CampusConversation
         if (!_session.Incoming)
             return false;
 
-        InitializeConversationContact(_session.Partner, _details.PlayerSeat);
-        _session.BeginIncoming(RoomId);
-        CampusConversationLine[] question = _dialogue.Opening(_session.Action, _session.Partner, _details.PlayerSeat, _session.Subject);
+        CampusConversationLine[] question = _session.BeginIncoming(RoomId, _dialogue);
         BeginPartnerLines(Phase.IncomingQuestion, question);
 
         return true;
@@ -48,20 +37,8 @@ internal sealed partial class CampusConversation
             return;
         }
 
-        _session.CancelPendingGust();
-
-        if (_phase == Phase.IncomingReply)
+        if (_session.FinishIncoming(_phase == Phase.IncomingReply, RoomId))
         {
-            _session.FinishIncomingTalk();
-            _session.CompleteManualTerminal(HomeContinuation, RoomId);
-            Closed?.Invoke();
-
-            return;
-        }
-
-        if (_session.Action == (int)CampusAction.NeverMind || CampusSocialState.IsForcedConversation(_session.Action))
-        {
-            _session.CompleteManualTerminal(HomeContinuation, RoomId);
             Closed?.Invoke();
 
             return;
@@ -98,7 +75,7 @@ internal sealed partial class CampusConversation
         void Select()
         {
             if (_phase == Phase.IncomingChoice)
-                _session.PendingIncomingAnswer ??= (int)response;
+                _session.QueueIncomingAnswer(response);
         }
     }
 
@@ -120,17 +97,11 @@ internal sealed partial class CampusConversation
         _incomingChoices!.Hide();
         _session.ResetIncomingTimer();
         CueRequested?.Invoke(CampusCue.Confirm);
-        _session.ResolveIncoming(ActionContext(), (CampusResponse)response, outcome => ActionResolved?.Invoke(outcome));
+        CampusConversationLine[]? reply = _session.ResolveIncoming(ActionContext(), (CampusResponse)response, _dialogue, ActionResolved);
 
-        if (_session.Action == (int)CampusAction.Fight && _session.Outcome?.Response == (int)CampusResponse.Accepted)
-        {
-            // 0x458d70 switches to the fight controller on acceptance.
+        if (reply is null)
             Closed?.Invoke();
-
-            return;
-        }
-
-        CampusConversationLine[] replyLines = _dialogue.IncomingReply(_session.Action, _session.Partner, _session.Subject, response, _session.Outcome);
-        BeginLines(Phase.IncomingReply, replyLines);
+        else
+            BeginLines(Phase.IncomingReply, reply);
     }
 }

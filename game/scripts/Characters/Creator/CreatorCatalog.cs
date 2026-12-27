@@ -7,7 +7,6 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Formats.Original.Textures;
 
 namespace AAReborn.Characters.Creator;
 
@@ -18,6 +17,11 @@ internal static class CreatorCatalog
     internal const string RightIrisField = "rightIrisTexture";
     private const int ShiftJisCodePage = 932;
     private static readonly Encoding Text = CodePagesEncodingProvider.Instance.GetEncoding(ShiftJisCodePage)!;
+    internal static readonly List<Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
+    internal static readonly List<Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")];
+    internal static readonly List<Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
+    internal static readonly List<Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
+    internal static readonly List<Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
     private static Assets? _assetsOwner;
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
     private static readonly Dictionary<int, List<Choice>> FaceCache = [];
@@ -192,13 +196,6 @@ internal static class CreatorCatalog
         };
     }
 
-    internal static List<string> EyeTextures(bool highlight)
-    {
-        string directory = highlight ? "texture/hilight" : CharacterExternalTextures.IrisDirectory;
-
-        return Assets.Instance.DataFileNames(directory).Where(CharacterTextureFormat.IsSupported).Order(StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
     private static void CheckOwner()
     {
         if (ReferenceEquals(_assetsOwner, Assets.Instance))
@@ -214,10 +211,9 @@ internal static class CreatorCatalog
         NippleTextures.Clear();
     }
 
-    internal static List<Choice> ClothingStates(CreatorDocument document, WardrobeSlot outfit)
-    {
-        return ClothingStates(document, document.Wardrobe[(int)outfit]);
-    }
+    internal static List<OriginalWardrobeCatalog.Style> OutfitStyles(int gender) => OriginalWardrobeCatalog.Styles(gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
+
+    internal static List<Choice> ClothingStates(CreatorDocument document, WardrobeSlot outfit) => ClothingStates(document, document.Wardrobe[(int)outfit]);
 
     internal static List<Choice> ClothingStates(CreatorDocument document, WardrobeOutfit selected)
     {

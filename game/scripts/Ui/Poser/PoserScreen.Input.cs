@@ -3,6 +3,7 @@ using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Poser;
+using AAReborn.Ui.Editors;
 using Godot;
 using Godot.Collections;
 
@@ -42,10 +43,7 @@ public partial class PoserScreen
         bool twinkling = _environment.Sky == PoserSkyKind.Night && _environment.StarTwinkle > 0;
 
         if (twinkling)
-        {
-            _starPhase += delta;
-            RenderingServer.GlobalShaderParameterSet(PoserStarPhase, (float)_starPhase);
-        }
+            _skyLighting.AdvanceStars(delta);
 
         if ((_playing || twinkling) && _previewImage is not null)
         {
@@ -78,7 +76,7 @@ public partial class PoserScreen
             }
         }
 
-        UpdateGaze();
+        _scene.UpdateGaze(_editor);
 
         if (_statusTime > 0)
         {
@@ -462,7 +460,7 @@ public partial class PoserScreen
             if (!_gizmo.BeginDrag(point))
                 return false;
 
-            _focusDrag = new FocusDrag(_performance, offset, FocusOffsetBasis(performer, FindSoloFocusPerformer()).Inverse());
+            _focusDrag = new FocusDrag(_performance, offset, FocusOffsetBasis(performer, _motionCamera.FindSoloFocusPerformer()).Inverse());
 
             return true;
         }
@@ -471,7 +469,7 @@ public partial class PoserScreen
             return false;
 
         _beforeDrag = _selected.Item;
-        _dragStart = VisibleTransform(_selected);
+        _dragStart = _selected.VisibleTransform();
 
         if (PosingActor is { } actor)
         {
@@ -493,7 +491,7 @@ public partial class PoserScreen
         _markers.Visible = actor is not null;
 
         if (selectedFocus is null && !_watchCamera && ShowFocusTools && _playback.Performers.TryGetValue(_focusSelection, out Performer? performer))
-            selectedFocus = ResolveFocus(performer, FocusOffsetBasis(performer, FindSoloFocusPerformer()));
+            selectedFocus = PoserMotionCamera.ResolveFocus(performer, FocusOffsetBasis(performer, _motionCamera.FindSoloFocusPerformer()));
 
         if (selectedFocus is { } focus)
         {
@@ -553,7 +551,7 @@ public partial class PoserScreen
         if (_tool != ModelRuleTool.Move)
         {
             Basis parentBasis = _selected.Pivot.GetParentNode3D()?.GlobalBasis ?? Basis.Identity;
-            basis = parentBasis * Basis.FromEuler(VisibleTransform(_selected).Rotation * (Mathf.Pi / 180));
+            basis = parentBasis * Basis.FromEuler(_selected.VisibleTransform().Rotation * (Mathf.Pi / 180));
         }
 
         _gizmo.Present(_editor, new Transform3D(basis, pivot.Origin), _tool);
@@ -615,12 +613,9 @@ public partial class PoserScreen
         if (next == _selected.Item)
             return;
 
-        if (_propsActive && !_draggingPropBranch)
+        if (_scene.PropsActive && !_draggingPropBranch)
         {
-            RemoveProp(_selected);
-
-            foreach (TreeItem row in DescendantRows(_selected.Row))
-                RemoveProp(_byId[RowId(row)]);
+            _scene.SuspendPropBranch(_selected);
 
             _draggingPropBranch = true;
         }
@@ -686,12 +681,12 @@ public partial class PoserScreen
             _draggingPropBranch = false;
 
             if (_selected is not null)
-                RebuildPropBranch(_selected);
+                _scene.RebuildPropBranch(_selected);
         }
 
         if (_selected is not null && _selected.Item != initial)
         {
-            Record(new SceneEdit(_selected.Row.GetIndex(), initial, _selected.Item));
+            Record(new SceneEdit(_selected.Index, initial, _selected.Item));
             RefreshInspector();
         }
     }
@@ -724,7 +719,7 @@ public partial class PoserScreen
         float nearest = float.PositiveInfinity;
         SceneEntry? marker = null;
 
-        foreach (SceneEntry entry in _byId.Values)
+        foreach (SceneEntry entry in _scene.Items.Values)
         {
             if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null || !entry.Pivot.IsVisibleInTree())
                 continue;
@@ -814,7 +809,7 @@ public partial class PoserScreen
 
         for (Node? ancestor = nearestMesh; ancestor is not null; ancestor = ancestor.GetParent())
         {
-            if (_visualOwners.TryGetValue(ancestor, out SceneEntry? owner))
+            if (_scene.Owners.TryGetValue(ancestor, out SceneEntry? owner))
                 return owner;
         }
 

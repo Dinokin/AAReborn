@@ -1,7 +1,7 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -15,7 +15,7 @@ public partial class PoserScreen
     private void ChooseCubemap()
     {
         EndInteraction();
-        CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Six-face skybox", new Vector2I(426, 270)), () => _cubemapSheet = null);
+        CardSheet sheet = EditorDialogs.OpenSheet(this, new EditorDialogs.SheetOptions("Six-face skybox", new Vector2I(426, 270)), () => _cubemapSheet = null);
         _cubemapSheet = sheet;
         PoserCubeSources draft = _environment.CubeSources ?? new PoserCubeSources();
         var candidates = new List<string>();
@@ -88,8 +88,8 @@ public partial class PoserScreen
             }
         }
 
-        CreatorScreen.DialogAction(sheet, "Choose images…").Pressed += PickBatch;
-        CreatorScreen.DialogAction(sheet, "Apply").Pressed += Apply;
+        EditorDialogs.DialogAction(sheet, "Choose images…").Pressed += PickBatch;
+        EditorDialogs.DialogAction(sheet, "Apply").Pressed += Apply;
 
         void PickBatch()
         {

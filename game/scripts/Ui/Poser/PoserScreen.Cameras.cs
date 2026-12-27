@@ -1,13 +1,11 @@
-using System.Runtime.InteropServices;
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Storage.Screenshots;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
-using Array = Godot.Collections.Array;
-using Environment = Godot.Environment;
+using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
 
 namespace AAReborn.Ui.Poser;
 
@@ -15,16 +13,7 @@ public partial class PoserScreen
 {
     private const uint CameraCullMask = ((1u << 20) - 1) & ~EditorLayer;
     private const double AnimatedPreviewInterval = 1.0 / 12;
-    private const float DefaultAmbientEnergy = 0.8f;
     private const float MaximumIntensitySlider = 1000;
-    private const float InverseSquareFalloff = 2f;
-
-    private const float GuideLength = 2.5f;
-    private const int GuideSides = 4;
-    private const int GuideSegments = 32;
-    private const int ArrowVertices = (1 + GuideSides) * 2;
-    private const int ConeVertices = (GuideSegments + GuideSides) * 2;
-    private static readonly StringName PoserAmbientLight = "poser_ambient_light";
 
     private readonly Camera3D _shotCamera = new()
     {
@@ -73,7 +62,7 @@ public partial class PoserScreen
         AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         overlay.GuiInput += Dismiss;
-        VBoxContainer content = CreatorScreen.PopulateEditorPopover(overlay, _inspector, new Vector2(CreatorScreen.ColorPopoverWidth, 0), _inspector.GlobalPosition.Y - GlobalPosition.Y);
+        VBoxContainer content = EditorDialogs.PopulateEditorPopover(overlay, _inspector, new Vector2(EditorColorControls.ColorPopoverWidth, 0), _inspector.GlobalPosition.Y - GlobalPosition.Y);
         content.AddChild(picker);
 
         void Dismiss(InputEvent input)
@@ -129,10 +118,9 @@ public partial class PoserScreen
         {
             bool shadows = GameSettings.ShadowsEnabled;
 
-            if (_celestialLight is not null)
-                _celestialLight.ShadowEnabled = shadows;
+            _skyLighting.SetShadows(shadows);
 
-            foreach (SceneEntry entry in _byId.Values)
+            foreach (SceneEntry entry in _scene.Items.Values)
             {
                 if (entry.Visual is Light3D light)
                     light.ShadowEnabled = shadows && entry.Item.CastShadows;
@@ -172,7 +160,7 @@ public partial class PoserScreen
         if (_drawingPreview)
         {
             _shotCamera.Transform = Inspected!.Pivot.GlobalTransform.Orthonormalized();
-            ApplyCameraLens(_shotCamera, Inspected.Item, ref _previewLens);
+            PoserCamera.ApplyCameraLens(_shotCamera, Inspected.Item, ref _previewLens);
             _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _previewPending = false;
         }
@@ -189,45 +177,9 @@ public partial class PoserScreen
         };
 
         if (parent != Guid.Empty)
-            item = item.RelativeTo(parent, _byId[parent].Pivot.GlobalTransform.AffineInverse() * _editor.GlobalTransform);
+            item = item.RelativeTo(parent, _scene.Items[parent].Pivot.GlobalTransform.AffineInverse() * _editor.GlobalTransform);
 
-        AddItem(item, CameraMarker(item));
-    }
-
-    private static MeshInstance3D CameraMarker(PoserItem item) => new()
-    {
-        Mesh = Frustum(item),
-        Layers = EditorLayer,
-        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-    };
-
-    private static ImmediateMesh Frustum(PoserItem item)
-    {
-        const float depth = 1.6f;
-        float halfHeight = depth * Mathf.Tan(Mathf.DegToRad(item.Fov) / 2);
-        float halfWidth = halfHeight * item.Output.X / item.Output.Y;
-        Vector3[] corners = [new(-halfWidth, halfHeight, -depth), new(halfWidth, halfHeight, -depth), new(halfWidth, -halfHeight, -depth), new(-halfWidth, -halfHeight, -depth)];
-        var mesh = new ImmediateMesh();
-
-        var material = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color("e7b877")
-        };
-
-        mesh.SurfaceBegin(Mesh.PrimitiveType.Lines, material);
-
-        for (var corner = 0; corner < corners.Length; corner++)
-        {
-            mesh.SurfaceAddVertex(Vector3.Zero);
-            mesh.SurfaceAddVertex(corners[corner]);
-            mesh.SurfaceAddVertex(corners[corner]);
-            mesh.SurfaceAddVertex(corners[(corner + 1) % corners.Length]);
-        }
-
-        mesh.SurfaceEnd();
-
-        return mesh;
+        AddItem(item);
     }
 
     private void CameraInspector(PoserItem item)
@@ -306,62 +258,6 @@ public partial class PoserScreen
         }
     }
 
-    private static void ApplyCameraLens(Camera3D camera, PoserItem item, ref CameraLens? applied)
-    {
-        CameraLens? previous = applied;
-        applied = new CameraLens(item.Fov, item.FocusDistance, item.BlurStrength);
-
-        if (previous is null)
-        {
-            camera.Projection = Camera3D.ProjectionType.Perspective;
-            camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
-        }
-
-        if (previous?.Fov != item.Fov)
-            camera.Fov = item.Fov;
-
-        if (previous?.BlurStrength == item.BlurStrength && (item.BlurStrength == 0 || previous.Value.FocusDistance == item.FocusDistance))
-            return;
-
-        if (item.BlurStrength == 0)
-        {
-            camera.Attributes = null;
-
-            return;
-        }
-
-        const float sharpHalfWidthRatio = 0.05f;
-        const float blurTransitionRatio = 0.25f;
-
-        CameraAttributesPractical lens = camera.Attributes as CameraAttributesPractical ??
-            new CameraAttributesPractical
-            {
-                DofBlurNearEnabled = true,
-                DofBlurFarEnabled = true
-            };
-
-        float transition = item.FocusDistance * blurTransitionRatio;
-        lens.DofBlurNearDistance = item.FocusDistance * (1 - sharpHalfWidthRatio);
-        lens.DofBlurFarDistance = item.FocusDistance * (1 + sharpHalfWidthRatio);
-        lens.DofBlurNearTransition = transition;
-        lens.DofBlurFarTransition = transition;
-        lens.DofBlurAmount = item.BlurStrength;
-        camera.Attributes = lens;
-    }
-
-    private static void RestoreCamera(Camera3D camera, Camera3D? editor, bool clearLens = true)
-    {
-        if (clearLens)
-            camera.Attributes = null;
-
-        if (editor is null)
-            return;
-
-        camera.GlobalTransform = editor.GlobalTransform;
-        camera.Projection = editor.Projection;
-        camera.Fov = editor.Fov;
-    }
-
     private void UpdatePreview()
     {
         if (Inspected?.Item is not { Kind: PoserItemKind.Camera } item || _previewImage is null)
@@ -401,10 +297,10 @@ public partial class PoserScreen
         _capturing = true;
         bool playing = _playing;
         bool heldAtCapture = _heldPerformance;
-        var captureHolds = new List<PoserCharacter>(_sceneCharacters.Count);
+        var captureHolds = new List<PoserCharacter>(_scene.Characters.Count);
 
         if (playing)
-            _soundtrack.Stop();
+            _clock.Soundtrack.Stop();
 
         var capture = new SubViewport
         {
@@ -432,7 +328,7 @@ public partial class PoserScreen
         if (camera is not null)
         {
             CameraLens? captureLens = null;
-            ApplyCameraLens(_captureCamera, camera.Item, ref captureLens);
+            PoserCamera.ApplyCameraLens(_captureCamera, camera.Item, ref captureLens);
         }
 
         capture.AddChild(_captureCamera);
@@ -440,7 +336,7 @@ public partial class PoserScreen
         try
         {
             // Editing or replacing a still can leave just that character live while playback is paused.
-            HoldPhysics(true, captureHolds);
+            _scene.HoldPhysics(true, captureHolds);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             if (!IsInsideTree() || !IsInstanceValid(capture))
@@ -464,7 +360,7 @@ public partial class PoserScreen
 
             if (heldAtCapture || !_heldPerformance)
                 foreach (PoserCharacter actor in captureHolds)
-                    actor.SequenceRig.Physics.Secondary.Runtime?.Hold(false);
+                    actor.HoldPhysics(false);
 
             // FramePostDraw runs before PNG encoding and file I/O. Resume audio at the next update.
             _resumeAfterCapture = playing && _playing;
@@ -485,186 +381,13 @@ public partial class PoserScreen
             Rotation = new Vector3(-45, 25, 0)
         };
 
-        AddItem(item, LightVisual(item));
-    }
-
-    private static DirectionalLight3D CreateDirectionalLight() =>
-        // Keep the first cascades on the cast and set even in shots with a distant background.
-        new()
-        {
-            DirectionalShadowMaxDistance = PoserItem.CameraFarDistance,
-            DirectionalShadowSplit1 = 48f / PoserItem.CameraFarDistance,
-            DirectionalShadowSplit2 = 256f / PoserItem.CameraFarDistance,
-            DirectionalShadowSplit3 = 1_500f / PoserItem.CameraFarDistance,
-            DirectionalShadowBlendSplits = true,
-            DirectionalShadowFadeStart = 0.98f
-        };
-
-    private static Node3D LightVisual(PoserItem item)
-    {
-        Node3D visual = item.LightKind switch
-        {
-            PoserLightKind.Directional => CreateDirectionalLight(),
-            PoserLightKind.Point => new OmniLight3D
-            {
-                OmniAttenuation = InverseSquareFalloff
-            },
-            PoserLightKind.Spot => new SpotLight3D
-            {
-                SpotAngle = item.Fov / 2
-            },
-            PoserLightKind.Environment => new Node3D(),
-            _ => throw new InvalidDataException("Unknown light type.")
-        };
-
-        if (visual is Light3D light)
-            ApplyLight(light, item);
-
-        var marker = new MeshInstance3D
-        {
-            Mesh = item.LightKind is PoserLightKind.Directional or PoserLightKind.Spot
-                ? BeamGuide(item.LightKind, item.Fov)
-                : new SphereMesh
-                {
-                    Radius = 0.28f,
-                    Height = 0.56f
-                },
-            Layers = EditorLayer,
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = Colors.LightYellow
-            },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-
-        visual.AddChild(marker);
-
-        return visual;
-    }
-
-    private static ArrayMesh BeamGuide(PoserLightKind kind, float fov)
-    {
-        bool spot = kind == PoserLightKind.Spot;
-        var vertices = new Vector3[ArrowVertices + (spot ? ConeVertices : 0)];
-        Vector3 tip = Vector3.Forward * GuideLength;
-        vertices[1] = tip;
-
-        for (var side = 0; side < GuideSides; side++)
-        {
-            var radial = new Vector3(Mathf.Cos(side * Mathf.Pi / 2), Mathf.Sin(side * Mathf.Pi / 2), 0);
-            vertices[2 + side * 2] = tip;
-            vertices[3 + side * 2] = tip * 0.74f + radial * 0.27f;
-        }
-
-        var mesh = new ArrayMesh();
-
-        if (spot)
-        {
-            FillCone(vertices.AsSpan(ArrowVertices), fov);
-            // Region uploads leave the original bounds unchanged. Include all cone angles.
-            mesh.CustomAabb = new Aabb(new Vector3(-GuideLength, -GuideLength, -GuideLength), new Vector3(2 * GuideLength, 2 * GuideLength, GuideLength));
-        }
-
-        using var arrays = new Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = vertices;
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays, flags: spot ? Mesh.ArrayFormat.FlagUseDynamicUpdate : 0);
-
-        return mesh;
-    }
-
-    private static void FillCone(Span<Vector3> vertices, float fov)
-    {
-        float angle = Mathf.DegToRad(fov / 2);
-        Vector3 center = Vector3.Forward * GuideLength * Mathf.Cos(angle);
-        float radius = GuideLength * Mathf.Sin(angle);
-        Vector3 previous = center + Vector3.Right * radius;
-        var vertex = 0;
-
-        for (var index = 1; index <= GuideSegments; index++)
-        {
-            float phase = Mathf.Tau * index / GuideSegments;
-            Vector3 point = center + radius * new Vector3(Mathf.Cos(phase), Mathf.Sin(phase), 0);
-            vertices[vertex++] = previous;
-            vertices[vertex++] = point;
-
-            if (index % (GuideSegments / GuideSides) == 0)
-            {
-                vertices[vertex++] = Vector3.Zero;
-                vertices[vertex++] = point;
-            }
-
-            previous = point;
-        }
-    }
-
-    private static void ApplyCone(SpotLight3D spot, float fov)
-    {
-        spot.SpotAngle = fov / 2;
-
-        Span<Vector3> vertices = stackalloc Vector3[ConeVertices];
-        FillCone(vertices, fov);
-        var mesh = (ArrayMesh)spot.GetChild<MeshInstance3D>(0).Mesh;
-        mesh.SurfaceUpdateVertexRegion(0, ArrowVertices * 3 * sizeof(float), MemoryMarshal.AsBytes(vertices));
-    }
-
-    private static void ApplyLight(Light3D light, PoserItem item, PoserItem? previous = null)
-    {
-        if (previous?.CastShadows != item.CastShadows)
-            light.ShadowEnabled = item.CastShadows && GameSettings.ShadowsEnabled;
-
-        if (previous?.LightColor != item.LightColor)
-            light.LightColor = item.LightColor;
-
-        if (previous?.Intensity != item.Intensity)
-        {
-            if (previous?.Intensity < 0 != item.Intensity < 0)
-                light.LightNegative = item.Intensity < 0;
-
-            light.LightEnergy = Mathf.Abs(item.Intensity);
-        }
-
-        if (previous?.LightRange == item.LightRange)
-            return;
-
-        if (light is SpotLight3D spot)
-            spot.SpotRange = item.LightRange;
-        else if (light is OmniLight3D point)
-            point.OmniRange = item.LightRange;
+        AddItem(item);
     }
 
     private void UpdateAmbientLight()
     {
         _ambientDirty = false;
-        double red = 0, green = 0, blue = 0;
-        var authored = false;
-
-        foreach (SceneEntry entry in _byId.Values)
-        {
-            PoserItem settings = entry.Item;
-
-            if (settings.Kind != PoserItemKind.Light || settings.LightKind != PoserLightKind.Environment)
-                continue;
-
-            authored = true;
-
-            if (!entry.Pivot.IsVisibleInTree())
-                continue;
-
-            Color color = settings.LightColor.SrgbToLinear();
-            red += (double)color.R * settings.Intensity;
-            green += (double)color.G * settings.Intensity;
-            blue += (double)color.B * settings.Intensity;
-        }
-
-        double energy = Math.Max(0, Math.Max(red, Math.Max(green, blue)));
-        Color tint = energy > 0 ? new Color((float)(Math.Max(red, 0) / energy), (float)(Math.Max(green, 0) / energy), (float)(Math.Max(blue, 0) / energy)) : Colors.White;
-        Environment environment = _stage.World3D.Environment;
-        environment.AmbientLightColor = tint.LinearToSrgb();
-        environment.AmbientLightEnergy = authored ? (float)Math.Min(energy, float.MaxValue) : DefaultAmbientEnergy;
-        Vector3 characterAmbient = authored ? new Vector3(tint.R, tint.G, tint.B) * (float)Math.Min(energy / DefaultAmbientEnergy, float.MaxValue) : Vector3.One;
-        RenderingServer.GlobalShaderParameterSet(PoserAmbientLight, characterAmbient);
+        PoserLighting.ApplyAmbient(_scene.Items, _stage.World3D.Environment);
 
         if (!_playing)
             _previewPending = true;
@@ -675,7 +398,7 @@ public partial class PoserScreen
         var kind = new OptionButton
         {
             AccessibilityName = "Light type",
-            CustomMinimumSize = new Vector2(0, CreatorScreen.CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorTheme.EditorControlHeight)
         };
 
         foreach (PoserLightKind type in Enum.GetValues<PoserLightKind>())
@@ -684,7 +407,7 @@ public partial class PoserScreen
         kind.Select(kind.GetItemIndex((int)item.LightKind));
         _properties.AddChild(kind);
         kind.ItemSelected += ChangeKind;
-        CreatorScreen.ColorControlRow lightColor = CreatorScreen.BuildColorField(_properties, "Light color", new CreatorScreen.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
+        EditorColorControls.ColorControlRow lightColor = EditorColorControls.BuildColorField(_properties, "Light color", new EditorColorControls.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
         SpinBox intensity = SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
         AlignLightInputs(lightColor.Hex, intensity);
 
@@ -760,6 +483,4 @@ public partial class PoserScreen
             });
         }
     }
-
-    private readonly record struct CameraLens(float Fov, float FocusDistance, float BlurStrength);
 }

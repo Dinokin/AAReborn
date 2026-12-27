@@ -1,8 +1,8 @@
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Formats.Original.Cards;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -99,65 +99,30 @@ public partial class CreatorScreen
 
     private void CatalogIrisFields()
     {
-        string left = Document.GetEyeTextureFile(ExternalTextureKind.LeftEye);
-        string right = Document.GetEyeTextureFile(ExternalTextureKind.RightEye);
-        List<CreatorCatalog.Choice> choices = CreatorCatalog.PackedFaceChoices("eyeTexture", Document.Gender);
-        var embedded = Document.EmbeddedIrisTextures().ToDictionary(asset => Path.GetFileName(asset.Path), StringComparer.OrdinalIgnoreCase);
-        IEnumerable<string> files = CreatorCatalog.EyeTextures(false).Concat(embedded.Keys).Concat([left, right]).Where(static file => file.Length != 0).Distinct(StringComparer.Ordinal).Where(file => !CharacterExternalTextures.MatchesStockIris(Document.Gender, file, embedded.GetValueOrDefault(file)?.Bytes));
-        AddTextureChoices(choices, files, embedded);
-        AddIrisField("eyeTexture", "Left iris texture", ExternalTextureKind.LeftEye, left);
-        AddIrisField(CreatorCatalog.RightIrisField, "Right iris texture", ExternalTextureKind.RightEye, right.Length > 0 ? right : left);
+        CreatorDocument.IrisOptions options = Document.IrisChoices();
+        CatalogChoices("Left iris texture", "eyeTexture", options.Choices, options.Left, SelectLeft);
+        CatalogChoices("Right iris texture", CreatorCatalog.RightIrisField, options.Choices, options.Right, SelectRight);
 
-        void AddIrisField(string key, string label, ExternalTextureKind kind, string current)
+        void SelectLeft(int id)
         {
-            int selected = current.Length == 0 ? (int)Document.Get("eyeTexture") : CharacterExternalTextures.StockIrisIndex(current);
+            Change(document => document.SelectIris(ExternalTextureKind.LeftEye, options.Choices, id));
+        }
 
-            if (current.Length != 0 && choices.Find(choice => string.Equals(choice.FileName, current, StringComparison.OrdinalIgnoreCase)) is { FileName: not null } external)
-                selected = external.Id;
-
-            void SelectIris(int choiceId)
-            {
-                string filename = choices.Find(choice => choice.Id == choiceId).FileName ?? CharacterExternalTextures.StockIrisFile(Document.Gender, choiceId);
-                Change(document => document.SetIrisTexture(kind, filename));
-            }
-
-            CatalogChoices(label, key, choices, selected, SelectIris);
+        void SelectRight(int id)
+        {
+            Change(document => document.SelectIris(ExternalTextureKind.RightEye, options.Choices, id));
         }
     }
 
-    private void CatalogField(string key, int nativeChoiceCount)
+    private void EyeHighlightField()
     {
-        string label = CreatorDocument.FieldsByKey[key].Label;
-        var choices = Enumerable.Range(0, nativeChoiceCount).Select(slot => new CreatorCatalog.Choice(slot, $"{label} {slot + 1}")).ToList();
-        var selected = (int)Document.Get(key);
-        bool highlight = key == "eyeHighlight";
+        CreatorDocument.HighlightOptions options = Document.EyeHighlightChoices();
+        CatalogChoices(CreatorDocument.FieldsByKey["eyeHighlight"].Label, "eyeHighlight", options.Choices, options.Selected, Select);
 
-        if (highlight)
+        void Select(int id)
         {
-            string current = Document.GetEyeTextureFile(ExternalTextureKind.Highlight);
-            AddTextureChoices(choices, CreatorCatalog.EyeTextures(true).Append(current));
-
-            if (current.Length > 0)
-                selected = choices.FindIndex(choice => string.Equals(choice.FileName, current, StringComparison.OrdinalIgnoreCase));
+            Change(document => document.SelectEyeHighlight(options.Choices[id]));
         }
-
-        void SelectChoice(int choiceId)
-        {
-            CreatorCatalog.Choice choice = choices[choiceId];
-
-            void ApplyChoice(CreatorDocument document)
-            {
-                if (choice.FileName is null)
-                    document.Set(key, (uint)choiceId);
-
-                if (highlight)
-                    document.SetEyeTextureFile(ExternalTextureKind.Highlight, choice.FileName ?? "");
-            }
-
-            Change(ApplyChoice);
-        }
-
-        CatalogChoices(label, key, choices, selected, SelectChoice);
     }
 
     private void FacePartField(string field)
@@ -168,20 +133,6 @@ public partial class CreatorScreen
         void Select(int slot)
         {
             Change(document => document.Set(field, (uint)slot));
-        }
-    }
-
-    private static void AddTextureChoices(List<CreatorCatalog.Choice> choices, IEnumerable<string> files, IReadOnlyDictionary<string, CharacterEmbeddedAsset>? embedded = null)
-    {
-        int id = choices.Count == 0 ? 0 : choices[^1].Id + 1;
-
-        foreach (string file in files.Where(file => file.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
-        {
-            choices.Add(new CreatorCatalog.Choice(id++, file)
-            {
-                FileName = file,
-                EmbeddedTexture = embedded?.GetValueOrDefault(file)
-            });
         }
     }
 

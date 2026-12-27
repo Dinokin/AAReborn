@@ -39,8 +39,7 @@ public partial class EncounterScreen
     private Vector2? _touchAim;
     private TouchMode _touchMode;
     private Vector2 _touchOrigin;
-    private bool CanAdjustPlayback => !UsesEncounterAi && IsSpeedAdjustable;
-    private bool IsSpeedAdjustable => !Session.Finishing && _style is { Category: < (int)EncounterStyleCategory.CaressClimax };
+    private bool CanAdjustPlayback => !UsesEncounterAi && Session.CanAdjustSpeed(_style);
 
     public override void _Input(InputEvent inputEvent)
     {
@@ -506,8 +505,7 @@ public partial class EncounterScreen
                 if (nextEndingPhase == EncounterEndingPhase.Climax)
                 {
                     ShowEncounterMouthLiquid(style);
-                    EncounterClimaxMode mode = style.Ending == EncounterEndingOption.InternalOrOutside ? EncounterClimaxMode.Internal : EncounterClimaxMode.None;
-                    Session.EnterRenderedFinish(style, mode);
+                    Session.ClimaxMotionStarted(style);
                     RefreshPreferenceHearts();
                 }
 
@@ -527,7 +525,7 @@ public partial class EncounterScreen
             return;
         }
 
-        EncounterAudioPhaseChanged((int)nextEndingPhase);
+        EncounterAudioPhaseChanged(nextEndingPhase);
 
         if (nextEndingPhase == EncounterEndingPhase.Recovery)
         {
@@ -535,9 +533,8 @@ public partial class EncounterScreen
             _clock.ResetVariation();
         }
 
-        // 4967D0 enables position changes at the motion boundary while speech can still play.
-        if (nextEndingPhase != EncounterEndingPhase.Climax)
-            ReleaseEndingControls();
+        if (!Session.ControlsLocked)
+            RefreshEndingControls();
     }
 
     private void SkipUnavailableFinish()
@@ -545,7 +542,7 @@ public partial class EncounterScreen
         // DEVIATION: original enters the authored finish; now a missing finish reopens controls. Reason: the interrupted animation cannot produce a result.
         Session.SkipUnavailableFinish();
         StopEncounterLoopEffects();
-        ReleaseEndingControls();
+        RefreshEndingControls();
     }
 
     private void ShowEncounterMouthLiquid(EncounterStyle style)
@@ -618,7 +615,8 @@ public partial class EncounterScreen
             if (style.HidesPropDuringOutsideFinish)
                 SetProp(null);
 
-            BeginOutsideFinishEffect(style, initiatorWasPrimary, emitter, condomEmitter);
+            Session.OutsideFinishStarted(style, initiatorWasPrimary);
+            BeginOutsideFinishEffect(emitter, condomEmitter);
             _clock.Speed = StandardPlaybackSpeed;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -634,12 +632,11 @@ public partial class EncounterScreen
         return true;
     }
 
-    private void ReleaseEndingControls()
+    private void RefreshEndingControls()
     {
         _setEncounterTerminalChoice?.Invoke(null);
-        Session.ReleaseEndingControls();
         RefreshPlayerEndButton();
-        SetEncounterControlPhase(true);
+        _refreshEncounterControls?.Invoke();
     }
 
     private enum TouchMode

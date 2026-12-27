@@ -4,7 +4,6 @@ using AAReborn.Characters;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Gameplay.Encounters;
 using Godot;
 
 namespace AAReborn.Ui.Encounter;
@@ -23,15 +22,15 @@ public partial class EncounterScreen
 
     private bool OutsideFinishEffectActive { get; set; }
 
-    private void BeginOutsideFinishEffect(EncounterStyle style, bool initiatorWasPrimary, LiquidEmitter emitter, LiquidEmitter? condomEmitter)
+    private bool OutsideShotsPending => OutsideFinishEffectActive && _liquidShotIndex < _liquidEmitter.Definition.Shots.Count;
+
+    private void BeginOutsideFinishEffect(LiquidEmitter emitter, LiquidEmitter? condomEmitter)
     {
         _liquidEmitter = emitter;
         _condomEmitter = condomEmitter;
         _liquidSpeaker = _encounterSpeakers.FirstOrDefault(speaker => ReferenceEquals(speaker.Member, _liquidMember));
         _liquidShotIndex = 0;
         _liquidTime = 0;
-        Session.EnterRenderedFinish(style, EncounterClimaxMode.Outside);
-        Session.CompleteClimax(style, initiatorWasPrimary);
         OutsideFinishEffectActive = true;
 
         // DEVIATION: the original follows the cursor. On mobile a draggable ring supplies the aim between touches.
@@ -40,7 +39,7 @@ public partial class EncounterScreen
 
         RefreshPreferenceHearts();
         EncounterAudioOutsideFinish();
-        ReleaseEndingControls();
+        RefreshEndingControls();
     }
 
     private static LiquidEmitter PrepareLiquidEmitter(bool condom)

@@ -3,14 +3,13 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Gameplay.Modules;
 using Godot;
+using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const double InterruptionChoiceTimeoutSeconds = 10;
     private const int NoInterruptionClip = -1;
     private const float InterruptionModelOffset = 3.5f;
     private const float InterruptionModelYawDegrees = 30;
@@ -18,11 +17,8 @@ internal sealed partial class CampusConversation
 
     private readonly Queue<CampusInterruptionReply> _interruptionReplies = [];
     private Control? _interruptionChoices;
-    private double _interruptionElapsed;
     private CharacterPreview? _interruptionPreview;
     private int _interruptionSpeaker;
-    private bool? _pendingContest;
-    private bool _pendingJoinEncounter;
 
     internal int? ResolvedInterruptionPartner => _session.ResolvedInterruptionPartner;
 
@@ -60,10 +56,7 @@ internal sealed partial class CampusConversation
         _interruptionPreview!.PlaceConversationModel(InterruptionModelOffset, rightModelYaw);
         _phase = Phase.InterruptionChoice;
 
-        if (_session.InterruptedEncounter is null)
-            _session.Action = (int)CampusAction.EndInterruptedConversation;
-
-        _session.ObserveTalk(AauPlayerTalkState.Opening, 0);
+        _session.BeginObservedInterruption();
 
         _interruptionChoices = new Control
         {
@@ -74,11 +67,11 @@ internal sealed partial class CampusConversation
         AddChild(_interruptionChoices);
         UiLayout.CenterFrame(_interruptionChoices);
         // Native menu mode 4 uses the Contest and Whatdo buttons from TriSelect.lst.
-        CampusChoices.Answer(_interruptionChoices, DialogueAnswer.Argue).Pressed += () => _pendingContest ??= true;
-        CampusChoices.Answer(_interruptionChoices, DialogueAnswer.WhatDoing).Pressed += () => _pendingContest ??= false;
+        CampusChoices.Answer(_interruptionChoices, DialogueAnswer.Argue).Pressed += () => _session.QueueInterruption(true);
+        CampusChoices.Answer(_interruptionChoices, DialogueAnswer.WhatDoing).Pressed += () => _session.QueueInterruption(false);
 
         if (_session.CanJoinInterruptedEncounter())
-            CampusChoices.Answer(_interruptionChoices, DialogueAnswer.Join).Pressed += () => _pendingJoinEncounter = true;
+            CampusChoices.Answer(_interruptionChoices, DialogueAnswer.Join).Pressed += _session.QueueJoinEncounter;
 
         return true;
     }
@@ -88,33 +81,23 @@ internal sealed partial class CampusConversation
         if (_phase != Phase.InterruptionChoice)
             return false;
 
-        _interruptionElapsed += delta;
-
-        if (_interruptionElapsed >= InterruptionChoiceTimeoutSeconds)
-            ResolveInterruption(false);
-        else if (_pendingJoinEncounter)
-            BeginPlayerEncounterResponse((int)CampusAction.JoinThreeCharacterEncounter);
-        else if (_pendingContest is { } contest)
-            ResolveInterruption(contest);
+        if (_session.TickInterruption(delta) is { } response)
+        {
+            if (_session.InterruptedEncounter is not null)
+                BeginPlayerEncounterResponse((int)response);
+            else
+                ResolveInterruption(response);
+        }
 
         return true;
     }
 
-    private void ResolveInterruption(bool contest)
+    private void ResolveInterruption(CampusAction response)
     {
-        if (_session.InterruptedEncounter is not null)
-        {
-            var responseActionId = (int)(contest ? CampusAction.ContestEncounter : CampusAction.EncounterObserved);
-            BeginPlayerEncounterResponse(responseActionId);
-
-            return;
-        }
-
         _interruptionChoices!.Hide();
         CueRequested?.Invoke(CampusCue.Confirm);
-        _interruptionTalkState = AauPlayerTalkState.Opening;
 
-        foreach (CampusInterruptionReply reply in _session.ResolveConversationInterruption(contest))
+        foreach (CampusInterruptionReply reply in _session.ResolveConversationInterruption(response))
             _interruptionReplies.Enqueue(reply);
 
         AdvanceInterruption();
@@ -139,12 +122,7 @@ internal sealed partial class CampusConversation
     {
         while (_interruptionReplies.TryDequeue(out CampusInterruptionReply reply))
         {
-            _interruptionTalkState++;
-
-            // For a player-initiated contest the observer result has no NPC speaker.
-            if (_session.Action == (int)CampusAction.ContestConversation && _interruptionTalkState == AauPlayerTalkState.ObserverResult)
-                _interruptionTalkState = AauPlayerTalkState.TargetResult;
-
+            _session.AdvanceInterruptionTalk();
             CampusConversationLine[] lines = _dialogue.Interruption(reply.SpeakerSeat, reply.DialogueRow);
 
             if (lines.Length == 0)

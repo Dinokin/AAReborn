@@ -5,6 +5,8 @@ using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
 
+internal readonly record struct CampusWitnessEnding(CampusSpecialRemoval? TeacherDismissal);
+
 internal sealed partial class CampusSocialState
 {
     private readonly ConditionalWeakTable<CampusEncounterInterruptionResult, object> _appliedEncounterInterruptions = new();
@@ -16,17 +18,12 @@ internal sealed partial class CampusSocialState
     private float[][]? _encounterNoticeRelationships;
     private bool _loadedEncounterInterruptionEffects;
 
-    internal bool? CompleteRenderedEncounterWitness(CampusEncounterInterruption interruption, int player)
+    internal CampusWitnessEnding? CompleteRenderedEncounterWitness(CampusEncounterInterruption interruption, int player)
     {
         if (interruption.ActionId == (int)CampusAction.JoinThreeCharacterEncounter || !IsEncounterTeacherDismissal(interruption.ActionId, interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat))
             return null;
 
-        bool returnToTitle = player == GameSession.TeacherSeat;
-
-        if (!returnToTitle)
-            CompleteTeacherDismissal(interruption.ActionId, interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat);
-
-        return returnToTitle;
+        return new CampusWitnessEnding(player == GameSession.TeacherSeat ? null : CompleteTeacherDismissal(interruption.ActionId, interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat));
     }
 
     internal void ApplyEncounterInterruption(CampusEncounterInterruptionResult interruptionResult, CampusEncounterRequest? original = null, Func<int>? draw = null)

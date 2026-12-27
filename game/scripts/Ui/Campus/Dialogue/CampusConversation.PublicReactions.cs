@@ -1,41 +1,30 @@
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
-using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Class.Social;
+using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const int PublicSlapReplyRow = 422;
-    private const double PublicSlapCompletionDelaySeconds = 10;
-    private CampusManualSlap? _manualSlap;
-    private bool _publicSlap;
-    private double _publicSlapElapsed;
-    internal bool PublicSlapCompleted => _manualSlap?.Completed == true;
+    internal bool PublicSlapCompleted => _session.PublicSlapCompleted;
 
     internal void ConfigurePublicSlap()
     {
-        _publicSlap = true;
-        _session.Action = (int)CampusAction.PublicSlap;
+        _session.ConfigurePublicSlap();
     }
 
     private bool StartPublicSlap()
     {
-        if (!_publicSlap)
+        if (!_session.PublicSlap)
             return false;
 
-        _manualSlap = _social.BeginManualPublicSlap(_session.Partner, _details.PlayerSeat);
-
-        if (_manualSlap is null)
+        if (!_session.StartPublicSlap())
         {
             Closed?.Invoke();
 
             return true;
         }
 
-        //460CF0:83+153h selects the original one-shot row422. It has no menu.
-        CampusConversationLine[] lines = _dialogue.Interruption(_session.Partner, PublicSlapReplyRow);
+        CampusConversationLine[] lines = _dialogue.PublicSlap(_session.Partner);
         DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);
         BeginLines(Phase.PublicReactionReply, lines);
 
@@ -44,10 +33,10 @@ internal sealed partial class CampusConversation
 
     private bool TickPublicSlap(double delta)
     {
-        if (!_publicSlap)
+        if (!_session.PublicSlap)
             return false;
 
-        if (_manualSlap is null || _manualSlap.Completed)
+        if (!_session.PublicSlapActive)
             return true;
 
         if (_remaining > 0)
@@ -64,11 +53,7 @@ internal sealed partial class CampusConversation
             _remaining = 0;
         }
 
-        //459D40: ten seconds after the line records finish, still waiting for
-        //the voice owner if it is playing. A click may complete sooner.
-        _publicSlapElapsed += delta;
-
-        if (_publicSlapElapsed >= PublicSlapCompletionDelaySeconds && !_voice.Playing)
+        if (_session.TickPublicSlap(delta, _voice.Playing))
             CompletePublicSlap();
 
         return true;
@@ -87,10 +72,9 @@ internal sealed partial class CampusConversation
 
     private void CompletePublicSlap()
     {
-        if (_manualSlap is null || !_social.CompleteManualPublicSlap(_manualSlap, CampusRandom.Draw))
+        if (!_session.CompletePublicSlap())
             return;
 
-        _session.WaitForTalkChoice();
         StopLineVoice();
         Closed?.Invoke();
     }

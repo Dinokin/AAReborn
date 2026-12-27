@@ -42,7 +42,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 
     internal int? ActivityDestination { get; set; }
 
-    internal bool WalkInsideOnArrival { get; set; }
+    private bool WalkInsideOnArrival { get; set; }
 
     internal int? NextRoom => _rooms.TryPeek(out int room) ? room : null;
     internal int? DestinationRoom => _rooms.Count == 0 ? null : _rooms.Last();
@@ -346,6 +346,12 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
     }
 
     internal bool Arrived(int currentRoom, int destination) => currentRoom == destination && !HasRoute && !Walking;
+
+    internal void SetActivityDestination(int destination, bool walkInside)
+    {
+        ActivityDestination = destination;
+        WalkInsideOnArrival = walkInside;
+    }
 
     internal bool CompleteActivityArrival(int currentRoom)
     {

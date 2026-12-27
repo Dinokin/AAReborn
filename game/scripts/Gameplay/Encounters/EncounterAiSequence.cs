@@ -13,6 +13,8 @@ internal enum EncounterAiStage
     End
 }
 
+internal sealed record EncounterAiCommands(Action End, Action<EncounterStyle> Position, Func<EncounterWardrobeControl, bool> Wardrobe);
+
 internal sealed class EncounterAiSequence
 {
     private const double IntroMinimumSeconds = 8;
@@ -58,13 +60,54 @@ internal sealed class EncounterAiSequence
         _nextStageAt = now + DrawBetween(IntroMinimumSeconds, IntroMaximumSeconds);
     }
 
-    internal EncounterAiStage Stage { get; private set; }
+    private EncounterAiStage Stage { get; set; }
 
-    internal int Repetition { get; private set; }
+    private int Repetition { get; set; }
 
-    internal int FinishRepeats { get; private set; }
+    private int FinishRepeats { get; set; }
 
-    internal bool Advance(double now)
+    internal float? Tick(CampusEncounterSession session, double now, float speed, EncounterAiCommands commands)
+    {
+        ApplyPendingWardrobe(session.Finishing, commands.Wardrobe);
+        EncounterAiStage previous = Stage;
+
+        if (Advance(now))
+        {
+            if (Stage == EncounterAiStage.End)
+            {
+                commands.End();
+
+                return null;
+            }
+
+            ApplyTransitionWardrobe(previous, commands.Wardrobe);
+
+            if (ChoosePosition(session.CanSelectPosition) is { } style)
+            {
+                commands.Position(style);
+
+                // The position-change event can return control to the player synchronously.
+                if (session.InputMode() == EncounterInputMode.Manual)
+                    return null;
+            }
+            else
+            {
+                ScheduleStageWardrobe(session.Finishing, commands.Wardrobe);
+            }
+        }
+
+        if (session.Ending || session.Finishing || session.InterruptionPending)
+            return null;
+
+        return PlaybackSpeed(now, speed, session.HasViolentInitiator);
+    }
+
+    internal void CancelPendingWardrobe()
+    {
+        _wardrobePending = false;
+    }
+
+    private bool Advance(double now)
     {
         if (now < _nextStageAt || Stage == EncounterAiStage.End)
             return false;
@@ -108,7 +151,7 @@ internal sealed class EncounterAiSequence
         return true;
     }
 
-    internal void ApplyTransitionWardrobe(EncounterAiStage previous, Func<EncounterWardrobeControl, bool> apply)
+    private void ApplyTransitionWardrobe(EncounterAiStage previous, Func<EncounterWardrobeControl, bool> apply)
     {
         if (previous == EncounterAiStage.Finish && FinishRepeats == 1)
             _outfitAdjusted |= apply(EncounterWardrobeControl.Outfit);
@@ -123,7 +166,7 @@ internal sealed class EncounterAiSequence
         ApplyPendingWardrobe(playbackLocked, apply);
     }
 
-    internal void ApplyPendingWardrobe(bool playbackLocked, Func<EncounterWardrobeControl, bool> apply)
+    private void ApplyPendingWardrobe(bool playbackLocked, Func<EncounterWardrobeControl, bool> apply)
     {
         if (!_wardrobePending || playbackLocked)
             return;
@@ -162,7 +205,7 @@ internal sealed class EncounterAiSequence
             _underwearAdjusted = apply(EncounterWardrobeControl.Underwear);
     }
 
-    internal EncounterStyle? ChoosePosition(Func<EncounterStyle, bool> canSelect)
+    private EncounterStyle? ChoosePosition(Func<EncounterStyle, bool> canSelect)
     {
         if (Stage is EncounterAiStage.Intro or EncounterAiStage.End)
             return null;
@@ -200,7 +243,7 @@ internal sealed class EncounterAiSequence
         }
     }
 
-    internal float PlaybackSpeed(double now, float current, bool violentInitiator)
+    private float PlaybackSpeed(double now, float current, bool violentInitiator)
     {
         return Stage switch
         {

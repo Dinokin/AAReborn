@@ -6,6 +6,8 @@ internal sealed record CampusPlayerAttackParticipants(SelectedPlayerIdentity Sur
 
 internal sealed record CampusSpecialRemoval(int Seat, int Reason)
 {
+    internal bool IsTeacherDismissal => Seat == GameSession.TeacherSeat && Reason == (int)CampusSocialState.NoticeRemovalReason.TeacherDismissal;
+
     internal CampusSpecialAttackIncident? Attack { get; init; }
 
     internal CampusPlayerAttackParticipants? PlayerAttack { get; init; }

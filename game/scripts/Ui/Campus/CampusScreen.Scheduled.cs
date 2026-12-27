@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus.Dialogue;
@@ -14,7 +13,6 @@ public partial class CampusScreen
     internal const double PeriodRevealSeconds = CampusEvents.RevealSeconds;
     private const int BellExcludedMorningPeriod = 0;
     private const double MicrosecondsPerSecond = 1_000_000.0;
-    private readonly CampusEvents _events = new();
     private CampusConversation? _introduction;
     private AudioStreamPlayer? _periodBell;
     private bool _periodBellCoversTransition;
@@ -22,13 +20,11 @@ public partial class CampusScreen
     private double _periodBellElapsed;
     private double _periodBellRemaining;
     private ulong _periodBellStarted;
-    private int _periodNewcomerSeat = -1;
     private ColorRect? _periodTransition;
     private Control? _scheduledEffort;
     private Control? _scheduledMessage;
+    private CampusEvents _events => _simulation.Events;
     private bool PeriodContactLocked => _periodTransition is not null && _events.Phase is CampusEventPhase.FadingOut or CampusEventPhase.Revealing;
-
-    private bool OffersScheduledEffort => CampusEvents.OffersEffort(Period) && !_world.SchoolDay.IsAbsentFromOuting(_details.PlayerSeat);
 
     private static bool AutoPlayer => GameSession.EffectiveAutoPlayer;
 
@@ -134,7 +130,7 @@ public partial class CampusScreen
         // rather than adding their load time to its final800ms reveal.
         if (_events.NeedsPeriodPreparation)
         {
-            CampusPeriod nextPeriod = NextRequestedPeriod();
+            CampusPeriod nextPeriod = _simulation.NextRequestedPeriod();
 
             if (nextPeriod != CampusPeriod.Home)
             {
@@ -173,7 +169,7 @@ public partial class CampusScreen
             SetScheduledPresentation(hasScheduledPresentation);
             _events.BeginReveal();
 
-            if (OffersScheduledEffort)
+            if (_simulation.OffersScheduledEffort)
             {
                 ShowScheduledEffort();
                 // TriSelect is live while the outer view reveals (45DD90 /
@@ -205,7 +201,7 @@ public partial class CampusScreen
 
             if (CampusSchedule.IsFreeTime(Period))
                 EndPeriodTransition();
-            else if (OffersScheduledEffort && !_events.HasEffortChoice)
+            else if (_simulation.OffersScheduledEffort && !_events.HasEffortChoice)
                 _events.AwaitEffort();
             else
                 ShowScheduledResult();
@@ -228,7 +224,7 @@ public partial class CampusScreen
             _introduction = null;
             _scheduledPresentation!.Show();
         }
-        else if (Period == CampusPeriod.Homeroom && _details.Roster.ContainsKey(_periodNewcomerSeat))
+        else if (_simulation.HasNewcomerIntroduction)
         {
             // 45FE90 uses the selected seat even when an exam took the main announcement.
             ClearScheduledControls();
@@ -243,7 +239,7 @@ public partial class CampusScreen
                 IsIntroduction = true
             };
 
-            _introduction.Configure(_details, GameSession.Instance.Social, _periodNewcomerSeat);
+            _introduction.Configure(_details, GameSession.Instance.Social, _simulation.PeriodNewcomerSeat);
             _introduction.Closed += AdvanceScheduledResult;
             AddChild(_introduction);
 
@@ -269,7 +265,7 @@ public partial class CampusScreen
 
     private void TickScheduledEffort(double delta)
     {
-        if (!OffersScheduledEffort || _events.HasEffortChoice)
+        if (!_simulation.OffersScheduledEffort || _events.HasEffortChoice)
             return;
 
         // 45FCC0 counts from the effort phase, including the outer reveal.
@@ -295,7 +291,7 @@ public partial class CampusScreen
         byte[]? table = Assets.Instance.ReadMember("jg2p00_00_00", "jg2_00_00_03.lst");
         string[] lines = [];
 
-        if (_events.ResolveResult(GameSession.Instance, _details, Period, _periodNewcomerSeat) is { } result)
+        if (_events.ResolveResult(GameSession.Instance, _details, Period, _simulation.PeriodNewcomerSeat) is { } result)
         {
             if (table is not null)
             {
@@ -415,18 +411,8 @@ public partial class CampusScreen
         _periodTransition = null;
         RefreshHud();
 
-        if (_skipClassEncounter is { } encounter)
-        {
-            _skipClassEncounter = null;
-
-            CampusEncounterRequest request = encounter with
-            {
-                EncounterRoom = _currentRoom
-            };
-
-            CampusEncounterRequest[] requests = [request];
-            RequestEncounters(requests);
-        }
+        if (_simulation.TakeDeferredEncounter(_currentRoom) is { } encounter)
+            RequestEncounters([encounter]);
 
         // DEVIATION: AAReborn refreshed a frame later; now the contact ring updates when the controls unlock. Reason: present the committed period immediately.
         UpdateClassmateRing();

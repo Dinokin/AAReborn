@@ -1,6 +1,8 @@
 using System.Globalization;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -26,9 +28,18 @@ public partial class CreatorScreen
         if (Document.StyleCount > 1)
             Hint($"Editing {Document.StyleName(Document.StyleIndex)}");
 
-        foreach (AauSliderControl control in CreatorAauSliders.Controls)
+        AauSliderCategory? category = _category switch
         {
-            if (_category == CreatorCategory.AAU || control.Category == _category)
+            CreatorCategory.Body => AauSliderCategory.Body,
+            CreatorCategory.Face => AauSliderCategory.Face,
+            CreatorCategory.Hair => AauSliderCategory.Hair,
+            CreatorCategory.AAU => null,
+            _ => throw new InvalidOperationException("This category does not contain AA2U sliders.")
+        };
+
+        foreach (AauSliderDefinition control in CreatorAauSliders.Definitions)
+        {
+            if (category is null || control.Category == category)
                 BuildAauSlider(control, control.ReadAmount(records));
         }
 
@@ -37,7 +48,7 @@ public partial class CreatorScreen
         _propertyScroll.QueueSort();
     }
 
-    private void BuildAauSlider(AauSliderControl control, float initialAmount)
+    private void BuildAauSlider(AauSliderDefinition control, float initialAmount)
     {
         var row = new VBoxContainer();
         row.AddThemeConstantOverride("separation", AauSliderRowSeparation);
@@ -56,7 +67,7 @@ public partial class CreatorScreen
             Scrollable = false,
             Value = AauSliderPosition(control, initialAmount),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight)
+            CustomMinimumSize = new Vector2(SliderWidth, EditorRowHeight)
         };
 
         fields.AddChild(track);
@@ -70,7 +81,7 @@ public partial class CreatorScreen
             Text = displayedAmount,
             TooltipText = displayedAmount,
             CustomMaximumSize = new Vector2(AauSliderAmountWidth, -1),
-            CustomMinimumSize = new Vector2(AauSliderAmountWidth, CreatorRowHeight)
+            CustomMinimumSize = new Vector2(AauSliderAmountWidth, EditorRowHeight)
         };
 
         fields.AddChild(number);
@@ -79,7 +90,7 @@ public partial class CreatorScreen
         {
             AccessibilityName = $"Reset {control.Label}",
             Text = "Reset",
-            CustomMinimumSize = new Vector2(0, CreatorRowHeight)
+            CustomMinimumSize = new Vector2(0, EditorRowHeight)
         };
 
         fields.AddChild(reset);
@@ -96,7 +107,7 @@ public partial class CreatorScreen
 
         void ApplyAmount(float amount)
         {
-            Change(document => document.SetAauSlider(control.Ids, amount));
+            Change(document => document.SetAauSlider(control, amount));
             _refreshDelay = 0;
             displayedAmount = amount.ToString(CultureInfo.CurrentCulture);
             number.Text = displayedAmount;
@@ -182,7 +193,7 @@ public partial class CreatorScreen
         }
     }
 
-    private static int AauSliderPosition(AauSliderControl control, float amount)
+    private static int AauSliderPosition(AauSliderDefinition control, float amount)
     {
         if (amount < control.Minimum || amount > control.Maximum)
             return 0;

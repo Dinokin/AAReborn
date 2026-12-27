@@ -380,7 +380,7 @@ public partial class CardDownloadScreen : Control
         Theme.SetColor("font_color", "CardCaption", new Color("0c2755"));
 
         _actionFill = RosterBars.FooterFill(colors.Primary);
-        _accentFill = ClassSetupScreen.Fill(new Color("ffba27"));
+        _accentFill = UiStyle.Fill(new Color("ffba27"));
         _accentFill.SetShaderParameter("half_span", 90f);
         Theme.SetTypeVariation("MenuAction", "Button");
 
@@ -507,7 +507,7 @@ public partial class CardDownloadScreen : Control
         button.Pressed += pressed;
         parent.AddChild(button);
 
-        HardlinkerScreen.AddFeedback(button, fill ?? _actionFill, gold ? 1.32f : 1.25f, gold ? 1.07f : 1);
+        ButtonHighlight.AddFeedback(button, fill ?? _actionFill, gold ? 1.32f : 1.25f, gold ? 1.07f : 1);
 
         return button;
     }
@@ -746,9 +746,9 @@ public partial class CardDownloadScreen : Control
         _notice.AddThemeFontSizeOverride("font_size", 28);
         _notice.AddThemeFontOverride("font", Theme.GetFont("font", "MenuAction"));
         _notice.AddThemeColorOverride("font_color", UiAppearance.Highlight);
-        ClassSetupScreen.Place(panel, _notice, new Rect2(56, 28, 468, 42));
+        UiStyle.Place(panel, _notice, new Rect2(56, 28, 468, 42));
         _status.AddThemeFontSizeOverride("font_size", 21);
-        ClassSetupScreen.Place(panel, _status, new Rect2(36, 70, 508, 94));
+        UiStyle.Place(panel, _status, new Rect2(36, 70, 508, 94));
 
         var actions = new HBoxContainer
         {
@@ -756,7 +756,7 @@ public partial class CardDownloadScreen : Control
         };
 
         actions.AddThemeConstantOverride("separation", ActionGap);
-        ClassSetupScreen.Place(panel, actions, new Rect2(36, 166, 508, 64));
+        UiStyle.Place(panel, actions, new Rect2(36, 166, 508, 64));
         _cancel = ActionButton(actions, "Cancel", Back);
         Button overwrite = ActionButton(actions, "Overwrite", Overwrite, _accentFill);
         _cancel.CustomMinimumSize = overwrite.CustomMinimumSize = new Vector2(190, 62);

@@ -46,4 +46,26 @@ internal sealed partial class CampusConversationLines
 
         bool Matches(string condition) => CampusLowTalk.Matches(condition, speaker, listener, subject, details, social) == true;
     }
+
+    internal CampusConversationLine[] GustOpening(int speaker)
+    {
+        const int openingClip = 36;
+        const int openingCameraPreset = 14;
+        string? prefix = CampusLowTalk.VoiceCode(details.Roster[speaker].Personality);
+
+        return
+        [
+            new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", openingClip)
+            {
+                CameraMode = openingCameraPreset
+            }
+        ];
+    }
+
+    internal CampusConversationLine[] GustQuestion(int speaker)
+    {
+        const int questionRow = 406;
+
+        return ReadDialogueRow(speaker, questionRow, null);
+    }
 }

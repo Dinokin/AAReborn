@@ -1,57 +1,32 @@
-using System.Collections.Immutable;
-using AAReborn.AssetLoading;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorColorControls;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private const int EyeHighlightChoiceCount = 7;
     private const int MoleFieldCount = 4;
     private const int ChestShapeChoiceCount = 4;
     private const int DescriptionEditHeight = 170;
     private const int CreatorDescriptionMaximumCharacters = 4096;
-    private const int CompactColorWidth = 160;
-    private const int CompactColorHeight = 120;
-    private const int CompactHueWidth = 14;
-    internal const int ColorPopoverWidth = 250;
     private const int HairPartCount = 4;
     private const int HairPartSeparation = 6;
     private const int HairPartButtonHeight = 24;
     private const int CatalogSearchHeight = 24;
-    private const int MinimumSelectablePatternCount = 2;
     private const int SliderLabelWidth = 80;
     private const int SliderWidth = 72;
     private const int SliderNumberWidth = 48;
     private const int FullOpacityPercent = 100;
-    private const int ChoiceRowSeparation = 6;
     private const int InlineFieldLabelWidth = 70;
-    private const int RgbHexInputLength = 7;
-    private const int TraitGridColumns = 2;
-    private const int TraitHorizontalSeparation = 6;
-    private const int TraitVerticalSeparation = 8;
     private static readonly string[] HairPartNames = ["Front", "Sides", "Back", "Extra"];
-    private static readonly string[] PalettePartNames = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
-    internal static readonly List<CreatorCatalog.Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
-    internal static readonly List<CreatorCatalog.Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")];
-    internal static readonly List<CreatorCatalog.Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
-    internal static readonly List<CreatorCatalog.Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
-    internal static readonly List<CreatorCatalog.Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
-    private static readonly Vector2 ColorControlSize = new(32, 24);
-    private static readonly Vector2 ColorHexSize = new(70, 24);
     private static readonly Vector2 VoiceReplaySize = new(26, 26);
-    private static readonly Vector2 TraitButtonSize = new(124, 26);
-    private VBoxContainer? _clothingContent;
 
-    private VBoxContainer? _clothingOptions;
-    private int _clothingOptionsRevision;
-    internal static int CreatorControlHeight => Mobile ? ToolbarButtonSize : 26;
-    internal static int CreatorRowHeight => Mobile ? ToolbarButtonSize : 24;
 
     private void BuildFaceShape()
     {
@@ -78,7 +53,7 @@ public partial class CreatorScreen
 
         FacePartField("irisShape");
         CatalogIrisFields();
-        CatalogField("eyeHighlight", EyeHighlightChoiceCount);
+        EyeHighlightField();
         ColorField("leftEyeColor");
         ColorField("rightEyeColor");
 
@@ -379,7 +354,7 @@ public partial class CreatorScreen
         var button = new Button
         {
             Text = label,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         _properties.AddChild(button);
@@ -441,456 +416,6 @@ public partial class CreatorScreen
         RefreshHairOptions(hairOptions);
     }
 
-    private void BuildClothing()
-    {
-        List<CreatorCatalog.Choice> wardrobeSlots = [new((int)WardrobeSlot.Uniform, "Uniform"), new((int)WardrobeSlot.Sports, "Sports"), new((int)WardrobeSlot.Swimsuit, "Swimsuit"), new((int)WardrobeSlot.Club, "Club")];
-
-        var destination = new OptionButton
-        {
-            AccessibilityName = "Copy outfit to use case",
-            FitToLongestItem = false,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
-        };
-
-        foreach (CreatorCatalog.Choice useCase in wardrobeSlots)
-            destination.AddItem(useCase.Name, useCase.Id);
-
-        void RefreshDestination()
-        {
-            for (var itemIndex = 0; itemIndex < destination.ItemCount; itemIndex++)
-                destination.SetItemDisabled(itemIndex, destination.GetItemId(itemIndex) == _useCase);
-
-            if (destination.GetSelectedId() == _useCase)
-            {
-                int nextSlotId = (_useCase + 1) % CharacterAppearanceState.OutfitSlotCount;
-                destination.Select(destination.GetItemIndex(nextSlotId));
-            }
-        }
-
-        void SelectUseCase(int slotId)
-        {
-            if (_useCase == slotId)
-                return;
-
-            _useCase = slotId;
-            RefreshDestination();
-            RefreshClothingContent();
-            RefreshClothingStates();
-            QueuePreview();
-        }
-
-        Choice("Use case", wardrobeSlots, _useCase, SelectUseCase);
-
-        var copyRow = new HBoxContainer();
-        copyRow.AddThemeConstantOverride("separation", ChoiceRowSeparation);
-        _properties.AddChild(copyRow);
-        Label caption = Text(copyRow, "Copy to");
-        caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, 0);
-        caption.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        copyRow.AddChild(destination);
-        RefreshDestination();
-
-        var copy = new Button
-        {
-            Text = "Copy",
-            TooltipText = "Copy the outfit, colors and patterns in this use case",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
-        };
-
-        copyRow.AddChild(copy);
-
-        copy.Pressed += () =>
-        {
-            var sourceSlot = (WardrobeSlot)_useCase;
-            var destinationSlot = (WardrobeSlot)destination.GetSelectedId();
-            Change(document => document.CopyOutfit(sourceSlot, destinationSlot));
-        };
-
-        _clothingContent = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-
-        _clothingContent.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _properties.AddChild(_clothingContent);
-        RefreshClothingContent();
-    }
-
-    private void RefreshClothingContent()
-    {
-        CloseCreatorPopover(false);
-        _continuousControls.RemoveWhere(_clothingContent!.IsAncestorOf);
-
-        foreach (Node child in _clothingContent.GetChildren())
-        {
-            _clothingContent.RemoveChild(child);
-            child.QueueFree();
-        }
-
-        VBoxContainer propertiesParent = _properties;
-        _properties = _clothingContent;
-        BuildClothingContent();
-        _properties = propertiesParent;
-    }
-
-    private void BuildClothingContent()
-    {
-        _clothingOptions = new VBoxContainer
-        {
-            Name = "ClothingOptions",
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-
-        _clothingOptions.AddThemeConstantOverride("separation", PropertiesSeparation);
-        _properties.AddChild(_clothingOptions);
-        RefreshClothingOptions();
-    }
-
-    private void RefreshClothingOptions()
-    {
-        if (_clothingOptions is null || !IsInstanceValid(_clothingOptions))
-            return;
-
-        if (_popoverTrigger is not null && _clothingOptions.IsAncestorOf(_popoverTrigger))
-            CloseCreatorPopover(false);
-
-        _continuousControls.RemoveWhere(_clothingOptions.IsAncestorOf);
-        _clothingOptionsRevision++;
-
-        foreach (Node child in _clothingOptions.GetChildren())
-        {
-            _clothingOptions.RemoveChild(child);
-            child.QueueFree();
-        }
-
-        VBoxContainer propertiesParent = _properties;
-
-        try
-        {
-            _properties = _clothingOptions;
-            BuildClothingOptions();
-        }
-        finally
-        {
-            _properties = propertiesParent;
-        }
-    }
-
-    private void BuildClothingOptions()
-    {
-        List<OriginalWardrobeCatalog.Style> styles = OriginalWardrobeCatalog.Styles(Document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks);
-
-        BuildOutfitPresets(styles);
-
-        if (Section == CreatorSection.Colors)
-        {
-            BuildOutfitColors(styles);
-
-            return;
-        }
-
-        BuildOutfitManagement(styles);
-    }
-
-    private void BuildOutfitPatterns(OriginalWardrobeCatalog.Style style, WardrobeSlot useCase)
-    {
-        int selected = style.Id;
-        WardrobeOutfit outfit = Document.Wardrobe[(int)useCase];
-
-        foreach (bool skirt in new[]
-        {
-            true, false
-        })
-        {
-            if (skirt ? !style.Skirt : !style.Underwear)
-                continue;
-
-            IReadOnlyList<WardrobePatterns.Choice> patterns = WardrobePatterns.List(selected, skirt);
-
-            if (patterns.Count < MinimumSelectablePatternCount)
-                continue;
-
-            WardrobePattern pattern = outfit.Pattern(skirt);
-            string patternLabel = skirt ? "Skirt texture" : "Underwear texture";
-            string patternField = skirt ? "skirtPattern" : "underwearPattern";
-            var patternChoices = new List<CreatorCatalog.Choice>(patterns.Count);
-            var available = false;
-
-            foreach (WardrobePatterns.Choice choice in patterns)
-            {
-                patternChoices.Add(new CreatorCatalog.Choice(choice.Id, choice.Label));
-                available |= choice.Id == pattern.Id;
-            }
-
-            const int adjustmentColumns = 3;
-
-            var adjustments = new GridContainer
-            {
-                Columns = adjustmentColumns
-            };
-
-            CatalogChoices(patternLabel, patternField, patternChoices, pattern.Id, SelectPattern, selected);
-            _properties.AddChild(adjustments);
-            ShowAdjustments(available && pattern.Id != 0);
-
-            void SelectPattern(int patternId)
-            {
-                Update(pattern with
-                {
-                    Id = patternId
-                });
-
-                ShowAdjustments(patternId != 0);
-            }
-
-            void ShowAdjustments(bool visible)
-            {
-                adjustments.Visible = visible;
-
-                if (!visible || adjustments.GetChildCount() != 0)
-                    return;
-
-                AddSlider("Hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.Hue).ValueChanged += hue => Update(pattern with
-                {
-                    Hue = (int)hue
-                });
-
-                AddSlider("Lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.Lightness).ValueChanged += lightness => Update(pattern with
-                {
-                    Lightness = (int)lightness
-                });
-
-                AddSlider("Shadow hue", WardrobePattern.MinHue, WardrobePattern.MaxHue, pattern.ShadowHue).ValueChanged += hue => Update(pattern with
-                {
-                    ShadowHue = (int)hue
-                });
-
-                AddSlider("Shadow lightness", WardrobePattern.MinLightness, WardrobePattern.MaxLightness, pattern.ShadowLightness).ValueChanged += lightness => Update(pattern with
-                {
-                    ShadowLightness = (int)lightness
-                });
-            }
-
-            HSlider AddSlider(string title, int minimum, int maximum, int initial)
-            {
-                Text(adjustments, title).VerticalAlignment = VerticalAlignment.Center;
-
-                var slider = new HSlider
-                {
-                    AccessibilityName = $"{patternLabel} {title}",
-                    MinValue = minimum,
-                    MaxValue = maximum,
-                    Step = 1,
-                    Value = initial,
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    Scrollable = false
-                };
-
-                adjustments.AddChild(slider);
-                Label amount = Text(adjustments, initial.ToString());
-                amount.CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight);
-                amount.HorizontalAlignment = HorizontalAlignment.Right;
-                amount.VerticalAlignment = VerticalAlignment.Center;
-                _continuousControls.Add(slider);
-                slider.DragStarted += _history.BeginGesture;
-                slider.DragEnded += _ => EndContinuousEdit();
-                slider.ValueChanged += position => amount.Text = position.ToString("0");
-
-                return slider;
-            }
-
-            void Update(WardrobePattern edited)
-            {
-                pattern = edited;
-                Change(ApplyPattern);
-            }
-
-            void ApplyPattern(CreatorDocument document)
-            {
-                document.Wardrobe[(int)useCase] = document.Wardrobe[(int)useCase].WithPattern(skirt, pattern);
-            }
-        }
-    }
-
-    private static List<CreatorCatalog.Choice> OutfitStyleChoices(List<OriginalWardrobeCatalog.Style> styles)
-    {
-        return styles.ConvertAll(static style => new CreatorCatalog.Choice(style.Id, $"Outfit {style.Id:00}"));
-    }
-
-    private void BuildOutfitManagement(List<OriginalWardrobeCatalog.Style> styles)
-    {
-        styles.Sort(static (left, right) => left.Id.CompareTo(right.Id));
-        var slot = (WardrobeSlot)_useCase;
-        List<CreatorCatalog.Choice> choices = OutfitStyleChoices(styles);
-        int styleId = Document.Wardrobe[(int)slot].Style;
-        VBoxContainer panel = _properties;
-        var options = new VBoxContainer();
-        CatalogChoices("Style", "outfit", choices, styleId, SelectBaseStyle);
-        panel.AddChild(options);
-        BuildBaseChoices(styles.Find(candidate => candidate.Id == styleId));
-
-        void SelectBaseStyle(int selectedId)
-        {
-            if (!panel.IsInsideTree())
-                return;
-
-            OriginalWardrobeCatalog.Style selected = styles.First(candidate => candidate.Id == selectedId);
-            Change(document => document.Wardrobe[(int)slot] = document.Wardrobe[(int)slot].SelectStyle(selected));
-            _continuousControls.RemoveWhere(options.IsAncestorOf);
-            panel.RemoveChild(options);
-            options.QueueFree();
-            options = new VBoxContainer();
-            panel.AddChild(options);
-            BuildBaseChoices(selected);
-        }
-
-        void BuildBaseChoices(OriginalWardrobeCatalog.Style? selected)
-        {
-            VBoxContainer parent = _properties;
-            _properties = options;
-
-            try
-            {
-                BuildGarmentChoices(slot, Document.Wardrobe[(int)slot].Garments);
-
-                if (selected is null)
-                    Hint("This outfit is not installed. Its saved settings are preserved.");
-                else
-                    BuildOutfitPatterns(selected, slot);
-            }
-            finally
-            {
-                _properties = parent;
-            }
-        }
-    }
-
-    private void BuildGarmentChoices(WardrobeSlot slot, OutfitGarments selections)
-    {
-        // DEVIATION: the original picker gates socks and skirt length by catalog flags; every Creator outfit exposes both. Reason: replacement meshes can respond to either selection.
-        VBoxContainer panel = _properties;
-        bool male = Document.Gender == 0;
-        List<CreatorCatalog.Choice> shoes = male ? MaleShoes : FemaleShoes;
-        HBoxContainer? opacityRow = null;
-        Choice("Socks", male ? MaleSocks : FemaleSocks, selections.Socks, SelectSocks);
-
-        if (!male)
-        {
-            opacityRow = BuildPantyhoseOpacity(slot);
-            opacityRow.Visible = selections.Socks == OriginalLegSelection.IntegratedSockSelection;
-        }
-
-        Choice("Indoor shoes", shoes, selections.IndoorShoes, id => Select(selections with
-        {
-            IndoorShoes = (byte)id
-        }, false));
-
-        Choice("Outdoor shoes", shoes, selections.OutdoorShoes, id => Select(selections with
-        {
-            OutdoorShoes = (byte)id
-        }, true));
-
-        Choice("Skirt length", SkirtLengths, selections.SkirtLength, id => Select(selections with
-        {
-            SkirtLength = (byte)id
-        }));
-
-        void SelectSocks(int id)
-        {
-            Select(selections with
-            {
-                Socks = (byte)id
-            });
-
-            if (opacityRow is not null)
-                opacityRow.Visible = id == OriginalLegSelection.IntegratedSockSelection;
-        }
-
-        void Select(OutfitGarments updated, bool? outdoor = null)
-        {
-            if (!panel.IsInsideTree())
-                return;
-
-            if (outdoor.HasValue)
-                _previewOutdoorShoes = outdoor.Value;
-
-            selections = updated;
-            Change(document => document.SetOutfitGarments(slot, updated));
-        }
-    }
-
-    private HBoxContainer BuildPantyhoseOpacity(WardrobeSlot slot)
-    {
-        var row = new HBoxContainer();
-        _properties.AddChild(row);
-        Label caption = Text(row, "Opacity");
-        caption.CustomMinimumSize = new Vector2(InlineFieldLabelWidth, CreatorRowHeight);
-        caption.VerticalAlignment = VerticalAlignment.Center;
-
-        var slider = new HSlider
-        {
-            AccessibilityName = "Pantyhose opacity",
-            MaxValue = FullOpacityPercent,
-            Step = 1,
-            Value = Math.Round(Document.PantyhoseOpacity(slot) * (double)FullOpacityPercent / byte.MaxValue),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight),
-            Scrollable = false
-        };
-
-        row.AddChild(slider);
-        Label percent = Text(row, $"{slider.Value:0}%");
-        percent.CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight);
-        percent.HorizontalAlignment = HorizontalAlignment.Right;
-        percent.VerticalAlignment = VerticalAlignment.Center;
-        _continuousControls.Add(slider);
-        slider.DragStarted += _history.BeginGesture;
-        slider.DragEnded += _ => EndContinuousEdit();
-        slider.ValueChanged += SetOpacity;
-
-        return row;
-
-        void SetOpacity(double percentage)
-        {
-            percent.Text = $"{percentage:0}%";
-            var opacity = (byte)Math.Round(percentage * byte.MaxValue / FullOpacityPercent, MidpointRounding.AwayFromZero);
-            Change(document => document.SetPantyhoseOpacity(slot, opacity));
-        }
-    }
-
-    private void BuildOutfitColors(List<OriginalWardrobeCatalog.Style> styles)
-    {
-        var useCase = (WardrobeSlot)_useCase;
-        int revision = _clothingOptionsRevision;
-        int styleId = Document.Wardrobe[(int)useCase].Style;
-        OriginalWardrobeCatalog.Style? style = styles.Find(candidate => candidate.Id == styleId);
-
-        if (style is null)
-        {
-            Hint("This outfit is not installed. Its saved colors are preserved.");
-
-            return;
-        }
-
-        ImmutableArray<uint> palette = Document.OutfitPalette(useCase);
-
-        for (var part = 0; part < PalettePartNames.Length; part++)
-        {
-            if ((style.EditableParts & (1 << part)) == 0)
-                continue;
-
-            int garmentPart = part;
-            ColorControl(PalettePartNames[part], palette[part], SelectColor);
-
-            void SelectColor(uint rgb)
-            {
-                if (revision == _clothingOptionsRevision)
-                    Change(document => document.SetOutfitColor(useCase, garmentPart, rgb));
-            }
-        }
-    }
-
     private void NumberedChoice(string key, int choiceCount)
     {
         RosterCard.CreatorCardField field = CreatorDocument.FieldsByKey[key];
@@ -920,7 +445,7 @@ public partial class CreatorScreen
         string caption = Section == CreatorSection.Chest ? field.Label.Replace("Chest ", "") : field.Label;
         caption = char.ToUpperInvariant(caption[0]) + caption[1..];
         Label label = Text(row, caption);
-        label.CustomMinimumSize = new Vector2(SliderLabelWidth, CreatorRowHeight);
+        label.CustomMinimumSize = new Vector2(SliderLabelWidth, EditorRowHeight);
         label.VerticalAlignment = VerticalAlignment.Center;
         uint current = initial ?? Document.Get(key);
 
@@ -931,7 +456,7 @@ public partial class CreatorScreen
             Step = 1,
             Value = current,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(SliderWidth, CreatorRowHeight)
+            CustomMinimumSize = new Vector2(SliderWidth, EditorRowHeight)
         };
 
         var valueInput = new SpinBox
@@ -940,7 +465,7 @@ public partial class CreatorScreen
             MaxValue = maximum ?? field.Maximum,
             Step = 1,
             Value = current,
-            CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight)
+            CustomMinimumSize = new Vector2(SliderNumberWidth, EditorRowHeight)
         };
 
         row.AddChild(slider);
@@ -1012,112 +537,11 @@ public partial class CreatorScreen
         }
     }
 
-    internal static ColorControlRow BuildColorField(VBoxContainer parent, string caption, ColorFieldBinding field, Action<Button, ColorPicker> open)
-    {
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", ChoiceRowSeparation);
-        parent.AddChild(row);
-        Label text = Text(row, caption);
-        text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        text.VerticalAlignment = VerticalAlignment.Center;
-
-        var swatch = new Button
-        {
-            CustomMinimumSize = ColorControlSize,
-            MouseFilter = MouseFilterEnum.Pass,
-            ToggleMode = true,
-            AccessibilityName = $"Edit {field.Label}",
-            MouseDefaultCursorShape = CursorShape.PointingHand
-        };
-
-        row.AddChild(swatch);
-
-        var hex = new LineEdit
-        {
-            CustomMinimumSize = ColorHexSize,
-            MaxLength = RgbHexInputLength,
-            AccessibilityName = $"{field.Label} hex value"
-        };
-
-        row.AddChild(hex);
-        Color color = field.Initial;
-
-        StyleBoxFlat normal = Box(color);
-        StyleBoxFlat pressed = Box(color, Accent);
-        swatch.AddThemeStyleboxOverride("normal", normal);
-        swatch.AddThemeStyleboxOverride("hover", pressed);
-        swatch.AddThemeStyleboxOverride("pressed", pressed);
-        swatch.AddThemeStyleboxOverride("hover_pressed", pressed);
-
-        void DisplayColor(Color selected)
-        {
-            if (selected != color)
-            {
-                color = selected;
-                normal.BgColor = selected;
-                pressed.BgColor = selected;
-            }
-
-            string formatted = "#" + selected.ToHtml(false).ToUpperInvariant();
-            hex.Text = formatted;
-            swatch.TooltipText = formatted;
-        }
-
-        void SelectColor(Color selected)
-        {
-            DisplayColor(selected);
-
-            field.Changed(selected with
-            {
-                A = 1
-            });
-        }
-
-        DisplayColor(color);
-
-        swatch.Pressed += () =>
-        {
-            var picker = new ColorPicker
-            {
-                Color = color,
-                EditAlpha = false,
-                EditIntensity = false,
-                ColorMode = ColorPicker.ColorModeType.Hsv,
-                ColorModesVisible = false,
-                SamplerVisible = false,
-                PresetsVisible = false,
-                HexVisible = true
-            };
-
-            picker.AddThemeConstantOverride("sv_width", CompactColorWidth);
-            picker.AddThemeConstantOverride("sv_height", CompactColorHeight);
-            picker.AddThemeConstantOverride("h_width", CompactHueWidth);
-            open(swatch, picker);
-            picker.ColorChanged += SelectColor;
-            picker.FindNextValidFocus()?.GrabFocus();
-        };
-
-        hex.TextSubmitted += hexText =>
-        {
-            if (Color.HtmlIsValid(hexText))
-            {
-                var selected = Color.FromHtml(hexText);
-                SelectColor(selected);
-            }
-            else
-            {
-                DisplayColor(color);
-            }
-        };
-
-        return new ColorControlRow(row, hex, DisplayColor);
-    }
-
     private void Choice(string label, List<CreatorCatalog.Choice> options, int selected, Action<int> changed, Action? replay = null)
     {
         var select = new OptionButton
         {
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight),
+            CustomMinimumSize = new Vector2(0, EditorControlHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             FitToLongestItem = false,
             AccessibilityName = label
@@ -1138,7 +562,7 @@ public partial class CreatorScreen
         {
             var play = new Button
             {
-                Icon = CreatorIcons.Get("play"),
+                Icon = EditorIcons.Get("play"),
                 CustomMinimumSize = VoiceReplaySize,
                 AccessibilityName = "Play " + label.ToLowerInvariant() + " preview"
             };
@@ -1247,152 +671,4 @@ public partial class CreatorScreen
         if (Document.Gender == 1)
             FieldSlider("waist");
     }
-
-    private void BuildVoiceControls()
-    {
-        List<CreatorCatalog.Choice> personalityChoices = CreatorCatalog.Personalities(Document.BaseGender);
-        var selectedPersonalityId = (int)Document.Get("personality");
-
-        Choice("Personality", personalityChoices, selectedPersonalityId, personalityId =>
-        {
-            Change(d =>
-            {
-                var personalityValue = (uint)personalityId;
-                d.Set("personality", personalityValue);
-            });
-
-            PlayVoicePreview();
-        }, PlayVoicePreview);
-
-        List<CreatorCatalog.Choice> pitchChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
-        var selectedPitch = (int)Document.Get("voicePitch");
-
-        Choice("Voice pitch", pitchChoices, selectedPitch, pitchId =>
-        {
-            Change(d =>
-            {
-                var pitchValue = (uint)pitchId;
-                d.Set("voicePitch", pitchValue);
-            });
-
-            PlayVoicePreview();
-        }, PlayVoicePreview);
-    }
-
-    private void BuildPersonalityCharacter()
-    {
-        BuildVoiceControls();
-        AddPropertyDivider();
-
-        foreach (string key in new[]
-        {
-            "intelligence", "strength"
-        })
-        {
-            string statisticLabel = CreatorDocument.FieldsByKey[key].Label;
-            List<CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
-            var selectedStatisticTier = (int)Document.Get(key);
-            Choice(statisticLabel, statisticTierChoices, selectedStatisticTier, statisticTier => Change(d => d.SetStatistic(key, statisticTier)));
-        }
-
-        List<CreatorCatalog.Choice> sociabilityChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
-        var selectedSociability = (int)Document.Get("sociability");
-
-        Choice("Sociability", sociabilityChoices, selectedSociability, sociabilityId => Change(d =>
-        {
-            var sociabilityValue = (uint)sociabilityId;
-            d.Set("sociability", sociabilityValue);
-        }));
-
-        List<CreatorCatalog.Choice> fightingStyleChoices = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
-        var selectedFightingStyle = (int)Document.Get("fightingStyle");
-
-        Choice("Fighting style", fightingStyleChoices, selectedFightingStyle, fightingStyleId => Change(d =>
-        {
-            var fightingStyleValue = (uint)fightingStyleId;
-            d.Set("fightingStyle", fightingStyleValue);
-        }));
-
-        List<CreatorCatalog.Choice> virtueChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
-        var selectedVirtue = (int)Document.Get("virtue");
-
-        Choice("Virtue", virtueChoices, selectedVirtue, virtueId => Change(d =>
-        {
-            var virtueValue = (uint)virtueId;
-            d.Set("virtue", virtueValue);
-        }));
-
-        List<CreatorCatalog.Choice> orientationChoices = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
-        var selectedOrientation = (int)Document.Get("orientation");
-
-        Choice("Orientation", orientationChoices, selectedOrientation, orientationId => Change(d =>
-        {
-            var orientationValue = (uint)orientationId;
-            d.Set("orientation", orientationValue);
-        }));
-
-        AddPropertyDivider();
-
-        var rainbow = new CheckBox
-        {
-            Text = "Rainbow Card",
-            ButtonPressed = Document.Get("rainbowCard") != 0,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
-        };
-
-        void SetRainbow(bool enabled)
-        {
-            uint rainbowFlag = enabled ? 1u : 0u;
-            Change(document => document.Set("rainbowCard", rainbowFlag));
-        }
-
-        rainbow.Toggled += SetRainbow;
-        _properties.AddChild(rainbow);
-    }
-
-    private void BuildPersonalityTraits()
-    {
-        var grid = new GridContainer
-        {
-            Columns = TraitGridColumns
-        };
-
-        grid.AddThemeConstantOverride("h_separation", CatalogGridSeparation);
-        grid.AddThemeConstantOverride("v_separation", TraitVerticalSeparation);
-        _properties.AddChild(grid);
-        var checks = new List<(Button Button, string Key)>();
-
-        foreach ((int Index, string Label) trait in CreatorDocument.Traits)
-        {
-            int traitIndex = trait.Index;
-            var traitKey = $"trait{traitIndex}";
-
-            var button = new Button
-            {
-                Text = trait.Label,
-                ToggleMode = true,
-                ButtonPressed = Document.Get(traitKey) != 0,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = TraitButtonSize
-            };
-
-            grid.AddChild(button);
-            checks.Add((button, traitKey));
-
-            button.Toggled += enabled =>
-            {
-                Change(d => d.SetTrait(traitIndex, enabled));
-
-                foreach ((Button Button, string Key) traitControl in checks)
-                {
-                    Button traitButton = traitControl.Button;
-                    bool traitEnabled = Document.Get(traitControl.Key) != 0;
-                    traitButton.SetPressedNoSignal(traitEnabled);
-                }
-            };
-        }
-    }
-
-    internal readonly record struct ColorControlRow(HBoxContainer Row, LineEdit Hex, Action<Color> Display);
-    internal readonly record struct ColorFieldBinding(string Label, Color Initial, Action<Color> Changed);
 }

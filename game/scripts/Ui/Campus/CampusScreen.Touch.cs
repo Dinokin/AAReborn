@@ -136,7 +136,7 @@ public partial class CampusScreen
         const int advanceHeight = 50;
         var topLeft = new Vector2(inset.Left, Mathf.Max(inset.Top, dayStripHeight + hudGap));
 
-        return new Rect2(topLeft, _room.Size - topLeft - new Vector2(inset.Right + CampusHud.TileSize + hudGap, inset.Bottom + advanceHeight + hudGap));
+        return new Rect2(topLeft, _room.Size - topLeft - new Vector2(inset.Right + UiStyle.TileSize + hudGap, inset.Bottom + advanceHeight + hudGap));
     }
 
     private bool TryTouchNearby(Vector2 tap, ReadOnlySpan<CampusPopulation.TouchPose> poses)

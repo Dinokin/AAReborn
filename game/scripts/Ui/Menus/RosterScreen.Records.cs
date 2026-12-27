@@ -5,8 +5,8 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
-using static AAReborn.Ui.Menus.RosterBars;
+using static AAReborn.Ui.UiStyle;
+using static AAReborn.Ui.RosterBars;
 
 namespace AAReborn.Ui.Menus;
 

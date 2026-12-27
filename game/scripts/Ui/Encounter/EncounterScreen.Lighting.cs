@@ -23,16 +23,4 @@ public partial class EncounterScreen
         if (shadowTransform is { } transform)
             _lightingPass.Transform = transform;
     }
-
-    public override void _ExitTree()
-    {
-        foreach (EncounterSpeaker speaker in _encounterSpeakers)
-            DiscardQueuedEncounterVoices(speaker);
-
-        GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
-        // 483F70 unloads the actor rigs through 514810, which clears their hit effects.
-        _actors.Initiator.Liquid.Clear();
-        _actors.Recipient.Liquid.Clear();
-        _lighting.Source.Changed -= ApplyShadowLight;
-    }
 }

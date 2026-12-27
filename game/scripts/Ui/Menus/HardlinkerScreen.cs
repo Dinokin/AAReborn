@@ -7,7 +7,6 @@ namespace AAReborn.Ui.Menus;
 internal partial class HardlinkerScreen : ColorRect
 {
     private const double RefreshInterval = .25;
-    private const string Service = "net.areab7r.aareborn.hardlinker.TransferService";
 
     private readonly Button _action = new()
     {
@@ -103,7 +102,7 @@ internal partial class HardlinkerScreen : ColorRect
         heading.AddThemeFontOverride("font", bold);
         heading.AddThemeFontSizeOverride("font_size", 34);
         heading.AddThemeColorOverride("font_color", UiAppearance.Highlight);
-        ClassSetupScreen.Place(panel, heading, new Rect2(50, 30, 700, 50));
+        UiStyle.Place(panel, heading, new Rect2(50, 30, 700, 50));
 
         var description = new Label
         {
@@ -111,9 +110,9 @@ internal partial class HardlinkerScreen : ColorRect
             HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        ClassSetupScreen.Place(panel, description, new Rect2(24, 90, 752, 40));
+        UiStyle.Place(panel, description, new Rect2(24, 90, 752, 40));
 
-        ClassSetupScreen.Place(panel, new ColorRect
+        UiStyle.Place(panel, new ColorRect
         {
             Color = new Color("bfe8ff66")
         }, new Rect2(54, 143, 692, 2));
@@ -128,7 +127,7 @@ internal partial class HardlinkerScreen : ColorRect
         };
 
         steps.AddThemeConstantOverride("separation", 14);
-        ClassSetupScreen.Place(panel, steps, new Rect2(62, 145, 676, 158));
+        UiStyle.Place(panel, steps, new Rect2(62, 145, 676, 158));
         steps.AddChild(_status);
         steps.AddChild(_detail);
         steps.AddChild(_progress);
@@ -145,7 +144,7 @@ internal partial class HardlinkerScreen : ColorRect
         };
 
         buttons.AddThemeConstantOverride("separation", 32);
-        ClassSetupScreen.Place(panel, buttons, new Rect2(50, 310, 700, 62));
+        UiStyle.Place(panel, buttons, new Rect2(50, 310, 700, 62));
         buttons.AddChild(_back);
         buttons.AddChild(_action);
         _gold = RosterBars.FooterFill(new Color("ffba27"));
@@ -162,7 +161,7 @@ internal partial class HardlinkerScreen : ColorRect
         _back.Pressed += BackOrCancel;
         _action.Pressed += Activate;
 
-        if (OS.HasFeature("android") && AndroidStatus() is { Active: true } saved)
+        if (OS.HasFeature("android") && AndroidHardlinker.Execute() is { Active: true } saved)
             Display(saved);
         else
             Display(_state);
@@ -196,39 +195,7 @@ internal partial class HardlinkerScreen : ColorRect
             button.AddThemeColorOverride($"icon_{state}_color", ink);
         }
 
-        return AddFeedback(button, fill, 1.25f, 1.05f);
-    }
-
-    internal static ColorRect AddFeedback(Button button, ShaderMaterial fill, float highlight, float scale)
-    {
-        var art = new ColorRect
-        {
-            Material = fill,
-            MouseFilter = MouseFilterEnum.Ignore,
-            ShowBehindParent = true,
-            PivotOffsetRatio = Vector2.One / 2
-        };
-
-        button.AddChild(art);
-        art.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        button.MouseEntered += Refresh;
-        button.MouseExited += Refresh;
-        button.FocusEntered += Refresh;
-        button.FocusExited += Refresh;
-        button.ButtonDown += Refresh;
-        button.ButtonUp += Refresh;
-
-        return art;
-
-        void Refresh()
-        {
-            bool highlighted = !button.Disabled && (button.IsHovered() || button.HasFocus());
-            float brightness = button.IsPressed() ? .8f : highlighted ? highlight : 1;
-            art.Modulate = new Color(brightness, brightness, brightness);
-
-            if (scale != 1)
-                art.Scale = highlighted ? Vector2.One * scale : Vector2.One;
-        }
+        return ButtonHighlight.AddFeedback(button, fill, 1.25f, 1.05f);
     }
 
     public override void _ExitTree()
@@ -237,10 +204,7 @@ internal partial class HardlinkerScreen : ColorRect
         GetTree().QuitOnGoBack = _quitOnBack;
 
         if (_state.Phase == TransferPhase.Available && OS.HasFeature("android"))
-        {
-            using JavaClass service = JavaClassWrapper.Wrap(Service);
-            service.Call("discard");
-        }
+            AndroidHardlinker.Discard();
 
         _cancellation?.Cancel();
         _cancellation?.Dispose();
@@ -275,14 +239,14 @@ internal partial class HardlinkerScreen : ColorRect
         if (_cancellation is not null)
             _cancellation.Cancel();
         else
-            AndroidStatus(AndroidCommand.Cancel);
+            AndroidHardlinker.Execute(AndroidHardlinker.Command.Cancel);
     }
 
     private void Activate()
     {
         if (OS.HasFeature("android"))
         {
-            Display(AndroidStatus(_state.Phase == TransferPhase.Available ? AndroidCommand.Begin : AndroidCommand.Check));
+            Display(AndroidHardlinker.Execute(_state.Phase == TransferPhase.Available ? AndroidHardlinker.Command.Begin : AndroidHardlinker.Command.Check));
 
             return;
         }
@@ -290,43 +254,6 @@ internal partial class HardlinkerScreen : ColorRect
         _download ??= new HardlinkerDownload(Assets.Files);
         _cancellation = new CancellationTokenSource();
         Display(_download.Start(_cancellation.Token));
-    }
-
-    internal static TransferStatus AndroidStatus(AndroidCommand command = AndroidCommand.Progress)
-    {
-        using JavaClass service = JavaClassWrapper.Wrap(Service);
-        using GodotObject activity = Engine.GetSingleton("AndroidRuntime").Call("getActivity").AsGodotObject();
-
-        string reply;
-
-        switch (command)
-        {
-            case AndroidCommand.Check:
-                reply = service.Call("check", activity, Assets.Files.Identity).AsString();
-
-                break;
-            case AndroidCommand.Begin:
-                reply = service.Call("begin", activity, Assets.Files.Identity).AsString();
-
-                break;
-            case AndroidCommand.Progress:
-                reply = service.Call("progress", activity, Assets.Files.Identity).AsString();
-
-                break;
-            case AndroidCommand.Cancel:
-                service.Call("cancel", activity);
-
-                return new TransferStatus(TransferPhase.Cancelling, "");
-            default:
-                throw new ArgumentOutOfRangeException(nameof(command));
-        }
-
-        if (string.IsNullOrEmpty(reply))
-            return new TransferStatus(TransferPhase.Idle, "");
-
-        string[] fields = reply.Split('|', 3);
-
-        return new TransferStatus(Enum.Parse<TransferPhase>(fields[0], true), fields[1], fields.Length == 3 && int.TryParse(fields[2], out int percent) ? percent : -1);
     }
 
     public override void _Process(double delta)
@@ -337,7 +264,7 @@ internal partial class HardlinkerScreen : ColorRect
             return;
 
         _elapsed = 0;
-        TransferStatus next = _download?.Status ?? AndroidStatus();
+        TransferStatus next = _download?.Status ?? AndroidHardlinker.Execute();
 
         if (next == _state || (_state.Phase == TransferPhase.Cancelling && next.Active))
             return;
@@ -405,13 +332,5 @@ internal partial class HardlinkerScreen : ColorRect
         {
             _back.GrabFocus();
         }
-    }
-
-    internal enum AndroidCommand
-    {
-        Progress,
-        Check,
-        Begin,
-        Cancel
     }
 }

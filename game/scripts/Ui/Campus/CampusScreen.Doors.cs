@@ -10,7 +10,6 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private CampusEncounterRequest? _specialDoorEncounter;
     internal bool HasPrivateDoorConversation => _conversation?.InitialReply?.Encounter is not null;
 
     private void WalkToSpecialDoor(int destination)
@@ -35,10 +34,13 @@ public partial class CampusScreen
         _autonomy.TakeManualPlayerControl();
         StopWalking();
 
-        switch (_autonomy.BeginDoorTrip(destination, follower, outcome))
+        switch (_simulation.BeginDoorTrip(destination, follower, outcome))
         {
             case DoorTripResult.Refused:
-                OpenConversation(follower, initialReply: new CampusConversation.DoorReply(outcome));
+                OpenConversation(follower, new ConversationPresentation(CampusContactKind.DoorReply)
+                {
+                    Door = new CampusConversation.DoorReply(outcome)
+                });
 
                 return;
             case DoorTripResult.FollowerUnavailable:
@@ -49,7 +51,6 @@ public partial class CampusScreen
                 throw new InvalidOperationException();
         }
 
-        _playerActivity = true;
         SetWaypoints(path);
         RefreshHud();
     }
@@ -71,34 +72,26 @@ public partial class CampusScreen
         CampusEncounterRequest request = CampusPlayerActivities.ArriveAtSpecialDoor(trip, _details.PlayerSeat, _periodClock, TimedPeriod);
 
         // 574B80 opens the action-102 dialogue controller upon reaching the private room.
-        OpenConversation(trip.Follower, initialReply: new CampusConversation.DoorReply(trip.Outcome, request));
+        OpenConversation(trip.Follower, new ConversationPresentation(CampusContactKind.DoorReply)
+        {
+            Door = new CampusConversation.DoorReply(trip.Outcome, request)
+        });
     }
 
     private void BeginSpecialDoorEncounter(CampusEncounterRequest request, CharacterModel.PreparedEncounterModels? partner = null)
     {
-        _playerActivity = true;
-        _specialDoorEncounter = request;
+        _simulation.BeginSpecialDoorEncounter(request);
         RequestEncounters([request], partner);
 
         if (_worldEncounter != request)
             EncounterFinished(request);
     }
 
-    private void CancelSpecialDoor()
-    {
-        if (_autonomy?.CancelDoorTrip() != true)
-            return;
-
-        _playerActivity = false;
-    }
-
     internal void EncounterFinished(CampusEncounterRequest request, bool completed = false)
     {
-        if (_specialDoorEncounter != request)
+        if (!_simulation.FinishSpecialDoorEncounter(request))
             return;
 
-        _specialDoorEncounter = null;
-        _playerActivity = false;
         RestoreUnstartedDoorPlacement();
 
         if (completed && CampusPlayerActivities.IsSpecialDoor(request.EncounterRoom))

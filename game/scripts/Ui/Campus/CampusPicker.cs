@@ -1,10 +1,10 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Ui.Menus;
 using Godot;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Campus;
 
-internal abstract partial class CampusPicker : ClassSetupScreen
+internal abstract partial class CampusPicker : FormScreen
 {
     private const int Columns = 2;
     private const int RowPitch = 62;
@@ -54,7 +54,7 @@ internal abstract partial class CampusPicker : ClassSetupScreen
 
         close.AddThemeConstantOverride("icon_max_width", 22);
         Place(_panel, close, new Rect2(width - 50, 7, 40, 40));
-        CampusHud.Style(close, CampusHud.ButtonTheme(Primary, 20), CampusHud.Gloss(close.Size, 20));
+        ApplyButtonStyle(close, ButtonTheme(Primary, 20), Gloss(close.Size, 20));
         close.Pressed += Back;
 
         return _panel;

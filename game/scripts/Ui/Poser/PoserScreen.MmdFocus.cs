@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
@@ -20,68 +18,7 @@ public partial class PoserScreen
     private SphereMesh? _focusMarkerMesh;
     private Guid _focusSelection;
 
-    private Performer? FindSoloFocusPerformer()
-    {
-        Performer? solo = null;
-
-        foreach (Performer performer in _playback.Performers.Values)
-        {
-            if (performer.Entry.Visual is not PoserCharacter || !performer.Eligible)
-                continue;
-
-            if (solo is not null)
-                return null;
-
-            solo = performer;
-        }
-
-        return solo;
-    }
-
     private Basis FocusOffsetBasis(Performer performer, Performer? solo) => performer == solo ? MotionCameraPlacement().Basis : performer.Entry.Pivot.GlobalBasis;
-
-    private static unsafe CameraFocus? ResolveFocus(Performer performer, Basis offsetBasis)
-    {
-        if (performer.FocusOffset is not { } local || performer.Entry.Visual is not PoserCharacter actor || performer.CameraBinding.Rig == 0 || !performer.Eligible)
-            return null;
-
-        NativeSequence.Performer binding = performer.CameraBinding;
-        int neck = binding.Bones[0];
-        int spine = binding.Bones[1];
-
-        if (neck < 0 && spine < 0)
-            return null;
-
-        CharacterSkeleton rig = actor.Rig;
-        var request = new FocusRequest(rig.GlobalTransform, offsetBasis, local, default);
-        rig.Send(CharacterSkeleton.Command.CameraFocus, neck, &request, spine);
-
-        return request.Result;
-    }
-
-    private PoserPerformance CaptureCameraFocusReferences(PoserPerformance performance)
-    {
-        if (performance.CameraMotion.Length == 0)
-            return performance;
-
-        ImmutableDictionary<Guid, PoserPerformerTracks> performers = performance.Performers;
-
-        foreach ((Guid actor, PoserPerformerTracks tracks) in performance.Performers)
-        {
-            if (tracks.FocusReferencePosition is null && _byId[actor] is { Visual: PoserCharacter } entry)
-                performers = performers.SetItem(actor, tracks with
-                {
-                    FocusReferencePosition = entry.Pivot.GlobalPosition
-                });
-        }
-
-        return performers == performance.Performers
-            ? performance
-            : performance with
-            {
-                Performers = performers
-            };
-    }
 
     private void CameraFocusInspector(PoserPerformance performance)
     {
@@ -105,7 +42,7 @@ public partial class PoserScreen
         add.AddItem("Add focus point…");
         _properties.AddChild(add);
 
-        foreach (SceneEntry entry in _byId.Values)
+        foreach (SceneEntry entry in _scene.Items.Values)
         {
             if (entry.Visual is not PoserCharacter || !performance.Performers.TryGetValue(entry.Item.Id, out PoserPerformerTracks? tracks))
                 continue;
@@ -241,7 +178,7 @@ public partial class PoserScreen
             for (var axis = 0; axis < _focusOffsetFields.Length; axis++)
                 _focusOffsetFields[axis]?.SetValueNoSignal(point[axis]);
 
-        _clearance.Frame = double.NaN;
+        _motionCamera.Clearance.Frame = double.NaN;
         RefreshPerformanceCamera();
     }
 
@@ -304,12 +241,12 @@ public partial class PoserScreen
             return;
         }
 
-        Performer? solo = FindSoloFocusPerformer();
+        Performer? solo = _motionCamera.FindSoloFocusPerformer();
         CameraFocus? selectedFocus = null;
 
         foreach ((Guid actor, MeshInstance3D marker) in _focusMarkersByActor)
         {
-            if (_playback.Performers.TryGetValue(actor, out Performer? performer) && ResolveFocus(performer, FocusOffsetBasis(performer, solo)) is { } focus)
+            if (_playback.Performers.TryGetValue(actor, out Performer? performer) && PoserMotionCamera.ResolveFocus(performer, FocusOffsetBasis(performer, solo)) is { } focus)
             {
                 if (actor == _focusSelection)
                     selectedFocus = focus;
@@ -327,12 +264,5 @@ public partial class PoserScreen
             PresentGizmo(selectedFocus);
     }
 
-    private readonly record struct FocusRequest(Transform3D World, Basis Basis, Vector3 Offset, CameraFocus Result)
-    {
-        internal Vector3 Reference { get; init; }
-        internal Vector3 Pivot { get; init; }
-    }
-
-    private readonly record struct CameraFocus(Vector3 Current, Vector3 Rest);
     private sealed record FocusDrag(PoserPerformance Before, Vector3 Offset, Basis InverseBasis);
 }

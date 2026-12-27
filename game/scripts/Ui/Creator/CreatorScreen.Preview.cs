@@ -5,6 +5,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Settings;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -43,7 +44,7 @@ public partial class CreatorScreen
                 Flat = true,
                 Icon = arrows.GetThemeIcon(next ? "up" : "down", "SpinBox"),
                 IconAlignment = HorizontalAlignment.Center,
-                CustomMinimumSize = Mobile ? new Vector2(ToolbarButtonSize, CreatorRowHeight) : new Vector2(ToolbarIconSize, CreatorControlHeight / 2)
+                CustomMinimumSize = Mobile ? new Vector2(ToolbarButtonSize, EditorRowHeight) : new Vector2(ToolbarIconSize, EditorControlHeight / 2)
             };
 
             button.AddThemeStyleboxOverride("normal", arrowBackground);

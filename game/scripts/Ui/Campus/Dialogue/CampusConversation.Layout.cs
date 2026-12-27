@@ -1,5 +1,4 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Ui.Campus.Dialogue;
@@ -8,10 +7,10 @@ internal sealed partial class CampusConversation
 {
     private const int CategoryTop = 104;
     private const int CategoryStride = 56;
-    private const int CategorySize = CampusHud.TileSize;
+    private const int CategorySize = UiStyle.TileSize;
     private const int DesktopEdgeInset = 14;
     private const int ButtonRadius = 10;
-    private static readonly float ActionStride = CampusHud.CommandSize.Y + CampusHud.CommandGap;
+    private static readonly float ActionStride = UiStyle.CommandSize.Y + UiStyle.CommandGap;
     private static readonly Color[] CategoryColors = [new("26c8ee"), new("ff9235"), new("6588c9"), new("7cce3d"), new("bb88ee"), new("ff813f"), new("ff799a"), new("f591dd"), new("1865ae")];
     private ShaderMaterial _actionGloss = null!;
 
@@ -23,9 +22,9 @@ internal sealed partial class CampusConversation
         _categoryLeft = ConversationWidth - CategorySize - UiLayout.GameplayInsets(GetWindow(), DesktopEdgeInset).Right;
         UiAppearance appearance = Assets.Instance.Appearance;
         Vector2 size = new(CategorySize, CategorySize);
-        ShaderMaterial gloss = CampusHud.Gloss(size, ButtonRadius);
-        _actionTheme = CampusHud.ButtonTheme(appearance.Primary.Darkened(.14f), CampusHud.RowRadius);
-        _actionGloss = CampusHud.Gloss(CampusHud.CommandSize, CampusHud.RowRadius);
+        ShaderMaterial gloss = UiStyle.Gloss(size, ButtonRadius);
+        _actionTheme = UiStyle.ButtonTheme(appearance.Primary.Darkened(.14f), UiStyle.RowRadius);
+        _actionGloss = UiStyle.Gloss(UiStyle.CommandSize, UiStyle.RowRadius);
 
         for (var index = 0; index < Categories.Length; index++)
         {
@@ -46,7 +45,7 @@ internal sealed partial class CampusConversation
             };
 
             _categories.AddChild(button);
-            CampusHud.Style(button, CampusHud.ButtonTheme(CategoryColors[index], ButtonRadius), gloss);
+            UiStyle.ApplyButtonStyle(button, UiStyle.ButtonTheme(CategoryColors[index], ButtonRadius), gloss);
             button.AddThemeConstantOverride("icon_max_width", CategorySize - 8);
             button.Pressed += () => ShowActions((int)category);
         }
@@ -72,30 +71,30 @@ internal sealed partial class CampusConversation
                 Name = $"Action{actionId}",
                 Text = text,
                 AccessibilityName = text,
-                Position = new Vector2(_categoryLeft - CampusHud.CommandSize.X - 12, row * ActionStride),
+                Position = new Vector2(_categoryLeft - UiStyle.CommandSize.X - 12, row * ActionStride),
                 ClipText = true,
-                Disabled = !ActionAvailable(actionId)
+                Disabled = !_session.ActionAvailable(actionId, ActionContext(), MeetingWorld is not null)
             };
 
             row++;
             _actions.AddChild(button);
-            ClassSetupScreen.WhiteText(button);
-            int fontSize = CampusHud.CommandFontSize;
+            UiStyle.WhiteText(button);
+            int fontSize = UiStyle.CommandFontSize;
 
-            while (fontSize > 10 && font.GetStringSize(text, fontSize: fontSize).X > CampusHud.CommandSize.X - 12)
+            while (fontSize > 10 && font.GetStringSize(text, fontSize: fontSize).X > UiStyle.CommandSize.X - 12)
                 fontSize--;
 
             button.AddThemeFontSizeOverride("font_size", fontSize);
             button.AddThemeConstantOverride("outline_size", 1);
             button.AddThemeColorOverride("font_outline_color", outline);
 
-            CampusHud.Style(button, _actionTheme, _actionGloss, CampusHud.CommandSize);
+            UiStyle.ApplyButtonStyle(button, _actionTheme, _actionGloss, UiStyle.CommandSize);
 
             if (!button.Disabled)
                 button.Pressed += () => QueueActionChoice(actionId);
         }
 
-        float height = (row - 1) * ActionStride + CampusHud.CommandSize.Y;
+        float height = (row - 1) * ActionStride + UiStyle.CommandSize.Y;
         float center = CategoryTop + categoryIndex * CategoryStride + CategorySize / 2;
         float top = Mathf.Clamp(center - height / 2, CategoryTop, CaptionBandTop - 8 - height);
         _actions.Position = new Vector2(_categories.Position.X, _categories.Position.Y + top);
@@ -108,6 +107,6 @@ internal sealed partial class CampusConversation
         badge.Text = _chance.AccessibilityName;
         badge.HorizontalAlignment = HorizontalAlignment.Center;
         badge.AddThemeColorOverride("font_color", new Color("ffdc68"));
-        badge.AddThemeStyleboxOverride("normal", ClassSetupScreen.Box(Assets.Instance.Appearance.Primary.Darkened(.4f), 14, Colors.White));
+        badge.AddThemeStyleboxOverride("normal", UiStyle.Box(Assets.Instance.Appearance.Primary.Darkened(.4f), 14, Colors.White));
     }
 }

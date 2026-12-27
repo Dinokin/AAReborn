@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using AAReborn.AssetLoading;
 using AAReborn.Storage.Cards;
 using Godot;
 using Environment = System.Environment;
@@ -371,7 +370,7 @@ public partial class CardDownloadScreen
 
         try
         {
-            bool[] saved = await Task.Run(CheckLocalFiles, cancellation);
+            bool[] saved = await Task.Run(() => CharacterCards.FindSavedCards(results.Cards, cancellation), cancellation);
             cancellation.ThrowIfCancellationRequested();
 
             for (var index = 0; index < saved.Length; index++)
@@ -383,22 +382,6 @@ public partial class CardDownloadScreen
         catch (Exception error) when (error is OperationCanceledException or IOException or UnauthorizedAccessException)
         {
             // A missing badge must never block browsing or replace the check at save time.
-        }
-
-        bool[] CheckLocalFiles()
-        {
-            string male = CharacterCards.SaveDirectoryForGender(0);
-            string female = CharacterCards.SaveDirectoryForGender(1);
-            var found = new bool[results.Cards.Length];
-
-            for (var index = 0; index < found.Length; index++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                string filename = results.Cards[index].Filename;
-                found[index] = Assets.Files.FileExists(Path.Combine(female, filename)) || Assets.Files.FileExists(Path.Combine(male, filename));
-            }
-
-            return found;
         }
     }
 

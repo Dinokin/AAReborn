@@ -1,6 +1,4 @@
 using AAReborn.Characters.Rendering.LowDetail;
-using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
@@ -20,32 +18,16 @@ public partial class CampusScreen
         }
     }
 
-    private Vector3 PlayerPosition
-    {
-        get => PlayerTransform.Origin;
-        set => PlayerTransform = new Transform3D(PlayerTransform.Basis, value);
-    }
+    private Vector3 PlayerPosition => PlayerTransform.Origin;
 
     private void RefreshSimulationReservations()
     {
-        if (_autonomy is not { } autonomy)
+        if (_autonomy is null)
             return;
 
-        var reservations = new CampusManualReservations
-        {
-            Conversation = _conversation?.Reservation,
-            IncomingGroup = _activities.IncomingGroup?.Task,
-            Fight = _manualFight,
-            GesturePartner = _world.PairedGesturePartner,
-            Outing = _activities.Outing,
-            ShowFightFall = _fightStep >= (int)ManualFightPhase.FadeIn,
-            PlayerBusy = _playerActivity,
-            Dismissing = Travel.DismissalDestination is not null
-        };
+        HashSet<int> seats = _simulation.UpdateReservations(_conversation?.Reservation);
 
-        HashSet<int> seats = autonomy.UpdateManualReservations(reservations);
-
-        // The native free-time update continues55BA10 with an ADV controller
+        // The native free-time update continues 55BA10 with an ADV controller
         // present. Only the interaction's controllers are held, not the roster.
         if (!_map.Visible && _groupSubject is null && _periodTransition is null && !HasActiveEncounter && _room.ActorRoot is { } actorRoot)
             actorRoot.ProcessMode = ProcessModeEnum.Inherit;
@@ -57,12 +39,10 @@ public partial class CampusScreen
     {
         CancelConversationPartner();
         ReleaseConversationPartner();
-        GameSession.Instance.DetachCampusClock(_periodClock);
+        _simulation.Detach();
         ClearAssetPreparation();
-        _events.Cancel();
         GameSettings.Instance.ValueChanged -= ApplyAutoPlayerSettings;
         GameSettings.Instance.ValueChanged -= ApplyEncounterBackgroundSettings;
-        _autonomy?.DetachCampusSources();
     }
 
     // DEVIATION: the original updates the roster once per frame; use the physics tick so rendering FPS cannot change how often NPCs perceive or act.
@@ -90,7 +70,7 @@ public partial class CampusScreen
         if (HasActiveEncounter && _periodTransition is null)
         {
             // 43AC30 continues the roster update (55BA10) during the player's encounter.
-            TickPopulation(delta);
+            _simulation.TickPopulation(delta);
 
             return;
         }
@@ -99,7 +79,7 @@ public partial class CampusScreen
             return;
 
         RefreshSimulationReservations();
-        TickPopulation(delta);
+        _simulation.TickPopulation(delta);
 
         if (Travel.ActivityDestination is not null && _autonomy?.ManualPlayerFollowingActivity == true)
             StopWalking();
@@ -136,12 +116,4 @@ public partial class CampusScreen
     private CampusActorLocation ReadPlayerLocation() => _world?.PlayerLocation ?? new CampusActorLocation(_currentRoom, _actor.Transform);
 
     private bool PlayerArrived(int room) => Travel.Arrived(_currentRoom, room);
-
-    private void TickPopulation(double delta)
-    {
-        int playerRoom = _world.PlayerLocation.Room;
-        Travel.SetRate(_world.PlayerAnimationRate(GameSession.Instance.Social));
-        _world.TickMorning(delta, Period, _details.Weekday, playerRoom);
-        _autonomy?.Update(delta, Period, _npcSpeed, playerRoom);
-    }
 }

@@ -41,6 +41,8 @@ public partial class GameSession : Node
     internal static bool EffectiveAutoPlayer => Instance?.Modules?.AutoPlayer ?? GameSettings.StoredAutoPlayer;
     internal bool IsMorning => _phase == ClassPhase.Morning;
 
+    internal CampusRoom Bedroom => _active is { } active && active.Roster.TryGetValue(active.PlayerSeat, out RosterMember? player) && player.Gender == 1 ? CampusRoom.FemaleHome : CampusRoom.MaleHome;
+
     internal bool CanSleep => _phase == ClassPhase.Night && _active is { Roster.Count: > 0 };
 
     internal bool CanLeaveBedroom => IsMorning && _active is { } active && active.Roster.ContainsKey(active.PlayerSeat);
@@ -295,24 +297,21 @@ public partial class GameSession : Node
         return true;
     }
 
-    internal RosterMember? TransferOutMember(int seat)
-    {
-        if (_active is not { } active || !active.Roster.TryGetValue(seat, out RosterMember? departing))
-            return null;
-
-        bool playFarewell = active.SelectedPlayer is { } selected && active.Roster.TryGetValue(selected.Seat, out RosterMember? player) && selected.CharacterId == player.CharacterId && Social.HasStrongLove(seat, selected.Seat);
-        RemoveMember(seat);
-
-        return playFarewell ? departing : null;
-    }
-
     public void RemoveMember(int seat)
     {
-        if (ModuleMemberAt(seat) is not { } departing || !PrepareModuleRemoval(seat, departing.CharacterId))
-            return;
+        if (ModuleMemberAt(seat) is { } departing)
+            TryRemoveMember(seat, departing.CharacterId);
+    }
+
+    private bool TryRemoveMember(int seat, Guid characterId)
+    {
+        if (!PrepareModuleRemoval(seat, characterId))
+            return false;
 
         _active!.Roster.Remove(seat);
         SynchronizeRoster();
+
+        return true;
     }
 
     internal bool CompleteSpecialRemoval(CampusSpecialRemoval removal)
@@ -385,7 +384,7 @@ public partial class GameSession : Node
 
     internal void ApplyWardrobe(int seat, RosterMember edited, bool all)
     {
-        if (_active is null || !_active.Roster.TryGetValue(seat, out RosterMember? source) || source.CharacterId != edited.CharacterId)
+        if (_phase != ClassPhase.Night || _active is null || !_active.Roster.TryGetValue(seat, out RosterMember? source) || source.CharacterId != edited.CharacterId)
             return;
 
         _active.Roster[seat] = edited;

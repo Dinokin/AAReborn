@@ -19,6 +19,35 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
 
     internal float? FloorHeight(int roomId, Vector3 position) => readNavigation(roomId) is { } navigation && navigation.TryFloorHeight(position, out float height) ? height : null;
 
+    internal CampusAnchorPath PathToHotspot(int roomId, Vector3 start, string? anchor)
+    {
+        Transform3D pose = Transform3D.Identity;
+
+        if (anchor is null || readNavigation(roomId) is not { } navigation || !navigation.TryAnchor(anchor, out pose))
+            return new CampusAnchorPath([], pose);
+
+        return new CampusAnchorPath(navigation.PathTo(start, pose.Origin, anchor), pose);
+    }
+
+    internal IReadOnlyList<Vector3> PathIntoView(int roomId, Vector3 start, Func<Vector3, bool> isVisible)
+    {
+        if (isVisible(start) || readNavigation(roomId) is not { } navigation)
+            return [];
+
+        // Some reciprocal doors enter from beyond the fixed camera. Continue to a native URO anchor.
+        IOrderedEnumerable<Vector3> candidates = navigation.WanderPoints.Select(point => point.Origin).Where(isVisible).OrderBy(start.DistanceSquaredTo);
+
+        foreach (Vector3 candidate in candidates)
+        {
+            IReadOnlyList<Vector3> path = navigation.PathTo(start, candidate);
+
+            if (path.Count > 0)
+                return path;
+        }
+
+        return [];
+    }
+
     internal Vector3[] PathToClassmate(int roomId, Vector3 start, Vector3 destination) =>
         // 554BC0/5559E0 route to the live model position, including poses along authored exits through NO_jimen.
         readNavigation(roomId)?.PathTo(start, destination, actorGoal: true) ?? [];

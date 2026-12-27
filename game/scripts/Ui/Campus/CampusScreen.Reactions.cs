@@ -1,27 +1,42 @@
+using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private bool HandleIncomingReaction(CampusSocialOutcome outcome)
+    private bool _playerSlapPose;
+
+    private bool OpenPublicSlap(int initiator, NpcPlan plan)
     {
-        if (!CampusPlayerTravel.HandlesDismissal(outcome, _details.PlayerSeat))
+        if (_map.Visible || !_simulation.CanOpenPublicSlap(initiator, plan))
             return false;
 
-        if (Travel.DismissalRoom(outcome, _currentRoom) is { } destination)
-        {
-            _autonomy?.TakeManualPlayerControl();
+        return OpenConversation(initiator, new ConversationPresentation(CampusContactKind.PublicSlap));
+    }
 
-            if (Travel.StartDismissal(destination, QueueRoomRoute))
-            {
-                RefreshSimulationReservations();
-                RefreshHud();
-            }
-        }
+    private void ShowFallenPlayer()
+    {
+        PlayPlayerGesture(CampusGesture.FightFall);
+        _playerSlapPose = true;
+    }
 
-        return true;
+    private void UpdatePublicSlapPose()
+    {
+        if (!_playerSlapPose || _autonomy?.IsPlayerSlapRecovering == true)
+            return;
+
+        _avatar?.ClearGesture();
+        _playerSlapPose = false;
+        RefreshHud();
+    }
+
+    private void BeginGustReaction(int partner)
+    {
+        _simulation.BeginGustReaction(partner);
+        StopPlayerRunning();
+        _avatar?.ClearGesture();
     }
 
     private void FinishDismissal()

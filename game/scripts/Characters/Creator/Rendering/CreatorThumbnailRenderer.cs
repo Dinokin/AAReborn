@@ -280,7 +280,7 @@ internal sealed class CreatorThumbnailRenderer : IDisposable
         {
             if (_styles is null || _styleGender != document.Gender)
             {
-                _styles = OriginalWardrobeCatalog.Styles(document.Gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).ToDictionary(static style => style.Id);
+                _styles = CreatorCatalog.OutfitStyles(document.Gender).ToDictionary(static style => style.Id);
                 _styleGender = document.Gender;
             }
 

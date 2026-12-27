@@ -71,4 +71,13 @@ internal static class AndroidPoserSceneFile
             files.TryDeleteFile(temporary);
         }
     }
+
+    internal static IEnumerable<string> List(AndroidInstallationFiles files, bool saving)
+    {
+        foreach (string path in files.FilesIn(Directory).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            if (path.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) || (!saving && path.EndsWith(".scene", StringComparison.OrdinalIgnoreCase)))
+                yield return Path.GetFileName(path);
+        }
+    }
 }

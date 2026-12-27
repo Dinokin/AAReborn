@@ -4,31 +4,22 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private CampusEncounterRequest? _playerGroupEncounterApproach;
-
     private bool StartPlayerGroupEncounterApproach(CampusEncounterRequest request)
     {
-        if (_world.Location(request.RecipientSeat) is not { } recipientLocation || recipientLocation.Room != _currentRoom)
+        if (_simulation.BeginGroupApproach(request, StopWalking) is not { } target)
             return false;
 
-        StopWalking();
-        _playerGroupEncounterApproach = request;
-        _playerActivity = true;
-        Travel.BeginPursuit(request.RecipientSeat, true);
         ShowTarget(request.RecipientSeat);
-        ApproachClassmate(recipientLocation.Pose.Origin);
+        ApproachClassmate(target);
 
-        return _playerGroupEncounterApproach is null || Travel.PursuitSeat == request.RecipientSeat;
+        return _simulation.GroupEncounterApproach is null || Travel.PursuitSeat == request.RecipientSeat;
     }
 
     private bool CompletePlayerGroupEncounterApproach(int partner)
     {
-        if (_playerGroupEncounterApproach is not { } request || request.RecipientSeat != partner)
+        if (!_simulation.CompleteGroupApproach(partner))
             return false;
 
-        _playerGroupEncounterApproach = null;
-        _playerActivity = false;
-        _autonomy?.CompletePlayerGroupEncounterApproach(partner);
         RefreshHud();
 
         return true;
@@ -36,11 +27,9 @@ public partial class CampusScreen
 
     private void CancelPlayerGroupEncounterApproach(CampusEncounterRequest request)
     {
-        if (_playerGroupEncounterApproach != request)
+        if (!_simulation.CancelGroupApproach(request))
             return;
 
-        _playerGroupEncounterApproach = null;
-        _playerActivity = false;
         StopWalking();
         RefreshHud();
     }

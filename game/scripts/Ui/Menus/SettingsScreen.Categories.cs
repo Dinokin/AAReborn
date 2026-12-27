@@ -460,11 +460,12 @@ public partial class SettingsScreen
             {
                 _layout.ProcessMode = ProcessModeEnum.Disabled;
 
-                var dialog = new ClassSetupScreen
+                var dialog = new ColorDialog
                 {
                     Name = "ColorEditor"
                 };
 
+                _colorDialog = dialog;
                 AddChild(dialog);
                 dialog.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
                 dialog.Closed += Dismiss;
@@ -472,6 +473,7 @@ public partial class SettingsScreen
 
                 void Dismiss()
                 {
+                    _colorDialog = null;
                     dialog.QueueFree();
                     _layout.ProcessMode = ProcessModeEnum.Inherit;
                     field.GrabFocus(true);

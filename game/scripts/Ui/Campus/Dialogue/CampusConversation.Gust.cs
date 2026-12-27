@@ -1,10 +1,9 @@
 using AAReborn.AssetLoading;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
 using Godot;
+using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -12,15 +11,12 @@ internal sealed partial class CampusConversation
 {
     private const double GustMinimumOpeningSeconds = 1;
     private const double GustMaximumOpeningSeconds = 3;
-    private const int GustOpeningClip = 36;
-    private const int GustOpeningCameraPreset = 14;
-    private const int GustQuestionRow = 406;
     private bool _gustAdvanceRequested;
     private Control? _gustChoices;
     private AudioStreamPlayer? _gustEffect;
     private double _gustStageElapsed;
 
-    internal bool GustReaction { get; private set; }
+    internal bool GustReaction => _session.GustReaction;
 
     internal event Action<int>? GustReactionRequested;
 
@@ -28,14 +24,7 @@ internal sealed partial class CampusConversation
     {
         _gustStageElapsed = 0;
         _gustAdvanceRequested = false;
-        string? prefix = CampusLowTalk.VoiceCode(_details.Roster[_session.Partner].Personality);
-
-        var opening = new CampusConversationLine("", prefix is null ? "" : prefix + "_k0_110_00_00.wav", GustOpeningClip)
-        {
-            CameraMode = GustOpeningCameraPreset
-        };
-
-        BeginLines(Phase.GustOpening, [opening]);
+        BeginLines(Phase.GustOpening, _dialogue.GustOpening(_session.Partner));
     }
 
     private void PlayGustEffect()
@@ -78,10 +67,8 @@ internal sealed partial class CampusConversation
 
                 break;
             case Phase.GustChoice:
-                _gustStageElapsed += delta;
-
-                if (_gustStageElapsed >= CampusConversationSession.IncomingTimeout)
-                    ResolveGustChoice(_session.DefaultGustResponse());
+                if (_session.TickGustChoice(delta) is { } response)
+                    ResolveGustChoice(response);
 
                 break;
             case Phase.GustQuestion:
@@ -112,7 +99,7 @@ internal sealed partial class CampusConversation
                 _gustEffect?.Stop();
                 _gustEffect?.QueueFree();
                 _gustEffect = null;
-                BeginLines(Phase.GustQuestion, _dialogue.Interruption(_session.Partner, GustQuestionRow));
+                BeginLines(Phase.GustQuestion, _dialogue.GustQuestion(_session.Partner));
 
                 break;
             case Phase.GustQuestion:
@@ -135,8 +122,7 @@ internal sealed partial class CampusConversation
     {
         StopLineVoice();
         _phase = Phase.GustChoice;
-        _session.ObserveTalk(AauPlayerTalkState.Reply, 0);
-        _gustStageElapsed = 0;
+        _session.BeginGustChoice();
 
         _gustChoices = new Control
         {
@@ -164,13 +150,12 @@ internal sealed partial class CampusConversation
             return;
 
         _gustChoices!.Hide();
-        CampusGustAnswer answer = _session.ResolveGust(response, RoomId);
-        GustReaction = answer.WantsReaction;
+        _session.ResolveGust(response, RoomId);
 
         if (GustReaction)
             GustReactionRequested?.Invoke(_session.Partner);
 
-        CampusConversationLine[] reply = _dialogue.GustReply(_session.Partner, (int)answer.Response);
+        CampusConversationLine[] reply = _dialogue.GustReply(_session.Partner, (int)response);
         BeginLines(Phase.GustReply, reply);
     }
 }

@@ -1,4 +1,6 @@
-﻿using AAReborn.Characters.Rendering.Shared;
+﻿using AAReborn.Characters.Creator;
+using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.AA2U;
 using AAReborn.Rendering;
 using Godot;
 
@@ -15,7 +17,7 @@ public partial class CharacterPreview
     private float? _photoTongue;
     private Action<CharacterFaceExpression, float?>? _setPhotoFace;
     internal Dictionary<string, Transform3D> PhotoJoints { get; } = new(StringComparer.Ordinal);
-    internal CharacterSkeleton? PhotoSkeleton => _model?.GetNodeOrNull<CharacterSkeleton>(BodyRigPath);
+    private CharacterSkeleton? PhotoSkeleton => _model?.GetNodeOrNull<CharacterSkeleton>(BodyRigPath);
     internal string? PhotoBone { get; private set; }
 
     internal GameCameraPose PhotoCamera
@@ -33,6 +35,42 @@ public partial class CharacterPreview
     internal event Action<string, ModelRuleTool>? PhotoBonePicked;
     internal event Action? PhotoRotationChanged;
     internal event Action? PhotoCameraMoved;
+
+    internal bool CollectPhotoJoints(List<PhotoJointChoice> names, string selected)
+    {
+        names.Clear();
+
+        if (PhotoSkeleton is not { } skeleton)
+            return false;
+
+        for (int index = 0, count = skeleton.GetBoneCount(); index < count; index++)
+        {
+            string bone = skeleton.GetBoneName(index);
+            string? label = CreatorPoserNames.Find(bone);
+
+            if (label is not null || JointMarkers.ShowAll || bone == selected)
+                names.Add(new PhotoJointChoice(label ?? bone, bone));
+        }
+
+        return true;
+    }
+
+    internal void ApplyPhotoPose(AauPhotoPose pose)
+    {
+        if (pose.Clip is { } clip && (uint)clip > (uint)LastEditorPoseNumber)
+            throw new InvalidDataException("This pose uses a base animation unavailable on this character.");
+
+        PhotoJoints.Clear();
+
+        if (PhotoSkeleton is { } skeleton)
+            foreach ((string bone, Transform3D transform) in pose.Joints)
+            {
+                if (skeleton.FindBone(bone) >= 0)
+                    PhotoJoints.Add(bone, transform);
+            }
+
+        ApplyEditorPose(pose.Clip ?? EditorPoseNumber, true, pose.Frame);
+    }
 
     internal void ShowPhotoPivot(bool visible)
     {
@@ -151,4 +189,6 @@ public partial class CharacterPreview
         if (_photoActive && _photoTongue.HasValue)
             _setPhotoFace?.Invoke(_photoExpression, _photoTongue);
     }
+
+    internal readonly record struct PhotoJointChoice(string Label, string Bone);
 }

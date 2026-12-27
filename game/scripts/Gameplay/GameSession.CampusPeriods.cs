@@ -9,12 +9,13 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
-    private CampusPeriodClock? _campusClock;
+    private CampusSimulation? _campus;
     private Func<bool>? _canSaveCampus;
-    private Func<CampusSnapshot>? _captureCampusSnapshot;
+    private Func<CampusPresentationCheckpoint>? _captureCampusPresentation;
 
     private bool _dispatchingModuleSleep;
     private ClassSaveResume? _loadedCampusResume;
+    private CampusPeriodClock? _campusClock => _campus?.Clock;
 
     internal CampusPeriodClock? ModuleCampusClock => _phase == ClassPhase.Campus ? _campusClock : null;
 
@@ -31,28 +32,28 @@ public partial class GameSession
     private void ResetCampusCheckpoint()
     {
         Modules?.DetachWorld();
-        _campusClock = null;
+        _campus = null;
         _canSaveCampus = null;
-        _captureCampusSnapshot = null;
+        _captureCampusPresentation = null;
         _loadedCampusResume = null;
     }
 
-    internal void AttachCampusClock(CampusPeriodClock clock, Func<bool> canSave, Func<CampusSnapshot> capture)
+    internal void AttachCampus(CampusSimulation campus, Func<bool> canSave, Func<CampusPresentationCheckpoint> capture)
     {
-        _campusClock = clock;
+        _campus = campus;
         _canSaveCampus = canSave;
-        _captureCampusSnapshot = capture;
+        _captureCampusPresentation = capture;
     }
 
-    internal void DetachCampusClock(CampusPeriodClock clock)
+    internal void DetachCampus(CampusSimulation campus)
     {
-        if (!ReferenceEquals(_campusClock, clock))
+        if (!ReferenceEquals(_campus, campus))
             return;
 
         Modules?.DetachWorld();
-        _campusClock = null;
+        _campus = null;
         _canSaveCampus = null;
-        _captureCampusSnapshot = null;
+        _captureCampusPresentation = null;
     }
 
     internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period) => weekday == DayOfWeek.Sunday && period == CampusPeriod.Evening;

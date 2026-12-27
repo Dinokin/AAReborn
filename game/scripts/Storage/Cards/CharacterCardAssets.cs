@@ -15,6 +15,43 @@ internal static class CharacterCardAssets
 {
     internal static readonly object PublicationLock = new();
 
+    internal static string OverrideRoot => Path.Combine(Assets.Files.DataDirectory, "override");
+
+    internal static string OverrideFolder(string target)
+    {
+        IInstallationFiles files = Assets.Files;
+        string root = OverrideRoot;
+
+        try
+        {
+            if (!files.DirectoryExists(root))
+                files.CreateDirectory(root);
+
+            if (target.Length > 0)
+            {
+                string parent = Path.GetDirectoryName(AssetPath(files.DataDirectory, "override/" + target))!;
+
+                if (files.DirectoryExists(parent))
+                    return parent;
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return root;
+        }
+
+        return root;
+    }
+
+    internal static IEnumerable<InstallationEntry> ListOverrides(string folder)
+    {
+        IInstallationFiles files = Assets.Files;
+
+        return files.List(folder).Where(Visible).OrderByDescending(static entry => entry.IsDirectory).ThenBy(static entry => entry.Path, StringComparer.OrdinalIgnoreCase);
+
+        bool Visible(InstallationEntry entry) => !entry.IsHidden && !files.IsLink(entry.Path);
+    }
+
     internal static RosterMember Install(RosterMember member, string directory)
     {
         byte[] native = member.NativeCard!;

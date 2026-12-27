@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -133,7 +132,7 @@ public partial class CampusScreen
             caption.AddThemeColorOverride("font_color", Colors.White);
             caption.AddThemeColorOverride("font_outline_color", ink);
             caption.AddThemeConstantOverride("outline_size", 3);
-            ClassSetupScreen.Place(panel, caption, new Rect2(-maxWidth / 2, top, maxWidth, lineHeight));
+            UiStyle.Place(panel, caption, new Rect2(-maxWidth / 2, top, maxWidth, lineHeight));
             caption.SetAnchorsPreset(LayoutPreset.CenterBottom, true);
         }
     }

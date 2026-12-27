@@ -51,7 +51,48 @@ internal sealed partial class CampusWorld
         }
     }
 
-    internal CampusGesture StagePairedGesture(int actionId, int partnerSeat, CampusAffectionGestures gestures, bool playerInitiated)
+    internal CampusGesture? StageAffection(CampusSocialOutcome outcome)
+    {
+        bool isAcceptedAffection = outcome.Response == (int)CampusResponse.Accepted && outcome.Action is >= (int)CampusAction.Caress and <= (int)CampusAction.Touch or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug;
+        bool hasRefusalGesture = outcome.Response == (int)CampusResponse.Refused && CampusAutonomy.HasRefusal(outcome.Action);
+
+        if (!isAcceptedAffection && !hasRefusalGesture)
+            return null;
+
+        bool playerInitiated = outcome.InitiatorSeat == details.PlayerSeat;
+        int partner = playerInitiated ? outcome.RecipientSeat : outcome.InitiatorSeat;
+
+        if (Location(partner) is not { } location || location.Room != PlayerLocation.Room)
+            return null;
+
+        RosterMember initiatorMember = details.Roster[outcome.InitiatorSeat];
+        RosterMember recipientMember = details.Roster[outcome.RecipientSeat];
+        int difference = RosterCard.ReadCampusHeightCategory(initiatorMember.NativeCard) - RosterCard.ReadCampusHeightCategory(recipientMember.NativeCard);
+        CampusAffectionGestures pairedGestures = outcome.Response == (int)CampusResponse.Refused ? new CampusAffectionGestures(CampusGesture.RefusalFirst, CampusGesture.RefusalSecond) : CampusAutonomy.Affection(outcome.Action, difference, recipientMember.Gender);
+
+        return StagePairedGesture(outcome.Action, partner, pairedGestures, playerInitiated);
+    }
+
+    internal CampusGesture? StageMassage(int actionId, int initiator, int recipient)
+    {
+        if (actionId is not ((int)CampusAction.Massage or (int)CampusAction.RequestMassage))
+            return null;
+
+        bool playerInitiates = initiator == details.PlayerSeat;
+        int partner = playerInitiates ? recipient : initiator;
+
+        if (Location(partner) is not { } location || location.Room != PlayerLocation.Room)
+            return null;
+
+        bool playerIsGiver = playerInitiates != (actionId == (int)CampusAction.RequestMassage);
+
+        return StagePairedGesture(actionId, partner, new CampusAffectionGestures(CampusGesture.MassageGive, CampusGesture.MassageReceive)
+        {
+            RecipientEyes = CampusEyeExpression.Closed
+        }, playerIsGiver);
+    }
+
+    private CampusGesture StagePairedGesture(int actionId, int partnerSeat, CampusAffectionGestures gestures, bool playerInitiated)
     {
         int playerSeat = details.PlayerSeat;
         CampusActorLocation partner = _locations[partnerSeat];
@@ -126,6 +167,11 @@ internal sealed partial class CampusWorld
 
     internal bool IsKaraokeActorVisible(int seat) => seat == _karaokeCaller || _karaokeParty.Contains(seat);
 
+    internal void PlaceHomePartner(CampusHomeVisit visit)
+    {
+        Move(visit.Partner, visit.Room, PlayerLocation.Pose);
+    }
+
     internal void PlacePairedReturn(int room, int sourceRoom, int partner)
     {
         // 59F8A0 with shared=1 applies the same authored return anchor to both actors.
@@ -138,7 +184,7 @@ internal sealed partial class CampusWorld
         PlaceOutingActor(partner, room, anchor);
     }
 
-    internal void SelectKaraokeSeats(StationDeparture outing, Func<int> draw)
+    private void SelectKaraokeSeats(StationDeparture outing, Func<int> draw)
     {
         _karaokeParty.Clear();
         _karaokeCaller = outing.Initiator;
@@ -162,7 +208,8 @@ internal sealed partial class CampusWorld
 
     internal bool PlaceKaraokeParty(StationDeparture outing, Func<int, Transform3D?> readChair)
     {
-        var occupiedChairs = new Dictionary<int, Transform3D>();
+        SelectKaraokeSeats(outing, CampusRandom.Draw);
+        var occupiedChairs = new Dictionary<int, Transform3D>(_karaokeParty.Count);
 
         for (var chair = 0; chair < _karaokeParty.Count; chair++)
         {
@@ -191,6 +238,16 @@ internal sealed partial class CampusWorld
         }
 
         return playerSeated;
+    }
+
+    internal void StageKaraokeCompanion(int companion, int actionId, bool singing)
+    {
+        SetMotion(companion, new CampusActorMotion(false)
+        {
+            Action = actionId,
+            Partner = details.PlayerSeat,
+            Gesture = singing ? CampusGesture.KaraokeSinging : CampusGesture.KaraokeSeated
+        });
     }
 
     internal void PlaceOutingStationReturn(StationDeparture outing, bool shared, Func<int> draw)

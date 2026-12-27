@@ -6,6 +6,7 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.AA2U;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -384,8 +385,7 @@ public partial class CreatorScreen
                     return _preview.ResolveRuleTarget(current);
                 }
 
-                _previewMember = previewDocument.ToMember();
-                DisplayCreatorMember(_previewMember, false);
+                DisplayCreatorMember(previewDocument, false);
                 displayedPair = true;
                 displayedTransform = dragPreview;
                 _renderedDocument = null;
@@ -439,7 +439,7 @@ public partial class CreatorScreen
 
                 _refreshDelay = -1;
 
-                if (_renderedDocument is null && displayedPair && displayedTransform == dragPreview && _preview.PreviewAvailable && _renderedUseCase == _useCase && _renderedClothingState == _clothingState && _renderedOutdoorShoes == _previewOutdoorShoes)
+                if (_renderedDocument is null && displayedPair && displayedTransform == dragPreview && _preview.PreviewAvailable && _renderedOutfit == PreviewOutfit)
                 {
                     _renderedDocument = Document.Clone();
                     _bindModelRuleTools?.Invoke();

@@ -4,12 +4,12 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
+using AAReborn.Rendering;
 using AAReborn.Settings;
-using AAReborn.Ui.Campus;
 using Godot;
 using NoticeRemovalReason = AAReborn.Gameplay.Class.Social.CampusSocialState.NoticeRemovalReason;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
-using static AAReborn.Ui.Menus.RosterBars;
+using static AAReborn.Ui.UiStyle;
+using static AAReborn.Ui.RosterBars;
 
 namespace AAReborn.Ui.Menus;
 
@@ -41,7 +41,7 @@ public partial class RosterScreen
         TextureButton back = GetNode<TextureButton>("Cancel");
         back.Pressed += Back;
         TextureRect background = GetNode<TextureRect>("Background");
-        background.Texture = LoadBackground();
+        background.Texture = Assets.Instance.Texture(BackgroundArt);
 
         if (background.Texture is null)
         {
@@ -78,7 +78,7 @@ public partial class RosterScreen
         Control board = GetNode<Control>("Seats");
         board.Position = new Vector2(0, center - boardSize.Y / 2);
         UiLayout.Anchor(board, LayoutPreset.Center);
-        _bars = new RosterBars(this, back);
+        _bars = new RosterBars(this, back, BarLayout.Roster);
 
         // DEVIATION: group system commands in the header and show only actions valid for the selected seat.
         _transferIn.Hide();
@@ -148,13 +148,13 @@ public partial class RosterScreen
 
     internal void RefreshRoomAppearance()
     {
-        if (MissingAssets)
+        if (GetNode<Label>("MissingAssets").Visible)
             return;
 
         if (_classroom is null || _builtInClassroom != GameSettings.Instance.UseBuiltInBackgrounds)
         {
             _classroom?.QueueFree();
-            _classroom = CampusRoomView.CreateBackdropSnapshot(this, (int)CampusRoom.Classroom);
+            _classroom = RoomBackdrop.CreateBackdropSnapshot(this, (int)CampusRoom.Classroom);
             _builtInClassroom = GameSettings.Instance.UseBuiltInBackgrounds;
             var backdrop = (ShaderMaterial)GetNode<TextureRect>("Background").Material;
             backdrop.SetShaderParameter("classroom", _classroom.GetTexture());
@@ -290,6 +290,7 @@ public partial class RosterScreen
     private Control CreateVacancy(Button button, bool teacher, string caption)
     {
         Vector2 size = button.Size;
+
         if (!teacher)
             return AddPlus(button, new Rect2(Vector2.Zero, size));
 
@@ -370,11 +371,11 @@ public partial class RosterScreen
 
         if (_campusRoster && member is not null && !_statueRoster)
         {
-            CampusRosterStatus? status = _conversationSubject is null ? ReadCampusStatus?.Invoke(index) : null;
-            button.Disabled = _conversationSubject is { } eligible ? !eligible(index) : player || status is { CanTrack: false };
+            CampusRosterStatus status = ReadTargetStatus(index);
+            button.Disabled = !status.CanTrack;
             button.Modulate = button.Disabled ? UiAppearance.DisabledTint : Colors.White;
 
-            if (status is { AtHome: true })
+            if (status.AtHome)
             {
                 const int homeSize = 24;
 

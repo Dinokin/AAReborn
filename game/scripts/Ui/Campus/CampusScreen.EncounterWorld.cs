@@ -3,6 +3,7 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Settings;
@@ -14,7 +15,7 @@ public partial class CampusScreen
 {
     private bool? _playerVisibilityBeforeEncounter;
 
-    private CampusEncounterRequest? _worldEncounter;
+    private CampusEncounterRequest? _worldEncounter => _simulation?.WorldEncounter;
 
     internal bool HasActiveEncounter => _worldEncounter is not null;
 
@@ -61,27 +62,23 @@ public partial class CampusScreen
 
     internal EncounterAppearances? BeginEncounterWorld(CampusEncounterRequest request)
     {
-        if (_worldEncounter is not null || _autonomy is null || (!request.ModuleStarted && !request.Includes(_details.PlayerSeat)))
+        if (!_simulation.CanStageEncounter(request))
             return null;
 
         CancelConversationPartner();
         ReleaseConversationPartner();
         var appearances = new EncounterAppearances(_world.SchoolDay.Appearance(request.InitiatorSeat), _world.SchoolDay.Appearance(request.RecipientSeat));
-        _worldEncounter = request;
+        _simulation.StageEncounter(request);
 
         if (!request.ModuleStarted)
         {
-            Travel.Stop();
-            _statueArrival = null;
             _hud.SetTarget("");
             StopPlayerRunning();
         }
 
-        _autonomy.StageRenderedEncounter(request);
         _actor.Transform = _world.PlayerLocation.Pose;
 
-        _autonomy.EncounterInterruptionRequested += ForwardEncounterInterruption;
-        _playerActivity = true;
+        _autonomy!.EncounterInterruptionRequested += ForwardEncounterInterruption;
 
         if (request.EncounterRoom == _room.PresentedRoom)
         {
@@ -135,14 +132,12 @@ public partial class CampusScreen
         if (request.EncounterRoom != _currentRoom)
             StopNpcVoice();
 
-        _worldEncounter = null;
-        _autonomy?.ReleaseEncounter();
+        _simulation.ReleaseEncounter();
 
         if (_autonomy is not null)
             _autonomy.EncounterInterruptionRequested -= ForwardEncounterInterruption;
 
         RefreshEncounterBackground();
-        _autonomy?.RestoreRenderedEncounterPose();
         _actor.Transform = _world.PlayerLocation.Pose;
 
         // Movement may have reparented these actors while the overlay was open.
@@ -150,7 +145,6 @@ public partial class CampusScreen
         if (_room.ActorRoot is { } actorRoot)
             _population.ShowRoom(_currentRoom, actorRoot);
 
-        _playerActivity = false;
         MoveSpeechBubbles(this);
         RefreshHud();
     }
@@ -173,7 +167,12 @@ public partial class CampusScreen
         {
             _activities.RememberHomeEncounter(request);
             CampusEncounterEnding ending = session.EndingForPlayer(_details.PlayerSeat);
-            showsEnding = ending.Result is { } endingResult && OpenConversation(ending.Partner, encounterEnding: new CampusConversation.EncounterEnding(endingResult, appearance, models));
+
+            showsEnding = ending.Result is { } endingResult &&
+                OpenConversation(ending.Partner, new ConversationPresentation(CampusContactKind.EncounterEnding)
+                {
+                    Ending = new CampusConversation.EncounterEnding(endingResult, appearance, models)
+                });
         }
 
         game.Modules?.CompleteModuleEncounter(session, showsEnding);

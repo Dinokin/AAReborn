@@ -9,13 +9,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly RayCast3D _pelvisSupport = new()
-    {
-        Enabled = false,
-        ExcludeParent = false,
-        CollisionMask = PoserObjectPhysics.ObjectLayer
-    };
-
     private readonly Camera3D _performanceCamera = new()
     {
         Name = "PerformanceCamera",
@@ -23,12 +16,10 @@ public partial class PoserScreen
         CullMask = CameraCullMask
     };
 
-    private readonly AudioStreamPlayer _soundtrack = new();
     private double _frame, _lastFrame;
-    private ulong _pelvisSupportId;
+    private bool _heldPerformance;
     private PoserPerformance? _performance;
     private bool _playing, _scrubbing, _watchCamera;
-    private bool _heldPerformance;
     private bool AnimationRunning => _playing && !_scrubbing && !_capturing && _frame < _lastFrame;
     private VmdMotion.CameraTrack? CameraTrack => _playback.Sources.Camera;
 
@@ -45,7 +36,7 @@ public partial class PoserScreen
 
         if (owner != Guid.Empty)
         {
-            SceneEntry entry = _byId[owner];
+            SceneEntry entry = _scene.Items[owner];
             MotionBinding.ValidateFace((PoserCharacter)entry.Visual!, entry.Item, track, asset);
         }
 
@@ -61,7 +52,7 @@ public partial class PoserScreen
                 return MmdBodyMotion.TranslationScale(actor.Rig);
         }
 
-        foreach (SceneEntry entry in _sceneCharacters)
+        foreach (SceneEntry entry in _scene.Characters)
         {
             if (entry.Visual is PoserCharacter actor && entry.Pivot.IsVisibleInTree())
                 return MmdBodyMotion.TranslationScale(actor.Rig);
@@ -80,7 +71,7 @@ public partial class PoserScreen
         try
         {
             if (next is not null)
-                next = CaptureCameraFocusReferences(next);
+                next = PoserPlayback.CaptureCameraFocusReferences(next, _scene.Items);
 
             if (next is not null && next.Performers != _performance?.Performers)
             {
@@ -93,19 +84,9 @@ public partial class PoserScreen
         catch (PlaylistConflict conflict)
         {
             SequenceClip blocked = next!.Performers[conflict.Item].Clips[conflict.Index];
-            SceneEntry item = _byId[conflict.Item];
-            SceneEntry partner = Partner(blocked.Link, item)!;
-            var other = 0;
-
-            foreach (SequenceClip candidate in next.Performers[partner.Item.Id].Clips)
-            {
-                other++;
-
-                if (candidate.Link == blocked.Link)
-                    break;
-            }
-
-            Notice($"Conflicting order at {item.Item.Name} entry {conflict.Index + 1} and {partner.Item.Name} entry {other}. Keep linked entries in the same order.");
+            SceneEntry item = _scene.Items[conflict.Item];
+            PoserPerformance.LinkedClip partner = next.Partner(blocked.Link, conflict.Item)!.Value;
+            Notice($"Conflicting order at {item.Item.Name} entry {conflict.Index + 1} and {_scene.Items[partner.Actor].Item.Name} entry {partner.Index + 1}. Keep linked entries in the same order.");
             RefreshInspector();
 
             return;
@@ -157,17 +138,17 @@ public partial class PoserScreen
             schedule = next.Performers == _performance?.Performers ? _playback.Schedule : new PlaylistSchedule(next);
 
         _performance = next;
-        _clearance.Frame = double.NaN;
+        _motionCamera.Clearance.Frame = double.NaN;
         _playback.Sources.SyncScene(next, picked);
 
-        if (_soundtrack.Stream != _playback.Sources.Sound)
-            _soundtrack.Stream = _playback.Sources.Sound;
+        if (_clock.Soundtrack.Stream != _playback.Sources.Sound)
+            _clock.Soundtrack.Stream = _playback.Sources.Sound;
 
-        _playback.Prepare(next, schedule, _byId, Notice);
+        _playback.Prepare(next, schedule, _scene.Items, Notice);
 
         if (stills is not null)
             foreach (PoserItem still in stills)
-                UpdateEntry(_byId[still.Id], still);
+                UpdateEntry(_scene.Items[still.Id], still);
 
         UpdateEndpoint();
 
@@ -189,7 +170,7 @@ public partial class PoserScreen
                     _playback.Resample(changed, _frame >= _lastFrame);
             }
 
-            HoldPhysics(true);
+            _scene.HoldPhysics(true);
 
             RefreshInspector();
             DisplayFrame();
@@ -248,7 +229,7 @@ public partial class PoserScreen
                         _playback.Resample(player, _frame >= _lastFrame);
 
                     if (_heldPerformance && player.Actor is { BodyDriven: true } replacement && player.Eligible)
-                        replacement.SequenceRig.Physics.Secondary.Runtime?.Hold(true);
+                        replacement.HoldPhysics(true);
 
                     RefreshPerformanceCamera();
 
@@ -261,37 +242,22 @@ public partial class PoserScreen
             SampleScene(true);
     }
 
-    private void HoldPhysics(bool held, List<PoserCharacter>? changed = null)
-    {
-        foreach (SceneEntry entry in _sceneCharacters)
-        {
-            if (entry.Visual is not PoserCharacter actor || (held && !actor.BodyDriven && entry.Item.Pose.PhysicsPaused))
-                continue;
-
-            if (actor.SequenceRig.Physics.Secondary.Runtime is { } runtime && runtime.Held != held)
-            {
-                runtime.Hold(held);
-                changed?.Add(actor);
-            }
-        }
-    }
-
     private void StopPerformance(bool restore = true)
     {
         _cancelFaceDrag?.Invoke();
 
         if (_heldPerformance)
-            HoldPhysics(false);
+            _scene.HoldPhysics(false);
 
         _heldPerformance = false;
         _resumeAfterCapture = false;
         ResetPlayers(restore);
-        StopProps();
+        _scene.StopProps();
         _playing = false;
         _scrubbing = false;
         _frame = 0;
-        _clearance.Frame = double.NaN;
-        _soundtrack.Stop();
+        _motionCamera.Clearance.Frame = double.NaN;
+        _clock.Soundtrack.Stop();
         WatchPerformance(false);
 
         PresentCameraFocusPoints();
@@ -313,10 +279,11 @@ public partial class PoserScreen
 
         bool start = !_previewing;
         _playing = true;
+
         if (_heldPerformance && _previewing && _frame < _lastFrame)
         {
             _heldPerformance = false;
-            HoldPhysics(false);
+            _scene.HoldPhysics(false);
             SyncMusic();
         }
         else
@@ -335,9 +302,9 @@ public partial class PoserScreen
     private void FinishPerformance()
     {
         _playing = false;
-        _soundtrack.Stop();
+        _clock.Soundtrack.Stop();
         _heldPerformance = true;
-        HoldPhysics(true);
+        _scene.HoldPhysics(true);
         RefreshPoseTools();
         RefreshTransport();
     }
@@ -345,13 +312,13 @@ public partial class PoserScreen
     private void SetDancePhysics()
     {
         if (_heldPerformance)
-            HoldPhysics(false);
+            _scene.HoldPhysics(false);
 
         _heldPerformance = false;
         bool advance = AnimationRunning;
 
         if (advance)
-            PreparePropColliders();
+            _scene.PreparePropColliders();
 
         _playback.SetPhysics(advance);
     }
@@ -376,7 +343,7 @@ public partial class PoserScreen
         }
 
         _frame = Math.Clamp(frame, 0, _lastFrame);
-        _clearance.Frame = double.NaN;
+        _motionCamera.Clearance.Frame = double.NaN;
         SetDancePhysics();
         SampleScene(true, starting);
         SyncMusic();
@@ -404,8 +371,10 @@ public partial class PoserScreen
         if (_watchCamera)
         {
             EndInteraction();
+
             if (!restore)
-                _clearance.Frame = double.NaN;
+                _motionCamera.Clearance.Frame = double.NaN;
+
             RefreshPerformanceCamera();
             _performanceCamera.MakeCurrent();
         }

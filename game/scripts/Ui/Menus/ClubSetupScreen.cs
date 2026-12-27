@@ -1,6 +1,7 @@
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Class;
 using Godot;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 
@@ -10,7 +11,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
     private const int ClubNameLimit = ClassSaveFile.ClubNameBytes - 1;
     private static readonly string[] DefaultNames = ["Track", "Swimming", "Baseball", "Volley", "Dojo", "Fine arts", "Culture", "Other"];
     private static readonly string[] CategoryNames = ["Running", "Swimming", "Outdoor ball game", "Indoor ball game", "Martial arts", "Music", "Japanese culture", "Other"];
-    private static readonly string[] IconNames = ["track", "swimming", "baseball", "volley", "dojo", "music", "culture", "other"];
+
     private readonly Button[] _activities = new Button[CategoryNames.Length];
     private readonly Club[] _clubs = new Club[DefaultNames.Length];
 
@@ -85,20 +86,13 @@ public partial class ClubSetupScreen : ClassSetupScreen
         MoveChild(_editor, -1);
     }
 
-    internal static Texture2D ActivityIcon(int index)
-    {
-        string id = IconNames[index];
-
-        return GD.Load<Texture2D>(id == "music" ? "res://game/textures/svgs/music_1.svg" : $"res://game/textures/svgs/{id}.svg");
-    }
-
     private void BuildActivity(Control form, ButtonGroup group, int index)
     {
         var button = new Button
         {
             Name = $"Activity{index}",
-            Text = TextFor($"clubs.activity.{IconNames[index]}", CategoryNames[index]),
-            Icon = ActivityIcon(index),
+            Text = TextFor($"clubs.activity.{ClubIcons.Name(index)}", CategoryNames[index]),
+            Icon = ClubIcons.ActivityIcon(index),
             ExpandIcon = true,
             Alignment = HorizontalAlignment.Left,
             ClipText = true,

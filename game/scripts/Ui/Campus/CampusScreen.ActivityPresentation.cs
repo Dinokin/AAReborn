@@ -40,7 +40,7 @@ public partial class CampusScreen
             return;
 
         // 59D6D0 / 59D810 require a 600 ms fade to full opacity.
-        _playerActivity = true;
+        _simulation.HoldPlayerForPresentation();
         _hud.Hide();
         ClearPlayerGroupLine();
         _activityFadeElapsed = 0;
@@ -132,7 +132,7 @@ public partial class CampusScreen
         }
         else
         {
-            _playerActivity = false;
+            _simulation.ReleasePlayer();
             _hud.Show();
             RefreshHud();
         }

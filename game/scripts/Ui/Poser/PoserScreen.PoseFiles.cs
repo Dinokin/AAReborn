@@ -1,6 +1,7 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
+using AAReborn.Storage;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -9,29 +10,13 @@ public partial class PoserScreen
 {
     private bool CanTransferPose(SceneEntry? entry) => entry?.Visual is PoserCharacter && (entry.Player is null || PausedPlayer(entry) is not null);
 
-    private static PoserPose CapturePose(SceneEntry entry, Performer? paused)
-    {
-        if (paused is null)
-            return entry.Item.Pose;
-
-        return entry.Item.Pose with
-        {
-            Face = paused.PausedFace(),
-            FaceSample = paused.CaptureFace(),
-            Adjustments = default,
-            PhysicsPaused = true,
-            Joints = new Dictionary<string, Transform3D>(((PoserCharacter)entry.Visual!).Adjustments, StringComparer.Ordinal)
-        };
-    }
-
     private void SavePoseAs(SceneEntry target)
     {
-        PickFile("Save pose", ["*.pose ; Pose"], Save, FileDialog.FileModeEnum.SaveFile);
+        PickFile("Save pose", PoseFiles.SaveFilters, Save, FileDialog.FileModeEnum.SaveFile);
 
         void Save(string path)
         {
-            string file = path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) ? path : path + ".pose";
-            PoseOptions(target, file, null);
+            PoseOptions(target, path, null);
         }
     }
 
@@ -42,18 +27,18 @@ public partial class PoserScreen
 
     private void LoadCharacterPose(SceneEntry target, string path)
     {
-        PoseOptions(target, path, AauPhotoPose.ReadSource(path));
+        PoseOptions(target, path, PoseFiles.ReadSource(path));
     }
 
     private void PoseOptions(SceneEntry target, string path, AauPhotoPose.Source? source)
     {
-        if (!_byId.ContainsKey(target.Item.Id) || !CanTransferPose(target))
+        if (!_scene.Items.ContainsKey(target.Item.Id) || !CanTransferPose(target))
             return;
 
         var actor = (PoserCharacter)target.Visual!;
         Performer? paused = PausedPlayer(target);
         paused?.CaptureJoints();
-        PoserPose start = CapturePose(target, paused);
+        PoserPose start = target.CapturePose(paused);
         PoserPose end = start;
         PoserPose displayed = start;
         AauPhotoPose? imported = null;
@@ -253,7 +238,7 @@ public partial class PoserScreen
             }
 
             if (!previewing && (actor.BodyDriven || !start.PhysicsPaused))
-                simulation ??= actor.SequenceRig.Physics.Secondary.Runtime?.CaptureSimulation();
+                simulation ??= actor.CapturePhysics();
 
             if (!previewing && paused is not null)
                 actor.RestorePose(next);
@@ -292,18 +277,8 @@ public partial class PoserScreen
                 actor.Apply(start);
             }
 
-            if (simulation is not null && actor.SequenceRig.Physics.Secondary.Runtime is { } runtime)
-            {
-                if (!runtime.RestoreSimulation(simulation))
-                {
-                    actor.SequenceRig.Physics.Refit();
-                    actor.SequenceRig.ResetSprings();
-                    Notice("The simulation changed during preview and was reset.");
-                }
-
-                if (_heldPerformance && (actor.BodyDriven || !start.PhysicsPaused))
-                    runtime.Hold(true);
-            }
+            if (simulation is not null && !actor.RestorePreviewPhysics(simulation, _heldPerformance && (actor.BodyDriven || !start.PhysicsPaused)))
+                Notice("The simulation changed during preview and was reset.");
 
             paused?.CaptureJoints();
             PresentGizmo();
@@ -347,8 +322,7 @@ public partial class PoserScreen
 
         void Save(string file)
         {
-            new PoseSelection(parts).Export(start, actor).Save(file);
-            RememberPose(file);
+            RememberPose(PoseFiles.Save(new PoseSelection(parts).Export(start, actor), file));
         }
     }
 }

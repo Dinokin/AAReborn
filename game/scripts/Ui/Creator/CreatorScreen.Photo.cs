@@ -5,11 +5,13 @@ using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
-using AAReborn.Formats.Original.Textures;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Ui.Campus;
+using AAReborn.Rendering;
+using AAReborn.Storage;
+using AAReborn.Ui.Editors;
 using Godot;
-using FileAccess = Godot.FileAccess;
+using static AAReborn.Ui.Editors.EditorTheme;
+using static AAReborn.Ui.Editors.EditorToolbar;
 
 namespace AAReborn.Ui.Creator;
 
@@ -64,7 +66,7 @@ public partial class CreatorScreen
 
     private void SetPhotoToolbar(bool active)
     {
-        _photoButton.Icon = CreatorIcons.Get(active ? "edit" : "photo");
+        _photoButton.Icon = EditorIcons.Get(active ? "edit" : "photo");
         _photoButton.AccessibilityName = _photoButton.TooltipText = active ? "Return to character editor" : "Photo mode";
         _photoButton.SetPressedNoSignal(active);
     }
@@ -351,7 +353,7 @@ public partial class CreatorScreen
                 Step = zoom ? 1 : .1,
                 Value = initial,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(50, CreatorControlHeight),
+                CustomMinimumSize = new Vector2(50, EditorControlHeight),
                 Scrollable = false
             };
 
@@ -472,32 +474,6 @@ public partial class CreatorScreen
         return content;
     }
 
-    internal static HBoxContainer PhotoRow(Container page, string label)
-    {
-        var row = new HBoxContainer();
-        page.AddChild(row);
-        Label caption = Text(row, label);
-        caption.CustomMinimumSize = new Vector2(106, CreatorRowHeight);
-        caption.VerticalAlignment = VerticalAlignment.Center;
-
-        return row;
-    }
-
-    internal static Button PhotoAction(Container parent, string label, Action action)
-    {
-        var button = new Button
-        {
-            Text = label,
-            MouseFilter = MouseFilterEnum.Pass,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
-        };
-
-        parent.AddChild(button);
-        button.Pressed += action;
-
-        return button;
-    }
-
     private void RefreshShotThumbnail()
     {
         byte[] png = _photoPortrait ? Document.Portrait : Document.Cover;
@@ -572,44 +548,28 @@ public partial class CreatorScreen
 
     private void ImportCardImage(string path)
     {
-        using Image image = ReadPhotoImage(path);
+        using Image image = PhotoFiles.ReadImage(path);
 
-        Vector2I output = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
-        Vector2I dimensions = image.GetSize();
-        float scale = Math.Min((float)output.X / dimensions.X, (float)output.Y / dimensions.Y);
-        var fitted = new Vector2I(Math.Max(1, Mathf.RoundToInt(dimensions.X * scale)), Math.Max(1, Mathf.RoundToInt(dimensions.Y * scale)));
-        image.Resize(fitted.X, fitted.Y, Image.Interpolation.Lanczos);
-
-        if (fitted == output)
-        {
-            SetShot(image.SavePngToBuffer());
-
-            return;
-        }
-
-        image.Convert(Image.Format.Rgba8);
-        using var canvas = Image.CreateEmpty(output.X, output.Y, false, Image.Format.Rgba8);
-        canvas.Fill(Colors.Transparent);
-        canvas.BlitRect(image, new Rect2I(Vector2I.Zero, fitted), (output - fitted) / 2);
-        SetShot(canvas.SavePngToBuffer());
+        SetShot(CreatorPhotoImage.Import(image, _photoPortrait));
     }
 
     private void ExportPhoto()
     {
         byte[] png = _photoPortrait ? Document.Portrait : Document.Cover;
-        FileDialog dialog = CharacterCardBrowser.CreateFileDialog(this, "Export PNG", ["*.png ; PNG image ; image/png"], FileDialog.FileModeEnum.SaveFile);
+        FileDialog dialog = EditorDialogs.CreateFileDialog(this, "Export PNG", PhotoFiles.SaveFilters, FileDialog.FileModeEnum.SaveFile);
         dialog.CurrentFile = _photoPortrait ? "Portrait.png" : "Cover.png";
-        CharacterCardBrowser.ShowFileDialog(dialog, SavePhoto);
+        EditorDialogs.ShowFileDialog(dialog, SavePhoto);
 
         void SavePhoto(string path)
         {
-            if (!path.StartsWith("content://", StringComparison.Ordinal) && !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                path += ".png";
-
-            using var file = FileAccess.Open(path, FileAccess.ModeFlags.Write);
-
-            if (file is null || !file.StoreBuffer(png))
-                ShowError($"Could not export PNG ({file?.GetError() ?? FileAccess.GetOpenError()}).");
+            try
+            {
+                PhotoFiles.SavePng(path, png);
+            }
+            catch (IOException error)
+            {
+                ShowError(error.Message);
+            }
         }
     }
 
@@ -703,14 +663,7 @@ public partial class CreatorScreen
         if (!region.HasArea())
             return;
 
-        using Image photo = screen.GetRegion(region);
-        Vector2I output = _photoPortrait ? CreatorCardRenderer.PortraitOutputSize : CreatorCardRenderer.CoverOutputSize;
-        photo.Resize(output.X, output.Y, Image.Interpolation.Lanczos);
-
-        if (transparent)
-            CreatorPhotoImage.RestoreStraightAlpha(photo);
-
-        SetShot(photo.SavePngToBuffer());
+        SetShot(CreatorPhotoImage.Crop(screen, region, _photoPortrait, transparent));
     }
 
     private void RestoreAutomatic()
@@ -732,7 +685,7 @@ public partial class CreatorScreen
 
     private async Task<PhotoBackdrop?> RenderRoomBackdrop(int roomId, int request, OptionButton background)
     {
-        SubViewport viewport = CampusRoomView.CreateBackdropSnapshot(this, roomId);
+        SubViewport viewport = RoomBackdrop.CreateBackdropSnapshot(this, roomId);
 
         try
         {
@@ -784,7 +737,7 @@ public partial class CreatorScreen
 
     private void LoadPhotoBackground(string path)
     {
-        Image image = ReadPhotoImage(path);
+        Image image = PhotoFiles.ReadImage(path);
         _photoBackgroundRequest++;
         _localPhotoBackground = new PhotoBackdrop(image);
         _localPhotoName = Path.GetFileName(path);
@@ -792,18 +745,10 @@ public partial class CreatorScreen
         BuildPhotoPanel();
     }
 
-    private static Image ReadPhotoImage(string path)
-    {
-        // TGA has no required signature. For opaque Android document URIs, the other five formats identify themselves.
-        string name = path.StartsWith("content://", StringComparison.Ordinal) ? "image.tga" : path;
-
-        return CharacterTextureFormat.DecodeImage(name, FileAccess.GetFileAsBytes(path), true) ?? throw new InvalidDataException("Could not read the selected PNG, JPEG, WebP, BMP, TGA, or DDS image.");
-    }
-
     private void PhotoFileDialog(string title, FileDialog.FileModeEnum mode, string[] filters, Action<string> select)
     {
-        FileDialog dialog = CharacterCardBrowser.CreateFileDialog(this, title, filters, mode);
-        CharacterCardBrowser.ShowFileDialog(dialog, Selected);
+        FileDialog dialog = EditorDialogs.CreateFileDialog(this, title, filters, mode);
+        EditorDialogs.ShowFileDialog(dialog, Selected);
 
         void Selected(string path)
         {

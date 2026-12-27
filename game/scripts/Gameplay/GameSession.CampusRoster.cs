@@ -1,7 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Modules;
@@ -142,16 +141,6 @@ public partial class GameSession
         }
 
         return _active;
-    }
-
-    internal static CampusRosterRemoval RemoveLiveCampusMember(CampusWorld world, CampusAutonomy? autonomy, CampusPlayerActivities activities, int seat)
-    {
-        world.RemoveClassmate(seat, autonomy);
-        StationDeparture? departure = activities.CancelOutingDeparture(seat);
-        bool stopPursuit = world.PlayerTravel.PursuitSeat == seat;
-        world.PlayerTravel.ClearQueuedPursuit(seat);
-
-        return new CampusRosterRemoval(departure, stopPursuit);
     }
 
     internal RosterMember? ChangeCampusClub(ClassData campus, int seat, int club)

@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Content.Original;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Textures;
@@ -13,7 +14,6 @@ namespace AAReborn.Characters.Creator;
 
 internal sealed partial class CreatorDocument
 {
-    private const int PaletteAlphaShift = 24;
     private IReadOnlyDictionary<int, AauExtraHair[]>? _importedExtraHair;
 
     internal ImmutableDictionary<int, ImmutableArray<AauExtraHair>>? EditedExtraHair => CurrentLook.EditedExtraHair;
@@ -32,6 +32,12 @@ internal sealed partial class CreatorDocument
     }
 
     internal IReadOnlyList<AauExtraHair> ExtraHair(int part) => EditedExtraHair is { } edits && edits.TryGetValue(part, out ImmutableArray<AauExtraHair> layers) ? layers : ImportedExtraHair(part);
+
+    internal void AddExtraHair(int part, int slot)
+    {
+        const byte neutralAdjustment = 50;
+        SetExtraHair(part, ExtraHair(part).Count, new AauExtraHair(checked((byte)slot), 0, neutralAdjustment));
+    }
 
     internal void SetExtraHair(int part, int index, AauExtraHair? piece)
     {
@@ -79,14 +85,22 @@ internal sealed partial class CreatorDocument
         return new TanSelection(CurrentLook.TanEdits.Name ?? metadata?.Tan ?? "", CurrentLook.TanEdits.Color ?? (metadata is { HasTanColor: true } ? metadata.TanColor : CardModelOverrides.DefaultTanColor));
     }
 
-    internal void SetTanPattern(string name, int nativeSlot)
+    internal void SelectBodyTexture(string field, CreatorCatalog.Choice choice)
+    {
+        Set(field, (uint)choice.Id);
+
+        if (field == "nippleType" && choice.NippleColor is { } color)
+            Set("nippleColor", color);
+    }
+
+    internal void SetTanPattern(CreatorCatalog.Choice choice)
     {
         CurrentLook.TanEdits = CurrentLook.TanEdits with
         {
-            Name = name
+            Name = choice.TanMasks is null ? "" : choice.Name
         };
 
-        Set("tanType", (uint)nativeSlot);
+        Set("tanType", choice.TanMasks is null ? (uint)choice.Id : 0);
     }
 
     internal void SetTanColor(uint color)
@@ -288,6 +302,16 @@ internal sealed partial class CreatorDocument
         Wardrobe[(int)destination] = Wardrobe[(int)sourceSlot];
     }
 
+    internal void SelectOutfitStyle(WardrobeSlot slot, OriginalWardrobeCatalog.Style style)
+    {
+        Wardrobe[(int)slot] = Wardrobe[(int)slot].SelectStyle(style);
+    }
+
+    internal void SetOutfitPattern(WardrobeSlot slot, bool skirt, WardrobePattern pattern)
+    {
+        Wardrobe[(int)slot] = Wardrobe[(int)slot].WithPattern(skirt, pattern);
+    }
+
     internal void SetOutfitGarments(WardrobeSlot slot, OutfitGarments garments)
     {
         Wardrobe[(int)slot] = Wardrobe[(int)slot] with
@@ -300,20 +324,14 @@ internal sealed partial class CreatorDocument
 
     internal void SetOutfitColor(WardrobeSlot slot, int part, uint rgb)
     {
-        SetPackedOutfitColor(slot, part, WardrobeOutfit.ReplaceRgb(OutfitPalette(slot)[part], rgb));
+        Wardrobe[(int)slot] = Wardrobe[(int)slot].WithRgb(part, rgb);
     }
 
-    internal byte PantyhoseOpacity(WardrobeSlot slot) => (byte)(OutfitPalette(slot)[(int)GarmentPart.Socks] >> PaletteAlphaShift);
+    internal byte PantyhoseOpacity(WardrobeSlot slot) => Wardrobe[(int)slot].PantyhoseOpacity;
 
     internal void SetPantyhoseOpacity(WardrobeSlot slot, byte opacity)
     {
-        uint socks = OutfitPalette(slot)[(int)GarmentPart.Socks];
-        SetPackedOutfitColor(slot, (int)GarmentPart.Socks, WardrobeOutfit.ReplaceRgb((uint)opacity << PaletteAlphaShift, socks));
-    }
-
-    private void SetPackedOutfitColor(WardrobeSlot slot, int part, uint packed)
-    {
-        Wardrobe[(int)slot] = Wardrobe[(int)slot].WithColor(part, packed);
+        Wardrobe[(int)slot] = Wardrobe[(int)slot].WithPantyhoseOpacity(opacity);
     }
 
     internal readonly record struct TanSelection(string Name, uint Color);

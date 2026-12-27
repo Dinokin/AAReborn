@@ -18,6 +18,35 @@ internal sealed record CharacterCardSummary(RosterCard.CatalogEntry Entry, strin
     internal byte[] Portrait => Entry.Portrait;
 
     internal CharacterCard? Load() => CharacterCards.Read(Path, Revision);
+
+    internal byte[]? ReadCover()
+    {
+        try
+        {
+            // DEVIATION: highlighting a card used to unpack its assets. Browsing must leave the installation unchanged.
+            return CreatorCardFile.ReadBytes(Path, Revision);
+        }
+        catch (Exception error) when (CharacterCards.IsCardError(error))
+        {
+            return null;
+        }
+    }
+
+    internal RosterMember? ReadPreview()
+    {
+        if (ReadCover() is not { } bytes)
+            return null;
+
+        try
+        {
+            // Keep the packed tail available to the model resolver until the transfer is confirmed.
+            return RosterCard.ProjectPreview(bytes, System.IO.Path.GetFileName(Path));
+        }
+        catch (Exception error) when (CharacterCards.IsCardError(error))
+        {
+            return null;
+        }
+    }
 }
 
 internal enum CardImportResult
@@ -31,6 +60,23 @@ internal static class CharacterCards
     internal static string SaveDirectory => Path.Combine(Assets.DataDirectory, "save");
 
     internal static string SaveDirectoryForGender(int gender) => Path.Combine(SaveDirectory, gender == 0 ? "Male" : "Female");
+
+    internal static bool[] FindSavedCards(ReadOnlySpan<BepisCard> cards, CancellationToken cancellation)
+    {
+        string male = SaveDirectoryForGender(0);
+        string female = SaveDirectoryForGender(1);
+        IInstallationFiles files = Assets.Files;
+        var found = new bool[cards.Length];
+
+        for (var index = 0; index < cards.Length; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            string filename = cards[index].Filename;
+            found[index] = files.FileExists(Path.Combine(female, filename)) || files.FileExists(Path.Combine(male, filename));
+        }
+
+        return found;
+    }
 
     internal static CardImportResult ImportBepisCard(BepisCard card, byte[] bytes, bool overwrite, CancellationToken cancellation)
     {
@@ -122,7 +168,7 @@ internal static class CharacterCards
 
     private static ulong Modified(string path) => (ulong)new DateTimeOffset(Assets.Files.ModifiedUtc(path)).ToUnixTimeSeconds();
 
-    private static bool IsCardError(Exception error) => error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException;
+    internal static bool IsCardError(Exception error) => error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException;
 
     internal static CharacterCard? Read(string path, UInt128? revision = null)
     {

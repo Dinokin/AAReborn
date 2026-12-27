@@ -9,22 +9,25 @@ internal sealed partial class CreatorDocument
 
     internal AauSliderValue[]? AauSliderValues() => EditedAauSliders ?? AauCardMetadata.ReadSliderValues(AppearanceCard);
 
-    internal void SetAauSlider(IReadOnlyList<AauSliderId> sliders, float amount)
+    internal void SetAauSlider(AauSliderDefinition slider, float amount)
     {
         AauSliderValue[] original = CurrentLook.Sliders?.Original ?? AauCardMetadata.ReadSliderValues(AppearanceCard) ?? throw new InvalidDataException("Could not read this card's AA2U sliders.");
         AauSliderValue[] current = CurrentLook.Sliders?.Updated ?? original;
         var records = new List<AauSliderValue>(current);
 
-        foreach (AauSliderId id in sliders)
+        foreach (AauSliderId id in slider.Ids)
         {
-            int index = records.FindIndex(record => record.Id == id);
+            var index = 0;
+
+            while (index < records.Count && records[index].Id != id)
+                index++;
 
             if (amount == CardModelOverrides.SliderNeutral(id))
             {
-                if (index >= 0)
+                if (index < records.Count)
                     records.RemoveAt(index);
             }
-            else if (index >= 0)
+            else if (index < records.Count)
             {
                 records[index] = new AauSliderValue(id, amount);
             }

@@ -1,5 +1,5 @@
 using AAReborn.Characters.Rendering;
-using AAReborn.Formats.Original.Cards;
+using AAReborn.Formats;
 using Godot;
 
 namespace AAReborn.Ui;
@@ -61,14 +61,7 @@ internal partial class CardCover : TextureRect
             return;
         }
 
-        try
-        {
-            Texture = CharacterCardImages.PngTexture(bytes.AsSpan(0, RosterCard.PreviewLength(bytes)));
-        }
-        catch (InvalidDataException)
-        {
-            Texture = CharacterCardImages.PngTexture(bytes);
-        }
+        Texture = CharacterCardImages.CoverTexture(bytes);
     }
 
     internal void ShowWebp(byte[] bytes, ScrollContainer clip, HFlowContainer cards, Vector2 previewSize)
@@ -86,14 +79,7 @@ internal partial class CardCover : TextureRect
             return;
         }
 
-        using var image = new Image();
-
-        if (image.LoadWebpFromBuffer(bytes) != Error.Ok)
-            throw new InvalidDataException("Invalid WebP preview.");
-
-        Vector2I size = image.GetSize();
-        CoverAnimation.ResizePreview(image, size, CoverAnimation.FitPreview(size, previewSize), Image.Interpolation.Lanczos);
-        Texture = ImageTexture.CreateFromImage(image);
+        Texture = CharacterCardImages.WebpPreview(bytes, previewSize);
     }
 
     private bool Start(CoverAnimation? animation)

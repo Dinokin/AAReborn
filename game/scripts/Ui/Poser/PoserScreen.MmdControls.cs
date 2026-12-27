@@ -2,7 +2,7 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -39,15 +39,10 @@ public partial class PoserScreen
     private void InitializePlayer()
     {
         ProcessPriority = -20;
-        AddChild(_soundtrack);
+        AddChild(_clock.Soundtrack);
         _stage.AddChild(_performanceCamera);
-        _performanceCameraId = _performanceCamera.GetInstanceId();
-        _stage.AddChild(_pelvisSupport);
-        _pelvisSupportId = _pelvisSupport.GetInstanceId();
-        _stage.AddChild(_cameraSightline);
-        _cameraSightlineId = _cameraSightline.GetInstanceId();
-        _stage.AddChild(_cameraFloorProbe);
-        _cameraFloorProbeId = _cameraFloorProbe.GetInstanceId();
+        _scene.AddSupportProbe();
+        _motionCamera = new PoserMotionCamera(_stage, _performanceCamera, _playback);
         _stage.AddChild(_focusMarkers);
     }
 
@@ -58,22 +53,22 @@ public partial class PoserScreen
         var stack = new VBoxContainer();
         _transport.AddChild(stack);
         var header = new HBoxContainer();
-        header.AddThemeConstantOverride("separation", CreatorScreen.PanelHorizontalMargin);
+        header.AddThemeConstantOverride("separation", EditorTheme.PanelHorizontalMargin);
         stack.AddChild(header);
         header.AddChild(_timeInput);
         _timeInput.ValueChanged += ChangeTime;
         header.AddChild(_timecode);
         var controls = new HBoxContainer();
         stack.AddChild(controls);
-        CreatorScreen.ToolbarAction(controls, "Reset", "restart", () => SeekPerformance(0));
-        _play = CreatorScreen.ToolbarAction(controls, "Play", "play", TogglePerformance);
+        EditorToolbar.ToolbarAction(controls, "Reset", "restart", () => SeekPerformance(0));
+        _play = EditorToolbar.ToolbarAction(controls, "Play", "play", TogglePerformance);
         _play.Name = "PlayPerformance";
-        CreatorScreen.ToolbarAction(controls, "Stop", "stop", () => StopPerformance());
-        _music = CreatorScreen.ToolbarAction(controls, "Music", "music_2", ApplySequenceVolume);
+        EditorToolbar.ToolbarAction(controls, "Stop", "stop", () => StopPerformance());
+        _music = EditorToolbar.ToolbarAction(controls, "Music", "music_2", ApplySequenceVolume);
         _music.ToggleMode = true;
         _music.Flat = false;
         _music.SetPressedNoSignal(true);
-        _cameraView = CreatorScreen.ToolbarAction(controls, "Camera", "photo", ToggleCamera);
+        _cameraView = EditorToolbar.ToolbarAction(controls, "Camera", "photo", ToggleCamera);
         _cameraView.ToggleMode = true;
         _cameraView.Flat = false;
         stack.AddChild(_scrubber);
@@ -89,7 +84,7 @@ public partial class PoserScreen
 
     private void ApplySequenceVolume()
     {
-        _soundtrack.VolumeLinear = _music.ButtonPressed ? Mathf.DbToLinear(GameSettings.Instance.ChannelVolumeDb("bgm")) : 0;
+        _clock.Soundtrack.VolumeLinear = _music.ButtonPressed ? Mathf.DbToLinear(GameSettings.Instance.ChannelVolumeDb("bgm")) : 0;
     }
 
     private void SetAvoidObstructions(bool enabled)
@@ -114,7 +109,7 @@ public partial class PoserScreen
     {
         _scrubbing = true;
         SetDancePhysics();
-        _soundtrack.Stop();
+        _clock.Soundtrack.Stop();
     }
 
     private void EndScrub(bool changed)
@@ -125,7 +120,7 @@ public partial class PoserScreen
 
     private void RefreshTransport()
     {
-        _play.Icon = CreatorIcons.Get(_playing ? "pause" : "play");
+        _play.Icon = EditorIcons.Get(_playing ? "pause" : "play");
         _play.AccessibilityName = _play.TooltipText = _playing ? "Pause" : "Play";
         _play.Disabled = _lastFrame <= 0;
         _cleanPlay.Visible = !_play.Disabled;
@@ -133,7 +128,7 @@ public partial class PoserScreen
         _cleanPlay.AccessibilityName = _cleanPlay.TooltipText = _play.TooltipText;
         _scrubber.Editable = !_play.Disabled;
         _cameraView.Disabled = CameraTrack is null;
-        _music.Disabled = _soundtrack.Stream is null;
+        _music.Disabled = _clock.Soundtrack.Stream is null;
 
         double limit = double.IsPositiveInfinity(_lastFrame) ? Math.Max(_frame, _playback.Duration * VmdMotion.FramesPerSecond) : _lastFrame;
 
@@ -212,7 +207,7 @@ public partial class PoserScreen
 
         foreach ((Guid id, PoserPerformerTracks tracks) in performance.Performers)
         {
-            if (_byId.TryGetValue(id, out SceneEntry? entry))
+            if (_scene.Items.TryGetValue(id, out SceneEntry? entry))
                 ToggleField(entry.Item.Name, tracks.Enabled, enabled => SetTracks(id, tracks with
                 {
                     Enabled = enabled

@@ -3,6 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -89,30 +90,18 @@ internal sealed partial class CampusSocialState
         // 0x4578D0 assigns the selected NPC to answer the challenge and the other NPC to decide.
         int challengeResponse = ContestResponse(player, selected, partner);
 
-        int replyDialogueRow = challengeResponse switch
-        {
-            (int)CampusResponse.Refused => 341,
-            (int)CampusResponse.Accepted => 340,
-            (int)CampusResponse.Pardon => 443,
-            _ => 341
-        };
+        int replyDialogueRow = CampusConversationLines.ChallengeReplyRow(challengeResponse is >= (int)CampusResponse.Refused and <= (int)CampusResponse.Pardon ? (CampusResponse)challengeResponse : CampusResponse.Refused);
 
         yield return new CampusInterruptionReply(selected, replyDialogueRow);
 
         if (challengeResponse == (int)CampusResponse.Refused)
             yield break;
 
-        yield return new CampusInterruptionReply(selected, 342);
+        yield return new CampusInterruptionReply(selected, CampusConversationLines.ManualContestChallengeRow);
 
         int contestResultCode = ContestResult(player, selected, partner);
 
-        int resultRow = contestResultCode switch
-        {
-            0 or 1 => 343,
-            2 => 344,
-            3 => 443,
-            _ => 345
-        };
+        int resultRow = CampusConversationLines.ContestDecisionRow(contestResultCode is >= 0 and <= (int)CampusConversationContestResult.Pardon ? (CampusConversationContestResult)contestResultCode : CampusConversationContestResult.Unresolved);
 
         int? winner = contestResultCode switch
         {

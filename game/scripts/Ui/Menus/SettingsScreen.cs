@@ -36,6 +36,7 @@ public partial class SettingsScreen : Control
     private int _auditionGeneration;
     private int _auditionPersonality = NoPreviewPersonality;
     private Category _category;
+    private ColorDialog? _colorDialog;
     private bool _customResolution;
     private MarginContainer _inset = null!;
     private Control _layout = null!;
@@ -100,6 +101,14 @@ public partial class SettingsScreen : Control
 
     public void CloseSettings(bool confirmed = false)
     {
+        // DEVIATION: menu_back bypassed the color picker. Cancel the current edit before closing settings.
+        if (!confirmed && _colorDialog is { } dialog)
+        {
+            dialog.Back();
+
+            return;
+        }
+
         if (SaveChanges())
         {
             StopPreview();

@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 using Godot;
-using Microsoft.Win32.SafeHandles;
 using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Formats.AA2U;
@@ -18,31 +17,18 @@ internal sealed record AauPhotoFace(int Eye, float EyeOpen, int Brow, int Mouth,
 internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, Transform3D> Joints, AauPhotoFace? Face)
 {
     private const int MaximumBytes = 8 * 1024 * 1024;
-    private const int PngTrailerBytes = 12;
+    internal const int PngTrailerBytes = 12;
     internal byte[]? RemakeFace { get; init; }
     private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
     private static ReadOnlySpan<byte> SceneMarker => "SCENE\0\0\0"u8;
     private static ReadOnlySpan<byte> PoseMarker => "POSE\0\0\0\0"u8;
 
-    internal static bool HasEmbeddedPose(string path)
-    {
-        try
-        {
-            using SafeFileHandle file = File.OpenHandle(path);
-            Span<byte> marker = stackalloc byte[SceneMarker.Length];
-            long length = RandomAccess.GetLength(file);
+    internal static int MarkerLength => SceneMarker.Length;
 
-            return length >= PngTrailerBytes && RandomAccess.Read(file, marker, length - marker.Length) == marker.Length && (marker.SequenceEqual(SceneMarker) || marker.SequenceEqual(PoseMarker));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    internal static bool IsPoseMarker(ReadOnlySpan<byte> marker) => marker.SequenceEqual(SceneMarker) || marker.SequenceEqual(PoseMarker);
 
-    internal static Source ReadSource(string path)
+    internal static Source ReadSource(FileAccess file)
     {
-        using FileAccess file = FileAccess.Open(path, FileAccess.ModeFlags.Read) ?? throw new IOException($"Could not open the pose or scene ({FileAccess.GetOpenError()}).");
         ulong length = file.GetLength();
         ulong size = length;
         var scene = false;
@@ -238,97 +224,81 @@ internal sealed record AauPhotoPose(int? Clip, float? Frame, Dictionary<string, 
 
     private static float Field(JsonElement parent, string name, float fallback) => parent.TryGetProperty(name, out JsonElement item) ? Number(item) : fallback;
 
-    internal void Save(string path)
+    internal void Write(Stream file)
     {
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        using var writer = new Utf8JsonWriter(file);
+        writer.WriteStartObject();
+        writer.WriteNumber("_VERSION_", 2);
 
-        try
+        if (Clip.HasValue)
+            writer.WriteNumber("pose", Clip.Value);
+
+        if (Frame.HasValue)
+            writer.WriteNumber("frame", Frame.Value);
+
+        writer.WriteStartObject("sliders");
+
+        foreach ((string name, Transform3D local) in Joints)
         {
-            using (FileStream file = File.Open(temporary, FileMode.CreateNew, System.IO.FileAccess.Write))
+            Quaternion q = local.Basis.GetRotationQuaternion();
+            writer.WriteStartArray(name);
+            writer.WriteNumberValue(q.X);
+            writer.WriteNumberValue(q.Y);
+            writer.WriteNumberValue(q.Z);
+            writer.WriteNumberValue(q.W);
+            Vector(local.Origin);
+            Vector(local.Basis.Scale);
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndObject();
+
+        if (Face is { } face)
+        {
+            writer.WriteStartObject("face");
+            writer.WriteNumber("eye", face.Eye);
+            writer.WriteNumber("eyeopen", Math.Min(9, face.EyeOpen));
+
+            if (face.EyeOpen > 9)
+                writer.WriteNumber("extendedEyeOpen", face.EyeOpen);
+
+            writer.WriteNumber("eyebrow", face.Brow);
+            writer.WriteNumber("mouth", face.Mouth);
+            writer.WriteNumber("mouthopen", face.MouthOpen);
+            writer.WriteNumber("blush", face.Blush);
+            writer.WriteNumber("blushlines", face.BlushLines);
+
+            if (face.RightEyeOpen is { } rightEye)
+                writer.WriteNumber("rightEyeOpen", rightEye);
+
+            if (face.GazeDegrees != Vector2.Zero)
             {
-                using (var writer = new Utf8JsonWriter(file))
-                {
-                    writer.WriteStartObject();
-                    writer.WriteNumber("_VERSION_", 2);
-
-                    if (Clip.HasValue)
-                        writer.WriteNumber("pose", Clip.Value);
-
-                    if (Frame.HasValue)
-                        writer.WriteNumber("frame", Frame.Value);
-
-                    writer.WriteStartObject("sliders");
-
-                    foreach ((string name, Transform3D local) in Joints)
-                    {
-                        Quaternion q = local.Basis.GetRotationQuaternion();
-                        writer.WriteStartArray(name);
-                        writer.WriteNumberValue(q.X);
-                        writer.WriteNumberValue(q.Y);
-                        writer.WriteNumberValue(q.Z);
-                        writer.WriteNumberValue(q.W);
-                        Vector(local.Origin);
-                        Vector(local.Basis.Scale);
-                        writer.WriteEndArray();
-                    }
-
-                    writer.WriteEndObject();
-
-                    if (Face is { } face)
-                    {
-                        writer.WriteStartObject("face");
-                        writer.WriteNumber("eye", face.Eye);
-                        writer.WriteNumber("eyeopen", Math.Min(9, face.EyeOpen));
-
-                        if (face.EyeOpen > 9)
-                            writer.WriteNumber("extendedEyeOpen", face.EyeOpen);
-
-                        writer.WriteNumber("eyebrow", face.Brow);
-                        writer.WriteNumber("mouth", face.Mouth);
-                        writer.WriteNumber("mouthopen", face.MouthOpen);
-                        writer.WriteNumber("blush", face.Blush);
-                        writer.WriteNumber("blushlines", face.BlushLines);
-
-                        if (face.RightEyeOpen is { } rightEye)
-                            writer.WriteNumber("rightEyeOpen", rightEye);
-
-                        if (face.GazeDegrees != Vector2.Zero)
-                        {
-                            writer.WriteNumber("gazeYaw", face.GazeDegrees.X);
-                            writer.WriteNumber("gazePitch", face.GazeDegrees.Y);
-                        }
-
-                        if (face.ExtendedMouthOpen is { } mouthOpen)
-                            writer.WriteNumber("extendedMouthOpen", mouthOpen);
-
-                        writer.WriteNumber("tears", face.Tears);
-                        writer.WriteNumber("tongueExtension", face.Tongue);
-
-                        if (face.TongueSample is { } tongue)
-                            writer.WriteNumber("tongue", tongue);
-
-                        writer.WriteEndObject();
-                    }
-
-                    if (RemakeFace is not null)
-                        writer.WriteBase64String("remakeFace", RemakeFace);
-
-                    writer.WriteEndObject();
-
-                    void Vector(Vector3 vector)
-                    {
-                        writer.WriteNumberValue(vector.X);
-                        writer.WriteNumberValue(vector.Y);
-                        writer.WriteNumberValue(vector.Z);
-                    }
-                }
+                writer.WriteNumber("gazeYaw", face.GazeDegrees.X);
+                writer.WriteNumber("gazePitch", face.GazeDegrees.Y);
             }
 
-            File.Move(temporary, path, true);
+            if (face.ExtendedMouthOpen is { } mouthOpen)
+                writer.WriteNumber("extendedMouthOpen", mouthOpen);
+
+            writer.WriteNumber("tears", face.Tears);
+            writer.WriteNumber("tongueExtension", face.Tongue);
+
+            if (face.TongueSample is { } tongue)
+                writer.WriteNumber("tongue", tongue);
+
+            writer.WriteEndObject();
         }
-        finally
+
+        if (RemakeFace is not null)
+            writer.WriteBase64String("remakeFace", RemakeFace);
+
+        writer.WriteEndObject();
+
+        void Vector(Vector3 vector)
         {
-            File.Delete(temporary);
+            writer.WriteNumberValue(vector.X);
+            writer.WriteNumberValue(vector.Y);
+            writer.WriteNumberValue(vector.Z);
         }
     }
 

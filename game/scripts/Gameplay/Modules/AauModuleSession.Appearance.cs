@@ -70,9 +70,9 @@ internal sealed partial class AauModuleSession
         _highDetailAppearance.Add(new HighDetailAppearance(seat, member.CharacterId));
     }
 
-    internal void EndHighDetailAppearance(int seat)
+    internal void EndHighDetailAppearance(int seat, Guid character)
     {
-        if (HighDetailAt(seat) is not { } current || --current.Views > 0)
+        if (HighDetailAt(seat) is not { } current || current.Character != character || --current.Views > 0)
             return;
 
         _highDetailAppearance.Remove(current);
@@ -86,9 +86,9 @@ internal sealed partial class AauModuleSession
 
     internal int HighDetailConversationSeat(int slot) => (uint)slot < _highDetailAppearance.Count ? _highDetailAppearance[slot].Seat : -1;
 
-    internal WardrobeChange? TakeHighDetailWardrobe(int seat, Guid? character = null)
+    internal WardrobeChange? TakeHighDetailWardrobe(int seat, Guid character)
     {
-        if (HighDetailAt(seat) is not { Wardrobe: { } changed } appearance || (character.HasValue && character.Value != appearance.Character) || _game.ModuleMemberAt(seat)?.CharacterId != appearance.Character)
+        if (HighDetailAt(seat) is not { Wardrobe: { } changed } appearance || character != appearance.Character || _game.ModuleMemberAt(seat)?.CharacterId != appearance.Character)
             return null;
 
         appearance.Wardrobe = null;

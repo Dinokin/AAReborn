@@ -288,6 +288,23 @@ internal sealed class PoserMotionSources
         };
     }
 
+    internal static PoserPerformance AddEncounter(PoserPerformance? performance, EncounterStyle position, PoserInstance? first, PoserInstance? second)
+    {
+        if (first == second)
+            throw new InvalidDataException("Select one or two distinct characters.");
+
+        int firstGender = (first?.Visual as PoserCharacter)?.Document.Gender ?? 0;
+        int secondGender = (second?.Visual as PoserCharacter)?.Document.Gender ?? 1;
+        bool initiatorPrimary = firstGender == secondGender ? position.ForcedPrimaryGender != 1 : firstGender == (position.ForcedPrimaryGender ?? 0);
+        PoserInstance? primary = initiatorPrimary ? first : second;
+        PoserInstance? secondary = initiatorPrimary ? second : first;
+        var source = new EncounterMotion.PositionSource(position, Height(primary), Height(secondary));
+
+        return (performance ?? new PoserPerformance()).AppendEncounter(primary?.Item.Id, secondary?.Item.Id, source.Take, source.Duration());
+
+        static int Height(PoserInstance? entry) => entry?.Visual is PoserCharacter actor ? (int)actor.Document.Get("height") : 1;
+    }
+
     private readonly record struct TrackSlot(Guid Actor, PerformanceTrack Kind);
     private readonly record struct ModelTake(string Source, int Take);
 }

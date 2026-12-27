@@ -2,7 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Gameplay;
 using AAReborn.Storage.Saves;
 using Godot;
-using GodotArray = Godot.Collections.Array;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 
@@ -15,7 +15,7 @@ public partial class LoadGameScreen : ClassSetupScreen
     private const int SecondsPerMinute = 60;
     private const int SecondsPerHour = 3600;
     private static readonly Rect2 ListBounds = new(225, 196, 526, 352);
-    private readonly Expression _compareNames = new();
+    private readonly NaturalNameOrder _compareNames = new();
     private readonly List<Entry> _records = [];
 
     private readonly Row[] _rows = new Row[RowCount];
@@ -45,11 +45,18 @@ public partial class LoadGameScreen : ClassSetupScreen
     public event Action<string>? OperationFailed;
     public event Action? ListAction;
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _compareNames.Dispose();
+
+        base.Dispose(disposing);
+    }
+
     public override void _Ready()
     {
         string title = TextFor("title.load_game", "Load Game");
         BuildFrame(title, title, new Vector2(912, 594));
-        _compareNames.Parse("a.naturalnocasecmp_to(b)", ["a", "b"]);
         Panel list = Card(this, "", ListBounds);
         UiLayout.Anchor(list, LayoutPreset.Center);
         list.Name = "List";
@@ -207,14 +214,6 @@ public partial class LoadGameScreen : ClassSetupScreen
 
     private void OrderRecords()
     {
-        using GodotArray? names = _sortByDate
-            ? null
-            : new GodotArray
-            {
-                "",
-                ""
-            };
-
         _records.Sort(Compare);
         string arrow = _ascending ? "  ▲" : "  ▼";
         _sortName.AddThemeColorOverride("font_color", _sortByDate ? Colors.White : Gold);
@@ -237,7 +236,7 @@ public partial class LoadGameScreen : ClassSetupScreen
             if (_sortByDate)
                 order = first.Save.SavedAt.CompareTo(second.Save.SavedAt);
             else
-                order = CompareNatural(_compareNames, names!, first.Title, second.Title);
+                order = _compareNames.Compare(first.Title, second.Title);
 
             if (order == 0)
                 order = string.CompareOrdinal(first.Save.Id, second.Save.Id);

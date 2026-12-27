@@ -1,6 +1,5 @@
-using AAReborn.Characters;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using Godot;
@@ -11,32 +10,13 @@ public partial class CampusScreen
 {
     private void ApplyModuleRoster()
     {
-        if (!RoomAvailable || _conversation is not null || HasActiveEncounter || _periodTransition is not null || InDoorway || _goingHome || _map.Visible || _clubPicker is not null || _clothesSelector is not null || _groupSubject is not null || GameSession.Instance.ApplyModuleCampusRoster() is not { } roster)
+        if (!RoomAvailable || _terminalRequestPending || _conversation is not null || HasActiveEncounter || _periodTransition is not null || _activityPresentation is not null || _skipClassActivity is not null || _goingHome || _map.Visible || _clubPicker is not null || _clothesSelector is not null || _groupSubject is not null || _simulation.ApplyModuleRoster() is not { } roster)
             return;
 
-        int previousSeat = _details.PlayerSeat;
-
-        foreach ((int seat, RosterMember member) in _details.Roster.ToArray())
+        if (_simulation.ReconcileRoster(roster, _player, PresentRemoval, StopWalking) is { } player)
         {
-            if (roster.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
-                RemoveCampusMember(seat);
-        }
-
-        foreach ((int seat, RosterMember member) in roster.Roster)
-        {
-            if (!_details.Roster.ContainsKey(seat))
-                _world.AddModuleClassmate(seat, member, Period);
-        }
-
-        int playerSeat = roster.PlayerSeat;
-
-        if (roster.Roster.TryGetValue(playerSeat, out RosterMember? player) && (playerSeat != previousSeat || player.CharacterId != _player.CharacterId))
-        {
-            StopWalking();
-            _world.SelectModulePlayer(previousSeat, new SelectedPlayerIdentity(playerSeat, player.CharacterId));
             _player = player;
-            _population.RemoveAvatar(playerSeat);
-            _autonomy?.TakeManualPlayerControl();
+            _population.RemoveAvatar(roster.PlayerSeat);
             RefreshPlayerAppearance(true);
             ProjectPlayerLocation(true);
         }
@@ -50,33 +30,35 @@ public partial class CampusScreen
     {
         // An arrival can resolve while Plan is still inserting its routine.
         // Apply at the end of the frame, after the scheduler's traversal finishes.
-        Callable.From(_events.AwaitCue(() =>
+        _terminalRequestPending = true;
+        Callable.From(_events.AwaitCue(CompleteRemoval)).CallDeferred();
+
+        void CompleteRemoval()
         {
-            if (IsInstanceValid(this) && IsInsideTree())
-            {
-                if (removal.Seat == GameSession.TeacherSeat && removal.Reason == TeacherDismissalReason)
-                    BeginEncounterTerminal(false);
-                else
-                    ApplySpecialRemoval(removal);
-            }
-        })).CallDeferred();
+            _terminalRequestPending = false;
+
+            if (!IsInstanceValid(this) || !IsInsideTree())
+                return;
+
+            if (removal.IsTeacherDismissal)
+                BeginEncounterTerminal(removal);
+            else
+                ApplySpecialRemoval(removal);
+        }
     }
 
     private void ApplySpecialRemoval(CampusSpecialRemoval removal)
     {
-        if (!GameSession.Instance.CompleteSpecialRemoval(removal))
-            return;
-
-        RemoveCampusMember(removal.Seat);
+        if (_simulation.CompleteSpecialRemoval(removal) is { } result)
+            PresentRemoval(removal.Seat, result);
     }
 
-    private void RemoveCampusMember(int seat)
+    private void PresentRemoval(int seat, CampusRosterRemoval removal)
     {
-        CampusRosterRemoval removal = GameSession.RemoveLiveCampusMember(_world, _autonomy, _activities, seat);
         _population.RemoveClassmate(seat);
 
         if (removal.Departure is { } departure)
-            FinishPlayerActivity(departure.ActionId, departure.Initiator, departure.Participants, false, null);
+            FinishPlayerActivity(new CampusActivityResult(departure.ActionId, departure.Initiator, departure.Participants, false));
 
         if (_npcVoices.Remove(seat, out NpcVoice? voice))
         {
@@ -94,10 +76,10 @@ public partial class CampusScreen
 
     internal bool CompleteSpecialWitness(CampusEncounterInterruption interruption)
     {
-        if (GameSession.Instance.Social.CompleteRenderedEncounterWitness(interruption, _details.PlayerSeat) is not { } returnToTitle)
+        if (GameSession.Instance.Social.CompleteRenderedEncounterWitness(interruption, _details.PlayerSeat) is not { } ending)
             return false;
 
-        BeginEncounterTerminal(returnToTitle);
+        BeginEncounterTerminal(ending.TeacherDismissal);
 
         return true;
     }

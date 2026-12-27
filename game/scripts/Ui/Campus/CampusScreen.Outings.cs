@@ -4,7 +4,6 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
 using Godot;
 
@@ -16,38 +15,28 @@ public partial class CampusScreen
     private const double KaraokeOutroSeconds = 2;
     private const int PromisedDateResultSoundOffset = 8;
     private bool _hideKaraokePlayer;
-    private OutingPhase _outingPhase;
     private double _outingRemaining;
     private Control? _outingResult;
 
-    private bool _walkingGroupOutingExit;
-
-    private void BeginOuting(StationDeparture departure)
+    private void BeginOuting(StationDeparture departure, bool returning = false)
     {
-        _activities.BeginOuting(departure);
-        _outingPhase = OutingPhase.Departing;
+        _activities.BeginOuting(departure, returning);
         _outingRemaining = 0;
         BeginActivityPresentation();
     }
 
     private bool ContinuePlayerGroupStationExit(int venue)
     {
-        if (!Travel.Arrived(_currentRoom, (int)CampusRoom.Station))
-            return false;
+        bool walking = Travel.Walking;
+        bool reached = _simulation.ContinueGroupStationExit(venue);
 
-        if (_walkingGroupOutingExit)
-            return true;
-
-        IReadOnlyList<Vector3> path = _room.Routes.PathToStationExit(PlayerPosition, venue, CampusWorld.GroupOutingStationExitVariant);
-
-        if (path.Count != 0)
+        if (!walking && Travel.Walking)
         {
-            _walkingGroupOutingExit = true;
-            SetWaypoints(path);
+            _avatar?.SetRunning(Travel.ManualMotion.Running);
             RefreshHud();
         }
 
-        return false;
+        return reached;
     }
 
     private void BeginCompletedGroupOuting(int actionId, int initiator, IReadOnlyList<int> participants)
@@ -78,12 +67,7 @@ public partial class CampusScreen
 
     private void BeginPromisedDateDeparture(int companion, int initiator)
     {
-        int recipient = initiator == _details.PlayerSeat ? companion : _details.PlayerSeat;
-        int[] participants = [recipient];
-        var dateDeparture = new StationDeparture((int)CampusAction.PromisedDate, initiator, participants);
-        _activities.ResetPromisedDateOutcome();
-        _autonomy!.BeginPromisedDateDeparture(companion);
-        BeginOuting(dateDeparture);
+        BeginOuting(_activities.PromisedDateDeparture(companion, initiator, _details.PlayerSeat, _autonomy!));
     }
 
     private void PresentAutomaticDateReturn(int companion, Func<int?> resolve, Action release)
@@ -108,50 +92,35 @@ public partial class CampusScreen
         }
     }
 
-    private void ProcessPromisedDate(StationDeparture outing)
+    private void PresentDateReturn(CampusDateReturn date)
     {
-        if (_outingPhase == OutingPhase.Departing)
-        {
-            if (!_activities.ResolvePromisedDate(outing, _autonomy!))
-            {
-                RevealActivity();
-
-                return;
-            }
-
-            _outingPhase = OutingPhase.Result;
-            _outingRemaining = OutingResultHoldSeconds;
-
-            return;
-        }
-
-        int storedDateOutcomeTier = _activities.PromisedDateOutcome!.Value;
-        int companion = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
-        int sound = storedDateOutcomeTier + PromisedDateResultSoundOffset;
-        PlayActivitySound(sound);
+        PlayActivitySound(date.Outcome + PromisedDateResultSoundOffset);
         using PeriodRoomEntry? entry = PreparePeriodRoom(CampusPeriod.Evening);
         bool ready = entry is not null;
 
         if (entry is not null)
         {
-            _world.MarkSundayDatePartyReturn(companion);
+            _world.MarkSundayDatePartyReturn(date.Partner);
             PreparePeriodState(CampusPeriod.Evening);
             ApplyPeriodRoom(CampusPeriod.Evening, entry);
             StartPeriod(CampusPeriod.Evening);
         }
 
-        _activities.FinishPromisedDate(_autonomy!, companion, storedDateOutcomeTier);
+        _activities.FinishPromisedDate(_autonomy!, date.Partner, date.Outcome);
+        RevealActivity(ShowDateReply);
 
-        RevealActivity(() =>
+        void ShowDateReply()
         {
-            _playerActivity = false;
+            _simulation.ReleasePlayer();
 
-            if (!ready)
-                return;
-
-            var dateReturnPlan = new NpcPlan((int)CampusAction.PromisedDate, _details.PlayerSeat, (int)CampusRoom.Station);
-            OpenConversation(companion, dateReturnPlan, dateReturnOutcome: storedDateOutcomeTier, dateInitiatorSeat: outing.Initiator);
-        });
+            if (ready)
+                OpenConversation(date.Partner, new ConversationPresentation(CampusContactKind.Incoming)
+                {
+                    Incoming = date.Greeting,
+                    DateOutcome = date.Outcome,
+                    DateInitiator = date.Initiator
+                });
+        }
     }
 
     private bool ProcessOuting(double delta)
@@ -164,108 +133,107 @@ public partial class CampusScreen
         if (_outingRemaining > 0)
             return true;
 
-        if (outing.ActionId == (int)CampusAction.PromisedDate)
+        switch (_activities.AdvanceOuting(_currentRoom, _autonomy!))
         {
-            ProcessPromisedDate(outing);
+            case CampusOutingStep.Cancel:
+                RevealActivity();
 
-            return true;
-        }
+                break;
+            case CampusOutingStep.DateResult:
+                _outingRemaining = OutingResultHoldSeconds;
 
-        if (_outingPhase == OutingPhase.Returning && _currentRoom is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome)
-        {
-            ReturnFromHomeEncounter(outing);
+                break;
+            case CampusOutingStep.DateReturn:
+                PresentDateReturn(_activities.DateReturn(outing, _details.PlayerSeat));
 
-            return true;
-        }
+                break;
+            case CampusOutingStep.HomeReturn:
+                ReturnFromHomeEncounter(outing.Partner(_details.PlayerSeat));
 
-        if (outing.ActionId is (int)CampusAction.StudyAtHomeWithEncounter or (int)CampusAction.LewdReward)
-        {
-            _activities.EndOuting();
-            BeginHomeConversation(outing);
+                break;
+            case CampusOutingStep.HomeConversation:
+                BeginHomeConversation(_activities.TakeHomeVisit(outing, _details));
 
-            return true;
-        }
+                break;
+            case CampusOutingStep.Study:
+                ShowStudyPrompt(outing);
 
-        if (outing.ActionId == (int)CampusAction.StudyAtHome)
-        {
-            _activities.EndOuting();
-            int partner = outing.Participants[0];
+                break;
+            case CampusOutingStep.Karaoke:
+                if (ShowKaraoke(outing))
+                {
+                    _activities.StartKaraoke();
+                    RevealActivity(static () => { }); // Keep the activity locked while the song plays.
 
-            StartEffortPrompt((int)CampusAction.StudyAtHome, outing.Initiator, partner, choice =>
-            {
-                int? activityOutcomeTier = _activities.ResolveHomeStudy(outing, choice);
+                    break;
+                }
 
-                if (activityOutcomeTier is not { } score || !ShowActivityResult((int)CampusAction.StudyAtHome, outing.Initiator, score))
-                    RevealActivity();
-            });
+                goto case CampusOutingStep.Result;
+            case CampusOutingStep.KaraokeOutro:
+                BeginActivityPresentation();
 
-            return true;
-        }
-
-        if (_outingPhase == OutingPhase.Departing && outing.ActionId is (int)CampusAction.GoToKaraoke or (int)CampusAction.GroupGoToKaraoke && ShowKaraoke(outing))
-        {
-            _outingPhase = OutingPhase.Karaoke;
-            RevealActivity(() => { }); // Keep the activity locked while the song plays.
-
-            return true;
-        }
-
-        if (_outingPhase == OutingPhase.Karaoke)
-        {
-            _outingPhase = OutingPhase.Returning;
-            BeginActivityPresentation();
-
-            return true;
-        }
-
-        if (_outingPhase != OutingPhase.Result)
-        {
-            if (_outingPhase == OutingPhase.Returning)
+                break;
+            case CampusOutingStep.KaraokeReturn:
                 ReturnFromKaraoke(outing);
 
-            _outingPhase = OutingPhase.Result;
-            _outingRemaining = OutingResultHoldSeconds;
+                goto case CampusOutingStep.Result;
+            case CampusOutingStep.Result:
+                _outingRemaining = OutingResultHoldSeconds;
 
-            if (_activities.ResolveOuting(outing, _details, Period) is { } result)
-                ShowOutingResult(outing.ActionId, result);
+                if (_activities.ResolveOuting(outing, _details, Period) is { } result)
+                    ShowOutingResult(outing.ActionId, result);
 
-            return true;
+                break;
+            case CampusOutingStep.Finish:
+                _outingResult?.Hide();
+                _outingResult = null;
+
+                if (!CampusPlayerActivities.AdvanceAfterOuting(_details.Weekday, Period))
+                    PlaceOutingReturn(outing, true);
+
+                RevealActivity(CompleteOutingReturn);
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException();
         }
-
-        _activities.EndOuting();
-        _outingResult?.Hide();
-        _outingResult = null;
-
-        if (!CampusPlayerActivities.AdvanceAfterOuting(_details.Weekday, Period))
-            PlaceOutingReturn(outing, true);
-
-        RevealActivity(CompleteOutingReturn);
 
         return true;
     }
 
-    private void BeginHomeConversation(StationDeparture outing)
+    private void ShowStudyPrompt(StationDeparture outing)
     {
-        int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
-        int homeRoomId = (int)CampusRoom.MaleHome + _details.Roster[outing.Initiator].Gender;
-        CampusSocialOutcome outcome = _activities.TakeHomeActivity();
+        StartEffortPrompt(outing.ActionId, outing.Initiator, outing.Participants[0], ResolveStudy);
 
-        if (!ShowRoom(homeRoomId))
+        void ResolveStudy(int choice)
+        {
+            if (_activities.ResolveHomeStudy(outing, choice) is not { } score || !ShowActivityResult(outing.ActionId, outing.Initiator, score))
+                RevealActivity();
+        }
+    }
+
+    private void BeginHomeConversation(CampusHomeVisit visit)
+    {
+        if (!ShowRoom(visit.Room))
         {
             RevealActivity();
 
             return;
         }
 
-        Transform3D partnerPose = PlayerTransform;
-        _world.Move(partner, homeRoomId, partnerPose);
+        _world.PlaceHomePartner(visit);
         ShowClassmates();
+        RevealActivity(ShowHomeReply);
 
-        RevealActivity(() =>
+        void ShowHomeReply()
         {
-            _playerActivity = false;
-            OpenConversation(partner, null, null, null, false, null, outcome);
-        });
+            _simulation.ReleasePlayer();
+
+            OpenConversation(visit.Partner, new ConversationPresentation(CampusContactKind.Home)
+            {
+                Home = visit.Outcome
+            });
+        }
     }
 
     private bool BeginHomeEncounterReturn()
@@ -273,17 +241,14 @@ public partial class CampusScreen
         if (_activities.TakeHomeEncounterReturn() is not { } departure)
             return false;
 
-        BeginOuting(departure);
-        _outingPhase = OutingPhase.Returning;
+        BeginOuting(departure, true);
 
         return true;
     }
 
-    private void ReturnFromHomeEncounter(StationDeparture outing)
+    private void ReturnFromHomeEncounter(int partner)
     {
         int home = _currentRoom;
-        int partner = outing.Initiator == _details.PlayerSeat ? outing.Participants[0] : outing.Initiator;
-        _activities.EndOuting();
 
         if (!ShowRoom((int)CampusRoom.Station))
         {
@@ -300,7 +265,7 @@ public partial class CampusScreen
 
     private void CompleteOutingReturn()
     {
-        _playerActivity = false;
+        _simulation.ReleasePlayer();
         _hud.Show();
 
         if (CampusPlayerActivities.AdvanceAfterOuting(_details.Weekday, Period))
@@ -317,7 +282,6 @@ public partial class CampusScreen
         if (!ShowRoom((int)CampusRoom.Karaoke))
             return false;
 
-        _world.SelectKaraokeSeats(outing, CampusRandom.Draw);
         bool playerSeated = _world.PlaceKaraokeParty(outing, _room.CampusRooms.KaraokeSeat);
         _actor.Transform = _world.PlayerLocation.Pose;
         _hideKaraokePlayer = !playerSeated;
@@ -336,15 +300,7 @@ public partial class CampusScreen
                 continue;
 
             AudioStream? candidate = song is null ? Assets.Instance.LoadKaraokeTrack(_details.Roster[companion].Personality) : null;
-            CampusGesture gesture = candidate is null ? CampusGesture.KaraokeSeated : CampusGesture.KaraokeSinging;
-
-            _world.SetMotion(companion, new CampusActorMotion(false)
-            {
-                Action = outing.ActionId,
-                Partner = _details.PlayerSeat,
-                Gesture = gesture
-            });
-
+            _world.StageKaraokeCompanion(companion, outing.ActionId, candidate is not null);
             song ??= candidate;
         }
 
@@ -406,13 +362,5 @@ public partial class CampusScreen
             return;
 
         AddResultCaption(panel, [Assets.Instance.Strings.Get($"campus.result.{resultTextRow}", caption)]);
-    }
-
-    private enum OutingPhase
-    {
-        Departing = 0,
-        Karaoke = 1,
-        Returning = 2,
-        Result = 3
     }
 }

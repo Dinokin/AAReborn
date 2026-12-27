@@ -1,5 +1,6 @@
-using AAReborn.Content.Original;
+using AAReborn.Rendering;
 using Godot;
+using static AAReborn.Rendering.CampusRoomArt;
 
 namespace AAReborn.Ui.Campus;
 
@@ -47,7 +48,7 @@ public partial class CampusRoomView
             MouseFilter = MouseFilterEnum.Ignore
         };
 
-        AddPrivateBackdrop(layers, destination, evening);
+        RoomBackdrop.AddPrivateBackdrop(Art, layers, destination, evening);
 
         if (layers.GetChildCount() == 0)
         {
@@ -71,28 +72,10 @@ public partial class CampusRoomView
         SetProcess(false);
         PresentedRoom = destination;
 
-        if (PresentedEvening != evening)
-            _recentRooms.Clear();
-
+        Art.Remember(null, PresentedEvening != evening);
         PresentedEvening = evening;
-        _artChanged = true;
         ArrivalPath = [];
 
         return true;
-    }
-
-    private RoomFrame AddPrivateBackdrop(Control backdropParent, int destination, bool evening)
-    {
-        RoomFrame frame = OriginalFrame;
-
-        foreach (OriginalCampusRooms.Backdrop backdrop in OriginalCampusRooms.ReadPrivateBackdrops(destination))
-        {
-            if (LoadBackdrop(backdrop.File, evening) is not { } texture)
-                continue;
-
-            frame = AddBackdrop(backdropParent, backdrop, texture, frame);
-        }
-
-        return frame;
     }
 }

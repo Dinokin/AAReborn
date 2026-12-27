@@ -1,4 +1,5 @@
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
+using AAReborn.Rendering.Poser;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -9,40 +10,11 @@ public partial class PoserScreen
 
     private static Guid RowId(TreeItem row) => Guid.Parse(row.GetMetadata(0).AsString());
 
-    private static TreeItem? AfterBranch(TreeItem row)
-    {
-        for (TreeItem? ancestor = row; ancestor is not null; ancestor = ancestor.GetParent())
-        {
-            if (ancestor.GetNext() is { } sibling)
-                return sibling;
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<TreeItem> DescendantRows(TreeItem parent)
-    {
-        TreeItem? end = AfterBranch(parent);
-
-        for (TreeItem? row = parent.GetFirstChild(); row is not null && row != end; row = row.GetNextInTree())
-            yield return row;
-    }
-
-    private List<PoserItem> SnapshotChildren(TreeItem row)
-    {
-        var items = new List<PoserItem>(row == _treeRoot ? _byId.Count : row.GetChildCount());
-
-        foreach (TreeItem child in DescendantRows(row))
-            items.Add(_byId[RowId(child)].Item);
-
-        return items;
-    }
-
     private SceneEntry? ParentAt(Vector2 position)
     {
         TreeItem? row = _tree.GetItemAtPosition(position);
 
-        return row is null || row == _treeRoot ? null : _byId[RowId(row)];
+        return row is null || row == _treeRoot ? null : _scene.Items[RowId(row)];
     }
 
     private Variant DragItem(Vector2 position)
@@ -102,17 +74,17 @@ public partial class PoserScreen
                 break;
             case DropSection.None when target is null:
                 parentRow = _treeRoot;
-                index = _treeRoot.GetChildCount();
+                index = _scene.Hierarchy.Children.Length;
 
                 break;
             default:
                 return null;
         }
 
-        SceneEntry entry = _byId[RowId(row)];
-        SceneEntry? parent = parentRow == _treeRoot ? null : _byId[RowId(parentRow)];
+        SceneEntry entry = _scene.Items[RowId(row)];
+        SceneEntry? parent = parentRow == _treeRoot ? null : _scene.Items[RowId(parentRow)];
 
-        if (parent is not null && (parent == entry || entry.Pivot.IsAncestorOf(parent.Pivot)))
+        if (entry.Contains(parent))
             return null;
 
         if (row.GetParent() == parentRow)
@@ -159,12 +131,10 @@ public partial class PoserScreen
     {
         SceneEntry entry = drop.Entry;
         PoserItem previous = entry.Item;
-        int index = entry.Row.GetIndex();
+        int index = entry.Index;
         bool sameParentAttachment = previous.ParentId == item.ParentId && item.ParentBone.Length != 0 && previous != item;
-        Node3D? grip = !snap && previous.ParentBone.Length == 0 != (item.ParentBone.Length == 0)
-            ? entry.Player?.Current?.Binding?.Grip ?? entry.Player?.BlendSource?.Grip
-            : null;
-        Transform3D before = grip is null ? default : GripPlacement(grip, entry.Pivot);
+        Node3D? grip = !snap && previous.ParentBone.Length == 0 != (item.ParentBone.Length == 0) ? entry.Grip : null;
+        Transform3D before = grip is null ? default : PoserInstance.GripPlacement(grip, entry.Pivot);
 
         if (sameParentAttachment)
             UpdateEntry(entry, item);
@@ -174,14 +144,14 @@ public partial class PoserScreen
         if (grip is not null)
         {
             // Switching between sampled and resting root motion must not move the visible handle.
-            Transform3D after = GripPlacement(grip, entry.Pivot);
+            Transform3D after = PoserInstance.GripPlacement(grip, entry.Pivot);
 
             if (!before.IsEqualApprox(after) && after.Basis.Determinant() != 0)
             {
                 item = item.RelativeTo(item.ParentId, item.LocalTransform * before * after.AffineInverse());
                 entry.Item = item;
                 ApplyTransform(entry);
-                RebuildPropBranch(entry);
+                _scene.RebuildPropBranch(entry);
                 RefreshPerformanceCamera();
             }
         }
@@ -203,30 +173,17 @@ public partial class PoserScreen
     {
         CloseHierarchyMenu();
 
-        if (!_byId.TryGetValue(_menuParent, out SceneEntry? group) || group.Item.Kind != PoserItemKind.Group)
+        if (!_scene.Items.TryGetValue(_menuParent, out SceneEntry? group) || group.Item.Kind != PoserItemKind.Group)
             return;
 
-        var children = new DissolvedChild[group.Row.GetChildCount()];
-        Transform3D groupTransform = group.Item.LocalTransform;
-        var index = 0;
-
-        for (TreeItem? row = group.Row.GetFirstChild(); row is not null; row = row.GetNext())
+        if (group.Dissolve() is not { } children)
         {
-            PoserItem child = _byId[RowId(row)].Item;
-            Transform3D local = groupTransform * child.LocalTransform;
+            Notice("Cannot dissolve this group while preserving its children's transforms.");
 
-            if (!local.IsFinite() || local.Basis.Determinant() == 0)
-            {
-                Notice("Cannot dissolve this group while preserving its children's transforms.");
-
-                return;
-            }
-
-            children[index] = new DissolvedChild(child, child.RelativeTo(group.Item.ParentId, local));
-            index++;
+            return;
         }
 
-        var edit = new DissolvedGroupEdit(group.Row.GetIndex(), group.Item, children);
+        var edit = new DissolvedGroupEdit(group.Index, group.Item, children);
         Record(edit);
         ApplyDissolve(edit, false);
     }
@@ -236,24 +193,13 @@ public partial class PoserScreen
         if (restoring)
         {
             SceneEntry group = Insert(edit.Group, edit.Index);
-            TreeItem? previous = null;
+            var index = 0;
 
             foreach (DissolvedChild child in edit.Children)
             {
-                SceneEntry entry = _byId[child.Before.Id];
+                SceneEntry entry = _scene.Items[child.Before.Id];
 
-                if (previous is null)
-                {
-                    entry.Row.GetParent().RemoveChild(entry.Row);
-                    group.Row.AddChild(entry.Row);
-                }
-                else
-                {
-                    entry.Row.MoveAfter(previous);
-                }
-
-                UpdateEntry(entry, child.Before, refreshHierarchy: false);
-                previous = entry.Row;
+                ApplyBranchMove(entry, group, child.Before, index++);
             }
 
             RefreshFilteredHierarchy();
@@ -261,14 +207,14 @@ public partial class PoserScreen
         }
         else
         {
-            SceneEntry group = _byId[edit.Group.Id];
+            SceneEntry group = _scene.Items[edit.Group.Id];
+            SceneEntry? parent = _scene.Items.GetValueOrDefault(group.Item.ParentId);
             var selectionMoved = false;
 
             foreach (DissolvedChild child in edit.Children)
             {
-                SceneEntry entry = _byId[child.After.Id];
-                entry.Row.MoveBefore(group.Row);
-                UpdateEntry(entry, child.After, refreshHierarchy: false);
+                SceneEntry entry = _scene.Items[child.After.Id];
+                ApplyBranchMove(entry, parent, child.After, group.Index);
                 selectionMoved |= _selected == entry;
             }
 
@@ -283,26 +229,23 @@ public partial class PoserScreen
     private void ApplyBranchMove(SceneEntry entry, SceneEntry? parent, PoserItem item, int index)
     {
         TreeItem parentRow = parent?.Row ?? _treeRoot;
-        bool reparent = entry.Row.GetParent() != parentRow;
-        int siblings = parentRow.GetChildCount();
+        PoserHierarchy destination = parent ?? _scene.Hierarchy;
+        bool reparent = entry.Parent != destination;
+        entry.Move(destination, index);
         _selecting = true;
 
-        if (siblings == 0)
+        if (destination.Children.Length == 1)
         {
             entry.Row.GetParent().RemoveChild(entry.Row);
             parentRow.AddChild(entry.Row);
         }
-        else if (index == siblings)
+        else if (index == 0)
         {
-            entry.Row.MoveAfter(parentRow.GetChild(siblings - 1));
-        }
-        else if (!reparent && index > entry.Row.GetIndex())
-        {
-            entry.Row.MoveAfter(parentRow.GetChild(index));
+            entry.Row.MoveBefore(((SceneEntry)destination.Children[1]).Row);
         }
         else
         {
-            entry.Row.MoveBefore(parentRow.GetChild(index));
+            entry.Row.MoveAfter(((SceneEntry)destination.Children[index - 1]).Row);
         }
 
         _selecting = false;
@@ -323,5 +266,4 @@ public partial class PoserScreen
     private readonly record struct HierarchyDrop(SceneEntry Entry, SceneEntry? Parent, int Index);
     private sealed record MovedBranchEdit(int PreviousIndex, int NextIndex, PoserItem PreviousItem, PoserItem NextItem) : SceneEdit(PreviousIndex, PreviousItem, NextItem);
     private sealed record DissolvedGroupEdit(int GroupIndex, PoserItem Group, DissolvedChild[] Children) : SceneEdit(GroupIndex, Group, null);
-    private readonly record struct DissolvedChild(PoserItem Before, PoserItem After);
 }

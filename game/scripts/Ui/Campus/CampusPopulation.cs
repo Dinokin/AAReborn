@@ -57,7 +57,6 @@ public partial class CampusPopulation : Node3D
     private CampusWorld _world = null!;
 
     private CampusSchoolDay SchoolDay => _world.SchoolDay;
-    internal CampusSchoolDay? ConfiguredSchoolDay => _world?.SchoolDay;
 
     internal CampusAvatar? AlternatePlayer { get; private set; }
 

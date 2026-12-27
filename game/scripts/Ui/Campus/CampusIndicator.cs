@@ -1,7 +1,7 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Campus;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Campus;
 
@@ -107,7 +107,7 @@ internal partial class CampusIndicator : Panel
         _body.ShadowSize = 4;
         _pill.AddThemeStyleboxOverride("panel", _body);
         AddChild(_pill);
-        _gloss = CampusHud.Gloss(Vector2.One, Radius);
+        _gloss = Gloss(Vector2.One, Radius);
 
         var shine = new ColorRect
         {

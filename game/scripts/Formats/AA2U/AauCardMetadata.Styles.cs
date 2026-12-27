@@ -309,9 +309,6 @@ internal sealed record AauCardStyle(string Name)
 
     internal byte[] ProjectAppearance(byte[] card)
     {
-        if (NativeData.Length == 0)
-            return card;
-
         byte[] projection = RosterCard.CompactPlanningCard(card, -1);
         ProjectFields(projection.AsSpan(RosterCard.CompactPreview.Length));
 

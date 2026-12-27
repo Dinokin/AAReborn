@@ -1,14 +1,13 @@
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Actions.Dialogue;
 using Godot;
+using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const int GameEndingDialogueRowOffset = 339;
     private const double GameEndingDialogueTimeout = 10;
-    private int? _gameEndingActionId;
     private bool _gameEndingComplete;
     private double _gameEndingElapsed;
     private Action? _gameEndingFinished;
@@ -112,18 +111,16 @@ internal sealed partial class CampusConversation
 
     internal void ConfigureGameEnding(int actionId, Action finished)
     {
-        _gameEndingActionId = actionId;
-        _session.Action = actionId;
+        _session.ConfigureGameEnding(actionId);
         _gameEndingFinished = finished;
     }
 
     private bool StartGameEnding()
     {
-        if (_gameEndingActionId is not { } actionId)
+        if (_gameEndingFinished is null)
             return false;
 
-        int endingDialogueRow = actionId + GameEndingDialogueRowOffset;
-        CampusConversationLine[] lines = _dialogue.Interruption(_session.Partner, endingDialogueRow);
+        CampusConversationLine[] lines = _dialogue.GameEnding(_session.Partner, _session.Action);
         int clip = lines.Length == 0 ? NoInterruptionClip : lines[0].Clip;
         DisplayParticipant(_preview, _session.Partner, clip);
         BeginLines(Phase.Reply, lines);
@@ -133,7 +130,7 @@ internal sealed partial class CampusConversation
 
     private bool TickGameEnding(double delta)
     {
-        if (_gameEndingActionId is null)
+        if (_gameEndingFinished is null)
             return false;
 
         if (_gameEndingComplete)
@@ -165,7 +162,7 @@ internal sealed partial class CampusConversation
 
     internal void AdvanceTerminalMessage()
     {
-        if (_gameEndingActionId is not null)
+        if (_gameEndingFinished is not null)
             AdvanceGameEnding();
         else
             AdvanceTeacherDismissal();

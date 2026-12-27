@@ -1,4 +1,4 @@
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -24,13 +24,13 @@ public partial class PoserScreen
         AddChild(_cleanControls);
         _cleanControls.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
         _cleanControls.GrowVertical = GrowDirection.Begin;
-        _cleanControls.OffsetTop = _cleanControls.OffsetBottom = -CreatorScreen.FloatingInset;
+        _cleanControls.OffsetTop = _cleanControls.OffsetBottom = -EditorTheme.FloatingInset;
         var panel = new PanelContainer();
         _cleanControls.AddChild(panel);
-        HBoxContainer row = CreatorScreen.ToolbarRow(panel);
-        _cleanPlay = CreatorScreen.ToolbarAction(row, "Play", "play", TogglePerformance);
+        HBoxContainer row = EditorToolbar.ToolbarRow(panel);
+        _cleanPlay = EditorToolbar.ToolbarAction(row, "Play", "play", TogglePerformance);
         _cleanPlay.Visible = false;
-        CreatorScreen.ToolbarAction(row, "Show UI", "eye", ShowEditorUi);
+        EditorToolbar.ToolbarAction(row, "Show UI", "eye", ShowEditorUi);
     }
 
     private void HideEditorUi()

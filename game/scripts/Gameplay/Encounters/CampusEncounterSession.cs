@@ -88,6 +88,7 @@ internal sealed class CampusEncounterSession
     private readonly int _compatibility;
     private readonly int _reversedCompatibility;
     private bool _aftermathResolved;
+    private EncounterAiSequence? _ai;
     private bool _finalized;
     private int _matchedPreferences;
     private EncounterPositionId? _pendingClimax;
@@ -212,6 +213,8 @@ internal sealed class CampusEncounterSession
 
     internal bool UsesEncounterAi { get; set; }
 
+    internal EncounterInputMode AppliedInputMode { get; private set; }
+
     internal bool HasStyle => _styleCount > 0;
 
     // 0x4792A0, including the 0x4793E0 override for repeated matching preferences.
@@ -273,12 +276,7 @@ internal sealed class CampusEncounterSession
         PlaybackRoles = roles;
     }
 
-    internal void PositionControlsPresented(EncounterStyle style)
-    {
-        ControlsLocked = style.Category >= (int)EncounterStyleCategory.CaressClimax;
-    }
-
-    internal void ReleaseEndingControls()
+    private void ReleaseEndingControls()
     {
         Finishing = false;
         ControlsLocked = false;
@@ -290,6 +288,7 @@ internal sealed class CampusEncounterSession
             return false;
 
         InterruptionPending = true;
+        _ai = null;
 
         return true;
     }
@@ -300,13 +299,9 @@ internal sealed class CampusEncounterSession
             return false;
 
         InterruptionPending = false;
+        ControlsLocked = true;
 
         return true;
-    }
-
-    internal void InterruptionControlsPresented()
-    {
-        ControlsLocked = true;
     }
 
     internal void CompleteInterruption()
@@ -351,7 +346,54 @@ internal sealed class CampusEncounterSession
         return ModuleEncounterExitLocked ? EncounterInputMode.AiExitLocked : EncounterInputMode.AiExitAllowed;
     }
 
+    internal bool CanAdjustSpeed(EncounterStyle? style) => !Finishing && style is { Category: < (int)EncounterStyleCategory.CaressClimax };
+
+    internal bool CanUsePlayerWardrobe(EncounterStyle? style) => style is { Category: < (int)EncounterStyleCategory.CaressClimax } && CanChangeRenderedPosition() && InputMode() == EncounterInputMode.Manual;
+
+    internal bool CanShowPositionCategory(int category) => !ControlsLocked && AllowsCategory(category, !HasStyle);
+
+    internal bool CanChoosePlayerPosition(EncounterStyle style) => CanChangeRenderedPosition() && AllowsCategory(style.Category, !HasStyle) && CanSelectPosition(style) && InputMode() == EncounterInputMode.Manual;
+
+    private static bool AllowsCategory(int category, bool first) => !first || category < (int)EncounterStyleCategory.CaressClimax;
+
     internal bool CanApplyWardrobe(bool visible) => !Ending && !Finishing && visible;
+
+    internal void SynchronizeAi(EncounterInputMode mode, IReadOnlyList<EncounterStyle> styles, double now)
+    {
+        AppliedInputMode = mode;
+
+        if (mode == EncounterInputMode.Manual)
+            // DEVIATION: discard pending AI commands on manual takeover so the player keeps control. Preserve the stage timeline.
+            _ai?.CancelPendingWardrobe();
+        else
+            _ai ??= new EncounterAiSequence(styles, new Random(), now);
+    }
+
+    internal float? TickAi(double now, float speed, bool outsideShotsPending, EncounterAiCommands commands)
+    {
+        if (AppliedInputMode == EncounterInputMode.Manual || !CanAdvanceAi(outsideShotsPending))
+            return null;
+
+        return _ai?.Tick(this, now, speed, commands);
+    }
+
+    internal void AiPositionApplied(EncounterAiCommands commands)
+    {
+        if (_ai is not null && InputMode() != EncounterInputMode.Manual)
+            _ai.ScheduleStageWardrobe(Finishing, commands.Wardrobe);
+    }
+
+    internal bool CanAdvanceAi(bool outsideShotsPending) =>
+        // DEVIATION: original queues commands and changes speed while finishing. Now AI waits for the last shot. Reason: preserve playback without blocking AI for the lifetime of the pose.
+        !Ending && !Finishing && !outsideShotsPending;
+
+    internal bool CanPlayerExit(EncounterStyle? style)
+    {
+        // 496310 unlocks End at the outside-finish handoff. 496910 unlocks it after ordinary completion.
+        bool waitingForRecovery = _renderedFinishMode != EncounterClimaxMode.Outside && EndingPhase == EncounterEndingPhase.Completion && style is { Category: >= (int)EncounterStyleCategory.CaressClimax };
+
+        return !Finishing && !waitingForRecovery && InputMode() != EncounterInputMode.AiExitLocked;
+    }
 
     internal bool TryRequestEnd()
     {
@@ -359,6 +401,7 @@ internal sealed class CampusEncounterSession
             return false;
 
         Ending = true;
+        _ai = null;
 
         return true;
     }
@@ -396,6 +439,8 @@ internal sealed class CampusEncounterSession
         PositionMotionReady(previous, style, EndingPhase == EncounterEndingPhase.Completion);
         playback.Present(style);
         ApplyStyle(style, playbackRoles.InitiatorPrimary, EncounterClimaxMode.None, style.Category < (int)EncounterStyleCategory.CaressClimax);
+
+        ControlsLocked = style.Category >= (int)EncounterStyleCategory.CaressClimax;
 
         return EncounterPositionResult.Changed;
     }
@@ -618,6 +663,10 @@ internal sealed class CampusEncounterSession
         bool climaxRecorded = previous == EncounterEndingPhase.Climax && CompleteClimax(style, PlaybackRoles.InitiatorPrimary);
         EndingPhase = current;
 
+        // 4967D0 enables position changes at the motion boundary while speech can still play.
+        if (current != EncounterEndingPhase.Climax)
+            ReleaseEndingControls();
+
         return new EncounterEndingAdvance(current, climaxRecorded);
     }
 
@@ -673,7 +722,19 @@ internal sealed class CampusEncounterSession
         }
     }
 
-    internal void EnterRenderedFinish(EncounterStyle style, EncounterClimaxMode mode)
+    internal void ClimaxMotionStarted(EncounterStyle style)
+    {
+        EnterRenderedFinish(style, style.Ending == EncounterEndingOption.InternalOrOutside ? EncounterClimaxMode.Internal : EncounterClimaxMode.None);
+    }
+
+    internal void OutsideFinishStarted(EncounterStyle style, bool initiatorWasPrimary)
+    {
+        EnterRenderedFinish(style, EncounterClimaxMode.Outside);
+        CompleteClimax(style, initiatorWasPrimary);
+        ReleaseEndingControls();
+    }
+
+    private void EnterRenderedFinish(EncounterStyle style, EncounterClimaxMode mode)
     {
         if (_finalized || _pendingClimax != style.Id || _renderedFinishMode is not null)
             return;
@@ -688,9 +749,10 @@ internal sealed class CampusEncounterSession
         _pendingClimax = null;
         Initiator.PreClimaxExpressionEvent = Recipient.PreClimaxExpressionEvent = false;
         EndingPhase = EncounterEndingPhase.Recovery;
+        ReleaseEndingControls();
     }
 
-    internal bool CompleteClimax(EncounterStyle style, bool initiatorIsPrimary)
+    private bool CompleteClimax(EncounterStyle style, bool initiatorIsPrimary)
     {
         if (_finalized || _pendingClimax != style.Id || _renderedFinishMode is not { } mode)
             return false;
@@ -967,7 +1029,7 @@ internal sealed class CampusEncounterSession
 
     private SimulationSelection BuildSimulationSelection(IReadOnlyList<EncounterStyle> styles, bool isFirstStyle)
     {
-        bool IsEligible(EncounterStyle style) => CanSelectPosition(style) && (uint)style.Category < SimulationGroups.Length && (!isFirstStyle || style.Category < (int)EncounterStyleCategory.CaressClimax);
+        bool IsEligible(EncounterStyle style) => CanSelectPosition(style) && (uint)style.Category < SimulationGroups.Length && AllowsCategory(style.Category, isFirstStyle);
 
         var groups = styles.Where(IsEligible).GroupBy(style => SimulationGroups[style.Category]).ToDictionary(group => group.Key, ReadCandidates);
 

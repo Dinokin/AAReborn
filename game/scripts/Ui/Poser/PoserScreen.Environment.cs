@@ -157,7 +157,7 @@ public partial class PoserScreen
             }
         }
 
-        ApplySkyLighting(settings, stageEnvironment, skyChanged);
+        _skyLighting.Apply(_stage, settings, _environment, skyChanged);
         _environment = settings;
 
         _previewPending = true;

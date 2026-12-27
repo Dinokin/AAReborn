@@ -1,13 +1,10 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Content.Original;
-using AAReborn.Formats.Reborn;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -27,17 +24,17 @@ public partial class PoserScreen
         bool male = actor.Document.Gender == 0;
 
         if (actor.Outfit.HasSkirt(actor.Document.Gender))
-            Choice("Skirt length", CreatorScreen.SkirtLengths, garments.SkirtLength, length => SetGarments(garments with
+            Choice("Skirt length", CreatorCatalog.SkirtLengths, garments.SkirtLength, length => SetGarments(garments with
             {
                 SkirtLength = length
             }));
 
-        Choice("Socks", male ? CreatorScreen.MaleSocks : CreatorScreen.FemaleSocks, garments.Socks, socks => SetGarments(garments with
+        Choice("Socks", male ? CreatorCatalog.MaleSocks : CreatorCatalog.FemaleSocks, garments.Socks, socks => SetGarments(garments with
         {
             Socks = socks
         }));
 
-        Choice("Shoes", male ? CreatorScreen.MaleShoes : CreatorScreen.FemaleShoes, edits.Outdoor ? garments.OutdoorShoes : garments.IndoorShoes, ChangeShoes);
+        Choice("Shoes", male ? CreatorCatalog.MaleShoes : CreatorCatalog.FemaleShoes, edits.Outdoor ? garments.OutdoorShoes : garments.IndoorShoes, ChangeShoes);
 
         ToggleField("Outdoor shoes", edits.Outdoor, outdoor => Update(entry.Item.CurrentOutfit with
         {
@@ -66,21 +63,9 @@ public partial class PoserScreen
 
         void Import(string path)
         {
-            using var asset = new PoserAssetSource(path);
-            using Stream stream = asset.OpenRead();
-            Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];
-            stream.ReadExactly(packed);
-            var gender = (byte)actor.Document.Gender;
-
-            if (stream.ReadByte() != -1 || ClothingPresetFormat.Decode(packed, gender) is not { } outfit)
-                throw new InvalidDataException("Choose a compatible clothing preset for this character.");
-
-            if (!OriginalWardrobeCatalog.Styles(gender, Assets.Instance.ReadMember, Assets.Instance.MemberPacks).Exists(style => style.Id == outfit.Style))
-                throw new InvalidDataException("This clothing style is not installed.");
-
-            var preset = new PoserOutfit(Path.GetFileNameWithoutExtension(asset.Name), gender, WardrobePatterns.MatchAvailablePatterns(outfit.ApplyPresetCompatibility(gender)));
-            int slot = _outfits.Count;
-            _outfits.Add(preset);
+            PoserOutfit preset = PoserLibrary.ReadOutfit(path, (byte)actor.Document.Gender);
+            int slot = _scene.Outfits.Count;
+            _scene.Outfits.Add(preset);
 
             try
             {
@@ -93,7 +78,7 @@ public partial class PoserScreen
             }
             catch
             {
-                _outfits.RemoveAt(slot);
+                _scene.Outfits.RemoveAt(slot);
 
                 throw;
             }
@@ -101,7 +86,7 @@ public partial class PoserScreen
 
         void Choice(string label, List<CreatorCatalog.Choice> choices, byte current, Action<byte> change)
         {
-            HBoxContainer row = CreatorScreen.PhotoRow(_properties, label);
+            HBoxContainer row = EditorToolbar.PhotoRow(_properties, label);
 
             var picker = new OptionButton
             {
@@ -208,7 +193,7 @@ public partial class PoserScreen
         void Add(VBoxContainer panel, string title, CharacterLiquidRegion? region, PoserLiquidCoverage initialLevel)
         {
             int index = region.HasValue ? (int)region.Value + 1 : 0;
-            HBoxContainer row = CreatorScreen.PhotoRow(panel, title);
+            HBoxContainer row = EditorToolbar.PhotoRow(panel, title);
             HSlider slider = PhotoCharacterControls.PhotoSlider(title, new Vector2I(0, (int)PoserLiquidCoverage.Heavy), 1, (byte)initialLevel);
             slider.TickCount = (int)PoserLiquidCoverage.Heavy + 1;
             row.AddChild(slider);

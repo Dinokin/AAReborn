@@ -1,9 +1,7 @@
 using AAReborn.Audio;
 using AAReborn.Characters;
-using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
 
@@ -15,27 +13,19 @@ public partial class CampusScreen
     private const double MinimumCaptionDurationSeconds = 0.8;
     private const double MaximumCaptionDurationSeconds = 4;
     private const float IncomingGroupPromptOpacity = 0.5f;
-    private const int GroupBefriendLineRow = 47;
-    private const int FirstGroupInvitationRow = 39;
 
     private double _incomingGroupCaptionRemaining;
 
     private Control? _incomingGroupChoices;
     private CampusVoicePlayback? _incomingGroupVoice;
 
-    private bool CanOpenIncomingGroup(int actionId, int roomId)
-    {
-        bool relevantRoom = CampusGroupRules.InvitationReachesRoom(actionId, roomId, _currentRoom, _room.Routes.HasExit);
-
-        return relevantRoom && ReadControlAvailability().CanUseRoomControls && Travel.PursuitSeat is null && (!Travel.Walking || !CampusIntrusionReactionRules.PlayerInterruptionDisabled);
-    }
+    private bool CanOpenIncomingGroup(int actionId, int roomId) => ReadControlAvailability().CanUseRoomControls && _simulation.CanOpenIncomingGroup(actionId, roomId);
 
     private void OpenIncomingGroup(CampusGroupTask group)
     {
-        _activities.OpenGroupInvitation(group);
+        _simulation.BeginIncomingGroup(group);
         _incomingGroupVoice = null;
         _incomingGroupCaptionRemaining = 0;
-        _playerActivity = true;
         StopWalking();
 
         if (group.ActionId != (int)CampusAction.GroupEncounter)
@@ -48,7 +38,7 @@ public partial class CampusScreen
 
         int initiatorSeat = group.Initiator;
         RosterMember member = _details.Roster[initiatorSeat];
-        int invitationRow = group.ActionId == (int)CampusAction.GroupBefriend ? GroupBefriendLineRow : group.ActionId - (int)CampusAction.GroupStudyTogether + FirstGroupInvitationRow;
+        int invitationRow = CampusConversationLines.GroupInvitationRow(group.ActionId);
 
         if (CampusConversationLines.GroupLine(_details, member.Personality, invitationRow, group.SubjectSeat) is { } line)
         {
@@ -75,11 +65,7 @@ public partial class CampusScreen
 
         void CallGroup()
         {
-            _world.SetMotion(initiatorSeat, new CampusActorMotion(false)
-            {
-                Action = group.ActionId,
-                Gesture = CampusGesture.CallGroup
-            });
+            _simulation.StartGroupCall(group);
         }
     }
 
@@ -95,11 +81,6 @@ public partial class CampusScreen
         _incomingGroupCaptionRemaining = Math.Max(_incomingGroupCaptionRemaining, duration);
 
         return true;
-    }
-
-    private void SpendPlayerEncounterGroupCost()
-    {
-        _periodClock.ChargeGroupEncounter(TimedPeriod);
     }
 
     private bool ProcessIncomingGroup(double delta)
@@ -132,10 +113,7 @@ public partial class CampusScreen
         if (!reply.TimedOut)
             CueRequested?.Invoke(CampusCue.Confirm);
 
-        if (invitation.Task.ActionId != (int)CampusAction.GroupEncounter)
-            _world.SetMotion(invitation.Task.Initiator, new CampusActorMotion(false));
-
-        _playerActivity = _autonomy?.AnswerIncomingGroup(invitation.Task, (int)reply.Response) == true;
+        _simulation.AnswerIncomingGroup(invitation.Task, reply.Response);
         _hud.Show();
         RefreshHud();
 
@@ -153,8 +131,7 @@ public partial class CampusScreen
         if (!QueueRoomRoute(destination))
             return false;
 
-        Travel.ActivityDestination = destination;
-        Travel.WalkInsideOnArrival = walkInsideOnArrival;
+        Travel.SetActivityDestination(destination, walkInsideOnArrival);
         _hud.Show();
         RefreshHud();
 

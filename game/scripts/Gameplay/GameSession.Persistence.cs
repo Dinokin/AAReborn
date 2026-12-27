@@ -20,7 +20,7 @@ public partial class GameSession
         if (_publishing is not null)
             return Error.Busy;
 
-        if (_phase == ClassPhase.Campus && (_captureCampusSnapshot is null || _canSaveCampus?.Invoke() != true))
+        if (_phase == ClassPhase.Campus && (_campus is null || _canSaveCampus?.Invoke() != true))
             return Error.Busy;
 
         if (_active is null || ClassData.Normalize(_active) is not { } classToSave)
@@ -113,7 +113,7 @@ public partial class GameSession
             ClassPhase.Morning => _loadedCampusResume ?? new ClassSaveResume(null),
             ClassPhase.Campus => new ClassSaveResume(_campusClock!.Period)
             {
-                Snapshot = _captureCampusSnapshot!()
+                Snapshot = _campus!.CaptureSnapshot(_captureCampusPresentation!)
             },
             _ => throw new ArgumentOutOfRangeException(nameof(_phase))
         };

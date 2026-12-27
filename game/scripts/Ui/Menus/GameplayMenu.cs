@@ -1,7 +1,6 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Ui.Campus;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Menus;
 
@@ -11,7 +10,7 @@ internal partial class GameplayMenu : Control
     private const int Padding = 7;
     private const int SectionGap = 4;
     private const int PanelHeight = 2 * Padding + 5 * RowHeight + SectionGap;
-    private static readonly int ButtonRadius = CampusHud.FooterButtonHeight / 2;
+    private static readonly int ButtonRadius = FooterButtonHeight / 2;
     private readonly Panel _panel = new();
     private Button _load = null!;
     private Button _save = null!;
@@ -27,7 +26,7 @@ internal partial class GameplayMenu : Control
         var button = new Button
         {
             Name = "Menu",
-            Size = new Vector2(CampusHud.FooterButtonHeight, CampusHud.FooterButtonHeight),
+            Size = new Vector2(FooterButtonHeight, FooterButtonHeight),
             Icon = GD.Load<Texture2D>("res://game/textures/svgs/menu.svg"),
             IconAlignment = HorizontalAlignment.Center,
             ExpandIcon = true
@@ -37,7 +36,7 @@ internal partial class GameplayMenu : Control
         button.SetAnchorsPreset(LayoutPreset.BottomLeft);
         button.Position = new Vector2(insets.Left, hud.Size.Y - insets.Bottom - button.Size.Y);
         button.AddThemeConstantOverride("icon_max_width", 36);
-        CampusHud.Style(button, CampusHud.ButtonTheme(Assets.Instance.Appearance.Primary, ButtonRadius), CampusHud.Gloss(button.Size, ButtonRadius));
+        ApplyButtonStyle(button, ButtonTheme(Assets.Instance.Appearance.Primary, ButtonRadius), Gloss(button.Size, ButtonRadius));
         button.AccessibilityName = RoomText("menu", "Menu");
 
         return button;
@@ -46,7 +45,7 @@ internal partial class GameplayMenu : Control
     internal static void StyleButton(Button button)
     {
         button.AccessibilityName = RoomText("menu", "Menu");
-        button.Theme = CampusHud.ButtonTheme(Assets.Instance.Appearance.Primary, ButtonRadius);
+        button.Theme = ButtonTheme(Assets.Instance.Appearance.Primary, ButtonRadius);
     }
 
     public override void _Ready()

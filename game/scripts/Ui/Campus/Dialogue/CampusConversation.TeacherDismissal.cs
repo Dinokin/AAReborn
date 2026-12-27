@@ -1,17 +1,15 @@
-using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Modules;
+using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const int NpcTeacherDismissalRow = 369;
     private string _teacherDismissalCaption = "";
     private bool _teacherDismissalComplete;
     private Action? _teacherDismissalFinished;
@@ -29,8 +27,7 @@ internal sealed partial class CampusConversation
 
         _preview.Hide();
         _teacherDismissalIdentity = GameSession.Instance.RemovalIdentity(GameSession.TeacherSeat);
-        int personality = _details.Roster[GameSession.Instance.SelectTeacherDismissalTableSeat(_details)].Personality;
-        EncounterPhaseScript script = ReadEncounterPhaseScript(personality, NpcTeacherDismissalRow);
+        EncounterPhaseScript script = _dialogue.TeacherDismissal(GameSession.Instance);
         var captions = OriginalEncounterDialogue.DismissalCaptions(script.Captions).ToList();
         ReplaceTeacherDismissalName(captions);
         _teacherDismissalCaption = string.Join('\n', captions);
@@ -73,13 +70,6 @@ internal sealed partial class CampusConversation
         return true;
     }
 
-    private EncounterPhaseScript ReadEncounterPhaseScript(int personality, int rowIndex)
-    {
-        byte[]? table = Assets.Instance.ReadPersonalityResource(personality, PersonalityResourceKind.Conversation);
-
-        return CampusConversationLines.ReadEncounterPhaseScript(table, rowIndex, _details);
-    }
-
     private void ReplaceTeacherDismissalName(List<string> captions)
     {
         RemovedMemberIdentity teacher = _teacherDismissalIdentity;
@@ -101,7 +91,7 @@ internal sealed partial class CampusConversation
 
     private void DisplayTeacherDismissalLine()
     {
-        _session.ObserveTalk(AauPlayerTalkState.DismissalOrContestEnd, _lineIndex + 1);
+        _session.ObserveTeacherDismissalLine(_lineIndex);
         _voice.Stop();
         CampusConversationLine line = _lines[_lineIndex];
         PrepareLineVoice(_lineIndex, _teacherDismissalIdentity.Personality, Present);

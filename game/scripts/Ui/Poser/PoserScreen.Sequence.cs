@@ -12,14 +12,14 @@ public partial class PoserScreen
         _previewing = false;
 
         foreach ((Guid id, Performer player) in _playback.Performers)
-            player.Release(restore && _byId.ContainsKey(id));
+            player.Release(restore && _scene.Items.ContainsKey(id));
     }
 
     private void SampleScene(bool reset, bool starting = false)
     {
         var inspected = Inspected?.Visual as PoserCharacter;
         bool driven = inspected?.BodyDriven == true;
-        _playback.SupportId = _propsActive && !_cameraOnlyColliders ? _pelvisSupportId : 0;
+        _playback.SupportId = _scene.SupportId;
         _playback.Sample(_frame, _frame >= _lastFrame, reset);
 
         bool refreshStill = reset && _characterTab is CharacterTab.Pose or CharacterTab.Face && Inspected is { } entry && PausedPlayer(entry) is not null;

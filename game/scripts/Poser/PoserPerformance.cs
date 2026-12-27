@@ -141,6 +141,93 @@ internal sealed record PoserPerformance
     internal string Audio { get; init; } = "";
     internal bool HasTracks => Sequence != PoserSequence.Empty || Performers.Count != 0 || CameraMotion.Length != 0 || Audio.Length != 0;
 
+    internal LinkedClip? Partner(Guid link, Guid actor)
+    {
+        foreach ((Guid id, PoserPerformerTracks tracks) in Performers)
+        {
+            if (id == actor)
+                continue;
+
+            for (var index = 0; index < tracks.Clips.Length; index++)
+            {
+                if (tracks.Clips[index].Link == link)
+                    return new LinkedClip(id, index);
+            }
+        }
+
+        return null;
+    }
+
+    internal PoserPerformance ReplaceClip(Guid actor, int index, SequenceClip edited)
+    {
+        PoserPerformerTracks tracks = Performers[actor];
+        Guid link = tracks.Clips[index].Link;
+
+        ImmutableDictionary<Guid, PoserPerformerTracks> performers = Performers.SetItem(actor, tracks with
+        {
+            Clips = tracks.Clips.SetItem(index, edited)
+        });
+
+        if (link != Guid.Empty && Partner(link, actor) is { } partner)
+        {
+            PoserPerformerTracks other = performers[partner.Actor];
+
+            SequenceClip half = other.Clips[partner.Index] with
+            {
+                Duration = edited.Duration,
+                In = edited.In,
+                Out = edited.Out,
+                Speed = edited.Speed
+            };
+
+            performers = performers.SetItem(partner.Actor, other with
+            {
+                Clips = other.Clips.SetItem(partner.Index, half)
+            });
+        }
+
+        return this with
+        {
+            Performers = performers
+        };
+    }
+
+    internal PoserPerformance AppendEncounter(Guid? primary, Guid? secondary, int take, double duration)
+    {
+        ImmutableDictionary<Guid, PoserPerformerTracks> performers = Performers;
+
+        var clip = new SequenceClip(SequenceSource.Encounter, "", duration)
+        {
+            Take = take,
+            EncounterFace = true,
+            Link = Guid.NewGuid()
+        };
+
+        if (primary is { } first)
+            Append(first, clip);
+
+        if (secondary is { } second)
+            Append(second, clip with
+            {
+                Secondary = true
+            });
+
+        return this with
+        {
+            Performers = performers
+        };
+
+        void Append(Guid actor, SequenceClip motion)
+        {
+            PoserPerformerTracks tracks = performers.GetValueOrDefault(actor) ?? new PoserPerformerTracks();
+
+            performers = performers.SetItem(actor, tracks with
+            {
+                Clips = tracks.Clips.Add(motion)
+            });
+        }
+    }
+
     internal Vector3? CameraFocusOffset(PoserPerformerTracks tracks)
     {
         if (tracks.ExcludeFromFocus)
@@ -193,4 +280,6 @@ internal sealed record PoserPerformance
             Performers = layers.HasTracks ? Performers.SetItem(actor, layers) : Performers.Remove(actor)
         };
     }
+
+    internal readonly record struct LinkedClip(Guid Actor, int Index);
 }

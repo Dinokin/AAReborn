@@ -1,10 +1,12 @@
-using AAReborn.Characters.Rendering.HighDetail;
+﻿using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Poser;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
+using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
 using Environment = Godot.Environment;
 
 namespace AAReborn.Ui.Poser;
@@ -13,7 +15,7 @@ public partial class PoserScreen : Control
 {
     private const int PanelGap = 6;
     private const int HierarchyMenuWidth = 129;
-    private const uint EditorLayer = 1u << 19;
+    private const uint EditorLayer = PoserCamera.EditorLayer;
     private readonly VBoxContainer _addActions = new();
 
     private readonly Camera3D _editor = new()
@@ -57,18 +59,14 @@ public partial class PoserScreen : Control
 
     private readonly StyleBoxEmpty _menuNormal = new();
 
+    private readonly PoserStage<SceneEntry> _scene = new();
+
     private readonly LineEdit _search = new()
     {
         PlaceholderText = "Search hierarchy",
         AccessibilityName = "Search hierarchy",
         ClearButtonEnabled = true,
         SizeFlagsHorizontal = SizeFlags.ExpandFill
-    };
-
-    private readonly SubViewport _stage = new()
-    {
-        World3D = new World3D(),
-        Name = "Stage"
     };
 
     private readonly Tree _tree = new()
@@ -92,6 +90,7 @@ public partial class PoserScreen : Control
     private Label _status = null!;
     private double _statusTime;
     private TreeItem _treeRoot = null!;
+    private SubViewport _stage => _scene.View;
     private VBoxContainer _properties => _buildingPanel ?? _inspector.Properties;
     internal event Action? Closed;
 
@@ -100,7 +99,7 @@ public partial class PoserScreen : Control
         Window window = GetWindow();
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         TextureFilter = TextureFilterEnum.Linear;
-        Theme = CreatorScreen.MakeTheme();
+        Theme = EditorTheme.MakeTheme();
         StyleStudio();
         AddChild(_stage);
         _stage.AddChild(_editor);
@@ -120,7 +119,7 @@ public partial class PoserScreen : Control
             BackgroundColor = new Color("47464b"),
             AmbientLightSource = Environment.AmbientSource.Color,
             AmbientLightColor = Colors.White,
-            AmbientLightEnergy = DefaultAmbientEnergy
+            AmbientLightEnergy = PoserLighting.DefaultAmbientEnergy
         };
 
         _stage.AddChild(_gizmo);
@@ -129,7 +128,7 @@ public partial class PoserScreen : Control
 
         var background = new ColorRect
         {
-            Color = CreatorScreen.InputFill,
+            Color = EditorTheme.InputFill,
             MouseFilter = MouseFilterEnum.Ignore
         };
 
@@ -152,11 +151,11 @@ public partial class PoserScreen : Control
         var toolbar = new PanelContainer
         {
             Name = "SceneToolbar",
-            Position = new Vector2(CreatorScreen.FloatingInset, CreatorScreen.FloatingInset)
+            Position = new Vector2(EditorTheme.FloatingInset, EditorTheme.FloatingInset)
         };
 
         _editorUi.AddChild(toolbar);
-        BuildStudioBar(CreatorScreen.ToolbarRow(toolbar));
+        BuildStudioBar(EditorToolbar.ToolbarRow(toolbar));
 
         var hierarchy = new PanelContainer
         {
@@ -165,7 +164,7 @@ public partial class PoserScreen : Control
 
         _editorUi.AddChild(hierarchy);
         var stack = new VBoxContainer();
-        stack.AddThemeConstantOverride("separation", CreatorScreen.PropertiesSeparation);
+        stack.AddThemeConstantOverride("separation", EditorTheme.PropertiesSeparation);
         hierarchy.AddChild(stack);
         var searchBar = new HBoxContainer();
         stack.AddChild(searchBar);
@@ -203,8 +202,8 @@ public partial class PoserScreen : Control
         _status.AddThemeStyleboxOverride("normal", Theme.GetStylebox("panel", "PanelContainer"));
         _status.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
         _status.GrowVertical = GrowDirection.Begin;
-        _status.OffsetLeft = CreatorScreen.FloatingInset;
-        _status.OffsetBottom = -CreatorScreen.FloatingInset;
+        _status.OffsetLeft = EditorTheme.FloatingInset;
+        _status.OffsetBottom = -EditorTheme.FloatingInset;
         BuildHierarchyMenu();
         BuildCleanViewControls();
         ApplyViewportSettings(_stage);
@@ -216,7 +215,7 @@ public partial class PoserScreen : Control
         window.FocusEntered += QueuePopupFit;
         window.FocusExited += EndInteraction;
         window.FocusExited += CloseHierarchyMenu;
-        CreatorScreen.BindEditorLayout(this, Layout, !CreatorScreen.Mobile);
+        EditorTheme.BindEditorLayout(this, Layout, !EditorTheme.Mobile);
         RefreshInspector();
         RefreshHistory();
 
@@ -295,8 +294,8 @@ public partial class PoserScreen : Control
             _menuNormal, _menuHover
         })
         {
-            style.ContentMarginLeft = CreatorScreen.PanelHorizontalMargin;
-            style.ContentMarginRight = CreatorScreen.PanelHorizontalMargin;
+            style.ContentMarginLeft = EditorTheme.PanelHorizontalMargin;
+            style.ContentMarginRight = EditorTheme.PanelHorizontalMargin;
             style.ContentMarginTop = verticalPadding;
             style.ContentMarginBottom = verticalPadding;
         }
@@ -375,7 +374,7 @@ public partial class PoserScreen : Control
     private void ShowHierarchyMenu(Vector2 globalPosition, Guid target)
     {
         _menuParent = target;
-        bool group = _byId.TryGetValue(target, out SceneEntry? entry) && entry.Item.Kind == PoserItemKind.Group;
+        bool group = _scene.Items.TryGetValue(target, out SceneEntry? entry) && entry.Item.Kind == PoserItemKind.Group;
         _dissolveGroupAction.Visible = group;
         OpenMenu(target == Guid.Empty ? _addActions : _itemActions, globalPosition, _tree);
     }
@@ -477,7 +476,7 @@ public partial class PoserScreen : Control
         window.FocusExited -= EndInteraction;
         window.FocusExited -= CloseHierarchyMenu;
         RestoreWindowFilter(window);
-        _sceneAssets?.Delete(true);
+        _sceneAssets?.Dispose();
         _sceneAssets = null;
     }
 

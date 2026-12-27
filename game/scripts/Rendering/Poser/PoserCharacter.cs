@@ -499,5 +499,31 @@ internal sealed partial class PoserCharacter : Node3D
             SequenceRig.MoveHead(false);
     }
 
+    internal void HoldPhysics(bool held)
+    {
+        SequenceRig.Physics.Secondary.Runtime?.Hold(held);
+    }
+
+    internal byte[]? CapturePhysics() => SequenceRig.Physics.Secondary.Runtime?.CaptureSimulation();
+
+    internal bool RestorePreviewPhysics(byte[] simulation, bool held)
+    {
+        if (SequenceRig.Physics.Secondary.Runtime is not { } runtime)
+            return true;
+
+        bool restored = runtime.RestoreSimulation(simulation);
+
+        if (!restored)
+        {
+            SequenceRig.Physics.Refit();
+            SequenceRig.ResetSprings();
+        }
+
+        if (held)
+            runtime.Hold(true);
+
+        return restored;
+    }
+
     internal readonly record struct GarmentMesh(MeshInstance3D Node, bool InitiallyVisible);
 }

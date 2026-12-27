@@ -2,16 +2,17 @@
 using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
 using Godot;
 using Vector2 = Godot.Vector2;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Wardrobe;
 
 public partial class WardrobeScreen
 {
     private const int FullPercent = 100;
-    private const int AlphaShift = 24;
     private static readonly string[] Parts = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
     private int _colorPart;
     private Action? _revert;
@@ -65,14 +66,14 @@ public partial class WardrobeScreen
     private void BuildPieces()
     {
         bool female = _gender == 1;
-        ReadOnlySpan<string> socks = female ? ["None", "Knee socks", "Short socks", "Loose socks", "Ankle socks", "Pantyhose"] : ["None", "Socks"];
-        ReadOnlySpan<string> shoes = female ? ["None", "Slippers", "Loafers", "Sneakers", "Pumps"] : ["None", "Slippers", "Loafers", "Sneakers"];
+        List<CreatorCatalog.Choice> socks = female ? CreatorCatalog.FemaleSocks : CreatorCatalog.MaleSocks;
+        List<CreatorCatalog.Choice> shoes = female ? CreatorCatalog.FemaleShoes : CreatorCatalog.MaleShoes;
         var top = 16;
         Row(Piece.Socks, W("socks", "Socks"), socks, CurrentOutfit.Socks);
 
         if (female && CurrentOutfit.Socks == OriginalLegSelection.IntegratedSockSelection)
         {
-            uint opacity = CurrentOutfit.Palette[(int)GarmentPart.Socks] >> AlphaShift;
+            byte opacity = CurrentOutfit.PantyhoseOpacity;
             SliderRow(new SliderLabel(W("opacity", "Opacity"), new Vector2(22, top - 6)), new Vector3I(0, FullPercent, Mathf.RoundToInt(opacity * (float)FullPercent / byte.MaxValue)), ChangeOpacity);
             top += 32;
         }
@@ -81,27 +82,31 @@ public partial class WardrobeScreen
         Row(Piece.OutdoorShoes, W("outdoor", "Outdoor shoes"), shoes, CurrentOutfit.OutdoorShoes);
 
         if (female)
-            Row(Piece.Length, W("length", "Skirt length"), ["Long", "Short"], CurrentOutfit.SkirtLength);
+            Row(Piece.Length, W("length", "Skirt length"), CreatorCatalog.SkirtLengths, CurrentOutfit.SkirtLength);
 
-        void Row(Piece piece, string title, ReadOnlySpan<string> options, int selected)
+        void Row(Piece piece, string title, List<CreatorCatalog.Choice> options, int selected)
         {
-            int columns = Math.Min(3, options.Length);
+            int columns = Math.Min(3, options.Count);
             int stride = (PanelWidth - 32) / columns;
             Caption(_content, title, new Rect2(20, top, PanelWidth - 40, 32), 18);
             var choices = new ButtonGroup();
 
-            for (var index = 0; index < options.Length; index++)
+            for (var index = 0; index < options.Count; index++)
             {
-                var id = (byte)index;
-                string text = W("piece." + options[index].Replace(" ", ""), options[index]);
+                const string separator = " - ";
+                var id = (byte)options[index].Id;
+                string name = options[index].Name;
+                int prefix = name.IndexOf(separator, StringComparison.Ordinal);
+                string label = prefix < 0 ? name : name[(prefix + separator.Length)..];
+                string text = W("piece." + label.Replace(" ", ""), label);
                 Button choice = Command(_content, $"{piece}{index}", text, new Rect2(20 + index % columns * stride, top + 36 + index / columns * 42, stride - 8, 37));
                 choice.ToggleMode = true;
                 choice.ButtonGroup = choices;
-                choice.ButtonPressed = index == selected;
+                choice.ButtonPressed = id == selected;
                 choice.Pressed += () => SetPiece(piece, id);
             }
 
-            top += 48 + (options.Length + columns - 1) / columns * 42;
+            top += 48 + (options.Count + columns - 1) / columns * 42;
         }
     }
 
@@ -152,10 +157,8 @@ public partial class WardrobeScreen
 
     private void ChangeOpacity(int percent)
     {
-        const int socks = (int)GarmentPart.Socks;
-        var opacity = (uint)Mathf.RoundToInt(percent * (float)byte.MaxValue / FullPercent);
-        CurrentOutfit = CurrentOutfit.WithColor(socks, WardrobeOutfit.ReplaceRgb(opacity << AlphaShift, CurrentOutfit.Palette[socks]));
-        _preview.OutfitPartChanged(socks);
+        CurrentOutfit = CurrentOutfit.WithPantyhoseOpacity((byte)Mathf.RoundToInt(percent * (float)byte.MaxValue / FullPercent));
+        _preview.OutfitPartChanged((int)GarmentPart.Socks);
     }
 
     private void BuildColors()

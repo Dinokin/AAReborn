@@ -3,6 +3,7 @@ using AAReborn.Characters.Creator;
 using AAReborn.Formats.AA2U;
 using AAReborn.Storage.Modules;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -66,7 +67,7 @@ public partial class CreatorScreen
             Name = "ModuleFilter",
             AccessibilityName = "Filter modules",
             PlaceholderText = "Filter modules",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         _properties.AddChild(filter);
@@ -132,10 +133,7 @@ public partial class CreatorScreen
             if (_moduleVariables?.Index == index)
                 return;
 
-            AauModuleCardData programs = Document.Programs;
-            AauModule embedded = programs.Modules[index];
-            AauModule effective = AauModuleFiles.Find(Assets.DataDirectory, embedded.Name) ?? embedded;
-            OpenModuleVariables(attached, index, effective, programs.Globals);
+            OpenModuleVariables(attached, index, Document.EditableModuleVariables(index, Assets.DataDirectory));
         }
 
         void DeselectAvailable(long index)

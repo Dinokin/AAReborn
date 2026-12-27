@@ -71,7 +71,7 @@ public partial class TitleMenu : Control
     {
         // DEVIATION: original used a fixed bitmap row; now stack text buttons in submenus. Reason: independent translation and scaling without changing the artwork.
         _unavailable.Shader = _normal.Shader = _highlight.Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader");
-        ClassSetupScreen.ApplyFillColors(_unavailable, Colors.Gray);
+        UiStyle.ApplyFillColors(_unavailable, Colors.Gray);
 
         _font = new FontVariation
         {
@@ -174,8 +174,8 @@ public partial class TitleMenu : Control
         Color primary = appearance?.Primary ?? UiAppearance.DefaultPrimary;
         bool originalBlue = primary == UiAppearance.DefaultPrimary;
         _normalOutline = originalBlue ? new Color("1136ac") : primary.Darkened(.44f);
-        ClassSetupScreen.ApplyFillColors(_normal, primary);
-        ClassSetupScreen.ApplyFillColors(_highlight, primary, true);
+        UiStyle.ApplyFillColors(_normal, primary);
+        UiStyle.ApplyFillColors(_highlight, primary, true);
         RefreshButtons();
     }
 

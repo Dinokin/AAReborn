@@ -1,11 +1,9 @@
 using AAReborn.Gameplay.Campus;
-using Godot;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private Transform3D? _clothesArrival;
     private CampusClothesSelector? _clothesSelector;
 
     private bool CanChangeClothes() => ReadControlAvailability().CanUseRoomControls && _autonomy?.CanChangePlayerClothes(_currentRoom) == true;
@@ -15,29 +13,18 @@ public partial class CampusScreen
         if (!CanChangeClothes())
             return;
 
-        CampusAnchorPath path = _room.PathToClothes(PlayerPosition);
-
-        if (path.Points.Count == 0)
-            return;
-
-        _autonomy?.TakeManualPlayerControl();
-        StopWalking();
-        _clothesArrival = path.Pose;
-        SetWaypoints(path.Points);
+        WalkToHotspot(CampusRouteAction.Clothes, _room.PathToClothes(PlayerPosition));
     }
 
-    private void OpenClothesSelector(Transform3D pose)
+    private void OpenClothesSelector(float yaw)
     {
-        _clothesArrival = null;
-
         if (!CanChangeClothes())
             return;
 
-        float yaw = Mathf.Atan2(pose.Basis.Z.X, pose.Basis.Z.Z);
         FacePlayer(yaw);
         StopPlayerRunning();
         StopNpcVoice();
-        _playerActivity = true;
+        _simulation.HoldPlayerForPresentation();
         PauseRoomActors(true);
 
         var selector = new CampusClothesSelector
@@ -78,7 +65,7 @@ public partial class CampusScreen
         selector.QueueFree();
         RemoveChild(selector);
         _clothesSelector = null;
-        _playerActivity = false;
+        _simulation.ReleasePlayer();
         PauseRoomActors(false);
         RefreshHud();
     }

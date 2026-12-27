@@ -1,12 +1,9 @@
 using AAReborn.Gameplay.Campus;
-using AAReborn.Ui.Menus;
-using Godot;
 
 namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private Transform3D? _clubDeskArrival;
     private ClubPicker? _clubPicker;
 
     private bool CanChangeClub() => ReadControlAvailability().CanUseRoomControls && _details.Clubs.Count > 0;
@@ -16,29 +13,19 @@ public partial class CampusScreen
         if (!CanChangeClub())
             return;
 
-        CampusAnchorPath path = _room.PathToClubDesk(PlayerPosition);
-
-        if (path.Points.Count == 0)
-            return;
-
-        _autonomy?.TakeManualPlayerControl();
-        StopWalking();
-        _clubDeskArrival = path.Pose;
-        SetWaypoints(path.Points);
+        WalkToHotspot(CampusRouteAction.ClubDesk, _room.PathToClubDesk(PlayerPosition));
     }
 
-    private void OpenClubPicker(Transform3D desk)
+    private void OpenClubPicker(float yaw)
     {
-        _clubDeskArrival = null;
         StopPlayerRunning();
 
         if (!CanChangeClub())
             return;
 
-        float yaw = Mathf.Atan2(desk.Basis.Z.X, desk.Basis.Z.Z);
         FacePlayer(yaw);
         StopNpcVoice();
-        _playerActivity = true;
+        _simulation.HoldPlayerForPresentation();
         PauseRoomActors(true);
 
         var picker = new ClubPicker
@@ -81,7 +68,7 @@ public partial class CampusScreen
         _clubPicker!.QueueFree();
         RemoveChild(_clubPicker);
         _clubPicker = null;
-        _playerActivity = false;
+        _simulation.ReleasePlayer();
         PauseRoomActors(false);
         RefreshHud();
     }

@@ -9,96 +9,32 @@ public partial class PoserScreen
 {
     private bool _attachmentFolded = true;
 
-    private Node PivotParent(SceneEntry? parent, PoserItem item)
-    {
-        if (item.ParentBone.Length == 0 || parent?.Visual is not PoserCharacter actor || actor.Rig.FindBone(item.ParentBone) < 0)
-            return (Node?)parent?.Pivot ?? _stage;
-
-        var mount = new CharacterMount
-        {
-            BoneName = item.ParentBone
-        };
-
-        actor.Rig.AddChild(mount);
-
-        return mount;
-    }
-
-    private static void ReleaseMount(Node parent)
-    {
-        if (parent is CharacterMount)
-            parent.QueueFree();
-    }
-
-    private void ReparentPivot(SceneEntry entry, SceneEntry? parent)
-    {
-        Node previous = entry.Pivot.GetParent();
-        Node next = PivotParent(parent, entry.Item);
-
-        if (previous == next)
-            return;
-
-        entry.Pivot.Reparent(next, false);
-        ReleaseMount(previous);
-    }
-
-    private void RebindAttachments(SceneEntry actor)
-    {
-        // Replacing the card or outfit also replaces the rig that owns these mounts.
-        for (TreeItem? row = actor.Row.GetFirstChild(); row is not null; row = row.GetNext())
-        {
-            SceneEntry child = _byId[RowId(row)];
-
-            if (child.Item.ParentBone.Length != 0)
-                ReparentPivot(child, actor);
-        }
-    }
-
     private void AttachProp(SceneEntry entry, SceneEntry parent, string bone, bool snap)
     {
         EndInteraction();
-        var actor = (PoserCharacter)parent.Visual!;
-        Transform3D grip = actor.Rig.GetBoneWorldPose(actor.Rig.FindBone(bone));
+        PoserItem? item = entry.AttachedTo(parent, bone, snap);
 
-        if (grip.Basis.Determinant() == 0)
+        if (item is null)
         {
             Notice("Cannot attach to a bone with zero scale.");
 
             return;
         }
 
-        Transform3D world = entry.Pivot.GlobalTransform;
-        Transform3D local = snap ? new Transform3D(Basis.FromScale(world.Basis.Scale / grip.Basis.Scale.Abs()), Vector3.Zero) : grip.AffineInverse() * world;
-
-        PoserItem item = entry.Item.RelativeTo(parent.Item.Id, local) with
-        {
-            ParentBone = bone
-        };
-
         if (item != entry.Item)
-            CommitMove(new HierarchyDrop(entry, parent, parent.Row.GetChildCount()), item, snap);
-    }
-
-    private static Transform3D GripPlacement(Node3D grip, Node3D pivot)
-    {
-        Transform3D placement = grip.Transform;
-
-        for (Node3D ancestor = grip.GetParentNode3D(); ancestor != pivot; ancestor = ancestor.GetParentNode3D())
-            placement = ancestor.Transform * placement;
-
-        return placement;
+            CommitMove(new HierarchyDrop(entry, parent, parent.Children.Length), item, snap);
     }
 
     private void DetachProp(SceneEntry entry)
     {
-        MoveItem(new HierarchyDrop(entry, null, _treeRoot.GetChildCount()));
+        MoveItem(new HierarchyDrop(entry, null, _scene.Hierarchy.Children.Length));
     }
 
     private void AttachmentInspector(SceneEntry entry)
     {
         bool attached = entry.Item.ParentBone.Length != 0;
 
-        if (!attached && _sceneCharacters.Count == 0)
+        if (!attached && _scene.Characters.Count == 0)
             return;
 
         string title = attached ? $"Attached · {PoseBone.Describe(entry.Item.ParentBone).Label}" : "Attach to bone";
@@ -129,11 +65,11 @@ public partial class PoserScreen
 
         panel.AddChild(actors);
 
-        for (var index = 0; index < _sceneCharacters.Count; index++)
+        for (var index = 0; index < _scene.Characters.Count; index++)
         {
-            SceneEntry candidate = _sceneCharacters[index];
+            SceneEntry candidate = _scene.Characters[index];
 
-            if (candidate.Visual is not PoserCharacter || entry.Pivot.IsAncestorOf(candidate.Pivot))
+            if (candidate.Visual is not PoserCharacter || entry.Contains(candidate))
                 continue;
 
             actors.AddItem(candidate.Item.Name, index);
@@ -166,7 +102,7 @@ public partial class PoserScreen
 
         void ChooseActor(long index)
         {
-            parent = _sceneCharacters[actors.GetItemId((int)index)];
+            parent = _scene.Characters[actors.GetItemId((int)index)];
             bones = ((PoserCharacter)parent.Visual!).Bones;
             Populate(search.Text);
         }

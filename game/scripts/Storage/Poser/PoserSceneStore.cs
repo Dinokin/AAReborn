@@ -3,14 +3,70 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using AAReborn.AssetLoading;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Poser;
+using AAReborn.Storage.Installation;
 using Godot;
 using FileAccess = System.IO.FileAccess;
 
 namespace AAReborn.Storage.Poser;
 
-internal sealed record LoadedPoserScene(PoserScene Scene, DirectoryInfo? AssetDirectory = null);
+internal sealed record LoadedPoserScene(PoserScene Scene, ExtractedSceneAssets? Assets = null);
+
+internal sealed class PoserSceneInput : IDisposable
+{
+    private readonly Stream _stream;
+
+    internal PoserSceneInput(string path)
+    {
+        using var source = new PoserAssetSource(path.StartsWith("user://", StringComparison.Ordinal) ? ProjectSettings.GlobalizePath(path) : path);
+        ImportedName = source.Virtual ? source.Name : null;
+        _stream = source.Virtual ? AndroidPoserSceneFile.OpenRead(source) : source.OpenRead();
+
+        try
+        {
+            bool embedded = !source.Name.EndsWith(".scene", StringComparison.OrdinalIgnoreCase);
+
+            if (!embedded || !PoserSceneStore.ReadStageHeader(_stream))
+                Assignment = AauPhotoPose.ReadScene(_stream, embedded);
+        }
+        catch
+        {
+            _stream.Dispose();
+
+            throw;
+        }
+    }
+
+    internal string? ImportedName { get; }
+    internal AauPhotoPose.Source? Assignment { get; }
+
+    public void Dispose()
+    {
+        _stream.Dispose();
+    }
+
+    internal string? SaveDestination(string path)
+    {
+        if (ImportedName is null || Assets.Files is not AndroidInstallationFiles android)
+            return path;
+
+        string? destination = PoserItem.IsDocumentSource(path) ? android.RelativeDocumentPath(path) : path;
+
+        return destination?.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) == true ? destination : null;
+    }
+
+    internal LoadedPoserScene ReadStage() => PoserSceneStore.ReadStageBody(_stream);
+}
+
+internal sealed class ExtractedSceneAssets(DirectoryInfo directory) : IDisposable
+{
+    public void Dispose()
+    {
+        directory.Delete(true);
+    }
+}
 
 internal static class PoserSceneStore
 {
@@ -173,7 +229,7 @@ internal static class PoserSceneStore
                 }
             }
 
-            return new LoadedPoserScene(PoserSceneFormat.Read(input, new PoserSceneFormat.Directories(directory?.FullName ?? CacheRoot, Assets.DataDirectory, paths)), directory);
+            return new LoadedPoserScene(PoserSceneFormat.Read(input, new PoserSceneFormat.Directories(directory?.FullName ?? CacheRoot, Assets.DataDirectory, paths)), directory is null ? null : new ExtractedSceneAssets(directory));
         }
         catch
         {

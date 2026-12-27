@@ -1,5 +1,4 @@
 ﻿using AAReborn.AssetLoading;
-using AAReborn.Ui.Menus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -101,7 +100,7 @@ internal static class CampusChoices
         };
 
         parent.AddChild(button);
-        Theme theme = CampusHud.ButtonTheme(accent, 10);
+        Theme theme = UiStyle.ButtonTheme(accent, 10);
 
         foreach (string state in theme.GetStyleboxList("Button"))
         {
@@ -128,7 +127,7 @@ internal static class CampusChoices
         button.AddThemeFontSizeOverride("font_size", fontSize);
         button.AddThemeColorOverride("font_outline_color", appearance.Header);
         button.AddThemeConstantOverride("outline_size", 3);
-        ClassSetupScreen.WhiteText(button);
+        UiStyle.WhiteText(button);
 
         return button;
     }

@@ -5,7 +5,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Ui.Menus;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 
 namespace AAReborn.Ui.Campus;
 
@@ -13,25 +13,15 @@ public partial class CampusHud : Control
 {
     private const int RegularCommandCount = 10;
     private const int BefriendIndex = (int)CampusAction.GroupBefriend - (int)CampusAction.GroupStudyTogether;
-    private const int MinimumBefriendClassSize = 3;
-    private const int LunchCommandIndex = (int)CampusAction.GroupHaveLunch - (int)CampusAction.GroupStudyTogether;
-    private const int RestCommandIndex = (int)CampusAction.GroupTakeRest - (int)CampusAction.GroupStudyTogether;
     private const int CommandListGap = 12;
     private const int TileGap = 8;
-    internal const int TileSize = 48;
-    internal const int CommandGap = 6;
-    internal const int CommandFontSize = 16;
     private const int DayWidth = 88;
     private const int NameWidth = 226;
     private const int StripHeight = 32;
     private const int TileRadius = 10;
-    internal const int RowRadius = 9;
     private static readonly Color Ink = new("102652");
 
     private static readonly string[] CommandLabels = ["Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest", "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex"];
-    private static readonly bool Mobile = OS.HasFeature("mobile");
-    internal static readonly int FooterButtonHeight = Mobile ? 50 : 44;
-    internal static readonly Vector2 CommandSize = new(176, 44);
 
     private readonly List<Button> _commandChoices = [];
     private Button _advance = null!;
@@ -66,7 +56,7 @@ public partial class CampusHud : Control
         _classSize = classSize;
 
         if (IsNodeReady())
-            SetEnabled(_commandChoices[BefriendIndex], _classSize >= MinimumBefriendClassSize);
+            SetEnabled(_commandChoices[BefriendIndex], CampusGroupRules.CanIntroduce(_classSize));
     }
 
     public override void _Ready()
@@ -124,7 +114,7 @@ public partial class CampusHud : Control
         Place(this, _advance, new Rect2(Vector2.Zero, advanceSize));
         _advance.SetAnchorsPreset(LayoutPreset.BottomRight);
         _advance.Position = Size - advanceSize - new Vector2(_insets.Right, _insets.Bottom);
-        Style(_advance, ButtonTheme(new Color("ffbf30"), RowRadius), Gloss(advanceSize, RowRadius));
+        ApplyButtonStyle(_advance, ButtonTheme(new Color("ffbf30"), RowRadius), Gloss(advanceSize, RowRadius));
         const int skipWidth = 22;
         const int skipInset = 10;
 
@@ -158,7 +148,7 @@ public partial class CampusHud : Control
 
         for (var index = 0; index < CommandLabels.Length; index++)
         {
-            int actionId = index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
+            int actionId = CommandAction(index);
             string text = TextFor($"command.{index}", CommandLabels[index]);
 
             var choice = new Button
@@ -169,9 +159,9 @@ public partial class CampusHud : Control
 
             Place(_commandList, choice, new Rect2(Vector2.Zero, CommandSize));
             _commandChoices.Add(choice);
-            Style(choice, rowTheme, rowGloss);
+            ApplyButtonStyle(choice, rowTheme, rowGloss);
             Caption(choice, "Caption", new Rect2(8, 0, CommandSize.X - 16, CommandSize.Y), CommandFontSize).Text = text;
-            SetEnabled(choice, CampusGroupRules.Supports(actionId) && (actionId != (int)CampusAction.GroupBefriend || _classSize >= MinimumBefriendClassSize));
+            SetEnabled(choice, CampusGroupRules.Supports(actionId) && (actionId != (int)CampusAction.GroupBefriend || CampusGroupRules.CanIntroduce(_classSize)));
             choice.Pressed += SelectCommand;
 
             void SelectCommand()
@@ -186,6 +176,8 @@ public partial class CampusHud : Control
     }
 
     internal TextureRect AddWeekday(Control parent) => AddWeekday(parent, _day, _bold);
+
+    private static int CommandAction(int index) => index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
 
     internal static TextureRect AddWeekday(Control parent, DayOfWeek dayOfWeek, Font font)
     {
@@ -400,12 +392,7 @@ public partial class CampusHud : Control
         {
             Button choice = _commandChoices[index];
 
-            choice.Visible = index switch
-            {
-                LunchCommandIndex => _period == CampusPeriod.Lunch,
-                RestCommandIndex => _period == CampusPeriod.BeforeClubs,
-                _ => true
-            };
+            choice.Visible = CampusGroupRules.AvailableDuring(CommandAction(index), _period);
 
             if (!choice.Visible)
                 continue;
@@ -428,7 +415,7 @@ public partial class CampusHud : Control
         Place(this, button, new Rect2(0, 0, TileSize, TileSize));
         button.SetAnchorsPreset(LayoutPreset.TopRight);
         button.Position = new Vector2(Size.X - _insets.Right - TileSize, _insets.Top + row * (TileSize + TileGap));
-        Style(button, ButtonTheme(accent, TileRadius), gloss);
+        ApplyButtonStyle(button, ButtonTheme(accent, TileRadius), gloss);
 
         var icon = new TextureRect
         {
@@ -443,60 +430,6 @@ public partial class CampusHud : Control
         Place(button, icon, new Rect2(Vector2.Zero, button.Size).Grow(-inset));
 
         return button;
-    }
-
-    internal static ShaderMaterial Gloss(Vector2 size, int radius, float tilt = 0)
-    {
-        var material = new ShaderMaterial
-        {
-            Shader = GD.Load<Shader>("res://game/shaders/ui/campus_gloss.gdshader")
-        };
-
-        material.SetShaderParameter("extent", size);
-        material.SetShaderParameter("radius", radius);
-        material.SetShaderParameter("tilt", tilt);
-
-        return material;
-    }
-
-    internal static Theme ButtonTheme(Color accent, int radius, bool gradient = false)
-    {
-        StyleBoxFlat normal = Box(gradient ? Colors.Transparent : accent, radius, accent.Lightened(.7f));
-        normal.SetBorderWidthAll(1);
-        normal.ShadowColor = new Color("06163688");
-        normal.ShadowSize = gradient ? 0 : 5;
-        normal.ShadowOffset = new Vector2(0, 2);
-        Color hoverColor = gradient ? new Color(1, 1, 1, .15f) : accent.Lightened(.15f);
-        StyleBoxFlat hover = Box(hoverColor, radius, UiAppearance.Highlight);
-        hover.SetBorderWidthAll(2);
-        var theme = new Theme();
-        theme.SetStylebox("normal", "Button", normal);
-        theme.SetStylebox("disabled", "Button", Box(new Color("405676"), radius, new Color("92a8c4")));
-        theme.SetColor("font_disabled_color", "Button", Colors.White);
-        theme.SetColor("icon_disabled_color", "Button", UiAppearance.DisabledTint);
-        theme.SetStylebox("hover", "Button", hover);
-        theme.SetStylebox("hover_pressed", "Button", hover);
-        theme.SetStylebox("pressed", "Button", Box(gradient ? new Color(0, 0, 0, .12f) : hoverColor.Darkened(.18f), radius, UiAppearance.Highlight));
-        theme.SetStylebox("focus", "Button", Box(Colors.Transparent, radius, UiAppearance.Highlight));
-
-        return theme;
-    }
-
-    internal static void Style(Button button, Theme theme, ShaderMaterial gloss, Vector2? size = null)
-    {
-        button.Theme = theme;
-
-        if (size.HasValue)
-            button.Size = size.Value;
-
-        var shine = new ColorRect
-        {
-            Name = "Gloss",
-            Material = gloss,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        Place(button, shine, new Rect2(Vector2.Zero, button.Size));
     }
 
     private Label Caption(Control parent, string name, Rect2 bounds, int size)

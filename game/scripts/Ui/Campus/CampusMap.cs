@@ -2,9 +2,8 @@ using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Ui.Menus;
 using Godot;
-using static AAReborn.Ui.Menus.ClassSetupScreen;
+using static AAReborn.Ui.UiStyle;
 using Vector2 = Godot.Vector2;
 
 namespace AAReborn.Ui.Campus;
@@ -256,7 +255,7 @@ public partial class CampusMap : Control
         };
 
         AddChild(back);
-        _bars = new RosterBars(this, back, false);
+        _bars = new RosterBars(this, back, BarLayout.Close);
         _bars.Refresh(Assets.Instance.Strings.Get("campus.map", "Map"));
         back.Pressed += CancelFromButton;
 

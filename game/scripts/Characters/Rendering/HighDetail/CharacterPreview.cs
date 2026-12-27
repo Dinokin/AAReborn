@@ -2,7 +2,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
@@ -161,7 +160,7 @@ public partial class CharacterPreview : TextureRect
 
     internal Rect2? CameraInputArea { get; init; }
 
-    internal Action? FinishCreatorEdit { get; private set; }
+    private Action? FinishCreatorEdit { get; set; }
 
     internal bool EditorInput { get; init; }
 
@@ -172,7 +171,7 @@ public partial class CharacterPreview : TextureRect
 
     private bool ShowsActor => IsVisibleInTree() && PreviewAvailable;
     internal bool HasVisibleModel => ShowsActor || _secondParticipant?.ShowsActor == true;
-    internal Action<string?>? UpdateHairHighlight { get; private set; }
+    private Action<string?>? UpdateHairHighlight { get; set; }
 
     internal CharacterModel.PreparedEncounterModels? PartnerModels { get; private set; }
 
@@ -846,42 +845,6 @@ public partial class CharacterPreview : TextureRect
 
         if (_model is not null)
             _model.ProcessMode = ProcessModeEnum.Disabled;
-    }
-
-    internal void ApplyCreatorPreviewChanges(CreatorPreviewUpdate update)
-    {
-        if (update.Changes.EyeTextures)
-            UpdateEyeTextures(update.Member);
-
-        if (update.Changes.Palette)
-            _updatePalette?.Invoke(update.AppearanceFields, update.Member.EditedTan);
-
-        if (update.Changes.Shape && _updateShape?.Invoke(update.AppearanceFields, update.Member) == true)
-        {
-            RefreshEditorMeshes();
-            ReframeOutfit();
-        }
-    }
-
-    internal void UpdateAauSliders(AauSliderValue[] records)
-    {
-        _updateAauSliders?.Invoke(records);
-        ReframeOutfit();
-    }
-
-    internal void UpdateEyeTextures(RosterMember member)
-    {
-        _updateEyeTextures?.Invoke(member);
-    }
-
-    internal bool TryChangeUseCase(int useCase)
-    {
-        if (_changeUseCase?.Invoke(useCase) != true)
-            return false;
-
-        RefreshEditorMeshes();
-
-        return true;
     }
 
     private ulong[] OrdinaryBlinkMeshes(Node3D model)

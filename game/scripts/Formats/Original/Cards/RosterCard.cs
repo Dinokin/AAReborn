@@ -182,7 +182,23 @@ public static partial class RosterCard
     internal static RosterMember ProjectMember(ReadOnlySpan<byte> bytes, string filename, NativeCardLayout layout, bool preserveTail = false)
     {
         int consumedBytes = layout.PreviewBytes + layout.NativeBytes;
-        ReadOnlySpan<byte> source = bytes[..consumedBytes];
+        bool imported = bytes.Length > consumedBytes && (preserveTail || AssetFooterStart(bytes) >= consumedBytes);
+
+        return ProjectNativeMember(imported ? bytes : bytes[..consumedBytes], filename, layout, null);
+    }
+
+    internal static RosterMember ProjectPreview(byte[] card, string filename)
+    {
+        NativeCardLayout layout = ReadLayout(card);
+        int consumedBytes = layout.PreviewBytes + layout.NativeBytes;
+
+        // The browser owns this buffer. Keep large packed assets in place while the model is visible.
+        return ProjectNativeMember(AssetFooterStart(card) >= consumedBytes ? card : card.AsSpan(0, consumedBytes), filename, layout, card);
+    }
+
+    private static RosterMember ProjectNativeMember(ReadOnlySpan<byte> bytes, string filename, NativeCardLayout layout, byte[]? ownedCard)
+    {
+        ReadOnlySpan<byte> source = bytes[..(layout.PreviewBytes + layout.NativeBytes)];
         byte[] native = layout.Version == NativeVersion.V103 ? source.ToArray() : UpgradeNative(source, layout);
         ReadOnlySpan<byte> nativeFields = native.AsSpan(layout.PreviewBytes);
         RosterName name = MemberName(nativeFields, filename);
@@ -191,15 +207,16 @@ public static partial class RosterCard
 
         var storedClub = (int)nativeFields[NativeClubOffset];
         int club = Math.Min(storedClub, MaximumClub);
+
         byte[]? imported = null;
 
-        if (bytes.Length > consumedBytes && (preserveTail || AssetFooterStart(bytes) >= consumedBytes))
-            imported = layout.Version == NativeVersion.V103 ? bytes.ToArray() : UpgradeImportedCard(bytes, consumedBytes, native);
+        if (bytes.Length > source.Length)
+            imported = layout.Version == NativeVersion.V103 ? ownedCard ?? bytes.ToArray() : UpgradeImportedCard(bytes, source.Length, native);
 
         // DEVIATION: AA2 skips the trailing length. Rebuild it on our copies so backwards readers can locate the native header.
         if (layout.Version == NativeVersion.V103)
         {
-            int lengthOffset = consumedBytes - NativeLengthBytes;
+            int lengthOffset = source.Length - NativeLengthBytes;
             BinaryPrimitives.WriteInt32LittleEndian(native.AsSpan(lengthOffset), layout.NativeBytes);
 
             if (imported is not null)

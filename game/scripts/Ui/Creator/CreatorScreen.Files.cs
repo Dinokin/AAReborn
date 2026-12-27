@@ -1,15 +1,16 @@
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
 using AAReborn.Storage.Cards;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorDialogs;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
     private const float SaveProgressMaximum = 100;
-    internal const float ModalOverlayOpacity = .35f;
-    internal const int ModalOverlayZIndex = 100;
     private const int SavePanelHalfWidth = 210;
     private const int SavePanelHalfHeight = 62;
     private const int SaveContentSeparation = 12;
@@ -54,7 +55,7 @@ public partial class CreatorScreen
             Text = "Male",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         var female = new Button
@@ -62,7 +63,7 @@ public partial class CreatorScreen
             Text = "Female",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         choices.AddChild(male);
@@ -74,20 +75,6 @@ public partial class CreatorScreen
     private void OpenCards()
     {
         CharacterCardBrowser.Open((title, size) => OpenCardSheet(title, size), LoadDocument);
-    }
-
-    internal static Button DialogAction(CardSheet sheet, string label)
-    {
-        var button = new Button
-        {
-            Text = label,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
-        };
-
-        button.ThemeTypeVariation = AccentButtonTheme;
-        sheet.Actions.AddChild(button);
-
-        return button;
     }
 
     private static void Confirm(CardSheet sheet, string message, string label, Action action)
@@ -102,18 +89,10 @@ public partial class CreatorScreen
         }
     }
 
-    internal static StyleBoxFlat DialogPanel()
-    {
-        StyleBoxFlat panel = Chrome();
-        panel.SetContentMarginAll(InspectorPadding);
-
-        return panel;
-    }
-
     private CardSheet OpenCardSheet(string title, Vector2I minimumSize, string? dismissText = "Cancel", bool photoPrompt = false)
     {
         Control? popover = _creatorPopover;
-        _cardSheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions(title, minimumSize, dismissText, photoPrompt), ClosedSheet);
+        _cardSheet = OpenSheet(this, new SheetOptions(title, minimumSize, dismissText, photoPrompt), ClosedSheet);
 
         if (popover is not null)
             popover.FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;

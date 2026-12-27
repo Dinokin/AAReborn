@@ -1,5 +1,4 @@
 using AAReborn.Characters;
-using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
@@ -32,43 +31,6 @@ public partial class GameSession
                 ModuleStarted = true,
                 ModuleRoute = routeFlags is { } flags ? Social.BindModuleEncounterRoute(initiator, recipient, flags) : null
             });
-    }
-
-    internal CharacterAppearanceState BeginModuleHighDetail(int seat, Guid character, CharacterAppearanceState appearance)
-    {
-        if (Modules is not { } modules || ModuleMemberAt(seat)?.CharacterId != character)
-            return appearance;
-
-        modules.BeginHighDetailAppearance(seat);
-
-        var context = new AauHighDetailContext(seat)
-        {
-            Clothing = (int)appearance.Clothing
-        };
-
-        modules.Dispatch(new AauTriggerEvent(AauEventId.HighDetailInitializing, seat, context));
-
-        return appearance with
-        {
-            Clothing = (ClothingPreviewState)context.Clothing,
-            Style = ModuleMemberAt(seat)?.ActiveAauAppearance,
-            UseStoredStyle = false
-        };
-    }
-
-    internal void ModuleHighDetailLoaded(int seat, Guid character, AauConversationActors? actors = null)
-    {
-        if (ModuleMemberAt(seat)?.CharacterId == character)
-            Modules?.Dispatch(new AauTriggerEvent(AauEventId.HighDetailLoaded, seat, actors));
-    }
-
-    internal void EndModuleHighDetail(int seat, Guid character)
-    {
-        if (ModuleMemberAt(seat)?.CharacterId != character || Modules is not { } modules)
-            return;
-
-        modules.Dispatch(new AauTriggerEvent(AauEventId.HighDetailDespawning, seat));
-        modules.EndHighDetailAppearance(seat);
     }
 
     internal CampusEncounterLaunchResult LaunchCampusEncounter(CampusEncounterRequest request, CampusEncounterLaunchContext context, CampusAutonomy? autonomy)

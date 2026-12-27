@@ -242,7 +242,7 @@ public partial class PoserScreen
 
         if (clip.Link != Guid.Empty)
         {
-            SceneEntry? partner = Partner(clip.Link, entry);
+            SceneEntry? partner = _performance!.Partner(clip.Link, entry.Item.Id) is { } linked ? _scene.Items[linked.Actor] : null;
             Wrapped(partner is null ? "Independent half" : $"Linked with {partner.Item.Name}");
         }
 
@@ -409,61 +409,7 @@ public partial class PoserScreen
 
         void Replace(SequenceClip edited)
         {
-            PoserPerformance next = _performance!;
-
-            ImmutableDictionary<Guid, PoserPerformerTracks> performers = next.Performers.SetItem(entry.Item.Id, tracks with
-            {
-                Clips = tracks.Clips.SetItem(index, edited)
-            });
-
-            if (clip.Link != Guid.Empty && Partner(clip.Link, entry) is { } partner)
-            {
-                Guid id = partner.Item.Id;
-                PoserPerformerTracks other = performers[id];
-
-                for (var i = 0; i < other.Clips.Length; i++)
-                {
-                    SequenceClip half = other.Clips[i];
-
-                    if (half.Link != clip.Link)
-                        continue;
-
-                    half = half with
-                    {
-                        Duration = edited.Duration,
-                        In = edited.In,
-                        Out = edited.Out,
-                        Speed = edited.Speed
-                    };
-
-                    performers = performers.SetItem(id, other with
-                    {
-                        Clips = other.Clips.SetItem(i, half)
-                    });
-
-                    break;
-                }
-            }
-
-            ChangePerformance(next with
-            {
-                Performers = performers
-            });
+            ChangePerformance(_performance!.ReplaceClip(entry.Item.Id, index, edited));
         }
-    }
-
-    private SceneEntry? Partner(Guid link, SceneEntry entry)
-    {
-        foreach (Performer player in _playback.Performers.Values)
-        {
-            if (player.Entry != entry)
-                foreach (SequenceClip clip in player.Tracks.Clips)
-                {
-                    if (clip.Link == link)
-                        return _byId[player.Entry.Item.Id];
-                }
-        }
-
-        return null;
     }
 }

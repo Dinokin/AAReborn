@@ -1,7 +1,7 @@
 ﻿using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -34,7 +34,7 @@ public partial class PoserScreen
 
     private bool ShowFocusTools => CameraTrack is not null && _tools.TryGetValue(ToolPanel.Animation, out VBoxContainer? panel) && panel.IsVisibleInTree();
 
-    private SceneEntry? Target(ToolPanel tool) => _pins.TryGetValue(tool, out Guid id) ? _byId.GetValueOrDefault(id) : _selected;
+    private SceneEntry? Target(ToolPanel tool) => _pins.TryGetValue(tool, out Guid id) ? _scene.Items.GetValueOrDefault(id) : _selected;
 
     private void QueuePopupFit()
     {
@@ -105,18 +105,18 @@ public partial class PoserScreen
             input.ContentMarginRight = gap;
         }
 
-        Theme.SetColor("font_selected_color", "TabContainer", CreatorScreen.Accent);
-        Theme.SetColor("font_unselected_color", "TabContainer", CreatorScreen.Muted);
-        Theme.SetColor("font_hovered_color", "TabContainer", CreatorScreen.Ink);
+        Theme.SetColor("font_selected_color", "TabContainer", EditorTheme.Accent);
+        Theme.SetColor("font_unselected_color", "TabContainer", EditorTheme.Muted);
+        Theme.SetColor("font_hovered_color", "TabContainer", EditorTheme.Ink);
         Color surface = ((StyleBoxFlat)Theme.GetStylebox("panel", "Panel")).BgColor;
         StyleBoxFlat panel = Surface(surface, gap, 3);
         Theme.SetStylebox("panel", "PanelContainer", panel);
         Theme.SetStylebox("panel", "Panel", panel);
         Theme.SetStylebox("panel", "TabContainer", Surface(surface, inset, gap));
-        StyleBoxFlat tab = Surface(surface, CreatorScreen.PanelHorizontalMargin, gap);
+        StyleBoxFlat tab = Surface(surface, EditorTheme.PanelHorizontalMargin, gap);
         Theme.SetStylebox("tab_selected", "TabContainer", tab);
         Theme.SetStylebox("tab_hovered", "TabContainer", tab);
-        Theme.SetStylebox("tab_unselected", "TabContainer", Surface(CreatorScreen.InputFill, CreatorScreen.PanelHorizontalMargin, gap));
+        Theme.SetStylebox("tab_unselected", "TabContainer", Surface(EditorTheme.InputFill, EditorTheme.PanelHorizontalMargin, gap));
 
         static StyleBoxFlat Surface(Color color, int horizontal, int vertical) => new()
         {
@@ -292,15 +292,15 @@ public partial class PoserScreen
 
             var button = new Button
             {
-                Icon = CreatorIcons.Get(icon),
+                Icon = EditorIcons.Get(icon),
                 IconAlignment = HorizontalAlignment.Center,
                 AccessibilityName = title,
                 TooltipText = title,
-                CustomMinimumSize = Vector2.One * CreatorScreen.CategoryButtonHeight,
+                CustomMinimumSize = Vector2.One * EditorTheme.CategoryButtonHeight,
                 MouseDefaultCursorShape = CursorShape.PointingHand
             };
 
-            button.AddThemeConstantOverride("icon_max_width", CreatorScreen.ToolbarIconSize);
+            button.AddThemeConstantOverride("icon_max_width", EditorTheme.ToolbarIconSize);
             _viewportRail.AddChild(button);
             button.Pressed += Choose;
 
@@ -324,8 +324,8 @@ public partial class PoserScreen
             }
         }
 
-        _selectionLabel.Position = _viewportRail.Position + new Vector2(CreatorScreen.CategoryButtonHeight + CreatorScreen.PanelHorizontalMargin, 0);
-        _selectionLabel.CustomMinimumSize = new Vector2(0, CreatorScreen.CategoryButtonHeight);
+        _selectionLabel.Position = _viewportRail.Position + new Vector2(EditorTheme.CategoryButtonHeight + EditorTheme.PanelHorizontalMargin, 0);
+        _selectionLabel.CustomMinimumSize = new Vector2(0, EditorTheme.CategoryButtonHeight);
         _selectionLabel.VerticalAlignment = VerticalAlignment.Center;
         _selectionLabel.MouseFilter = MouseFilterEnum.Ignore;
         _canvas.AddChild(_selectionLabel);
@@ -340,14 +340,14 @@ public partial class PoserScreen
         {
             header.AddChild(_inspectorKind);
             header.AddChild(_inspectorName);
-            _relinkCharacter = CreatorScreen.ToolbarAction(header, "Relink character…", "load", RelinkCharacter);
+            _relinkCharacter = EditorToolbar.ToolbarAction(header, "Relink character…", "load", RelinkCharacter);
         }
         else
         {
             header.AddChild(_poseTarget);
         }
 
-        _pinButtons.Add(tool, CreatorScreen.ToolbarAction(header, "Pin", "pin", TogglePin));
+        _pinButtons.Add(tool, EditorToolbar.ToolbarAction(header, "Pin", "pin", TogglePin));
 
         void TogglePin()
         {
@@ -369,7 +369,7 @@ public partial class PoserScreen
             Button toolButton = _viewportRail.GetChild<Button>(index);
             toolButton.Visible = index != (int)PoseTool.Ik || posing is not null;
             toolButton.Disabled = _selected is null || (index == (int)ModelRuleTool.Scale && !_selected.Item.CanScale);
-            toolButton.ThemeTypeVariation = _selected is not null && index == active ? CreatorScreen.ActiveNavigationTheme : "";
+            toolButton.ThemeTypeVariation = _selected is not null && index == active ? EditorTheme.ActiveNavigationTheme : "";
         }
     }
 
@@ -406,7 +406,7 @@ public partial class PoserScreen
 
             button.Visible = pinned || valid;
             button.Flat = !pinned;
-            button.ThemeTypeVariation = pinned ? CreatorScreen.ActiveNavigationTheme : CreatorScreen.InactiveNavigationTheme;
+            button.ThemeTypeVariation = pinned ? EditorTheme.ActiveNavigationTheme : EditorTheme.InactiveNavigationTheme;
             button.TooltipText = button.AccessibilityName = pinned ? "Unpin" : "Pin";
         }
 

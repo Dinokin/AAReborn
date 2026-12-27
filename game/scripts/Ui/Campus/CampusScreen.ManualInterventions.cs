@@ -1,8 +1,5 @@
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
@@ -14,59 +11,8 @@ public partial class CampusScreen
 
     private bool OpenManualIntervention(int observer, NpcPlan plan)
     {
-        if (plan.Action is not (>= (int)CampusAction.ContestConversation and <= (int)CampusAction.FightIntervention) || plan.TargetSeat is not { } selected || plan.AboutSeat is not { } otherParticipantSeat || _autonomy is null || _map.Visible || InDoorway || HasActiveEncounter || _world.Location(observer) is not { } actor || actor.Room != _currentRoom || !GameSession.Instance.Social.CanBeginManualIntervention(plan.Action, observer, selected, otherParticipantSeat))
+        if (_map.Visible || HasActiveEncounter || _simulation.BeginManualIntervention(observer, plan, _conversation?.Reservation, StopInterventionPresentation) is not { } task)
             return false;
-
-        int npc = selected == _details.PlayerSeat ? otherParticipantSeat : selected;
-
-        if (_world.Location(npc) is not { } partner || partner.Room != _currentRoom)
-            return false;
-
-        bool hasInterruptibleConversation = plan.Action is (int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention && _conversation is { ManualIntervention: null } currentConversation && currentConversation.PartnerSeat == npc && currentConversation.Reservation is { OtherSeat: null, Action: not (int)CampusAction.PublicSlap };
-        bool hasInterruptibleFight = plan.Action == (int)CampusAction.FightIntervention && _fightStep < (int)ManualFightPhase.FadeIn && ActiveFight?.CanInterrupt(selected, otherParticipantSeat) == true;
-
-        if (!hasInterruptibleConversation && !hasInterruptibleFight)
-            return false;
-
-        //5712D0→44A480(...,0)→44AFD0 destroys the existing chat before
-        //4EB830 starts stream6. Do not run its normal completion callback.
-        if (_conversation is { } previousConversation)
-        {
-            StopPairedGesture();
-            previousConversation.Closed -= CloseConversation;
-            previousConversation.ActionResolved -= ApplyConversationAction;
-            previousConversation.StopForManualIntervention();
-            _conversation = null;
-            RemoveChild(previousConversation);
-            previousConversation.QueueFree();
-
-            if (plan.Action == (int)CampusAction.ContestConversation)
-                _autonomy.RetireManualConversation(npc);
-        }
-
-        if (ActiveFight is { } stopped)
-        {
-            stopped.Cancel();
-            _manualFight = null;
-            _fightStep = (int)ManualFightPhase.FadeOut;
-            _fightRemaining = 0;
-            _fightFade?.QueueFree();
-            _fightFade = null;
-
-            if (IsInstanceValid(_manualFightEffect))
-            {
-                _manualFightEffect!.Stop();
-                _manualFightEffect.QueueFree();
-            }
-
-            _manualFightEffect = null;
-            _avatar?.ClearGesture();
-            _world.SetMotion(npc, new CampusActorMotion(false));
-            _playerActivity = false;
-            stopped.EndConversation();
-        }
-
-        CampusManualIntervention task = GameSession.Instance.Social.BeginManualIntervention(plan.Action, observer, selected, otherParticipantSeat, _autonomy.SetManualInterventionContext)!;
 
         _conversation = new CampusConversation
         {
@@ -74,7 +20,7 @@ public partial class CampusScreen
             RoomId = _currentRoom,
             RoomWind = _population.WindForRoom(_currentRoom),
             Period = Period,
-            RoomOccupants = _autonomy.RoomOccupants(_currentRoom)
+            RoomOccupants = _autonomy!.RoomOccupants(_currentRoom)
         };
 
         _conversation.Configure(_details, GameSession.Instance.Social, observer);
@@ -90,25 +36,40 @@ public partial class CampusScreen
         return true;
     }
 
-    private bool CloseManualIntervention(CampusConversation conversation)
+    private void StopInterventionPresentation()
     {
-        if (conversation.ManualIntervention is not { } task)
-            return false;
+        if (_conversation is { } previousConversation)
+        {
+            StopPairedGesture();
+            previousConversation.Closed -= CloseConversation;
+            previousConversation.ActionResolved -= ApplyConversationAction;
+            previousConversation.StopForManualIntervention();
+            _conversation = null;
+            RemoveChild(previousConversation);
+            previousConversation.QueueFree();
+        }
 
-        if (!task.Completed)
-            GameSession.Instance.Social.CancelManualIntervention(task);
+        if (ActiveFight is not null)
+        {
+            _fightStep = (int)ManualFightPhase.FadeOut;
+            _fightRemaining = 0;
+            _fightFade?.QueueFree();
+            _fightFade = null;
 
-        _autonomy?.CompleteManualInterventionPrompt(task.Observer);
+            if (IsInstanceValid(_manualFightEffect))
+            {
+                _manualFightEffect!.Stop();
+                _manualFightEffect.QueueFree();
+            }
 
-        return true;
+            _manualFightEffect = null;
+            _avatar?.ClearGesture();
+        }
     }
 
     private void CancelManualIntervention(int observer)
     {
         if (_conversation is { ManualIntervention: { } task } && task.Observer == observer)
-        {
-            GameSession.Instance.Social.CancelManualIntervention(task);
             CloseConversation();
-        }
     }
 }

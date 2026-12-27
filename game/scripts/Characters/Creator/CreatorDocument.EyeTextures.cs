@@ -49,17 +49,24 @@ internal sealed partial class CreatorDocument
         _eyeAndHairCard = AppearanceCard;
     }
 
-    internal string IrisTextureFile(ExternalTextureKind kind)
+    private string NamedIris(ExternalTextureKind kind)
     {
         string named = GetEyeTextureFile(kind);
 
         if (named.Length == 0 && kind == ExternalTextureKind.RightEye)
             named = GetEyeTextureFile(ExternalTextureKind.LeftEye);
 
+        return named;
+    }
+
+    internal string IrisTextureFile(ExternalTextureKind kind)
+    {
+        string named = NamedIris(kind);
+
         return named.Length > 0 ? named : CharacterExternalTextures.StockIrisFile(Gender, (int)Get("eyeTexture"));
     }
 
-    internal IReadOnlyList<CharacterEmbeddedAsset> EmbeddedIrisTextures()
+    private IReadOnlyList<CharacterEmbeddedAsset> EmbeddedIrisTextures()
     {
         if (!ReferenceEquals(_irisAssetCard, ImportedCard))
         {

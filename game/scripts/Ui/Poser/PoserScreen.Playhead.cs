@@ -1,5 +1,4 @@
 ﻿using AAReborn.Formats.Mmd;
-using AAReborn.Poser;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -25,18 +24,6 @@ public partial class PoserScreen
             FinishPerformance();
 
         SeekPerformance(seconds * VmdMotion.FramesPerSecond);
-    }
-
-    private static PoserItem VisibleTransform(SceneEntry entry)
-    {
-        PoserItem item = entry.Item;
-
-        if (entry.Player is null)
-            return item;
-
-        Transform3D transform = entry.Pivot.Transform;
-
-        return transform.IsEqualApprox(item.LocalTransform) ? item : item.RelativeTo(item.ParentId, transform);
     }
 
     private void DisplayTransform()

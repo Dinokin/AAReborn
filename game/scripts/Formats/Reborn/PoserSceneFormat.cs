@@ -384,13 +384,13 @@ internal static partial class PoserSceneFormat
         PoserSession? session = ReadSession(reader, (PoserItem[])scene.Items, outfits.Length);
         var pages = new PoserPage[CheckCount(reader.ReadInt32(), MaximumItems)];
 
-        for (int index = 0; index < pages.Length; index++)
+        for (var index = 0; index < pages.Length; index++)
         {
             int chapter = reader.ReadInt32();
             int number = reader.ReadInt32();
             float delay = reader.ReadSingle();
 
-            if (chapter is < 1 or > 9999 || number is < 1 or > 9999 || delay is not (>= .1f and <= 3600f) || (index > 0 && (pages[index - 1].Chapter > chapter || (pages[index - 1].Chapter == chapter && pages[index - 1].Number >= number))))
+            if (chapter is < 1 or > PoserPage.MaximumNumber || number is < 1 or > PoserPage.MaximumNumber || delay is not (>= PoserPage.MinimumDelay and <= PoserPage.MaximumDelay) || (index > 0 && (pages[index - 1].Chapter > chapter || (pages[index - 1].Chapter == chapter && pages[index - 1].Number >= number))))
                 throw new InvalidDataException("Invalid album page.");
 
             int length = CheckCount(reader.ReadInt32(), MaximumSceneBytes);
@@ -405,13 +405,22 @@ internal static partial class PoserSceneFormat
             if (still.Performance is not null || view is not { Previewing: false, Watching: false, Physics.Count: 0 })
                 throw new InvalidDataException("An album page must be a still.");
 
-            pages[index] = new PoserPage(chapter, number, delay, still with { Preview = thumbnail, Session = view });
+            pages[index] = new PoserPage(chapter, number, delay, still with
+            {
+                Preview = thumbnail,
+                Session = view
+            });
         }
 
         if (stream.Position != stream.Length)
             throw new InvalidDataException("Unexpected data at the end of the Poser scene.");
 
-        return scene with { Session = session, Outfits = outfits, Album = pages };
+        return scene with
+        {
+            Session = session,
+            Outfits = outfits,
+            Album = pages
+        };
     }
 
     private static PoserScene ReadStage(BinaryReader reader, Directories directories)
@@ -836,10 +845,14 @@ internal static partial class PoserSceneFormat
         if ((jointsAndFlags & HasRightGaze) != 0)
         {
             var rightGaze = new Vector2(reader.ReadSingle(), reader.ReadSingle());
+
             if (!rightGaze.IsFinite())
                 throw new InvalidDataException("Invalid Poser right eye gaze.");
 
-            expression = expression with { PhotoRightGazeDegrees = rightGaze };
+            expression = expression with
+            {
+                PhotoRightGazeDegrees = rightGaze
+            };
         }
 
         float left = ReadAmount(reader, PhotoFaceSettings.MaximumEyeOpening);

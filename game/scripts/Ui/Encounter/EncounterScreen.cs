@@ -34,11 +34,13 @@ public partial class EncounterScreen : Control
     private Camera3D _camera = null!;
     private GameCameraPose _cameraPose;
     private Button _endButton = null!;
+    private GameSession.HighDetailPreview _initiatorAppearance = null!;
     private UiLayout.ControlInsets _insets;
     private EncounterMotion _motion = null!;
     private int _playerSeat;
     private Node3D? _prop;
     private string? _propMember;
+    private GameSession.HighDetailPreview _recipientAppearance = null!;
     private Action? _refreshWardrobe;
     private GameCameraPose _resetCamera;
     private Node3D _stage = null!;
@@ -92,8 +94,8 @@ public partial class EncounterScreen : Control
         CampusEncounterSession session = context.Session;
         CampusEncounterRequest request = session.Request;
         GameSession game = GameSession.Instance;
-        var initiatorAppearance = new ParticipantAppearance(game, request.InitiatorSeat, initiator.CharacterId);
-        var recipientAppearance = new ParticipantAppearance(game, request.RecipientSeat, recipient.CharacterId);
+        var initiatorAppearance = new GameSession.HighDetailPreview(request.InitiatorSeat, initiator.CharacterId);
+        var recipientAppearance = new GameSession.HighDetailPreview(request.RecipientSeat, recipient.CharacterId);
         EncounterMotion? motion = null;
         GameCameraPose camera;
         EncounterLighting lightingState;
@@ -128,8 +130,8 @@ public partial class EncounterScreen : Control
         }
         catch
         {
-            initiatorAppearance.Dispose();
-            recipientAppearance.Dispose();
+            initiatorAppearance.End();
+            recipientAppearance.End();
             motion?.Initiator.Free();
             motion?.Recipient.Free();
             backdrop.Free();
@@ -138,25 +140,43 @@ public partial class EncounterScreen : Control
         }
 
         EncounterScreen screen = context.PreparedViewport ?? PrepareViewport(session);
+        screen._initiatorAppearance = initiatorAppearance;
+        screen._recipientAppearance = recipientAppearance;
         screen._motion = motion;
         screen._styles = context.Styles;
         screen._playerSeat = actors.PlayerSeat;
         screen._actors = actors;
         screen._lighting = lightingState;
-        screen.TreeExiting += CloseAppearance;
         screen.AddModels(camera, backdrop);
-        screen.ApplyBodyVisibility();
-        string? prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
-        screen.SetProp(prop);
-        screen._insets = UiLayout.GameplayInsets(game.GetWindow());
-        screen.AddEndButton();
-        screen.AddEncounterControls(context.Styles);
-        screen.AddEncounterSubtitles();
-        screen.InitializeEncounterAudio(initiator, recipient);
-        screen.InitializeEncounterFeedback(initiator, recipient);
-        screen.InitializePreferenceHearts();
-        screen.RotateLighting();
-        screen.SynchronizeEncounterAi();
+
+        try
+        {
+            screen.ApplyBodyVisibility();
+            string? prop = OriginalEncounterCatalog.IntroProp(request.EncounterRoom, motion.IntroMotionSlot, Assets.Instance.ReadMember);
+            screen.SetProp(prop);
+            screen._insets = UiLayout.GameplayInsets(game.GetWindow());
+            screen.AddEndButton();
+            screen.AddEncounterControls(context.Styles);
+            screen.AddEncounterSubtitles();
+            screen.InitializeEncounterAudio(initiator, recipient);
+            screen.InitializeEncounterFeedback(initiator, recipient);
+            screen.InitializePreferenceHearts();
+            screen.RotateLighting();
+            screen.SynchronizeEncounterAi();
+            screen.TreeExiting += CloseAppearance;
+        }
+        catch
+        {
+            // Setup can fail before the screen enters the tree. The caller owns a prepared viewport.
+            motion.CancelWardrobe();
+            initiatorAppearance.End();
+            recipientAppearance.End();
+
+            if (context.PreparedViewport is null)
+                screen.Free();
+
+            throw;
+        }
 
         return screen;
 
@@ -164,8 +184,8 @@ public partial class EncounterScreen : Control
         {
             motion.CancelWardrobe();
             game.Modules?.EndRenderedEncounter(session);
-            initiatorAppearance.Dispose();
-            recipientAppearance.Dispose();
+            initiatorAppearance.End();
+            recipientAppearance.End();
         }
     }
 
@@ -367,6 +387,18 @@ public partial class EncounterScreen : Control
         GameSettings.Instance.ValueChanged += ApplyLiveSettings;
     }
 
+    public override void _ExitTree()
+    {
+        foreach (EncounterSpeaker speaker in _encounterSpeakers)
+            DiscardQueuedEncounterVoices(speaker);
+
+        GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
+        // 483F70 unloads the actor rigs through 514810, which clears their hit effects.
+        _actors.Initiator.Liquid.Clear();
+        _actors.Recipient.Liquid.Clear();
+        _lighting.Source.Changed -= ApplyShadowLight;
+    }
+
     private void ApplyLiveSettings(string group, string settingKey)
     {
         if (GameSettings.IsShadowSetting(group, settingKey))
@@ -476,8 +508,8 @@ public partial class EncounterScreen : Control
         if (!Session.Ending && !Session.RenderedStarted && GameSession.Instance.StartRenderedEncounter(Session, ApplyModuleRoleSwap))
             SynchronizeEncounterAi();
 
-        if (_appliedInputMode != EncounterInputMode.Manual)
-            TickEncounterAi(Time.GetTicksMsec() / AiMillisecondsPerSecond);
+        if (Session.AppliedInputMode != EncounterInputMode.Manual && Session.TickAi(Time.GetTicksMsec() / AiMillisecondsPerSecond, _clock.Speed, OutsideShotsPending, _aiCommands!) is { } speed)
+            _clock.Speed = speed;
     }
 
     private void ApplyModuleRoleSwap()
@@ -487,15 +519,12 @@ public partial class EncounterScreen : Control
 
     private void CollectModuleWardrobe()
     {
-        if (GameSession.Instance.Modules is not { } modules)
-            return;
+        Apply(_initiatorAppearance, true);
+        Apply(_recipientAppearance, false);
 
-        Apply(Session.Request.InitiatorSeat, true);
-        Apply(Session.Request.RecipientSeat, false);
-
-        void Apply(int seat, bool initiator)
+        void Apply(GameSession.HighDetailPreview appearance, bool initiator)
         {
-            if (modules.TakeHighDetailWardrobe(seat) is not { } change)
+            if (appearance.TakeWardrobe() is not { } change)
                 return;
 
             _pendingActions.Enqueue(new PendingAction(ActionKind.Wardrobe, new EncounterMotion.WardrobeRequest(initiator, null, change)));
@@ -550,24 +579,23 @@ public partial class EncounterScreen : Control
         }
     }
 
-    private void RequestPosition(EncounterStyle style, bool scheduleWardrobe = false)
+    private void RequestPosition(EncounterStyle style, bool automatic = false)
     {
         if (WardrobePending)
         {
-            _pendingActions.Enqueue(new PendingAction(ActionKind.Position, Position: style, ScheduleWardrobe: scheduleWardrobe));
+            _pendingActions.Enqueue(new PendingAction(ActionKind.Position, Position: style, Automatic: automatic));
 
             return;
         }
 
-        ApplyPosition(style, scheduleWardrobe);
+        ApplyPosition(style, automatic);
     }
 
-    private void ApplyPosition(EncounterStyle style, bool scheduleWardrobe)
+    private void ApplyPosition(EncounterStyle style, bool automatic)
     {
-        ChangePosition(style, Session.RequestedRoleSwap, true);
-
-        if (scheduleWardrobe)
-            _encounterAi?.ScheduleStageWardrobe(Session.Finishing, TryWardrobe);
+        // DEVIATION: a failed position change must not schedule clothing changes for the rejected pose.
+        if (ChangePosition(style, Session.RequestedRoleSwap, true) && automatic)
+            Session.AiPositionApplied(_aiCommands!);
     }
 
     private bool ChangePosition(EncounterStyle style, bool swapped, bool checkAvailability)
@@ -671,12 +699,12 @@ public partial class EncounterScreen : Control
         }
     }
 
-    private bool TryWardrobe(EncounterWardrobeControl wardrobeCommand)
+    private bool TryWardrobe(EncounterWardrobeControl wardrobeCommand, bool automatic = false)
     {
         if (IsInterruptionActive || !Session.CanApplyWardrobe(_motion.IsWardrobeControlVisible(wardrobeCommand)))
             return false;
 
-        _pendingActions.Enqueue(new PendingAction(ActionKind.Wardrobe, _motion.CaptureWardrobe(wardrobeCommand)));
+        _pendingActions.Enqueue(new PendingAction(ActionKind.Wardrobe, _motion.CaptureWardrobe(wardrobeCommand), Automatic: automatic));
 
         return true;
     }
@@ -694,6 +722,13 @@ public partial class EncounterScreen : Control
 
         while (_pendingActions.TryPeek(out PendingAction action))
         {
+            if (action.Automatic && !UsesEncounterAi)
+            {
+                _pendingActions.Dequeue();
+
+                continue;
+            }
+
             switch (action.Kind)
             {
                 case ActionKind.Swap:
@@ -705,7 +740,7 @@ public partial class EncounterScreen : Control
                     break;
                 case ActionKind.Position:
                     _pendingActions.Dequeue();
-                    ApplyPosition(action.Position!, action.ScheduleWardrobe);
+                    ApplyPosition(action.Position!, action.Automatic);
 
                     break;
                 case ActionKind.Wardrobe:
@@ -824,18 +859,14 @@ public partial class EncounterScreen : Control
 
         void EndFromPlayer()
         {
-            if (!Session.InterruptionPending && _encounterInterruptionOverlay is null && !PlayerExitDisabled())
+            if (!IsInterruptionActive && Session.CanPlayerExit(_style))
                 RequestEnd();
         }
     }
 
-    private bool PlayerExitDisabled() =>
-        // 496310 unlocks End at the outside-finish handoff. 496910 unlocks it after ordinary completion.
-        Session.Finishing || (!OutsideFinishEffectActive && Session.EndingPhase == EncounterEndingPhase.Completion && _style is { Category: >= (int)EncounterStyleCategory.CaressClimax }) || Session.InputMode() == EncounterInputMode.AiExitLocked;
-
     private void RefreshPlayerEndButton()
     {
-        SetEncounterButtonEnabled(_endButton, !PlayerExitDisabled());
+        SetEncounterButtonEnabled(_endButton, Session.CanPlayerExit(_style));
     }
 
     private void RequestEnd()
@@ -843,7 +874,6 @@ public partial class EncounterScreen : Control
         if (!Session.TryRequestEnd())
             return;
 
-        _encounterAi = null;
         FinishAfterWardrobe(FinishEnd);
     }
 
@@ -862,36 +892,11 @@ public partial class EncounterScreen : Control
         Swap
     }
 
-    private readonly record struct PendingAction(ActionKind Kind, EncounterMotion.WardrobeRequest Wardrobe = default, EncounterStyle? Position = null, bool ScheduleWardrobe = false);
+    private readonly record struct PendingAction(ActionKind Kind, EncounterMotion.WardrobeRequest Wardrobe = default, EncounterStyle? Position = null, bool Automatic = false);
 
     internal sealed record BuildContext(CampusEncounterSession Session, IReadOnlyList<EncounterStyle> Styles, CampusPeriod Period)
     {
         internal EncounterScreen? PreparedViewport { get; init; }
         internal EncounterMotion.PreparedPair? PreparedModels { get; init; }
-    }
-
-    private sealed class ParticipantAppearance(GameSession game, int seat, Guid character)
-    {
-        private bool _initialized;
-
-        internal CharacterAppearanceState Initialize(CharacterAppearanceState appearance)
-        {
-            _initialized = true;
-
-            return game.BeginModuleHighDetail(seat, character, appearance);
-        }
-
-        internal void Loaded()
-        {
-            game.ModuleHighDetailLoaded(seat, character);
-        }
-
-        internal void Dispose()
-        {
-            if (_initialized)
-                game.EndModuleHighDetail(seat, character);
-
-            _initialized = false;
-        }
     }
 }

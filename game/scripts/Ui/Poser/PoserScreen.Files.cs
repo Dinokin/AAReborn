@@ -1,11 +1,9 @@
-using System.Collections.Immutable;
-using AAReborn.AssetLoading;
-using AAReborn.Formats.AA2U;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
@@ -18,7 +16,7 @@ public partial class PoserScreen
     private Guid _coverCamera;
     private CardSheet? _discardSheet;
     private string? _importedSceneName;
-    private DirectoryInfo? _sceneAssets;
+    private ExtractedSceneAssets? _sceneAssets;
     private string? _scenePath;
 
     private void ChooseObject(Guid parent)
@@ -74,7 +72,7 @@ public partial class PoserScreen
 
     private void ReplaceAsset(PoserItem item, string picked)
     {
-        SceneEntry entry = _byId[item.Id];
+        SceneEntry entry = _scene.Items[item.Id];
         Node3D replacement = LoadPickedObject(item.Source, item.HostSource, picked);
 
         if (item.HostSource.Length != 0 && !PoserObjectLoader.IsReplacement(replacement, item.Source))
@@ -84,7 +82,7 @@ public partial class PoserScreen
             };
 
         if (entry.Item != item)
-            Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
+            Record(new SceneEdit(entry.Index, entry.Item, item));
 
         UpdateEntry(entry, item, replacement);
         Select(entry);
@@ -100,10 +98,10 @@ public partial class PoserScreen
             ConfirmDiscard(proceed);
     }
 
-    private void ConfirmDiscard(Action proceed, Stream? pendingStage = null)
+    private void ConfirmDiscard(Action proceed, PoserSceneInput? pendingStage = null)
     {
         EndInteraction();
-        CardSheet sheet = CharacterCardBrowser.OpenSheet(this, new CharacterCardBrowser.SheetOptions("Unsaved scene", new Vector2I(300, 90), "Keep editing"), () => _discardSheet = null);
+        CardSheet sheet = EditorDialogs.OpenSheet(this, new EditorDialogs.SheetOptions("Unsaved scene", new Vector2I(300, 90), "Keep editing"), () => _discardSheet = null);
         _discardSheet = sheet;
 
         sheet.Content.AddChild(new Label
@@ -111,7 +109,7 @@ public partial class PoserScreen
             Text = "Discard your unsaved changes?"
         });
 
-        CreatorScreen.DialogAction(sheet, "Discard changes").Pressed += Discard;
+        EditorDialogs.DialogAction(sheet, "Discard changes").Pressed += Discard;
 
         if (pendingStage is not null)
             sheet.Content.TreeExiting += pendingStage.Dispose;
@@ -144,18 +142,14 @@ public partial class PoserScreen
 
     private void LoadScene(string path)
     {
-        using var source = new PoserAssetSource(path.StartsWith("user://", StringComparison.Ordinal) ? ProjectSettings.GlobalizePath(path) : path);
-        string? importedName = source.Virtual ? source.Name : null;
-        Stream stream = source.Virtual ? AndroidPoserSceneFile.OpenRead(source) : source.OpenRead();
+        var input = new PoserSceneInput(path);
         var deferred = false;
 
         try
         {
-            bool embedded = !source.Name.EndsWith(".scene", StringComparison.OrdinalIgnoreCase);
-
-            if (!embedded || !PoserSceneStore.ReadStageHeader(stream))
+            if (input.Assignment is { } assignment)
             {
-                AssignScene(AauPhotoPose.ReadScene(stream, embedded));
+                AssignScene(assignment);
 
                 return;
             }
@@ -169,14 +163,14 @@ public partial class PoserScreen
             else
             {
                 // Keep the validated stream. Android documents may require a full copy just to seek.
-                ConfirmDiscard(ConfirmOpen, stream);
+                ConfirmDiscard(ConfirmOpen, input);
                 deferred = true;
             }
         }
         finally
         {
             if (!deferred)
-                stream.Dispose();
+                input.Dispose();
         }
 
         void ConfirmOpen()
@@ -186,19 +180,9 @@ public partial class PoserScreen
 
         void OpenStage(string selected)
         {
-            string? destination = selected;
-
-            if (importedName is not null && Assets.Files is AndroidInstallationFiles android)
-            {
-                if (PoserItem.IsDocumentSource(selected))
-                    destination = android.RelativeDocumentPath(selected);
-
-                if (destination?.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) != true)
-                    destination = null;
-            }
-
-            AdoptScene(PoserSceneStore.ReadStageBody(stream), destination);
-            _importedSceneName = importedName;
+            string? destination = input.SaveDestination(selected);
+            AdoptScene(input.ReadStage(), destination);
+            _importedSceneName = input.ImportedName;
         }
     }
 
@@ -211,20 +195,20 @@ public partial class PoserScreen
         ClearHierarchySearch();
         _menuParent = Guid.Empty;
 
-        while (_treeRoot.GetFirstChild() is { } row)
-            Remove(_byId[RowId(row)]);
+        while (!_scene.Hierarchy.Children.IsEmpty)
+            Remove((SceneEntry)_scene.Hierarchy.Children[^1]);
 
         _history.Clear();
 
-        if (_sceneAssets != loaded.AssetDirectory)
-            _sceneAssets?.Delete(true);
+        if (_sceneAssets != loaded.Assets)
+            _sceneAssets?.Dispose();
 
         _album.Clear();
         _album.AddRange(loaded.Scene.Album);
-        _sceneAssets = loaded.AssetDirectory;
+        _sceneAssets = loaded.Assets;
         PoserScene scene = loaded.Scene;
-        _outfits.Clear();
-        _outfits.AddRange(scene.Outfits);
+        _scene.Outfits.Clear();
+        _scene.Outfits.AddRange(scene.Outfits);
         _step = 0;
         _savedStep = 0;
         _scenePath = path;
@@ -234,48 +218,8 @@ public partial class PoserScreen
         foreach (PoserItem item in scene.Items)
             Insert(item, -1);
 
-        ApplyPerformance(scene.Performance is { } performance ? CaptureCameraFocusReferences(ResolveBodyMotions(performance)) : null);
+        ApplyPerformance(scene.Performance is { } performance ? PoserPlayback.CaptureCameraFocusReferences(_playback.ResolveBodyMotions(performance, _scene.Items, Notice), _scene.Items) : null);
         RestoreSession(scene.Session);
-    }
-
-    private PoserPerformance ResolveBodyMotions(PoserPerformance performance)
-    {
-        ImmutableDictionary<Guid, PoserPerformerTracks> performers = performance.Performers;
-
-        foreach ((Guid id, PoserPerformerTracks tracks) in performance.Performers)
-        {
-            if (tracks.Clips is not [{ Kind: SequenceSource.Vmd, Duration: 0 } body, ..])
-                continue;
-
-            SequenceClip resolved;
-
-            try
-            {
-                resolved = _playback.Sources.ResolveBody(body, _byId[id].Visual as PoserCharacter);
-            }
-            catch (Exception error) when (IsFileError(error))
-            {
-                Notice(error.Message);
-
-                resolved = body with
-                {
-                    Duration = SequenceClip.MinimumLength,
-                    Out = SequenceClip.MinimumLength
-                };
-            }
-
-            performers = performers.SetItem(id, tracks with
-            {
-                Clips = tracks.Clips.SetItem(0, resolved)
-            });
-        }
-
-        return performers == performance.Performers
-            ? performance
-            : performance with
-            {
-                Performers = performers
-            };
     }
 
     private void SaveScene()
@@ -295,26 +239,15 @@ public partial class PoserScreen
         WriteScene(path, true);
     }
 
-    private PoserScene SnapshotSession()
+    private PoserScene SnapshotSession() => new(_scene.Hierarchy.Snapshot(_scene.Items.Count), _environment, _performance)
     {
-        var physics = new Dictionary<Guid, byte[]>();
-
-        foreach ((Guid id, SceneEntry entry) in _byId)
+        Album = _album.ToArray(),
+        Outfits = _scene.Outfits.ToArray(),
+        Session = new PoserSession(_editor.Transform, _editor.Fov, _frame, _previewing, _watchCamera, _scene.Items.ContainsKey(_coverCamera) ? _coverCamera : Guid.Empty, _selected?.Item.Id ?? Guid.Empty, _scene.CapturePhysics(_playing || _heldPerformance))
         {
-            if (entry.Visual is PoserCharacter actor && (actor.BodyDriven ? _playing || _heldPerformance : !entry.Item.Pose.PhysicsPaused) && actor.SequenceRig.Physics.Secondary.Runtime is { } runtime)
-                physics.Add(id, runtime.CaptureSimulation());
+            Recovery = new CameraRecovery(_motionCamera.Clearance.Frame, _motionCamera.Clearance.Obstructed, _motionCamera.Clearance.Source, _motionCamera.Clearance.Fraction)
         }
-
-        return new PoserScene(SnapshotChildren(_treeRoot), _environment, _performance)
-        {
-            Album = _album.ToArray(),
-            Outfits = _outfits.ToArray(),
-            Session = new PoserSession(_editor.Transform, _editor.Fov, _frame, _previewing, _watchCamera, _byId.ContainsKey(_coverCamera) ? _coverCamera : Guid.Empty, _selected?.Item.Id ?? Guid.Empty, physics)
-            {
-                Recovery = new CameraRecovery(_clearance.Frame, _clearance.Obstructed, _clearance.Source, _clearance.Fraction)
-            }
-        };
-    }
+    };
 
     private void RestoreSession(PoserSession? session)
     {
@@ -332,50 +265,27 @@ public partial class PoserScreen
 
             if (session.Physics.Count != 0)
             {
-                PreparePropColliders();
+                _scene.PreparePropColliders();
                 _playback.SetPhysics(true);
                 _heldPerformance = true;
             }
         }
 
-        var compatible = true;
-
-        foreach ((Guid id, byte[] simulation) in session.Physics)
-        {
-            if (!_byId.TryGetValue(id, out SceneEntry? entry) || entry.Visual is not PoserCharacter actor || actor.SequenceRig.Physics.Secondary.Runtime?.RestoreSimulation(simulation) != true)
-            {
-                compatible = false;
-
-                break;
-            }
-        }
-
-        if (!compatible)
+        if (!_scene.RestorePhysics(session, _playback))
         {
             _heldPerformance = false;
-            _playback.SetPhysics(false);
-
-            foreach (SceneEntry entry in _byId.Values)
-            {
-                if (entry.Visual is PoserCharacter actor)
-                {
-                    actor.SequenceRig.Physics.Refit();
-                    actor.SequenceRig.ResetSprings();
-                }
-            }
-
             Notice("The saved simulation did not match the scene. All physics were reset.");
         }
 
         if (_heldPerformance)
-            HoldPhysics(true);
+            _scene.HoldPhysics(true);
 
-        _clearance.Frame = session.Recovery.Frame;
-        _clearance.Obstructed = session.Recovery.Obstructed;
-        _clearance.Source = session.Recovery.Source;
-        _clearance.Fraction = session.Recovery.Fraction;
+        _motionCamera.Clearance.Frame = session.Recovery.Frame;
+        _motionCamera.Clearance.Obstructed = session.Recovery.Obstructed;
+        _motionCamera.Clearance.Source = session.Recovery.Source;
+        _motionCamera.Clearance.Fraction = session.Recovery.Fraction;
         WatchPerformance(session.Watching, true);
-        Select(_byId.GetValueOrDefault(session.Selection));
+        Select(_scene.Items.GetValueOrDefault(session.Selection));
         RefreshTransport();
     }
 
@@ -390,7 +300,7 @@ public partial class PoserScreen
                 path += PoserSceneStore.Extension;
 
             PoserScene scene = SnapshotSession();
-            SceneEntry? camera = _byId.GetValueOrDefault(_coverCamera);
+            SceneEntry? camera = _scene.Items.GetValueOrDefault(_coverCamera);
             Vector2I size = camera?.Item.Output ?? _stage.Size;
             const int longestSide = 1920;
             int longest = Math.Max(size.X, size.Y);
@@ -455,11 +365,8 @@ public partial class PoserScreen
 
         try
         {
-            foreach (string path in files.FilesIn(AndroidPoserSceneFile.Directory).Order(StringComparer.OrdinalIgnoreCase))
-            {
-                if (path.EndsWith(extension, StringComparison.OrdinalIgnoreCase) || (!saving && path.EndsWith(".scene", StringComparison.OrdinalIgnoreCase)))
-                    listed.AddItem(Path.GetFileName(path));
-            }
+            foreach (string name in AndroidPoserSceneFile.List(files, saving))
+                listed.AddItem(name);
 
             if (saving)
                 filename.Text = _importedSceneName ?? Path.GetFileName(_scenePath) ?? "";
@@ -574,7 +481,7 @@ public partial class PoserScreen
         }
         else
         {
-            CharacterCardBrowser.ShowFileDialog(dialog, path => TryFileAction(selected, path));
+            EditorDialogs.ShowFileDialog(dialog, path => TryFileAction(selected, path));
         }
 
         void SelectDirectory(string folder)
@@ -588,7 +495,7 @@ public partial class PoserScreen
     {
         EndInteraction();
 
-        return CharacterCardBrowser.CreateFileDialog(this, caption, filters, mode);
+        return EditorDialogs.CreateFileDialog(this, caption, filters, mode);
     }
 
     private void TryFileAction(Action<string> selected, string path)

@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -6,7 +7,6 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
-    private const int PlayerGroupProposalRowOffset = 14;
     private const double PlayerGroupTravelDeadlineSeconds = 30;
 
     internal Func<double>? PlayerGroupCall { get; set; }
@@ -61,10 +61,9 @@ internal sealed partial class CampusAutonomy
 
     private void BeginPlayerGroupProposal(Gathering gathering, CampusGroupTask group)
     {
-        // 59DEA0 maps actions 53–60 to the caller's lines 39–46.
         gathering.WaitingForPlayerGroupProposal = true;
         int proposalSpeakerSeat = group.Initiator;
-        int proposalDialogueRow = group.ActionId - PlayerGroupProposalRowOffset;
+        int proposalDialogueRow = CampusConversationLines.GroupInvitationRow(group.ActionId);
         PlayGroupSpeech(gathering, proposalSpeakerSeat, proposalDialogueRow, null);
 
         if (gathering.PendingVoice is { } voice)

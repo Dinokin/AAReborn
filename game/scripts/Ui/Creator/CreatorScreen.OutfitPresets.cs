@@ -2,8 +2,10 @@ using System.Globalization;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Storage.Presets;
-using AAReborn.Ui.Wardrobe;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorDialogs;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -20,14 +22,14 @@ public partial class CreatorScreen
         {
             Text = "Load preset",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         var save = new Button
         {
             Text = "Save preset",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         row.AddChild(load);
@@ -65,7 +67,7 @@ public partial class CreatorScreen
         {
             AccessibilityName = "Outfit preset",
             FitToLongestItem = false,
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         sheet.Content.AddChild(choices);
@@ -83,7 +85,7 @@ public partial class CreatorScreen
 
             try
             {
-                outfit = WardrobeScreen.ReadCompatiblePreset(presets[choices.Selected].FileName, Document.Gender, styles);
+                outfit = ClothingPresetFile.Read(presets[choices.Selected].FileName, (byte)Document.Gender)?.CompatiblePreset(Document.Gender, styles);
 
                 if (outfit is null)
                 {
@@ -112,7 +114,7 @@ public partial class CreatorScreen
         {
             AccessibilityName = "Preset name",
             PlaceholderText = "Preset name (blank for timestamp)",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         sheet.Content.AddChild(name);

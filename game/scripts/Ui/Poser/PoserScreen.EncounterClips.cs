@@ -4,7 +4,7 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using Godot;
-using static AAReborn.Ui.Encounter.EncounterPositionNames;
+using static AAReborn.Ui.EncounterPositionNames;
 
 namespace AAReborn.Ui.Poser;
 
@@ -83,7 +83,7 @@ public partial class PoserScreen
                 null
             };
 
-            foreach (SceneEntry entry in _byId.Values)
+            foreach (SceneEntry entry in _scene.Items.Values)
             {
                 if (entry.Visual is PoserCharacter)
                     actors.Add(entry);
@@ -140,58 +140,10 @@ public partial class PoserScreen
 
             void Resolve(string path)
             {
-                SceneEntry? first = actors[initiator.Selected];
-                SceneEntry? second = actors[recipient.Selected];
-
-                if (first == second)
-                    throw new InvalidDataException("Select one or two distinct characters.");
-
-                EncounterStyle position = positions[style.Selected];
-                int firstGender = (first?.Visual as PoserCharacter)?.Document.Gender ?? 0;
-                int secondGender = (second?.Visual as PoserCharacter)?.Document.Gender ?? 1;
-                bool initiatorPrimary = firstGender == secondGender ? position.ForcedPrimaryGender != 1 : firstGender == (position.ForcedPrimaryGender ?? 0);
-                SceneEntry? primary = initiatorPrimary ? first : second;
-                SceneEntry? secondary = initiatorPrimary ? second : first;
-                var source = new EncounterMotion.PositionSource(position, Height(primary), Height(secondary));
-                double duration = source.Duration();
-                PoserPerformance next = _performance ?? new PoserPerformance();
-
-                var clip = new SequenceClip(SequenceSource.Encounter, "", duration)
-                {
-                    Take = source.Take,
-                    EncounterFace = true,
-                    Link = Guid.NewGuid()
-                };
-
-                Append(primary, clip);
-
-                Append(secondary, clip with
-                {
-                    Secondary = true
-                });
-
+                PoserPerformance next = PoserMotionSources.AddEncounter(_performance, positions[style.Selected], actors[initiator.Selected], actors[recipient.Selected]);
                 _activeClip = next.Performers.GetValueOrDefault(owner.Item.Id)?.Clips.Length - 1 ?? 0;
                 ChangePerformance(next);
-
-                void Append(SceneEntry? entry, SequenceClip motion)
-                {
-                    if (entry == null)
-                        return;
-
-                    Guid id = entry.Item.Id;
-                    PoserPerformerTracks tracks = next.Performers.GetValueOrDefault(id) ?? new PoserPerformerTracks();
-
-                    next = next with
-                    {
-                        Performers = next.Performers.SetItem(id, tracks with
-                        {
-                            Clips = tracks.Clips.Add(motion)
-                        })
-                    };
-                }
             }
-
-            static int Height(SceneEntry? entry) => entry?.Visual is PoserCharacter actor ? (int)actor.Document.Get("height") : 1;
         }
     }
 }

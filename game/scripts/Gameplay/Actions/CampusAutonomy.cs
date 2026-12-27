@@ -48,7 +48,6 @@ internal sealed partial class CampusAutonomy
     private const int NativeLastGroupAction = 60;
     private const int NativeLastGroupTrainingAction = 55;
     private const int NativeFriendIntroductionAction = 61;
-    private const int FriendIntroductionAnnouncementRow = 47;
     private const int PrepareForPeriodAction = 105;
     private const int SoloIntelligenceTrainingAction = 108;
     private const int SoloStrengthTrainingAction = 109;
@@ -148,7 +147,7 @@ internal sealed partial class CampusAutonomy
     };
 
     internal event Action<int>? SpeechStopped;
-    internal event Action<int, int, IReadOnlyList<int>, bool, int?>? PlayerActivityFinished;
+    internal event Action<CampusActivityResult>? PlayerActivityFinished;
     internal event Action<int, int, Func<int?>, Action>? PlayerActivityResultRequested;
     internal event Action<int, Func<int?>, Action>? AutomaticDateReturnRequested;
     internal event Action<int, int, int>? PlayerEffortRequested;
@@ -264,7 +263,7 @@ internal sealed partial class CampusAutonomy
         }
 
         RemoveCancelledGathering(gathering);
-        PlayerActivityFinished?.Invoke(gathering.ActionId, gathering.Initiator, gathering.Invitees, false, null);
+        PlayerActivityFinished?.Invoke(new CampusActivityResult(gathering.ActionId, gathering.Initiator, gathering.Invitees, false));
     }
 
     private void RemoveCancelledGathering(Gathering gathering)

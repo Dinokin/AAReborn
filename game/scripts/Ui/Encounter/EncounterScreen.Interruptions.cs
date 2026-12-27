@@ -21,7 +21,6 @@ public partial class EncounterScreen
         if (_encounterInterruptionOverlay is not null || !Session.TryPrepareInterruption())
             return false;
 
-        _encounterAi = null;
         FinishAfterWardrobe(ShowInterruption);
 
         return true;
@@ -43,7 +42,6 @@ public partial class EncounterScreen
 
         StopEncounterAudio();
         _endButton.Hide();
-        Session.InterruptionControlsPresented();
         _refreshEncounterControls?.Invoke();
         GameSession.Instance.InterruptRenderedEncounter(Session);
         ShowInterruptionBackdrop();

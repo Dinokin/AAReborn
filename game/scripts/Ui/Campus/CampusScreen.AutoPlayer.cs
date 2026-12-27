@@ -7,17 +7,17 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private bool _autoPlayerControl;
     private bool RoomProjectionPending => RoomAvailable && _currentRoom != _room.PresentedRoom;
 
     private void SyncAutoPlayerControl()
     {
-        if (_autonomy is not { } autonomy)
+        if (_autonomy is null)
             return;
 
-        bool changed = _autoPlayerControl != AutoPlayer;
+        bool enabled = AutoPlayer;
+        bool changed = _simulation.AutoPlayerControl != enabled;
 
-        if (AutoPlayer && !_autoPlayerControl)
+        if (enabled && changed)
         {
             StopWalking();
 
@@ -28,13 +28,12 @@ public partial class CampusScreen
             }
         }
 
-        _autoPlayerControl = AutoPlayer;
-        autonomy.SyncAutoPlayer(AutoPlayer);
+        _simulation.SyncAutoPlayer(enabled);
         _population.SetAutoPlayerAvatar(_avatar);
 
         if (changed)
         {
-            SetMeta("auto_player", _autoPlayerControl);
+            SetMeta("auto_player", _simulation.AutoPlayerControl);
             RefreshHud();
         }
     }

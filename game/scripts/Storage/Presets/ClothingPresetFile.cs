@@ -67,6 +67,14 @@ internal static class ClothingPresetFile
         return presets;
     }
 
+    internal static WardrobeOutfit? Read(Stream stream, byte gender)
+    {
+        Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];
+        stream.ReadExactly(packed);
+
+        return stream.ReadByte() == -1 ? ClothingPresetFormat.Decode(packed, gender) : null;
+    }
+
     internal static WardrobeOutfit? Read(string file, byte gender)
     {
         Span<byte> packed = stackalloc byte[ClothingPresetFormat.FileSize];

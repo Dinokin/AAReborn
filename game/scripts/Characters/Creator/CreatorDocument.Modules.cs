@@ -1,5 +1,6 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Modules;
+using AAReborn.Storage.Modules;
 
 namespace AAReborn.Characters.Creator;
 
@@ -9,6 +10,32 @@ internal sealed partial class CreatorDocument
     private Lazy<AauModuleCardData>? _importedPrograms;
 
     internal AauModuleCardData Programs => _editedPrograms ?? _importedPrograms?.Value ?? AauModuleCardData.Empty;
+
+    internal ModuleVariables EditableModuleVariables(int index, string directory)
+    {
+        AauModuleCardData programs = Programs;
+        AauModule embedded = programs.Modules[index];
+        AauModule module = AauModuleFiles.Find(directory, embedded.Name) ?? embedded;
+        var stored = new Dictionary<string, AauGlobal>(programs.Globals.Count, StringComparer.Ordinal);
+        var names = new HashSet<string>(module.Globals.Count, StringComparer.Ordinal);
+        var editable = new List<AauGlobal>(module.Globals.Count);
+
+        foreach (AauGlobal global in programs.Globals)
+            stored.TryAdd(global.Name, global);
+
+        foreach (AauGlobal declaration in module.Globals)
+        {
+            if (!names.Add(declaration.Name))
+                continue;
+
+            AauGlobal global = stored.GetValueOrDefault(declaration.Name, declaration);
+
+            if (global.Type is AauValueKind.Integer or AauValueKind.Float or AauValueKind.Boolean or AauValueKind.String)
+                editable.Add(global);
+        }
+
+        return new ModuleVariables(module.Name, editable);
+    }
 
     internal void AddModule(AauModule module)
     {
@@ -104,4 +131,6 @@ internal sealed partial class CreatorDocument
 
         return Programs.Modules.SequenceEqual(other.Programs.Modules) && Programs.Globals.SequenceEqual(other.Programs.Globals);
     }
+
+    internal readonly record struct ModuleVariables(string Name, List<AauGlobal> Globals);
 }

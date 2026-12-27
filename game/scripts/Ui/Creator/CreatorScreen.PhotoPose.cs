@@ -1,15 +1,16 @@
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Formats.AA2U;
+using AAReborn.Storage;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorDialogs;
+using static AAReborn.Ui.Editors.EditorTheme;
+using static AAReborn.Ui.Editors.EditorToolbar;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private bool _mirrorShot;
-    private string _shotJoint = "a01_J_Neck_03";
-    private ModelRuleTool _shotJointTool = ModelRuleTool.Rotate;
-
     private PhotoFaceSettings CurrentPhotoFace => new(_shotFace, _shotEyes, _shotRightEye, _shotMouth, _shotTongue);
 
     private void ApplyShotFace()
@@ -50,7 +51,7 @@ public partial class CreatorScreen
         var physics = new Button
         {
             Text = _preview.PhotoPhysicsPaused ? "Resume physics" : "Pause physics",
-            CustomMinimumSize = new Vector2(0, CreatorControlHeight)
+            CustomMinimumSize = new Vector2(0, EditorControlHeight)
         };
 
         actions.AddChild(physics);
@@ -71,84 +72,16 @@ public partial class CreatorScreen
 
     private void ChoosePoseDestination()
     {
-        PhotoFileDialog("Save pose", FileDialog.FileModeEnum.SaveFile, ["*.pose ; Pose"], SaveShotPose);
-    }
-
-    private void BuildPhotoPose(VBoxContainer page)
-    {
-        BuildPoseActions(page);
-        TabContainer tabs = page.GetParent().GetParent<TabContainer>();
-        PhotoJointControls state = null!;
-
-        state = new PhotoJointControls
-        {
-            Skeleton = _preview.PhotoSkeleton,
-            Markers = _preview.JointMarkers,
-            Bone = _shotJoint,
-            Tool = _shotJointTool,
-            Mirror = _mirrorShot,
-            Adjustment = GetAdjustment,
-            Rotate = _preview.RotatePhotoBone,
-            ResetLimb = _preview.ResetPhotoIk,
-            Selected = OnSelection
-        };
-
-        PhotoCharacterControls.BuildPose(page, state);
-
-        if (state.Pick is null)
-            return;
-
-        _preview.PhotoBonePicked += state.Pick;
-        _preview.PhotoRotationChanged += state.Refresh;
-        tabs.TabChanged += OnTab;
-        page.TreeExiting += Disconnect;
-
-        Transform3D GetAdjustment() => _preview.PhotoJoints.GetValueOrDefault(_shotJoint, Transform3D.Identity);
-
-        void OnSelection(string? mirror)
-        {
-            _shotJoint = state.Bone;
-            _shotJointTool = state.Tool;
-            _mirrorShot = state.Mirror;
-            _preview.SelectPhotoBone(tabs.CurrentTab == 1 ? _shotJoint : null, _shotJointTool);
-            _preview.PhotoMirrorBone = mirror;
-        }
-
-        void OnTab(long tab)
-        {
-            if (tab == 1)
-                state.Pick(_shotJoint, _shotJointTool);
-            else
-                _preview.SelectPhotoBone(null);
-        }
-
-        void Disconnect()
-        {
-            _preview.PhotoBonePicked -= state.Pick;
-            _preview.PhotoRotationChanged -= state.Refresh;
-            tabs.TabChanged -= OnTab;
-        }
+        PhotoFileDialog("Save pose", FileDialog.FileModeEnum.SaveFile, PoseFiles.SaveFilters, SaveShotPose);
     }
 
     private void LoadShotPose(string path)
     {
-        PickCharacterPose(path, OpenChooser, ApplyShotPose, static error => error is InvalidDataException);
-
-        CardSheet OpenChooser(OptionButton picker)
-        {
-            picker.CustomMinimumSize = new Vector2(0, CreatorControlHeight);
-
-            return OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
-        }
-    }
-
-    internal static void PickCharacterPose(string path, Func<OptionButton, CardSheet> open, Action<AauPhotoPose> apply, Predicate<Exception> isFileError)
-    {
-        AauPhotoPose.Source source = AauPhotoPose.ReadSource(path);
+        AauPhotoPose.Source source = PoseFiles.ReadSource(path);
 
         if (source.Count == 1)
         {
-            apply(source.ReadCharacter(0));
+            ApplyShotPose(source.ReadCharacter(0));
 
             return;
         }
@@ -156,10 +89,11 @@ public partial class CreatorScreen
         var picker = new OptionButton
         {
             AccessibilityName = "Scene character",
+            CustomMinimumSize = new Vector2(0, EditorControlHeight),
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
 
-        CardSheet sheet = open(picker);
+        CardSheet sheet = OpenCardSheet("Choose a character pose", PhotoPromptSize, photoPrompt: true);
         sheet.Content.AddChild(picker);
 
         for (var index = 0; index < source.Count; index++)
@@ -172,10 +106,10 @@ public partial class CreatorScreen
         {
             try
             {
-                apply(source.ReadCharacter(picker.Selected));
+                ApplyShotPose(source.ReadCharacter(picker.Selected));
                 sheet.Close();
             }
-            catch (Exception error) when (isFileError(error))
+            catch (InvalidDataException error)
             {
                 sheet.ShowError(error.Message);
             }
@@ -184,18 +118,7 @@ public partial class CreatorScreen
 
     private void ApplyShotPose(AauPhotoPose pose)
     {
-        if (pose.Clip is { } clip && (uint)clip > (uint)_preview.LastEditorPoseNumber)
-            throw new InvalidDataException("This pose uses a base animation unavailable on this character.");
-
-        _preview.PhotoJoints.Clear();
-
-        foreach ((string bone, Transform3D transform) in pose.Joints)
-        {
-            if (_preview.PhotoSkeleton?.FindBone(bone) >= 0)
-                _preview.PhotoJoints.Add(bone, transform);
-        }
-
-        _preview.ApplyEditorPose(pose.Clip ?? _preview.EditorPoseNumber, true, pose.Frame);
+        _preview.ApplyPhotoPose(pose);
         PhotoFaceSettings settings = CurrentPhotoFace.FromPose(pose.Face);
         _shotFace = settings.Expression;
         _shotEyes = settings.LeftEye;
@@ -211,6 +134,6 @@ public partial class CreatorScreen
     private void SaveShotPose(string path)
     {
         var pose = new AauPhotoPose(_preview.EditorPoseNumber, _preview.PhotoAnimationFrame, _preview.PhotoJoints, CurrentPhotoFace.ToPose());
-        pose.Save(path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase) ? path : path + ".pose");
+        PoseFiles.Save(pose, path);
     }
 }

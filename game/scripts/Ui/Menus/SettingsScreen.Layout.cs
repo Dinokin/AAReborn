@@ -59,7 +59,7 @@ public partial class SettingsScreen
 
         _layout.AddChild(close);
         close.Pressed += () => CloseSettings();
-        _bars = new RosterBars(_layout, close, false);
+        _bars = new RosterBars(_layout, close, BarLayout.Close);
         _bars.Refresh(TextFor("heading", "Settings"));
 
         Button reset = ActionButton("Reset", TextFor("reset", "Reset all settings"));

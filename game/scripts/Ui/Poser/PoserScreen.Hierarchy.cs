@@ -1,17 +1,13 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
-using AAReborn.Ui.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Dictionary<Guid, SceneEntry> _byId = [];
     private readonly List<SceneEdit> _history = [];
-    private readonly List<SceneEntry> _sceneCharacters = [];
-
-    private readonly Dictionary<Node, SceneEntry> _visualOwners = [];
     private string _hierarchyQuery = "";
     private int _savedStep;
     private SceneEntry? _selected;
@@ -37,7 +33,7 @@ public partial class PoserScreen
         for (TreeItem? child = row.GetFirstChild(); child is not null; child = child.GetNext())
             childMatches |= FilterBranch(child);
 
-        SceneEntry entry = _byId[RowId(row)];
+        SceneEntry entry = _scene.Items[RowId(row)];
         bool expand = _hierarchyQuery.Length != 0 && childMatches;
 
         if (expand && row.Collapsed)
@@ -64,7 +60,7 @@ public partial class PoserScreen
 
     private void AddItem(PoserItem item, Node3D? visual = null)
     {
-        if (item.ParentId != Guid.Empty && !_byId.ContainsKey(item.ParentId))
+        if (item.ParentId != Guid.Empty && !_scene.Items.ContainsKey(item.ParentId))
         {
             visual?.Free();
             Notice("The parent was removed before the item could be added.");
@@ -81,7 +77,7 @@ public partial class PoserScreen
             throw new InvalidDataException(entry.Error);
         }
 
-        Record(new SceneEdit(entry.Row.GetIndex(), null, item));
+        Record(new SceneEdit(entry.Index, null, item));
 
         if (item.Kind == PoserItemKind.Character)
             RefreshCharacterRelativeCamera();
@@ -92,11 +88,11 @@ public partial class PoserScreen
 
     private SceneEntry Insert(PoserItem item, int index, Node3D? visual = null)
     {
-        SceneEntry? parent = item.ParentId == Guid.Empty ? null : _byId[item.ParentId];
+        SceneEntry? parent = item.ParentId == Guid.Empty ? null : _scene.Items[item.ParentId];
         TreeItem row = _tree.CreateItem(parent?.Row ?? _treeRoot, index);
         row.SetMetadata(0, item.Id.ToString());
 
-        row.SetIcon(0, CreatorIcons.Get(item.Kind switch
+        row.SetIcon(0, EditorIcons.Get(item.Kind switch
         {
             PoserItemKind.Object => "object",
             PoserItemKind.Character => "Body",
@@ -108,111 +104,23 @@ public partial class PoserScreen
 
         row.SetIconMaxWidth(0, 16);
         row.SetTextOverrunBehavior(0, TextServer.OverrunBehavior.TrimEllipsis);
-        row.AddButton(0, CreatorIcons.Get(item.Hidden ? "eye-off" : "eye"));
+        row.AddButton(0, EditorIcons.Get(item.Hidden ? "eye-off" : "eye"));
 
-        var pivot = new Node3D
-        {
-            Visible = !item.Hidden
-        };
-
-        PivotParent(parent, item).AddChild(pivot);
-        var entry = new SceneEntry(item, pivot, row);
-        _byId.Add(item.Id, entry);
-
-        if (item.Kind == PoserItemKind.Character)
-            _sceneCharacters.Add(entry);
+        var entry = new SceneEntry(item, _scene.AddPivot(parent, item), row);
+        _scene.Track(entry, parent, index);
 
         if (item.Kind == PoserItemKind.Light && item.LightKind == PoserLightKind.Environment)
             _ambientDirty = true;
 
-        InstallVisual(entry, visual);
+        _scene.InstallVisual(entry, visual);
         ApplyTransform(entry);
 
-        if (_propsActive)
-            SetupProp(entry);
+        if (_scene.PropsActive)
+            _scene.SetupProp(entry);
 
         UpdateRow(entry);
 
         return entry;
-    }
-
-    private void InstallVisual(SceneEntry entry, Node3D? visual, bool reuseCard = false)
-    {
-        var previousActor = entry.Visual as PoserCharacter;
-
-        if (entry.Visual is { } old)
-        {
-            _visualOwners.Remove(old);
-            entry.Pivot.RemoveChild(old);
-            old.QueueFree();
-        }
-
-        entry.Visual = null;
-        entry.Parts = null;
-
-        entry.Error = "";
-
-        try
-        {
-            entry.Visual = visual ??
-                entry.Item.Kind switch
-                {
-                    PoserItemKind.Object => PoserObjectLoader.Load(entry.Item.Source, entry.Item.HostSource),
-                    PoserItemKind.Character => BuildCharacter(entry.Item, reuseCard ? previousActor?.Document : null),
-                    PoserItemKind.Camera => CameraMarker(entry.Item),
-                    PoserItemKind.Light => LightVisual(entry.Item),
-                    PoserItemKind.Group => null,
-                    _ => throw new InvalidDataException("Unknown scene item.")
-                };
-
-            if (entry.Visual is null)
-                return;
-
-            entry.Pivot.AddChild(entry.Visual);
-            _visualOwners.Add(entry.Visual, entry);
-
-            if (entry.Item.Kind == PoserItemKind.Object)
-            {
-                if (!entry.Item.Parts.IsEmpty || !entry.Item.PropJoints.IsEmpty)
-                {
-                    entry.Parts = PoserObjectParts.Index(entry.Visual);
-                    entry.Parts.Apply(entry.Item.Parts);
-                    entry.Parts.RestoreJoints(entry.Item.PropJoints);
-                }
-
-                if (!_propsActive)
-                    PoserObjectPhysics.UseVisual(entry.Visual, true);
-            }
-
-            if (entry.Visual is PoserCharacter actor)
-            {
-                entry.Item = actor.ResolveAppearance(entry.Item);
-
-                if (previousActor is not null && actor.Rig.FindBone(previousActor.SelectedJoint) >= 0)
-                {
-                    actor.SelectedJoint = previousActor.SelectedJoint;
-                    actor.JointTool = previousActor.JointTool;
-                    actor.MirrorJoints = previousActor.MirrorJoints;
-                }
-
-                ApplyCharacter(actor, entry.Item);
-            }
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            if (entry.Visual is { } failed)
-            {
-                _visualOwners.Remove(failed);
-                entry.Pivot.RemoveChild(failed);
-                failed.QueueFree();
-                entry.Visual = null;
-            }
-
-            entry.Error = error.Message;
-        }
-
-        if (entry.Item.Kind == PoserItemKind.Character)
-            RebindAttachments(entry);
     }
 
     private static void UpdateRow(SceneEntry entry)
@@ -231,7 +139,7 @@ public partial class PoserScreen
         if (entry.Pivot.GetParentNode3D() is { } parent && !parent.IsVisibleInTree())
             tooltip += " (parent hidden)";
 
-        entry.Row.SetButton(0, 0, CreatorIcons.Get(entry.Item.Hidden ? "eye-off" : "eye"));
+        entry.Row.SetButton(0, 0, EditorIcons.Get(entry.Item.Hidden ? "eye-off" : "eye"));
         entry.Row.SetButtonTooltipText(0, 0, tooltip);
         entry.Row.SetButtonDescription(0, 0, tooltip);
         entry.Row.SetButtonColor(0, 0, new Color(1, 1, 1, visible ? 0.85f : 0.55f));
@@ -249,7 +157,7 @@ public partial class PoserScreen
         if (mouseButton != (long)MouseButton.Left)
             return;
 
-        PoserItem item = _byId[RowId(row)].Item;
+        PoserItem item = _scene.Items[RowId(row)].Item;
 
         EditItem(item with
         {
@@ -260,7 +168,7 @@ public partial class PoserScreen
     private void TreeSelection()
     {
         if (!_selecting && _tree.GetSelected() is { } row && Guid.TryParse(row.GetMetadata(0).AsString(), out Guid id))
-            Select(_byId[id]);
+            Select(_scene.Items[id]);
     }
 
     private void Select(SceneEntry? entry)
@@ -299,19 +207,6 @@ public partial class PoserScreen
             FilterHierarchy("");
     }
 
-    private void ForgetItem(SceneEntry entry)
-    {
-        RemoveProp(entry);
-
-        if (entry.Item.Kind == PoserItemKind.Character)
-            _sceneCharacters.Remove(entry);
-
-        if (entry.Visual is { } visual)
-            _visualOwners.Remove(visual);
-
-        _byId.Remove(entry.Item.Id);
-    }
-
     private void RemoveForHistory(SceneEdit edit, SceneEntry branch)
     {
         PoserPerformance? remaining = _performance;
@@ -319,31 +214,22 @@ public partial class PoserScreen
 
         if (remaining is { } performance)
         {
-            foreach (Guid actor in performance.Performers.Keys)
-            {
-                SceneEntry performer = _byId[actor];
-
-                if (performer == branch || branch.Pivot.IsAncestorOf(performer.Pivot))
-                    remaining = remaining with
-                    {
-                        Performers = remaining.Performers.Remove(actor)
-                    };
-            }
+            remaining = branch.WithoutBranch(performance, _scene.Items);
 
             if (remaining != performance)
                 edit.RemovedPerformance = performance;
         }
 
         edit.RemovedRoot = branch.Item;
-        edit.Descendants = branch.Row.GetFirstChild() is null ? null : SnapshotChildren(branch.Row);
-        int previousCharacterCount = _sceneCharacters.Count;
+        edit.Descendants = branch.Children.IsEmpty ? null : branch.Snapshot(branch.Children.Length);
+        int previousCharacterCount = _scene.Characters.Count;
         Remove(branch);
 
         if (edit.RemovedPerformance is not null)
         {
             ApplyPerformance(remaining!.HasTracks ? remaining : null);
         }
-        else if (_sceneCharacters.Count != previousCharacterCount)
+        else if (_scene.Characters.Count != previousCharacterCount)
         {
             RefreshCharacterRelativeCamera();
 
@@ -358,22 +244,20 @@ public partial class PoserScreen
         _ambientDirty = true;
         _previewPending = true;
 
-        if (_selected == entry || (_selected is not null && entry.Pivot.IsAncestorOf(_selected.Pivot)))
+        if (entry.Contains(_selected))
             Select(null);
 
-        foreach (TreeItem row in DescendantRows(entry.Row))
-            ForgetItem(_byId[RowId(row)]);
+        foreach (SceneEntry child in entry.Descendants())
+            _scene.Forget(child);
 
-        ForgetItem(entry);
+        entry.Parent.Remove(entry);
+        _scene.Forget(entry);
 
         if (_pins.Count != 0)
             RefreshInspector();
 
         entry.Row.Free();
-        Node parent = entry.Pivot.GetParent();
-        parent.RemoveChild(entry.Pivot);
-        ReleaseMount(parent);
-        entry.Pivot.QueueFree();
+        PoserStage<SceneEntry>.ReleasePivot(entry);
     }
 
     private void RemoveSelected()
@@ -386,13 +270,13 @@ public partial class PoserScreen
     {
         CloseHierarchyMenu();
 
-        if (_byId.TryGetValue(_menuParent, out SceneEntry? entry))
+        if (_scene.Items.TryGetValue(_menuParent, out SceneEntry? entry))
             RemoveBranch(entry);
     }
 
     private void RemoveBranch(SceneEntry entry)
     {
-        var edit = new SceneEdit(entry.Row.GetIndex(), entry.Item, null);
+        var edit = new SceneEdit(entry.Index, entry.Item, null);
         Record(edit);
         RemoveForHistory(edit, entry);
     }
@@ -401,7 +285,7 @@ public partial class PoserScreen
     {
         CloseHierarchyMenu();
 
-        if (!_byId.TryGetValue(_menuParent, out SceneEntry? source))
+        if (!_scene.Items.TryGetValue(_menuParent, out SceneEntry? source))
             return;
 
         PoserItem copy = source.Item with
@@ -410,35 +294,9 @@ public partial class PoserScreen
             Name = source.Item.Name + " copy"
         };
 
-        List<PoserItem>? children = null;
-
-        if (source.Row.GetFirstChild() is not null)
+        var edit = new SceneEdit(source.Index + 1, null, copy)
         {
-            children = SnapshotChildren(source.Row);
-
-            var ids = new Dictionary<Guid, Guid>(children.Count + 1)
-            {
-                [source.Item.Id] = copy.Id
-            };
-
-            foreach (PoserItem child in children)
-                ids.Add(child.Id, Guid.NewGuid());
-
-            for (var index = 0; index < children.Count; index++)
-            {
-                PoserItem child = children[index];
-
-                children[index] = child with
-                {
-                    Id = ids[child.Id],
-                    ParentId = ids[child.ParentId]
-                };
-            }
-        }
-
-        var edit = new SceneEdit(source.Row.GetIndex() + 1, null, copy)
-        {
-            Descendants = children
+            Descendants = source.CopyChildren(copy.Id)
         };
 
         Record(edit);
@@ -458,50 +316,10 @@ public partial class PoserScreen
         bool boneChanged = previous.ParentBone != item.ParentBone;
 
         if (item.ParentId != previous.ParentId || boneChanged)
-            ReparentPivot(entry, _byId.GetValueOrDefault(item.ParentId));
+            _scene.ReparentPivot(entry, _scene.Items.GetValueOrDefault(item.ParentId));
 
-        bool partsChanged = previous.Parts != item.Parts;
-        PoserObjectParts.Change partChange = PoserObjectParts.Change.None;
         bool replace = replacement is not null || previous.Source != item.Source || previous.HostSource != item.HostSource || previous.LightKind != item.LightKind || previous.RequiresWardrobeChange(item);
-
-        if (replace)
-        {
-            InstallVisual(entry, replacement, previous.Source == item.Source);
-        }
-        else if (partsChanged && entry.Visual is not null)
-        {
-            entry.Parts ??= PoserObjectParts.Index(entry.Visual);
-            partChange = entry.Parts.Apply(item.Parts, previous.Parts);
-        }
-        else if (entry.Visual is PoserCharacter actor)
-        {
-            if (previous.FaceOptions != item.FaceOptions)
-                actor.ApplyFaceVisibility(item.FaceOptions, previous.FaceOptions);
-
-            if (previous.Lighting != item.Lighting)
-                actor.ApplyLighting(item.Lighting, previous.Lighting);
-
-            if (previous.OutfitChanges != item.OutfitChanges)
-                actor.ApplyMeshVisibility(previous.CurrentOutfit, item.CurrentOutfit);
-
-            if (previous.BodyEffects != item.BodyEffects)
-                actor.ApplyEffects(previous.BodyEffects, item.BodyEffects);
-
-            if (previous.Pose != item.Pose)
-                ApplyCharacter(actor, item);
-        }
-        else if (entry.Visual is Light3D light)
-        {
-            ApplyLight(light, item, previous);
-
-            if (light is SpotLight3D spot && item.Fov != previous.Fov)
-                ApplyCone(spot, item.Fov);
-        }
-        else if (item.Kind == PoserItemKind.Camera && (item.Fov != previous.Fov || previous.Output != item.Output) && entry.Visual is MeshInstance3D marker)
-        {
-            marker.Mesh = Frustum(item);
-        }
-
+        PoserObjectParts.Change partChange = _scene.UpdateVisual(entry, previous, replace, replacement);
         bool moved = item.Position != previous.Position || item.Rotation != previous.Rotation || item.Scale != previous.Scale || item.Shear != previous.Shear || item.ParentId != previous.ParentId || boneChanged;
 
         if (moved)
@@ -523,13 +341,13 @@ public partial class PoserScreen
         }
 
         if (moved || visibilityChanged || previous.AnimatedCollision != item.AnimatedCollision || (replace && item.Kind == PoserItemKind.Object))
-            RebuildPropBranch(entry);
-        else if (partChange != PoserObjectParts.Change.None && _propsActive)
+            _scene.RebuildPropBranch(entry);
+        else if (partChange != PoserObjectParts.Change.None && _scene.PropsActive)
             RefreshPartCollision(entry, partChange);
 
-        if ((partChange != PoserObjectParts.Change.None || boneChanged) && !replace && _pendingPartCollision != entry)
+        if ((partChange != PoserObjectParts.Change.None || boneChanged) && !replace && _scene.PendingPartCollision != entry)
         {
-            _clearance.Frame = double.NaN;
+            _motionCamera.Clearance.Frame = double.NaN;
             RefreshPerformanceCamera();
         }
         else if (moved || visibilityChanged || replace || previous.Pose.Face != item.Pose.Face)
@@ -543,9 +361,9 @@ public partial class PoserScreen
         if (refreshHierarchy && (previous.ParentId != item.ParentId || previous.Name != item.Name))
             RefreshFilteredHierarchy();
 
-        if (visibilityChanged && entry.Row.GetFirstChild() is not null)
-            foreach (TreeItem child in DescendantRows(entry.Row))
-                UpdateRowVisibility(_byId[RowId(child)]);
+        if (visibilityChanged && !entry.Children.IsEmpty)
+            foreach (SceneEntry child in entry.Descendants())
+                UpdateRowVisibility(child);
 
         if (_selected == entry || visibilityChanged)
         {
@@ -556,7 +374,7 @@ public partial class PoserScreen
 
     private void EditItem(PoserItem item)
     {
-        SceneEntry entry = _byId[item.Id];
+        SceneEntry entry = _scene.Items[item.Id];
 
         if (entry.Item == item)
         {
@@ -569,7 +387,7 @@ public partial class PoserScreen
             return;
         }
 
-        Record(new SceneEdit(entry.Row.GetIndex(), entry.Item, item));
+        Record(new SceneEdit(entry.Index, entry.Item, item));
         UpdateEntry(entry, item);
     }
 
@@ -665,9 +483,9 @@ public partial class PoserScreen
         if (edit is ImportedOutfitEdit import)
         {
             if (undo)
-                _outfits.RemoveAt(import.Current.CustomSlot);
+                _scene.Outfits.RemoveAt(import.Current.CustomSlot);
             else
-                _outfits.Add(import.Preset);
+                _scene.Outfits.Add(import.Preset);
         }
 
         if (edit is AauSceneEdit scene)
@@ -684,13 +502,13 @@ public partial class PoserScreen
         }
         else if (state is null)
         {
-            RemoveForHistory(edit, _byId[(edit.Before ?? edit.After)!.Id]);
+            RemoveForHistory(edit, _scene.Items[(edit.Before ?? edit.After)!.Id]);
         }
-        else if (_byId.TryGetValue(state.Id, out SceneEntry? entry))
+        else if (_scene.Items.TryGetValue(state.Id, out SceneEntry? entry))
         {
             if (edit is MovedBranchEdit moved)
             {
-                ApplyBranchMove(entry, _byId.GetValueOrDefault(state.ParentId), state, undo ? moved.Index : moved.NextIndex);
+                ApplyBranchMove(entry, _scene.Items.GetValueOrDefault(state.ParentId), state, undo ? moved.Index : moved.NextIndex);
                 RefreshFilteredHierarchy();
             }
             else
@@ -702,7 +520,7 @@ public partial class PoserScreen
         }
         else
         {
-            int previousCharacterCount = _sceneCharacters.Count;
+            int previousCharacterCount = _scene.Characters.Count;
             SceneEntry restored = Insert(edit.RemovedRoot ?? state, edit.Index);
 
             if (edit.Descendants is not null)
@@ -711,7 +529,7 @@ public partial class PoserScreen
 
             if (edit.RemovedPerformance is not null)
                 ApplyPerformance(edit.RemovedPerformance);
-            else if (_sceneCharacters.Count != previousCharacterCount)
+            else if (_scene.Characters.Count != previousCharacterCount)
                 RefreshCharacterRelativeCamera();
 
             RefreshFilteredHierarchy();
@@ -730,9 +548,7 @@ public partial class PoserScreen
     private sealed class SceneEntry(PoserItem item, Node3D pivot, TreeItem row) : PoserInstance(item, pivot)
     {
         internal readonly TreeItem Row = row;
-        internal string Error = "";
         internal bool ExpandedForSearch;
-        internal StaticBody3D? PropBody;
     }
 
     private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)

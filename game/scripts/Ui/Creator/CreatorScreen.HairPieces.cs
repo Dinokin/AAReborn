@@ -1,12 +1,12 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private const byte NeutralHairAdjustment = 50;
     private readonly int[] _expandedHairPieces = new int[HairPartCount];
 
     private void RefreshHairOptions(VBoxContainer panel, bool revealExpanded = false)
@@ -84,7 +84,7 @@ public partial class CreatorScreen
         void Add(int slot)
         {
             CloseCreatorPopover(false);
-            Change(document => document.SetExtraHair(part, pieces.Count, new AauExtraHair(checked((byte)slot), 0, NeutralHairAdjustment)));
+            Change(document => document.AddExtraHair(part, slot));
             _expandedHairPieces[part] = pieces.Count + 1;
             RefreshHairOptions(panel, true);
         }
@@ -177,7 +177,7 @@ public partial class CreatorScreen
                     MaxValue = byte.MaxValue,
                     Value = Math.Max(1, (int)pieces[rowIndex - 1].Flip),
                     Visible = flip.ButtonPressed,
-                    CustomMinimumSize = new Vector2(SliderNumberWidth, CreatorRowHeight)
+                    CustomMinimumSize = new Vector2(SliderNumberWidth, EditorRowHeight)
                 };
 
                 actions.AddChild(variant);

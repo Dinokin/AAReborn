@@ -1,11 +1,12 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Creator.Rendering;
-using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.HighDetail;
+using AAReborn.Ui.Editors;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
+using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
 
 namespace AAReborn.Ui.Creator;
 
@@ -46,43 +47,10 @@ internal enum CreatorSection
 
 public partial class CreatorScreen : Control
 {
-    private const float MobileReferenceDpi = 280;
-    private const float StackedEditorHeight = 1000;
-    private const float MinimumPortraitWidth = 520;
-    private const float ReferenceUiHeight = 1080f;
-    private const float CompactScaleWeight = 0.5f;
-    private const int PreviewSkirtPart = 4;
-    private const int PreviewUnderwearPart = 6;
-    private const int DefaultTextFontSize = 12;
-    private const int ThumbnailCaptionFontSize = 11;
-    internal const int TitleFontSize = 15;
-    private const int PanelCornerRadius = 6;
-    internal const int PanelHorizontalMargin = 8;
-    private const int PanelVerticalMargin = 4;
-    private const int PanelBorderWidth = 1;
     private const double PreviewRefreshDelaySeconds = 0.08;
 
-    internal const string AccentHex = "e7b877";
-    internal const string InkHex = "eeece8";
-    internal static readonly bool Mobile = OS.HasFeature("mobile");
-    private static readonly float MinimumEditorHeight = Mobile ? 640 : 500;
-    private static readonly float MinimumLandscapeWidth = Mobile ? 1080 : 840;
     private static readonly Vector2I UnsavedDialogSize = new(300, 90);
     private static readonly Vector2I CreatorErrorDialogSize = new(400, 0);
-    private static readonly Color Surface = new("242426");
-    private static readonly Color ControlFill = new("303033");
-    private static readonly Color SubtleBorder = new("454446");
-    internal static readonly Color InputFill = new("1b1b1d");
-    private static readonly Color ControlBorder = new("585653");
-    private static readonly Color SelectionFill = new("584834");
-    internal static readonly Color Accent = new(AccentHex);
-    internal static readonly Color Ink = new(InkHex);
-    private static readonly Color InkOnAccent = new("241d16");
-    internal static readonly Color Muted = new("bdbab5");
-    private static readonly Color DisabledInk = new("908e8c");
-    private static readonly Color Track = new("5d5a57");
-    private static readonly Color SectionHeader = new("1a191b");
-    private static readonly Color SectionBody = new("212022");
 
     private readonly ShaderMaterial _bedroomBlur = new()
     {
@@ -105,15 +73,11 @@ public partial class CreatorScreen : Control
     private CharacterPreview _preview = null!;
     private TextureRect _previewBackdrop = null!;
     private GradientTexture2D _previewBackdropFallback = null!;
-    private bool _previewEditPending;
-    private RosterMember? _previewMember;
     private bool _previewOutdoorShoes;
     private VBoxContainer _properties = null!;
     private double _refreshDelay = -1;
-    private int _renderedClothingState = (int)ClothingPreviewState.Dressed;
     private CreatorDocument? _renderedDocument;
-    private bool _renderedOutdoorShoes;
-    private int _renderedUseCase;
+    private CreatorPreviewOutfit _renderedOutfit;
     private Button _saveButton = null!, _undo = null!, _redo = null!;
     private string? _savePath;
     private Label _status = null!;
@@ -121,6 +85,7 @@ public partial class CreatorScreen : Control
     private CreatorThumbnailWorker? _thumbnailWorker;
     private int _useCase;
     private AudioStreamPlayer _voicePreview = null!;
+    private CreatorPreviewOutfit PreviewOutfit => new(_useCase, (ClothingPreviewState)_clothingState, _previewOutdoorShoes);
     private CreatorDocument Document => _history.Document;
     internal event Action? Closed;
 
@@ -133,84 +98,11 @@ public partial class CreatorScreen : Control
         TreeExiting += () => CloseCreatorPopover(false);
     }
 
-    internal static void BindEditorLayout(Control screen, Action layout, bool desktopScale = false)
-    {
-        Window window = screen.GetWindow();
-        float previousScale = window.ContentScaleFactor;
-        Window.ContentScaleModeEnum previousMode = window.ContentScaleMode;
-
-        if (desktopScale)
-        {
-            window.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
-            window.DpiChanged += ResizeEditor;
-        }
-
-        UpdateUiScale(window, desktopScale);
-        screen.Resized += layout;
-        window.SizeChanged += ResizeEditor;
-        screen.TreeExiting += RestoreWindowScale;
-        layout();
-
-        void ResizeEditor()
-        {
-            UpdateUiScale(window, desktopScale);
-            layout();
-        }
-
-        void RestoreWindowScale()
-        {
-            window.SizeChanged -= ResizeEditor;
-            screen.Resized -= layout;
-
-            if (desktopScale)
-            {
-                window.DpiChanged -= ResizeEditor;
-                window.ContentScaleMode = previousMode;
-            }
-
-            window.ContentScaleFactor = previousScale;
-        }
-    }
-
-    private static void UpdateUiScale(Window window, bool desktopScale)
-    {
-        Vector2I windowSize = window.Size;
-
-        if (windowSize.X <= 0 || windowSize.Y <= 0)
-            return;
-
-        float stretch = 1;
-        float factor;
-
-        if (desktopScale)
-        {
-            factor = DisplayServer.ScreenGetScale(window.CurrentScreen);
-        }
-        else
-        {
-            Vector2I baseSize = window.ContentScaleSize;
-            stretch = Mathf.Min((float)windowSize.X / baseSize.X, (float)windowSize.Y / baseSize.Y);
-            float compactFactor = Mathf.Max(1f / stretch, baseSize.Y / ReferenceUiHeight);
-            factor = Mathf.Lerp(1f, compactFactor, CompactScaleWeight);
-
-            if (Mobile)
-                factor = Mathf.Max(factor, DisplayServer.ScreenGetDpi() / (MobileReferenceDpi * stretch));
-        }
-
-        float minimumWidth = Mathf.Clamp(windowSize.Aspect() * StackedEditorHeight, MinimumPortraitWidth, MinimumLandscapeWidth);
-        float maximumScale = Mathf.Min(windowSize.X / minimumWidth, windowSize.Y / MinimumEditorHeight);
-        factor = Mathf.Min(factor, maximumScale / stretch);
-
-        if (!Mathf.IsEqualApprox(window.ContentScaleFactor, factor))
-            window.ContentScaleFactor = factor;
-    }
-
     private void LoadDocument(CreatorDocument document, string? path)
     {
         ResetPhotoSession();
         ResetModelRuleSelection();
         ResetPropertyScroll();
-        _previewMember = null;
         _previewOutdoorShoes = false;
         _history.Load(document);
         Layout();
@@ -301,11 +193,8 @@ public partial class CreatorScreen : Control
             }
         }
 
-        if (_previewEditPending && _refreshDelay < 0 && !_history.Editing)
-        {
-            _previewEditPending = false;
-            _preview.FinishCreatorEdit?.Invoke();
-        }
+        if (_preview.CreatorEditPending && _refreshDelay < 0 && !_history.Editing)
+            _preview.CompleteCreatorEdit();
     }
 
     private void RefreshPreview(bool reset)
@@ -332,105 +221,28 @@ public partial class CreatorScreen : Control
             ApplyPreviewBackdrop(_photoPanel is not null);
         }
 
-        _previewMember = Document.ToMember();
-        DisplayCreatorMember(_previewMember, reset);
+        DisplayCreatorMember(Document, reset);
         _bindModelRuleTools?.Invoke();
         RefreshPreviewPoseControls();
-        _renderedOutdoorShoes = _previewOutdoorShoes;
         _renderedDocument = Document.Clone();
-        _renderedUseCase = _useCase;
-        _renderedClothingState = _clothingState;
+        _renderedOutfit = PreviewOutfit;
 
         if (reset)
             _preview.FrameOutfit(_cameraView);
     }
 
-    private void DisplayCreatorMember(RosterMember member, bool reset)
+    private void DisplayCreatorMember(CreatorDocument document, bool reset)
     {
-        _preview.Display(member, _useCase, reset, _previewOutdoorShoes, previewOutfit: CharacterModel.EncounterOutfit.ForPreview((ClothingPreviewState)_clothingState));
+        _preview.DisplayCreator(document, PreviewOutfit, reset);
         UpdatePreviewBackdropVisibility(_photoPanel is not null);
     }
 
     private bool TryRefreshPreview()
     {
-        if (_renderedDocument is not { } previous || _previewMember is null || !_preview.PreviewAvailable || _renderedClothingState != _clothingState || _renderedOutdoorShoes != _previewOutdoorShoes)
+        if (_renderedDocument is null || !_preview.TryRefreshCreator(_renderedDocument, Document, _renderedOutfit, PreviewOutfit))
             return false;
 
-        if (Document.PreviewChangesFrom(previous) is not { } changes)
-            return false;
-
-        WardrobeOutfit previousOutfit = previous.Wardrobe[_renderedUseCase];
-        WardrobeOutfit currentOutfit = Document.Wardrobe[_useCase];
-
-        if (currentOutfit.Style != previousOutfit.Style || currentOutfit.OnePieceFlag != previousOutfit.OnePieceFlag || currentOutfit.UnderwearFlag != previousOutfit.UnderwearFlag || currentOutfit.SkirtFlag != previousOutfit.SkirtFlag)
-            return false;
-
-        bool useCaseChanged = _renderedUseCase != _useCase;
-        Document.Wardrobe.CopyTo(_previewMember.Wardrobe!, 0);
-
-        if (useCaseChanged && !_preview.TryChangeUseCase(_useCase))
-            return false;
-
-        if (!ReferenceEquals(previous.EditedAauSliders, Document.EditedAauSliders) && Document.AauSliderValues() is { } sliders)
-        {
-            _preview.UpdateAauSliders(sliders);
-            _previewEditPending = true;
-        }
-
-        if (previous.EditedHairHighlight != Document.EditedHairHighlight)
-        {
-            _preview.UpdateHairHighlight?.Invoke(Document.EditedHairHighlight);
-
-            _previewMember = _previewMember with
-            {
-                EditedHairHighlight = Document.EditedHairHighlight
-            };
-        }
-
-        bool campusDetailChanged = changes.Palette && (previous.EditedTan != Document.EditedTan || previous.Get("tanType") != Document.Get("tanType") || previous.Get("tanOpacity") != Document.Get("tanOpacity"));
-
-        if (changes.Palette || changes.Shape || changes.EyeTextures)
-        {
-            CreatorPreviewUpdate update = Document.PreparePreviewUpdate(changes);
-            _preview.ApplyCreatorPreviewChanges(update);
-            _previewEditPending |= changes.Shape;
-
-            if (campusDetailChanged)
-                _previewMember = _previewMember with
-                {
-                    NativeCard = update.Member.NativeCard,
-                    EditedTan = update.Member.EditedTan
-                };
-        }
-
-        if (useCaseChanged)
-        {
-            _renderedUseCase = _useCase;
-            _renderedDocument = Document.Clone();
-
-            return true;
-        }
-
-        for (var part = 0; part < WardrobeOutfit.PaletteColorCount; part++)
-        {
-            if (previousOutfit.Palette[part] != currentOutfit.Palette[part])
-                _preview.OutfitPartChanged(part);
-        }
-
-        if (previousOutfit.SkirtPattern != currentOutfit.SkirtPattern)
-            _preview.OutfitPartChanged(PreviewSkirtPart);
-
-        if (previousOutfit.UnderwearPattern != currentOutfit.UnderwearPattern)
-            _preview.OutfitPartChanged(PreviewUnderwearPart);
-
-        bool legwearChanged = previousOutfit.Socks != currentOutfit.Socks || previousOutfit.IndoorShoes != currentOutfit.IndoorShoes || previousOutfit.OutdoorShoes != currentOutfit.OutdoorShoes;
-
-        if (legwearChanged)
-            _preview.ChangeLegwear(_previewOutdoorShoes);
-
-        if (previousOutfit.SkirtLength != currentOutfit.SkirtLength)
-            _preview.ChangeSkirtLength();
-
+        _renderedOutfit = PreviewOutfit;
         _renderedDocument = Document.Clone();
 
         return true;
@@ -494,41 +306,5 @@ public partial class CreatorScreen : Control
             Save(false);
             AcceptEvent();
         }
-    }
-
-    internal static Label Text(Node parent, string text, int? fontSize = null)
-    {
-        var label = new Label
-        {
-            Text = text
-        };
-
-        if (fontSize is { } size)
-            label.AddThemeFontSizeOverride("font_size", size);
-
-        parent.AddChild(label);
-
-        return label;
-    }
-
-    internal static StyleBoxFlat Box(Color color, Color? border = null)
-    {
-        var style = new StyleBoxFlat
-        {
-            BgColor = color,
-            BorderColor = border ?? ControlBorder,
-            CornerRadiusTopLeft = PanelCornerRadius,
-            CornerRadiusTopRight = PanelCornerRadius,
-            CornerRadiusBottomLeft = PanelCornerRadius,
-            CornerRadiusBottomRight = PanelCornerRadius,
-            ContentMarginLeft = PanelHorizontalMargin,
-            ContentMarginRight = PanelHorizontalMargin,
-            ContentMarginTop = PanelVerticalMargin,
-            ContentMarginBottom = PanelVerticalMargin
-        };
-
-        style.SetBorderWidthAll(PanelBorderWidth);
-
-        return style;
     }
 }

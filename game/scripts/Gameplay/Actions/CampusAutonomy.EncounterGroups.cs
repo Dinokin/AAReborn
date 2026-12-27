@@ -338,7 +338,7 @@ internal sealed partial class CampusAutonomy
             if (PlayerActivityFinished is { } finished)
             {
                 bool hasEncounters = encounters.Count > 0;
-                finished(EncounterGroupAction, groupState.Task.Initiator, groupState.Task.Participants, hasEncounters, null);
+                finished(new CampusActivityResult(EncounterGroupAction, groupState.Task.Initiator, groupState.Task.Participants, hasEncounters));
             }
 
         if (fall)

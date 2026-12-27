@@ -19,8 +19,7 @@ public partial class CreatorScreen
         void SelectTan(int id)
         {
             CreatorCatalog.Choice choice = choices.Find(option => option.Id == id);
-            string name = choice.TanMasks is null ? "" : choice.Name;
-            Change(document => document.SetTanPattern(name, choice.TanMasks is null ? id : 0));
+            Change(document => document.SetTanPattern(choice));
         }
 
         void SelectColor(uint color)
@@ -36,15 +35,8 @@ public partial class CreatorScreen
 
         void Select(int slot)
         {
-            void Apply(CreatorDocument document)
-            {
-                document.Set(field, (uint)slot);
-
-                if (field == "nippleType" && choices.Find(choice => choice.Id == slot).NippleColor is { } color)
-                    document.Set("nippleColor", color);
-            }
-
-            Change(Apply, field is "nippleColor" or "nippleType");
+            CreatorCatalog.Choice choice = choices.Find(option => option.Id == slot);
+            Change(document => document.SelectBodyTexture(field, choice), field is "nippleColor" or "nippleType");
         }
     }
 }

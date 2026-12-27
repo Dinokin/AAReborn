@@ -10,6 +10,7 @@ using AAReborn.Gameplay.Events;
 using AAReborn.Gameplay.Modules;
 using AAReborn.Settings;
 using AAReborn.Storage;
+using AAReborn.Storage.Hardlinker;
 using AAReborn.Storage.Saves;
 using AAReborn.Ui;
 using AAReborn.Ui.Campus;
@@ -118,7 +119,7 @@ public partial class GameRoot : Control
         Tween introTween = BeginFade(Colors.White, 1);
         Reveal(introTween, FadeSeconds);
 
-        if (OS.HasFeature("android") && HardlinkerScreen.AndroidStatus().Active)
+        if (OS.HasFeature("android") && AndroidHardlinker.Execute().Active)
             OpenHardlinker();
     }
 

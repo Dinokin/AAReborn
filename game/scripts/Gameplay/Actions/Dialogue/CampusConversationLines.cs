@@ -332,6 +332,16 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return clip;
     }
 
+    internal CampusConversationLine[] GameEnding(int speaker, int action) => Interruption(speaker, action + ForcedOpeningRowOffset);
+
+    internal EncounterPhaseScript TeacherDismissal(GameSession session)
+    {
+        const int npcTeacherDismissalRow = 369;
+        int seat = session.SelectTeacherDismissalTableSeat(details);
+
+        return ReadEncounterPhaseScript(details.Roster[seat].Personality, npcTeacherDismissalRow);
+    }
+
     private sealed record ConditionTable(byte[] Source, ILookup<(int Action, string Role), OriginalDialogueCondition> Conditions);
 
     private enum EncounterReplyRow

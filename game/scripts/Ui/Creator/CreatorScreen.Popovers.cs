@@ -1,12 +1,11 @@
 using Godot;
+using static AAReborn.Ui.Editors.EditorDialogs;
 
 namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
     private const int PopoverInset = 12;
-    private const int PopoverGap = 12;
-    private const int PopoverPadding = 8;
     private Control? _creatorPopover;
     private FocusBehaviorRecursiveEnum _popoverFocusBehavior;
     private Button? _popoverTrigger;
@@ -44,43 +43,6 @@ public partial class CreatorScreen
         };
 
         return PopulateEditorPopover(overlay, _inspectorPanel, popoverSize, top ?? trigger.GetGlobalRect().Position.Y - GlobalPosition.Y);
-    }
-
-    internal static VBoxContainer PopulateEditorPopover(Control overlay, Control inspector, Vector2 popoverSize, float top)
-    {
-        var panel = new PanelContainer
-        {
-            Name = "CreatorPopover",
-            Size = popoverSize,
-            MouseFilter = MouseFilterEnum.Stop
-        };
-
-        StyleBoxFlat style = Box(Surface, ControlBorder);
-        panel.AddThemeStyleboxOverride("panel", style);
-        overlay.AddChild(panel);
-        UiLayout.ControlInsets insets = UiLayout.GameplayInsets(overlay.GetWindow());
-        panel.Resized += PlacePanel;
-        PlacePanel();
-
-        void PlacePanel()
-        {
-            float maximumX = overlay.Size.X - panel.Size.X - insets.Right;
-            float maximumY = overlay.Size.Y - panel.Size.Y - insets.Bottom;
-            float desiredX = inspector.Position.X - panel.Size.X - PopoverGap;
-            panel.Position = new Vector2(Mathf.Clamp(desiredX, insets.Left, maximumX), Mathf.Clamp(top, insets.Top, maximumY));
-        }
-
-        var margin = new MarginContainer();
-        margin.AddThemeConstantOverride("margin_left", PopoverPadding);
-        margin.AddThemeConstantOverride("margin_top", PopoverPadding);
-        margin.AddThemeConstantOverride("margin_right", PopoverPadding);
-        margin.AddThemeConstantOverride("margin_bottom", PopoverPadding);
-        panel.AddChild(margin);
-        var content = new VBoxContainer();
-        content.AddThemeConstantOverride("separation", PropertiesSeparation);
-        margin.AddChild(content);
-
-        return content;
     }
 
     private void CloseCreatorPopover(bool restoreFocus = true)

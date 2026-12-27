@@ -2,6 +2,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Characters.Rendering.HighDetail;
 using Godot;
+using static AAReborn.Ui.Editors.EditorTheme;
 
 namespace AAReborn.Ui.Creator;
 
@@ -87,7 +88,7 @@ public partial class CreatorScreen
             var row = new HBoxContainer();
             content.AddChild(row);
             Label caption = Text(row, label);
-            caption.CustomMinimumSize = new Vector2(SliderLabelWidth, CreatorRowHeight);
+            caption.CustomMinimumSize = new Vector2(SliderLabelWidth, EditorRowHeight);
             caption.VerticalAlignment = VerticalAlignment.Center;
             LineEdit field = OverridePathEdit(label, current, "");
             field.AccessibilityName = label;
