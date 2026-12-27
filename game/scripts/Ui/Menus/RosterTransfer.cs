@@ -138,13 +138,13 @@ public partial class RosterTransfer : FormScreen
         ToggleMode = true
     };
 
-    private bool _ascending = true;
+    internal FilterState Filters;
+
     private Entry[] _catalog = [];
     private int _club;
     private Panel _clubs = null!;
     private Label _empty = null!;
     private int _firstRow;
-    private CardGender _gender = CardGender.Girl;
     private Label _name = null!;
     private CharacterPreview? _preview;
     private RosterMember? _previewMember;
@@ -152,10 +152,8 @@ public partial class RosterTransfer : FormScreen
     private VScrollBar _scroll = null!;
     private LineEdit _search = null!;
     private Entry? _selected;
-    private SortColumn _sortColumn;
     private Label _trait = null!;
     private int ColumnCount => _stage.Visible ? 1 : Columns;
-
     internal IReadOnlyList<CharacterCardSummary> Cards { get; init; } = [];
     internal IReadOnlyList<Club> Clubs { get; init; } = [];
     internal event Action<CharacterCardSummary, int>? Completed;
@@ -288,6 +286,7 @@ public partial class RosterTransfer : FormScreen
         string hint = TextFor("transfer.search", "Search by name");
         _search = Field(_tools, hint, new Rect2(170, 9, 350, 42), 0);
         _search.Name = "Search";
+        _search.Text = Filters.Query;
         _search.PlaceholderText = hint;
         _search.ClearButtonEnabled = true;
         _search.AddThemeFontSizeOverride("font_size", 16);
@@ -319,7 +318,7 @@ public partial class RosterTransfer : FormScreen
                 Text = text,
                 ToggleMode = true,
                 ButtonGroup = tabs,
-                ButtonPressed = _gender == gender,
+                ButtonPressed = Filters.Gender == gender,
                 ClipText = true
             };
 
@@ -435,18 +434,18 @@ public partial class RosterTransfer : FormScreen
 
     private void SwitchGender(CardGender gender)
     {
-        if (_gender == gender)
+        if (Filters.Gender == gender)
             return;
 
-        _gender = gender;
+        Filters.Gender = gender;
         StyleBadges();
-        FilterCards(_search.Text);
+        FilterCards(Filters.Query);
         SelectionChanged?.Invoke();
     }
 
     private void StyleBadges()
     {
-        Color accent = _gender == CardGender.Girl ? Selection : Primary;
+        Color accent = Filters.Gender == CardGender.Girl ? Selection : Primary;
         StyleBoxFlat badge = Box(accent.Lightened(.86f), 13);
         Color lettering = accent.Darkened(.38f);
 
@@ -492,7 +491,7 @@ public partial class RosterTransfer : FormScreen
                 ClipText = true,
                 ToggleMode = true,
                 ButtonGroup = group,
-                ButtonPressed = column == _sortColumn
+                ButtonPressed = column == Filters.Column
             };
 
             Place(_choices, choice, new Rect2(6, 6 + (int)column * 46, 172, 42));
@@ -511,7 +510,7 @@ public partial class RosterTransfer : FormScreen
         Rect2 bounds = _sort.GetGlobalRect();
         _choices.Position = bounds.End - _sortOverlay.GlobalPosition + new Vector2(-_choices.Size.X, 5);
         _sortOverlay.Show();
-        _choices.GetChild<Button>((int)_sortColumn).GrabFocus(!_sort.HasFocus(true));
+        _choices.GetChild<Button>((int)Filters.Column).GrabFocus(!_sort.HasFocus(true));
         SelectionChanged?.Invoke();
     }
 
@@ -526,18 +525,18 @@ public partial class RosterTransfer : FormScreen
     {
         CloseSortMenu();
 
-        if (_sortColumn == column)
+        if (Filters.Column == column)
             return;
 
-        _sortColumn = column;
-        _ascending = column != SortColumn.Date;
+        Filters.Column = column;
+        Filters.Ascending = column != SortColumn.Date;
         OrderCards();
         SelectionChanged?.Invoke();
     }
 
     private void ReverseOrder()
     {
-        _ascending = !_ascending;
+        Filters.Ascending = !Filters.Ascending;
         OrderCards();
         SelectionChanged?.Invoke();
     }
@@ -545,14 +544,14 @@ public partial class RosterTransfer : FormScreen
     private void OrderCards()
     {
         Array.Sort(_catalog, Compare);
-        _sort.Text = _choices.GetChild<Button>((int)_sortColumn).Text;
-        _direction.Text = _ascending ? "↑" : "↓";
+        _sort.Text = _choices.GetChild<Button>((int)Filters.Column).Text;
+        _direction.Text = Filters.Ascending ? "↑" : "↓";
         _direction.AccessibilityName = TextFor("transfer.reverse", "Reverse sort order");
-        FilterCards(_search.Text);
+        FilterCards(Filters.Query);
 
         int Compare(Entry left, Entry right)
         {
-            int order = _sortColumn switch
+            int order = Filters.Column switch
             {
                 SortColumn.Name => 0,
                 SortColumn.Personality => _naturalCompare.Compare(left.Personality, right.Personality),
@@ -566,18 +565,19 @@ public partial class RosterTransfer : FormScreen
             if (order == 0)
                 order = _naturalCompare.Compare(left.Card.Path, right.Card.Path);
 
-            return _ascending ? order : -order;
+            return Filters.Ascending ? order : -order;
         }
     }
 
     private void FilterCards(string query, bool typing = false)
     {
+        Filters.Query = query;
         _matches.Clear();
         var selected = 0;
 
         foreach (Entry item in _catalog)
         {
-            if (item.Card.Gender != (int)_gender || !item.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            if (item.Card.Gender != (int)Filters.Gender || !item.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             if (ReferenceEquals(item, _selected))
@@ -963,18 +963,20 @@ public partial class RosterTransfer : FormScreen
         }
     }
 
-    private enum SortColumn
+    internal enum SortColumn
     {
         Name,
         Personality,
         Date
     }
 
-    private enum CardGender
+    internal enum CardGender
     {
         Boy = 0,
         Girl = 1
     }
+
+    internal record struct FilterState(CardGender Gender, string Query, SortColumn Column, bool Ascending);
 
     private sealed record Entry(CharacterCardSummary Card, string Name, string Personality);
 

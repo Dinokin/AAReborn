@@ -4,7 +4,6 @@ using AAReborn.Characters;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class;
-using AAReborn.Rendering.Creator;
 using AAReborn.Rendering.Creator.Thumbnails;
 using AAReborn.Settings;
 using AAReborn.Storage.Cards;
@@ -31,6 +30,7 @@ public partial class RosterScreen : Control
     private bool _selectPlayer;
     private int _selected = -1;
     private RosterTransfer? _transfer;
+    private RosterTransfer.FilterState _transferFilters = new(RosterTransfer.CardGender.Girl, "", RosterTransfer.SortColumn.Name, true);
     private TextureButton _transferIn = null!;
     private TextureButton _transferOut = null!;
     private WardrobeScreen? _wardrobe;
@@ -223,6 +223,7 @@ public partial class RosterScreen : Control
         {
             Name = "CharacterSelector",
             ProcessMode = ProcessModeEnum.Always,
+            Filters = _transferFilters,
             Cards = CharacterCards.CatalogSummaries(),
             Clubs = _draft.Clubs
         };
@@ -242,8 +243,9 @@ public partial class RosterScreen : Control
 
     private void ClosePicker()
     {
-        _transfer?.Hide();
-        _transfer?.QueueFree();
+        _transferFilters = _transfer!.Filters;
+        _transfer.Hide();
+        _transfer.QueueFree();
         _transfer = null;
         ProcessMode = ProcessModeEnum.Inherit;
         RestoreActionFocus();
