@@ -53,6 +53,9 @@ internal readonly record struct PropJoint(int Frame, int Bone, Transform3D Pose)
 internal readonly record struct PoserPart(Vector3 Position, Vector3 Rotation, Vector3 Scale, bool Hidden)
 {
     internal static readonly PoserPart Identity = new(Vector3.Zero, Vector3.Zero, Vector3.One, false);
+
+    internal Transform3D Offset => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * Basis.FromScale(Scale), Position);
+
     internal static PoserPart FromOffset(Transform3D offset, bool hidden)
     {
         Vector3 scale = offset.Basis.Scale;
@@ -64,23 +67,9 @@ internal readonly record struct PoserPart(Vector3 Position, Vector3 Rotation, Ve
 
         return new PoserPart(offset.Origin, rotation.GetEuler() * (180 / Mathf.Pi), scale, hidden);
     }
-
-    internal Transform3D Offset => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * Basis.FromScale(Scale), Position);
 }
 
-internal readonly record struct ActorLight(Color Tint, float Strength)
-{
-    internal Vector4 Uniform
-    {
-        get
-        {
-            Color linear = Tint.SrgbToLinear();
-
-            return new Vector4(linear.R, linear.G, linear.B, Strength);
-        }
-    }
-}
-
+internal readonly record struct ActorLight(Color Tint, float Strength);
 internal sealed record ActorLighting(ActorLight Ambient, ActorLight Shadow, ActorLight Rim);
 
 internal sealed record PoserItem
@@ -118,19 +107,6 @@ internal sealed record PoserItem
     internal int OutfitKey => CustomSlot < 0 ? (int)Outfit : CharacterAppearanceState.OutfitSlotCount + CustomSlot;
     internal ImmutableDictionary<int, OutfitEdits> OutfitChanges { get; init; } = ImmutableDictionary<int, OutfitEdits>.Empty;
     internal OutfitEdits CurrentOutfit => OutfitChanges.GetValueOrDefault(OutfitKey, OutfitEdits.Default);
-    internal bool RequiresWardrobeChange(PoserItem next)
-    {
-        if (StyleIndex != next.StyleIndex || Outfit != next.Outfit || Clothing != next.Clothing || CustomSlot != next.CustomSlot)
-            return true;
-
-        if (OutfitChanges == next.OutfitChanges)
-            return false;
-
-        OutfitEdits previous = CurrentOutfit;
-        OutfitEdits current = next.CurrentOutfit;
-
-        return previous.Garments != current.Garments || previous.Outdoor != current.Outdoor;
-    }
 
     internal int StyleIndex { get; init; }
     internal WardrobeSlot Outfit { get; init; } = WardrobeSlot.Uniform;
@@ -147,7 +123,36 @@ internal sealed record PoserItem
 
     internal Transform3D LocalTransform => new(Basis.FromEuler(Rotation * (Mathf.Pi / 180)) * new Basis(new Vector3(Scale.X, 0, 0), new Vector3(Shear.X, Scale.Y, 0), new Vector3(Shear.Y, Shear.Z, Scale.Z)), Position);
 
+    internal bool RequiresWardrobeChange(PoserItem next)
+    {
+        if (StyleIndex != next.StyleIndex || Outfit != next.Outfit || Clothing != next.Clothing || CustomSlot != next.CustomSlot)
+            return true;
+
+        if (OutfitChanges == next.OutfitChanges)
+            return false;
+
+        OutfitEdits previous = CurrentOutfit;
+        OutfitEdits current = next.CurrentOutfit;
+
+        return previous.Garments != current.Garments || previous.Outdoor != current.Outdoor;
+    }
+
     internal PoserItem RelativeTo(Guid parentId, Transform3D local)
+    {
+        LocalComponents components = Decompose(local);
+
+        return this with
+        {
+            ParentId = parentId,
+            ParentBone = parentId == ParentId ? ParentBone : "",
+            Position = components.Position,
+            Rotation = components.Rotation,
+            Scale = components.Scale,
+            Shear = components.Shear
+        };
+    }
+
+    internal static LocalComponents Decompose(Transform3D local)
     {
         // A rotated child under a nonuniformly scaled parent can need shear to keep its world pose.
         Basis axes = local.Basis.Orthonormalized();
@@ -157,16 +162,8 @@ internal sealed record PoserItem
 
         Basis stretch = axes.Transposed() * local.Basis;
 
-        return this with
-        {
-            ParentId = parentId,
-            ParentBone = parentId == ParentId ? ParentBone : "",
-            Position = local.Origin,
-            Rotation = axes.GetEuler() * (180 / Mathf.Pi),
-            Scale = new Vector3(stretch.X.X, stretch.Y.Y, stretch.Z.Z),
-            Shear = new Vector3(stretch.Y.X, stretch.Z.X, stretch.Z.Y)
-        };
+        return new LocalComponents(local.Origin, axes.GetEuler() * (180 / Mathf.Pi), new Vector3(stretch.X.X, stretch.Y.Y, stretch.Z.Z), new Vector3(stretch.Y.X, stretch.Z.X, stretch.Z.Y));
     }
 
-    internal static bool IsDocumentSource(string source) => source.StartsWith("content://", StringComparison.Ordinal);
+    internal readonly record struct LocalComponents(Vector3 Position, Vector3 Rotation, Vector3 Scale, Vector3 Shear);
 }

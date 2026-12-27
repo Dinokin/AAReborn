@@ -1,5 +1,3 @@
-using Godot;
-
 namespace AAReborn.Poser;
 
 internal enum PoserSkyKind : byte
@@ -56,52 +54,3 @@ internal readonly record struct PoserCelestialSettings
     internal float Cover { get; init; }
     internal float Strength { get; init; }
 }
-
-internal sealed record PoserPage(int Chapter, int Number, float Delay, PoserScene Still)
-{
-    internal const int MaximumNumber = 9999;
-    internal const int MaximumDelay = 3600;
-    internal const float MinimumDelay = 0.1f;
-
-    internal static PageSpace? FindSpace(List<PoserPage> album, int chapter, int number)
-    {
-        var index = 0;
-        int end = album.Count;
-
-        while (index < end)
-        {
-            int middle = index + (end - index) / 2;
-            PoserPage candidate = album[middle];
-
-            if (candidate.Chapter < chapter || (candidate.Chapter == chapter && candidate.Number < number))
-                index = middle + 1;
-            else
-                end = middle;
-        }
-
-        while (index < album.Count && album[index].Chapter == chapter && album[index].Number == number)
-        {
-            number++;
-            index++;
-        }
-
-        return number <= MaximumNumber ? new PageSpace(index, number) : null;
-    }
-
-    internal readonly record struct PageSpace(int Index, int Number);
-}
-
-internal sealed record PoserScene(IReadOnlyList<PoserItem> Items, PoserEnvironment Environment, PoserPerformance? Performance = null)
-{
-    internal IReadOnlyList<PoserPage> Album { get; init; } = [];
-    internal IReadOnlyList<PoserOutfit> Outfits { get; init; } = [];
-    internal byte[] Preview { get; init; } = [];
-    internal PoserSession? Session { get; init; }
-}
-
-internal sealed record PoserSession(Transform3D View, float Fov, double Frame, bool Previewing, bool Watching, Guid Cover, Guid Selection, Dictionary<Guid, byte[]> Physics)
-{
-    internal CameraRecovery Recovery { get; init; }
-}
-
-internal readonly record struct CameraRecovery(double Frame, double Obstructed, float Source, float Fraction);

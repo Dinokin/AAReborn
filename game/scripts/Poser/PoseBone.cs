@@ -1,16 +1,6 @@
 ﻿using AAReborn.Characters.Appearance;
-using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 
 namespace AAReborn.Poser;
-
-internal enum PoseTool
-{
-    Move = ModelRuleTool.Move,
-    Rotate = ModelRuleTool.Rotate,
-    Scale = ModelRuleTool.Scale,
-    Ik
-}
 
 [Flags]
 internal enum PoseParts
@@ -38,16 +28,6 @@ internal enum PoseParts
 
 internal readonly record struct PoseBone(string Id, string Label, PoseParts Parts)
 {
-    internal static PoseBone[] Index(CharacterSkeleton rig)
-    {
-        var bones = new PoseBone[rig.GetBoneCount()];
-
-        for (var i = 0; i < bones.Length; i++)
-            bones[i] = Describe(rig.GetBoneName(i));
-
-        return bones;
-    }
-
     internal static PoseBone Describe(string id)
     {
         string? label = ModelFrameNames.FindLabel(id);

@@ -6,10 +6,10 @@ using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Native;
-using AAReborn.Rendering.Poser.Motion;
+using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Rendering.Poser.Playback;
 
-namespace AAReborn.Rendering.Poser.Actors;
+namespace AAReborn.Rendering.Poser.Motion;
 
 internal sealed class PoserEncounterFace
 {

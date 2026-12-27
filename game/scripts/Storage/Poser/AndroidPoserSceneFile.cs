@@ -20,7 +20,7 @@ internal static class AndroidPoserSceneFile
         return Path.Combine(Directory, stem.Length == name.Length ? name + extension : name);
     }
 
-    internal static bool IsInstallationPath(string path) => !Path.IsPathRooted(path) && !path.StartsWith("user://", StringComparison.Ordinal) && !PoserItem.IsDocumentSource(path);
+    internal static bool IsInstallationPath(string path) => !Path.IsPathRooted(path) && !path.StartsWith("user://", StringComparison.Ordinal) && !PoserAssetSource.IsDocumentSource(path);
 
     internal static Stream OpenRead(PoserAssetSource source)
     {

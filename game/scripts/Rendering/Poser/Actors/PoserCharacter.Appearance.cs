@@ -142,13 +142,20 @@ internal sealed partial class PoserCharacter
     internal void ApplyLighting(ActorLighting? lighting, ActorLighting? previous = null)
     {
         if (previous?.Ambient != lighting?.Ambient)
-            SetLight(ActorAmbient, lighting?.Ambient.Uniform ?? new Vector4(0, 0, 0, -1));
+            SetLight(ActorAmbient, lighting is not null ? Uniform(lighting.Ambient) : new Vector4(0, 0, 0, -1));
 
         if (previous?.Shadow != lighting?.Shadow)
-            SetLight(ActorShadow, lighting?.Shadow.Uniform ?? default);
+            SetLight(ActorShadow, lighting is not null ? Uniform(lighting.Shadow) : default);
 
         if (previous?.Rim != lighting?.Rim)
-            SetLight(ActorRim, lighting?.Rim.Uniform ?? default);
+            SetLight(ActorRim, lighting is not null ? Uniform(lighting.Rim) : default);
+
+        static Vector4 Uniform(ActorLight light)
+        {
+            Color linear = light.Tint.SrgbToLinear();
+
+            return new Vector4(linear.R, linear.G, linear.B, light.Strength);
+        }
 
         void SetLight(StringName parameter, Variant uniform)
         {

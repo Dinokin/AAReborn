@@ -27,9 +27,11 @@ public partial class PoserScreen
     };
 
     private VBoxContainer? _buildingPanel;
+
+    private PopupMenu _editMenu = null!;
     private bool _fitPopup;
-    private bool _transformFolded;
     private Viewport.DefaultCanvasItemTextureFilter? _windowFilter;
+
     private SceneEntry? Inspected => Target(ToolPanel.Inspector);
 
     private bool ShowFocusTools => CameraTrack is not null && _tools.TryGetValue(ToolPanel.Animation, out VBoxContainer? panel) && panel.IsVisibleInTree();

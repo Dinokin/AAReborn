@@ -238,7 +238,7 @@ public partial class PoserScreen
             {
                 string name = Path.GetFileNameWithoutExtension(prop.Name);
 
-                if (!models.TryGetValue(name, out Queue<SceneEntry>? candidates) || !candidates.TryDequeue(out SceneEntry? entry) || entry.ApplyPropFrames(prop) is not { } next)
+                if (!models.TryGetValue(name, out Queue<SceneEntry>? candidates) || !candidates.TryDequeue(out SceneEntry? entry) || entry.ApplyPropFrames(prop.Joints) is not { } next)
                 {
                     missing.Add(prop.Name);
 

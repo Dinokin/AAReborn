@@ -1,7 +1,5 @@
 ﻿using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser.Motion;
-using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Settings;
 using AAReborn.Ui.Editors;
 using Godot;
@@ -36,16 +34,6 @@ public partial class PoserScreen
 
     private int _displayedTenth = -1;
     private Button _play = null!, _cameraView = null!, _music = null!;
-
-    private void InitializePlayer()
-    {
-        ProcessPriority = -20;
-        AddChild(_clock.Soundtrack);
-        _stage.AddChild(_performanceCamera);
-        _scene.AddSupportProbe();
-        _motionCamera = new PoserMotionCamera(_stage, _performanceCamera, _playback);
-        _stage.AddChild(_focusMarkers);
-    }
 
     private void BuildPlayerControls()
     {
@@ -109,7 +97,7 @@ public partial class PoserScreen
     private void BeginScrub()
     {
         _scrubbing = true;
-        SetDancePhysics();
+        SetPlaybackPhysics();
         _clock.Soundtrack.Stop();
     }
 
@@ -161,21 +149,6 @@ public partial class PoserScreen
 
         _displayedTenth = tenths;
         _timecode.Text = double.IsPositiveInfinity(_lastFrame) ? $"{tenths / 600}:{tenths / 10 % SecondsPerMinute:00}.{tenths % 10} / ∞" : $"{tenths / 600}:{tenths / 10 % SecondsPerMinute:00}.{tenths % 10} / {_lastFrame / VmdMotion.FramesPerSecond:0.##}s";
-    }
-
-    private void PickTrack(Guid target, PerformanceTrack track)
-    {
-        string[] filters = track == PerformanceTrack.Audio ? [PoserTrackAsset.SupportsMp3 ? "*.wav,*.ogg,*.mp3 ; Soundtrack" : "*.wav,*.ogg ; Soundtrack"] : ["*.vmd ; MMD motion"];
-        PickFile(track == PerformanceTrack.Audio ? "Choose soundtrack" : $"Choose {track.ToString().ToLowerInvariant()} motion", filters, path => AssignTrack(target, track, path));
-    }
-
-    private void ClearTrack(Guid owner, PerformanceTrack track)
-    {
-        if (_performance is not { } current)
-            return;
-
-        PoserPerformance next = current.WithSource(owner, track, "");
-        ChangePerformance(next.HasTracks ? next : null);
     }
 
     private void PlayerInspector(PoserPerformance performance)
@@ -265,46 +238,5 @@ public partial class PoserScreen
                 Duration = exact ? duration : 0
             });
         }
-    }
-
-    private void TrackField(Guid performer, PerformanceTrack track, string source)
-    {
-        string label = track switch
-        {
-            PerformanceTrack.Body => "Motion",
-            PerformanceTrack.Camera => "Camera motion",
-            PerformanceTrack.Audio => "Soundtrack",
-            PerformanceTrack.Lips or PerformanceTrack.Expression or PerformanceTrack.Gaze => track.ToString(),
-            _ => throw new ArgumentOutOfRangeException(nameof(track))
-        };
-
-        var row = new HBoxContainer();
-        _properties.AddChild(row);
-
-        var choose = new Button
-        {
-            Text = source.Length == 0 ? $"{label}…" : $"{label} · {Path.GetFileName(source)}",
-            TooltipText = source,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
-
-        row.AddChild(choose);
-        choose.Pressed += () => PickTrack(performer, track);
-
-        if (source.Length == 0)
-            return;
-
-        var remove = new Button
-        {
-            Text = "×",
-            TooltipText = $"Remove {label.ToLowerInvariant()}"
-        };
-
-        row.AddChild(remove);
-        remove.Pressed += () => ClearTrack(performer, track);
-
-        if (_playback.Sources.Error(performer, track) is { } error)
-            Wrapped(error);
     }
 }

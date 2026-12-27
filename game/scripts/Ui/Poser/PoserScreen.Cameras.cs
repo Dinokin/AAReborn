@@ -2,9 +2,7 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser;
 using AAReborn.Rendering.Poser.Actors;
-using AAReborn.Settings;
 using AAReborn.Storage.Images;
-using AAReborn.Ui.Editors;
 using Godot;
 using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
 
@@ -14,7 +12,6 @@ public partial class PoserScreen
 {
     private const uint CameraCullMask = ((1u << 20) - 1) & ~EditorLayer;
     private const double AnimatedPreviewInterval = 1.0 / 12;
-    private const float MaximumIntensitySlider = 1000;
 
     private readonly Camera3D _shotCamera = new()
     {
@@ -29,142 +26,21 @@ public partial class PoserScreen
         RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
     };
 
-    private bool _ambientDirty = true;
     private Camera3D? _captureCamera;
     private bool _capturing;
-    private Button? _colorSwatch;
     private bool _drawingPreview;
     private bool _editorDrawSuspended;
-    private Control? _lightPopover;
     private double _previewElapsed;
     private TextureRect? _previewImage;
     private CameraLens? _previewLens;
     private bool _previewPending;
-    private FocusBehaviorRecursiveEnum _previousColorFocus;
     private bool _resumeAfterCapture;
-    private bool _swatchHadVisibleFocus;
-
-    private void OpenLightPicker(Button swatch, ColorPicker picker)
-    {
-        EndInteraction();
-        _colorSwatch = swatch;
-        _swatchHadVisibleFocus = swatch.HasFocus(true);
-        _previousColorFocus = FocusBehaviorRecursive;
-        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Disabled;
-
-        var overlay = new Control
-        {
-            Name = "LightColorPopover",
-            MouseFilter = MouseFilterEnum.Stop,
-            FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
-        };
-
-        _lightPopover = overlay;
-        AddChild(overlay);
-        overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        overlay.GuiInput += Dismiss;
-        VBoxContainer content = EditorDialogs.PopulateEditorPopover(overlay, _inspector, new Vector2(EditorColorControls.ColorPopoverWidth, 0), _inspector.GlobalPosition.Y - GlobalPosition.Y);
-        content.AddChild(picker);
-
-        void Dismiss(InputEvent input)
-        {
-            if (input is InputEventMouseButton { Pressed: true } or InputEventScreenTouch { Pressed: true })
-            {
-                overlay.AcceptEvent();
-                CloseLightPicker();
-            }
-        }
-    }
-
-    private void CloseLightPicker()
-    {
-        if (_lightPopover is not { } overlay)
-            return;
-
-        _lightPopover = null;
-        FocusBehaviorRecursive = _previousColorFocus;
-        overlay.Hide();
-        overlay.QueueFree();
-        _colorSwatch!.SetPressedNoSignal(false);
-
-        if (_swatchHadVisibleFocus)
-            _colorSwatch.GrabFocus();
-
-        _colorSwatch = null;
-    }
 
     private void PrepareCameraPreview()
     {
         AddChild(_shotView);
         _shotView.World3D = _stage.World3D;
         _shotView.AddChild(_shotCamera);
-    }
-
-    private static void ApplyViewportSettings(SubViewport viewport)
-    {
-        GameSettings.ApplyAntialiasing(viewport, GameSettings.Instance.ActiveAntialiasing);
-        viewport.PositionalShadowAtlasSize = GameSettings.EnabledShadowMapSize;
-    }
-
-    private void RefreshGraphics(string group, string key)
-    {
-        if (group == "sound" && key is "bgm_enabled" or "bgm_volume")
-        {
-            ApplySequenceVolume();
-
-            return;
-        }
-
-        if (GameSettings.IsShadowSetting(group, key))
-        {
-            bool shadows = GameSettings.ShadowsEnabled;
-
-            _skyLighting.SetShadows(shadows);
-
-            foreach (SceneEntry entry in _scene.Items.Values)
-            {
-                if (entry.Visual is Light3D light)
-                    light.ShadowEnabled = shadows && entry.Item.CastShadows;
-            }
-        }
-        else if ((group, key) != ("additional", GameSettings.AntialiasingKey))
-        {
-            if (group == "system" && key is "show_outlines" or "show_body_detail")
-                _previewPending = true;
-
-            return;
-        }
-
-        ApplyViewportSettings(_stage);
-        ApplyViewportSettings(_shotView);
-        _previewPending = true;
-    }
-
-    private void PrepareStageDraw()
-    {
-        if (_fitPopup)
-            FitPopup();
-
-        if (_ambientDirty)
-            UpdateAmbientLight();
-
-        // AA2 alpha sorting changes mesh offsets in the shared world. Draw each view with its own ordering.
-        _drawingPreview = _editorUi.Visible && !_drawingPreview && _previewPending && _previewImage is not null && Inspected?.Item.Kind == PoserItemKind.Camera && _captureCamera is null;
-        bool suspend = _captureCamera is not null || _drawingPreview;
-
-        if (suspend != _editorDrawSuspended)
-        {
-            _stage.RenderTargetUpdateMode = suspend ? SubViewport.UpdateMode.Disabled : SubViewport.UpdateMode.WhenVisible;
-            _editorDrawSuspended = suspend;
-        }
-
-        if (_drawingPreview)
-        {
-            _shotCamera.Transform = Inspected!.Pivot.GlobalTransform.Orthonormalized();
-            PoserCamera.ApplyCameraLens(_shotCamera, Inspected.Item, ref _previewLens);
-            _shotView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-            _previewPending = false;
-        }
     }
 
     private void AddCamera(Guid parent)
@@ -371,116 +247,56 @@ public partial class PoserScreen
         }
     }
 
-    private void AddLight(Guid parent)
+    private void SnapControls(PoserCharacter actor)
     {
-        var item = new PoserItem
-        {
-            ParentId = parent,
-            Kind = PoserItemKind.Light,
-            Name = "Light",
-            Position = new Vector3(0, 12, 4),
-            Rotation = new Vector3(-45, 25, 0)
-        };
+        var row = new HBoxContainer();
+        _properties.AddChild(row);
+        OptionButton picker = TargetPicker(row, "Camera to snap");
+        picker.AddItem("Viewport");
+        List<SceneEntry> cameras = [];
 
-        AddItem(item);
+        foreach (SceneEntry candidate in _scene.Items.Values)
+        {
+            if (candidate.Item.Kind != PoserItemKind.Camera)
+                continue;
+
+            cameras.Add(candidate);
+            picker.AddItem(candidate.Item.Name);
+        }
+
+        Command(row, "Snap to bone", Snap);
+
+        void Snap()
+        {
+            SnapToBone(actor, picker.Selected == 0 ? null : cameras[picker.Selected - 1]);
+        }
     }
 
-    private void UpdateAmbientLight()
+    private void SnapToBone(PoserCharacter actor, SceneEntry? camera)
     {
-        _ambientDirty = false;
-        PoserLighting.ApplyAmbient(_scene.Items, _stage.World3D.Environment);
+        if (actor.BoneTransform(actor.SelectedJoint) is not { } joint)
+            return;
 
-        if (!_playing)
-            _previewPending = true;
-    }
+        const float halfHeight = 1.5f;
+        float fov = camera?.Item.Fov ?? _editor.Fov;
+        Basis axes = (camera?.Pivot.GlobalBasis ?? _editor.GlobalBasis).Orthonormalized();
+        Vector3 position = joint.Origin + axes.Z * (halfHeight / Mathf.Tan(Mathf.DegToRad(fov) / 2));
 
-    private void LightInspector(PoserItem item)
-    {
-        var kind = new OptionButton
+        if (camera is null)
         {
-            AccessibilityName = "Light type",
-            CustomMinimumSize = new Vector2(0, EditorTheme.EditorControlHeight)
-        };
+            if (_watchCamera)
+                WatchPerformance(false);
 
-        foreach (PoserLightKind type in Enum.GetValues<PoserLightKind>())
-            kind.AddItem(type.ToString(), (int)type);
-
-        kind.Select(kind.GetItemIndex((int)item.LightKind));
-        _properties.AddChild(kind);
-        kind.ItemSelected += ChangeKind;
-        EditorColorControls.ColorControlRow lightColor = EditorColorControls.BuildColorField(_properties, "Light color", new EditorColorControls.ColorFieldBinding("Light color", item.LightColor, ChangeColor), OpenLightPicker);
-        SpinBox intensity = SliderField("Intensity", item.Intensity, new NumberRange(0, MaximumIntensitySlider, .01, true), ChangeIntensity);
-        AlignLightInputs(lightColor.Hex, intensity);
-
-        if (item.LightKind != PoserLightKind.Environment)
-        {
-            var shadows = new CheckButton
-            {
-                Text = "Cast shadows",
-                ButtonPressed = item.CastShadows,
-                TooltipText = "Light shadows also require shadows to be enabled in graphics settings."
-            };
-
-            var row = new HBoxContainer();
-            _properties.AddChild(row);
-            shadows.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(shadows);
-            shadows.Toggled += ChangeShadows;
+            _editor.GlobalPosition = position;
+            PresentGizmo();
         }
-
-        if (item.LightKind is PoserLightKind.Spot or PoserLightKind.Point)
-            Number("Range", item.LightRange, new NumberRange(.01, PoserItem.CameraFarDistance, .01), ChangeRange);
-
-        if (item.LightKind == PoserLightKind.Spot)
-            SliderField("Field of view", item.Fov, new NumberRange(PoserItem.MinimumFov, PoserItem.MaximumFov, .1), ChangeCone);
-
-        void ChangeKind(long index)
+        else
         {
-            EditItem(CurrentItem with
-            {
-                LightKind = (PoserLightKind)kind.GetItemId((int)index)
-            });
+            Vector3 local = camera.Pivot.GetParent() is Node3D parent ? parent.ToLocal(position) : position;
 
-            RefreshInspector();
-        }
-
-        void ChangeCone(double fov)
-        {
-            EditItem(CurrentItem with
+            EditItem(camera.Item with
             {
-                Fov = (float)fov
-            });
-        }
-
-        void ChangeShadows(bool enabled)
-        {
-            EditItem(CurrentItem with
-            {
-                CastShadows = enabled
-            });
-        }
-
-        void ChangeRange(double distance)
-        {
-            EditItem(CurrentItem with
-            {
-                LightRange = (float)distance
-            });
-        }
-
-        void ChangeColor(Color tint)
-        {
-            EditItem(CurrentItem with
-            {
-                LightColor = tint
-            });
-        }
-
-        void ChangeIntensity(double amount)
-        {
-            EditItem(CurrentItem with
-            {
-                Intensity = (float)amount
+                Position = local
             });
         }
     }

@@ -1,5 +1,4 @@
-﻿using AAReborn.Formats.AA2U;
-using AAReborn.Poser;
+﻿using AAReborn.Poser;
 using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Rendering.Poser.Objects;
 using AAReborn.Rendering.Poser.Playback;
@@ -85,11 +84,11 @@ internal class PoserInstance(PoserItem item, Node3D pivot) : PoserBranch(item)
         return transform.IsEqualApprox(Item.LocalTransform) ? Item : Item.RelativeTo(Item.ParentId, transform);
     }
 
-    internal PoserItem? ApplyPropFrames(AauPhotoPose.Prop prop)
+    internal PoserItem? ApplyPropFrames(Dictionary<string, Transform3D> joints)
     {
         Parts ??= PoserObjectParts.Index(Visual!);
 
-        return Parts.ApplyPropFrames(Item, prop);
+        return Parts.ApplyPropFrames(Item, joints);
     }
 
     internal PoserItem? AttachedTo(PoserInstance parent, string bone, bool snap)

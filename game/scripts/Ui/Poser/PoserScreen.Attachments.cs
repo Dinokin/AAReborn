@@ -109,30 +109,9 @@ public partial class PoserScreen
 
         void Populate(string query)
         {
-            list.Clear();
-            Enable(-1);
             var actor = (PoserCharacter)parent.Visual!;
             string selected = attached && entry.Item.ParentId == parent.Item.Id ? entry.Item.ParentBone : actor.SelectedJoint;
-
-            for (var index = 0; index < bones.Length; index++)
-            {
-                ref readonly PoseBone bone = ref bones[index];
-
-                if (query.Length != 0 && !bone.Label.Contains(query, StringComparison.OrdinalIgnoreCase) && !bone.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                int row = list.AddItem(bone.Label);
-                list.SetItemMetadata(row, index);
-                list.SetItemTooltip(row, bone.Id);
-
-                if (bone.Id == selected)
-                {
-                    list.Select(row);
-                    Enable(row);
-                }
-            }
-
-            list.EnsureCurrentIsVisible();
+            Enable(PopulateBoneList(list, bones, query, selected));
         }
 
         void Enable(long row)

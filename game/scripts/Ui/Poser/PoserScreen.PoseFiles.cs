@@ -227,7 +227,7 @@ public partial class PoserScreen
 
         void Preview()
         {
-            PoserPose next = PoseSelection.Blend(start, end, weight);
+            var next = PoserPose.Blend(start, end, weight);
 
             if (next == displayed)
                 return;

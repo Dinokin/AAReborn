@@ -97,8 +97,14 @@ internal static unsafe class NativeSequence
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct Timing(double Start, double Length, double In, double Out)
     {
-        internal double Speed { get; init; }
-        internal int Repeat { get; init; }
+        internal double Speed { get; }
+        internal int Repeat { get; }
+
+        internal Timing(AssignmentTiming timing) : this(timing.Start, timing.Length, timing.In, timing.Out)
+        {
+            Speed = timing.Speed;
+            Repeat = timing.Repeat ? 1 : 0;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

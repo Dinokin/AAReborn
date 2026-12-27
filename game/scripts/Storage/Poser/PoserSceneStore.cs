@@ -9,19 +9,10 @@ namespace AAReborn.Storage.Poser;
 
 internal sealed record LoadedPoserScene(PoserScene Scene, ExtractedSceneAssets? Assets = null);
 
-internal sealed class ExtractedSceneAssets(DirectoryInfo directory) : IDisposable
-{
-    public void Dispose()
-    {
-        directory.Delete(true);
-    }
-}
-
 internal static class PoserSceneStore
 {
     internal const string Extension = ".png";
     private const int CopyBufferSize = 81920;
-    private static readonly string CacheRoot = Path.GetFullPath(Path.Combine(OS.GetCacheDir(), "AAReborn", "poser-scenes"));
 
     internal static void Save(string path, PoserScene scene)
     {
@@ -49,7 +40,7 @@ internal static class PoserSceneStore
     {
         using var writer = new BinaryWriter(stream, PoserSceneFormat.Encoding, true);
         long countOffset = PoserSceneFormat.WritePackageHeader(writer, scene.Preview);
-        var assets = new PoserSceneAssets(writer);
+        var assets = new PoserScenePacker(writer);
         PoserScene packed = assets.Pack(scene);
         PoserSceneFormat.WritePackageMetadata(writer, countOffset, packed, assets.Paths);
         stream.Flush(true);
@@ -75,7 +66,7 @@ internal static class PoserSceneStore
         Stream input = reader.BaseStream;
         long fileLength = input.Length;
         var paths = new HashSet<string>(StringComparer.Ordinal);
-        DirectoryInfo? directory = count == 0 ? null : Directory.CreateDirectory(Path.Combine(CacheRoot, Guid.NewGuid().ToString("N")));
+        DirectoryInfo? directory = count == 0 ? null : Directory.CreateDirectory(Path.Combine(ExtractedSceneAssets.CacheRoot, Guid.NewGuid().ToString("N")));
         byte[] buffer = count == 0 ? [] : ArrayPool<byte>.Shared.Rent(CopyBufferSize);
 
         try
@@ -97,7 +88,7 @@ internal static class PoserSceneStore
                 }
             }
 
-            return new LoadedPoserScene(PoserSceneFormat.Read(input, new PoserSceneFormat.Directories(directory?.FullName ?? CacheRoot, Assets.DataDirectory, paths)), directory is null ? null : new ExtractedSceneAssets(directory));
+            return new LoadedPoserScene(PoserSceneFormat.Read(input, new PoserSceneFormat.Directories(directory?.FullName ?? ExtractedSceneAssets.CacheRoot, Assets.DataDirectory, paths)), directory is null ? null : new ExtractedSceneAssets(directory));
         }
         catch
         {
@@ -110,30 +101,6 @@ internal static class PoserSceneStore
             if (count != 0)
                 ArrayPool<byte>.Shared.Return(buffer);
         }
-    }
-
-    internal static void CheckEmbeddedSibling(string source, string relative)
-    {
-        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
-        if (!source.StartsWith(CacheRoot + Path.DirectorySeparatorChar, comparison))
-            return;
-
-        // The cache layout is <session>/assets/<group>. Each model can only resolve files in its own group.
-        int end = CacheRoot.Length;
-
-        for (var component = 0; component < 3; component++)
-        {
-            end = source.IndexOf(Path.DirectorySeparatorChar, end + 1);
-
-            if (end < 0)
-                throw new InvalidDataException("Invalid cached Poser asset.");
-        }
-
-        string resolved = Path.GetFullPath(relative, Path.GetDirectoryName(source)!);
-
-        if (!resolved.AsSpan().StartsWith(source.AsSpan(0, end + 1), comparison))
-            throw new InvalidDataException($"Scene dependency '{relative}' is outside the embedded model.");
     }
 
     private static string ScenePath(string path) => path.StartsWith("user://", StringComparison.Ordinal) ? ProjectSettings.GlobalizePath(path) : Path.GetFullPath(path);

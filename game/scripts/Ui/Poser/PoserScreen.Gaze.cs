@@ -6,76 +6,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private void EditFaceOptions(SceneEntry entry, PoserFaceOptions options)
-    {
-        EditItem(entry.Item with
-        {
-            FaceOptions = options
-        });
-    }
-
-    private void EmoteControls(SceneEntry entry, PoserCharacter actor)
-    {
-        ToggleField("Hide Irises", entry.Item.FaceOptions.HideIrises, HideIrises);
-        ToggleField("Hide Eyelids and Lashes", entry.Item.FaceOptions.HideEyelids, HideEyelids);
-
-        if (actor.Emotes.Count != 0 || !entry.Item.FaceOptions.Emotes.IsEmpty)
-            VisibilityPicker("Emotes", actor.Emotes.Keys, new VisibilityActions(entry.Item.FaceOptions.Emotes.Contains, ShowEmote, HideAll));
-
-        void HideIrises(bool hidden)
-        {
-            EditFaceOptions(entry, entry.Item.FaceOptions with
-            {
-                HideIrises = hidden
-            });
-        }
-
-        void HideEyelids(bool hidden)
-        {
-            EditFaceOptions(entry, entry.Item.FaceOptions with
-            {
-                HideEyelids = hidden
-            });
-        }
-
-        void ShowEmote(string name, bool visible)
-        {
-            PoserFaceOptions options = entry.Item.FaceOptions;
-
-            EditFaceOptions(entry, options with
-            {
-                Emotes = visible ? options.Emotes.Add(name) : options.Emotes.Remove(name)
-            });
-        }
-
-        void HideAll()
-        {
-            PoserFaceOptions options = entry.Item.FaceOptions;
-
-            EditFaceOptions(entry, options with
-            {
-                Emotes = options.Emotes.Clear()
-            });
-
-            RefreshInspector();
-        }
-    }
-
-    private static OptionButton TargetPicker(Container panel, string title)
-    {
-        var picker = new OptionButton
-        {
-            AccessibilityName = title,
-            FitToLongestItem = false,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
-
-        panel.AddChild(picker);
-
-        return picker;
-    }
-
     private void GazeControls(SceneEntry entry)
     {
         SectionTitle("Gaze");
@@ -154,24 +84,7 @@ public partial class PoserScreen
 
         void Populate(string query)
         {
-            list.Clear();
-
-            for (var index = 0; index < bones.Length; index++)
-            {
-                ref readonly PoseBone bone = ref bones[index];
-
-                if (query.Length != 0 && !bone.Label.Contains(query, StringComparison.OrdinalIgnoreCase) && !bone.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                int row = list.AddItem(bone.Label);
-                list.SetItemMetadata(row, index);
-                list.SetItemTooltip(row, bone.Id);
-
-                if (bone.Id == entry.Item.FaceOptions.Bone)
-                    list.Select(row);
-            }
-
-            list.EnsureCurrentIsVisible();
+            PopulateBoneList(list, bones, query, entry.Item.FaceOptions.Bone);
         }
 
         void ChooseBone(long row)
@@ -179,60 +92,6 @@ public partial class PoserScreen
             EditFaceOptions(entry, entry.Item.FaceOptions with
             {
                 Bone = bones[list.GetItemMetadata((int)row).AsInt32()].Id
-            });
-        }
-    }
-
-    private void SnapControls(PoserCharacter actor)
-    {
-        var row = new HBoxContainer();
-        _properties.AddChild(row);
-        OptionButton picker = TargetPicker(row, "Camera to snap");
-        picker.AddItem("Viewport");
-        List<SceneEntry> cameras = [];
-
-        foreach (SceneEntry candidate in _scene.Items.Values)
-        {
-            if (candidate.Item.Kind != PoserItemKind.Camera)
-                continue;
-
-            cameras.Add(candidate);
-            picker.AddItem(candidate.Item.Name);
-        }
-
-        Command(row, "Snap to bone", Snap);
-
-        void Snap()
-        {
-            SnapToBone(actor, picker.Selected == 0 ? null : cameras[picker.Selected - 1]);
-        }
-    }
-
-    private void SnapToBone(PoserCharacter actor, SceneEntry? camera)
-    {
-        if (actor.BoneTransform(actor.SelectedJoint) is not { } joint)
-            return;
-
-        const float halfHeight = 1.5f;
-        float fov = camera?.Item.Fov ?? _editor.Fov;
-        Basis axes = (camera?.Pivot.GlobalBasis ?? _editor.GlobalBasis).Orthonormalized();
-        Vector3 position = joint.Origin + axes.Z * (halfHeight / Mathf.Tan(Mathf.DegToRad(fov) / 2));
-
-        if (camera is null)
-        {
-            if (_watchCamera)
-                WatchPerformance(false);
-
-            _editor.GlobalPosition = position;
-            PresentGizmo();
-        }
-        else
-        {
-            Vector3 local = camera.Pivot.GetParent() is Node3D parent ? parent.ToLocal(position) : position;
-
-            EditItem(camera.Item with
-            {
-                Position = local
             });
         }
     }

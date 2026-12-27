@@ -1,5 +1,4 @@
-﻿using System.Collections.Frozen;
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters.Appearance;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -12,31 +11,25 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private static readonly PoseCategory[] PoseCategories =
-    [
-        new(PoseParts.Torso, "Torso"),
-        new(PoseParts.Breasts, "Breasts"),
-        new(PoseParts.LeftArm, "Left Arm"),
-        new(PoseParts.RightArm, "Right Arm"),
-        new(PoseParts.LeftHand, "Left Hand"),
-        new(PoseParts.RightHand, "Right Hand"),
-        new(PoseParts.LeftLeg, "Left Leg"),
-        new(PoseParts.RightLeg, "Right Leg"),
-        new(PoseParts.Skirt, "Skirt"),
-        new(PoseParts.Wings, "Wings"),
-        new(PoseParts.Tail, "Tail"),
-        new(PoseParts.Other, "Other"),
-        new(PoseParts.Custom, "Custom"),
-        new(PoseParts.World, "World bone"),
-        new(PoseParts.Face, "Face"),
-        new(PoseParts.BasePose, "Base pose"),
-        new(PoseParts.Frame, "Frame")
-    ];
+    private readonly PhotoLimbIk _limbIk = new();
+    private readonly PhotoJointMarkers _markerMap = new();
+
+    private readonly Control _markers = new()
+    {
+        Name = "PhotoJointMarkers",
+        MouseFilter = MouseFilterEnum.Ignore,
+        Visible = false
+    };
 
     private PoseParts _boneFilter = PoseParts.All;
     private string _boneQuery = "";
 
+    private JointControls? _jointControls;
+    private string? _mirrorBone;
+
     private bool _skeletonFolded;
+
+    private PoserCharacter? PosingActor => _jointControls is not null && Inspected == _selected && Inspected?.Visual is PoserCharacter actor && actor.IsVisibleInTree() ? actor : null;
 
     private void BuildSkeleton(PoserCharacter actor, Performer? paused)
     {
@@ -228,7 +221,7 @@ public partial class PoserScreen
             {
                 ref readonly PoseBone bone = ref bones[index];
 
-                if ((bone.Parts & _boneFilter) == 0 || (_boneQuery.Length != 0 && !bone.Label.Contains(_boneQuery, StringComparison.OrdinalIgnoreCase) && !bone.Id.Contains(_boneQuery, StringComparison.OrdinalIgnoreCase)))
+                if ((bone.Parts & _boneFilter) == 0 || !MatchesBone(bone, _boneQuery))
                     continue;
 
                 shown.Add(index);
@@ -444,38 +437,70 @@ public partial class PoserScreen
         }
     }
 
-    private void ResetPose(PoserCharacter actor, bool reference)
+    private void SaveJointChanges(PoserCharacter actor)
     {
-        PoserPose pose = CurrentItem.Pose;
-        int clip = reference ? 0 : pose.Clip;
-        float frame = reference ? actor.FrameRange(clip).X : pose.Frame;
+        IReadOnlyDictionary<string, Transform3D> previous = _jointControls?.PausedJoints ?? CurrentItem.Pose.Joints;
 
-        if (pose.Clip == clip && pose.Frame == frame && SameJoints(actor.Adjustments, FrozenDictionary<string, Transform3D>.Empty))
-            return;
-
-        actor.Adjustments.Clear();
-
-        if (PausedPlayer(Inspected!) is { } paused)
+        if (!SameJoints(actor.Adjustments, previous))
         {
-            KeepPausedPose(Inspected!, Inspected!.CapturePose(paused) with
-            {
-                Clip = clip,
-                Frame = frame
-            });
+            if (PausedPlayer(Inspected!) is { } paused)
+                KeepPausedPose(Inspected!, paused.PausedFace(), paused.CaptureFace());
+            else
+                SetCharacterPose(CurrentItem.Pose with
+                {
+                    Joints = new Dictionary<string, Transform3D>(actor.Adjustments, StringComparer.Ordinal)
+                });
         }
-        else
-        {
-            SetCharacterPose(pose with
-            {
-                Clip = clip,
-                Frame = frame,
-                Joints = FrozenDictionary<string, Transform3D>.Empty
-            });
 
-            RefreshInspector();
+        _jointControls?.Refresh();
+    }
+
+    private static bool SameJoints(Dictionary<string, Transform3D> edited, IReadOnlyDictionary<string, Transform3D> original)
+    {
+        foreach ((string id, Transform3D local) in edited)
+        {
+            if (!local.IsEqualApprox(original.GetValueOrDefault(id, Transform3D.Identity)))
+                return false;
         }
+
+        foreach ((string id, Transform3D local) in original)
+        {
+            if (!edited.ContainsKey(id) && !local.IsEqualApprox(Transform3D.Identity))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool MatchesBone(in PoseBone bone, string query) => query.Length == 0 || bone.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || bone.Id.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    private static int PopulateBoneList(ItemList list, PoseBone[] bones, string query, string selected)
+    {
+        list.Clear();
+        int selectedRow = -1;
+
+        for (var index = 0; index < bones.Length; index++)
+        {
+            ref readonly PoseBone bone = ref bones[index];
+
+            if (!MatchesBone(bone, query))
+                continue;
+
+            int row = list.AddItem(bone.Label);
+            list.SetItemMetadata(row, index);
+            list.SetItemTooltip(row, bone.Id);
+
+            if (bone.Id == selected)
+            {
+                list.Select(row);
+                selectedRow = row;
+            }
+        }
+
+        list.EnsureCurrentIsVisible();
+
+        return selectedRow;
     }
 
     private sealed record JointControls(Action<string, PoseTool> Pick, Action Refresh, IReadOnlyDictionary<string, Transform3D>? PausedJoints);
-    private readonly record struct PoseCategory(PoseParts Part, string Title);
 }

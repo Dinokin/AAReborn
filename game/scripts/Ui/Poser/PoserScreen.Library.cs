@@ -1,4 +1,4 @@
-﻿using AAReborn.Poser;
+﻿using AAReborn.Storage.Poser;
 using AAReborn.Storage.Poses;
 using AAReborn.Ui.Editors;
 using Godot;
@@ -74,7 +74,7 @@ public partial class PoserScreen
 
     private void RememberPose(string path)
     {
-        if (PoserItem.IsDocumentSource(path))
+        if (PoserAssetSource.IsDocumentSource(path))
             return;
 
         _poseFolder = Path.GetDirectoryName(path) ?? "";

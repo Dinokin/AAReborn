@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using AAReborn.Formats.AA2U;
 using AAReborn.Poser;
 using Godot;
 
@@ -40,14 +39,14 @@ internal sealed class PoserObjectParts
 
     internal Node3D Node(int index) => _frames[index].Node;
 
-    internal PoserItem? ApplyPropFrames(PoserItem item, AauPhotoPose.Prop prop)
+    internal PoserItem? ApplyPropFrames(PoserItem item, Dictionary<string, Transform3D> joints)
     {
         var overrides = item.Parts.ToBuilder();
         var matched = false;
 
         for (var index = 0; index < Count; index++)
         {
-            if (!prop.Joints.TryGetValue(Name(index), out Transform3D transform))
+            if (!joints.TryGetValue(Name(index), out Transform3D transform))
                 continue;
 
             var part = PoserPart.FromOffset(transform, item.Parts.GetValueOrDefault(index).Hidden);

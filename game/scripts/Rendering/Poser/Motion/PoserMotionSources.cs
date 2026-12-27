@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Mmd;
@@ -202,7 +203,66 @@ internal sealed class PoserMotionSources
         _usedMotions.Clear();
     }
 
-    internal SequenceClip ResolveBody(SequenceClip clip, PoserCharacter? actor)
+    internal static PoserPerformance AddEncounter(PoserPerformance? performance, EncounterStyle position, PoserInstance? first, PoserInstance? second)
+    {
+        if (first == second)
+            throw new InvalidDataException("Select one or two distinct characters.");
+
+        int firstGender = (first?.Visual as PoserCharacter)?.Document.Gender ?? 0;
+        int secondGender = (second?.Visual as PoserCharacter)?.Document.Gender ?? 1;
+        bool initiatorPrimary = firstGender == secondGender ? position.ForcedPrimaryGender != 1 : firstGender == (position.ForcedPrimaryGender ?? 0);
+        PoserInstance? primary = initiatorPrimary ? first : second;
+        PoserInstance? secondary = initiatorPrimary ? second : first;
+        var source = new EncounterMotion.PositionSource(position, Height(primary), Height(secondary));
+
+        return (performance ?? new PoserPerformance()).AppendEncounter(primary?.Item.Id, secondary?.Item.Id, source.Take, source.Duration());
+
+        static int Height(PoserInstance? entry) => entry?.Visual is PoserCharacter actor ? (int)actor.Document.Get("height") : 1;
+    }
+
+    internal EncounterMotion.PositionSource DecodeEncounter(int take) => EncounterMotion.PositionSource.Decode(Positions, take);
+
+    internal PoserPerformance ResolveBodyMotions<T>(PoserPerformance performance, Dictionary<Guid, T> entries, Action<string> notice) where T : PoserInstance
+    {
+        ImmutableDictionary<Guid, PoserPerformerTracks> performers = performance.Performers;
+
+        foreach ((Guid id, PoserPerformerTracks tracks) in performance.Performers)
+        {
+            if (tracks.Clips is not [{ Kind: SequenceSource.Vmd, Duration: 0 } body, ..])
+                continue;
+
+            SequenceClip resolved;
+
+            try
+            {
+                resolved = ResolveBody(body, entries[id].Visual as PoserCharacter);
+            }
+            catch (Exception error) when (PoserAssetSource.IsFileError(error))
+            {
+                notice(error.Message);
+
+                resolved = body with
+                {
+                    Duration = SequenceClip.MinimumLength,
+                    Out = SequenceClip.MinimumLength
+                };
+            }
+
+            performers = performers.SetItem(id, tracks with
+            {
+                Clips = tracks.Clips.SetItem(0, resolved)
+            });
+        }
+
+        return performers == performance.Performers
+            ? performance
+            : performance with
+            {
+                Performers = performers
+            };
+    }
+
+    private SequenceClip ResolveBody(SequenceClip clip, PoserCharacter? actor)
     {
         VmdMotion motion = UseTrack(PerformanceTrack.Body, clip.Source).Motion!;
         int last = actor == null ? motion.LastFrame : new MmdBodyMotion(actor.Rig, new MmdTrackLookup(motion)).LastFrame;

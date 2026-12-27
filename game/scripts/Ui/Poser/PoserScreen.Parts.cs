@@ -8,61 +8,6 @@ public partial class PoserScreen
 {
     private bool _partsFolded = true;
 
-    private void FrameSection(string title, bool folded, Action<bool> remember, Action<VBoxContainer> build)
-    {
-        var fold = new FoldableContainer
-        {
-            Title = title,
-            Folded = folded
-        };
-
-        _properties.AddChild(fold);
-        fold.FoldingChanged += Toggle;
-
-        if (!folded)
-            Toggle(false);
-
-        void Toggle(bool closed)
-        {
-            remember(closed);
-
-            if (closed || fold.GetChildCount() != 0)
-                return;
-
-            var panel = new VBoxContainer();
-            fold.AddChild(panel);
-            build(panel);
-        }
-    }
-
-    private static LineEdit FrameSearch(VBoxContainer panel, string title)
-    {
-        var search = new LineEdit
-        {
-            AccessibilityName = title,
-            PlaceholderText = title,
-            ClearButtonEnabled = true
-        };
-
-        panel.AddChild(search);
-
-        return search;
-    }
-
-    private static ItemList FrameList(VBoxContainer panel, string title)
-    {
-        var list = new ItemList
-        {
-            AccessibilityName = title,
-            CustomMinimumSize = new Vector2(0, 140),
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-        };
-
-        panel.AddChild(list);
-
-        return list;
-    }
-
     private static PoserPart CurrentPart(SceneEntry entry) => entry.Item.Parts.GetValueOrDefault(entry.Parts!.Selected, PoserPart.Identity);
 
     private void EditPart(SceneEntry entry, PoserPart part)

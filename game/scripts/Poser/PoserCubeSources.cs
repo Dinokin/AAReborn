@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace AAReborn.Poser;
 
 // Layer order of Godot.Cubemap, in world axes (Y+ is up and Z− is forward).
@@ -13,7 +11,7 @@ internal enum PoserCubeFace
     NegativeZ = 5
 }
 
-internal sealed partial record PoserCubeSources
+internal sealed record PoserCubeSources
 {
     internal static ReadOnlySpan<PoserCubeFace> Faces => [PoserCubeFace.PositiveX, PoserCubeFace.NegativeX, PoserCubeFace.PositiveY, PoserCubeFace.NegativeY, PoserCubeFace.PositiveZ, PoserCubeFace.NegativeZ];
     internal string PositiveX { get; init; } = "";
@@ -77,28 +75,6 @@ internal sealed partial record PoserCubeSources
             PoserCubeFace.PositiveZ => "Z+",
             PoserCubeFace.NegativeZ => "Z−",
             _ => throw new ArgumentOutOfRangeException(nameof(face))
-        };
-    }
-
-    [GeneratedRegex(@"(?<![a-z0-9])(?:(?:pos|neg|p|n)[xyz]|[xyz][+−-])(?![a-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex AxisToken();
-
-    internal static PoserCubeFace? MatchFilename(string filename)
-    {
-        Match token = AxisToken().Match(Path.GetFileNameWithoutExtension(filename));
-
-        if (!token.Success || token.NextMatch().Success)
-            return null;
-
-        return token.Value.ToLowerInvariant() switch
-        {
-            "posx" or "px" or "x+" => PoserCubeFace.PositiveX,
-            "negx" or "nx" or "x-" or "x−" => PoserCubeFace.NegativeX,
-            "posy" or "py" or "y+" => PoserCubeFace.PositiveY,
-            "negy" or "ny" or "y-" or "y−" => PoserCubeFace.NegativeY,
-            "posz" or "pz" or "z+" => PoserCubeFace.PositiveZ,
-            "negz" or "nz" or "z-" or "z−" => PoserCubeFace.NegativeZ,
-            _ => throw new InvalidOperationException("Unrecognized cube face token.")
         };
     }
 }

@@ -1,9 +1,18 @@
 ﻿using AAReborn.Poser;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
 using Godot;
 using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
 namespace AAReborn.Rendering.Poser.Actors;
+
+internal enum PoseTool
+{
+    Move = ModelRuleTool.Move,
+    Rotate = ModelRuleTool.Rotate,
+    Scale = ModelRuleTool.Scale,
+    Ik
+}
 
 internal sealed partial class PoserCharacter
 {
@@ -23,8 +32,13 @@ internal sealed partial class PoserCharacter
 
             if (_bones is null || version != _boneVersion)
             {
+                var bones = new PoseBone[Rig.GetBoneCount()];
+
+                for (var index = 0; index < bones.Length; index++)
+                    bones[index] = PoseBone.Describe(Rig.GetBoneName(index));
+
                 _boneVersion = version;
-                _bones = PoseBone.Index(Rig);
+                _bones = bones;
             }
 
             return _bones;
@@ -157,7 +171,9 @@ internal sealed partial class PoserCharacter
         {
             ClearFaceSample();
             ApplyStillFace(pose);
-            pose.FaceSample?.ApplyJoints(SequenceRig);
+
+            if (pose.FaceSample is { } sample)
+                PoserFaceJoints.ApplyJoints(SequenceRig, sample.Joints);
         }
 
         if (faceChanged || _applied!.Adjustments != pose.Adjustments)

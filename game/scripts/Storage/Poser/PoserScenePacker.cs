@@ -4,7 +4,7 @@ using AAReborn.Storage.Cards;
 
 namespace AAReborn.Storage.Poser;
 
-internal sealed class PoserSceneAssets(BinaryWriter writer)
+internal sealed class PoserScenePacker(BinaryWriter writer)
 {
     private readonly HashSet<string> _paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<AssetKey, string> _sources = [];

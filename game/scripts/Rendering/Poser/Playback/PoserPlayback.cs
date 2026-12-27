@@ -1,5 +1,4 @@
-﻿using System.Collections.Immutable;
-using AAReborn.Formats.Mmd;
+﻿using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.Mmd;
 using AAReborn.Rendering.Characters.Shared.Face;
@@ -124,7 +123,7 @@ internal sealed class PoserPlayback
         if (timing is null)
             return (float)frame;
 
-        return NativeSequence.Runtime->SourceFrame(timing.Timing, frame / VmdMotion.FramesPerSecond);
+        return NativeSequence.Runtime->SourceFrame(new NativeSequence.Timing(timing), frame / VmdMotion.FramesPerSecond);
     }
 
     internal void Sample(double frame, bool finished, bool reset)
@@ -343,45 +342,5 @@ internal sealed class PoserPlayback
             player.Previous = new NativeSequence.JointPose[count];
 
         NativeSequence.Transition(player.Actor?.Rig.Handle ?? 0, player.Objects, player.Previous);
-    }
-
-    internal PoserPerformance ResolveBodyMotions<T>(PoserPerformance performance, Dictionary<Guid, T> entries, Action<string> notice) where T : PoserInstance
-    {
-        ImmutableDictionary<Guid, PoserPerformerTracks> performers = performance.Performers;
-
-        foreach ((Guid id, PoserPerformerTracks tracks) in performance.Performers)
-        {
-            if (tracks.Clips is not [{ Kind: SequenceSource.Vmd, Duration: 0 } body, ..])
-                continue;
-
-            SequenceClip resolved;
-
-            try
-            {
-                resolved = Sources.ResolveBody(body, entries[id].Visual as PoserCharacter);
-            }
-            catch (Exception error) when (PoserAssetSource.IsFileError(error))
-            {
-                notice(error.Message);
-
-                resolved = body with
-                {
-                    Duration = SequenceClip.MinimumLength,
-                    Out = SequenceClip.MinimumLength
-                };
-            }
-
-            performers = performers.SetItem(id, tracks with
-            {
-                Clips = tracks.Clips.SetItem(0, resolved)
-            });
-        }
-
-        return performers == performance.Performers
-            ? performance
-            : performance with
-            {
-                Performers = performers
-            };
     }
 }

@@ -1,11 +1,8 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
 using AAReborn.Poser;
 using AAReborn.Storage.Poser;
 using Godot;
 using Godot.Collections;
-using Array = System.Array;
-using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Rendering.Poser;
 
@@ -41,7 +38,7 @@ internal static class PoserSky
                 {
                     using (var image = new Image())
                     {
-                        Error result = source.Virtual ? LoadDocument(image, source) : image.Load(source.Reference);
+                        Error result = source.LoadImage(image);
 
                         if (result != Error.Ok)
                             throw new InvalidDataException($"Could not load panorama '{source.Name}' ({result}).");
@@ -141,7 +138,7 @@ internal static class PoserSky
         try
         {
             using var source = new PoserAssetSource(path);
-            Error result = source.Virtual ? LoadDocument(image, source) : image.Load(source.Reference);
+            Error result = source.LoadImage(image);
 
             if (result != Error.Ok)
                 throw new InvalidDataException($"Could not load '{source.Name}' ({result}).");
@@ -175,66 +172,5 @@ internal static class PoserSky
             linear[channel] = transfer[encoded[channel]];
 
         image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgbf, MemoryMarshal.AsBytes(linear.AsSpan()));
-    }
-
-    private static Error LoadDocument(Image image, PoserAssetSource source)
-    {
-        string extension = Path.GetExtension(source.Name).ToLowerInvariant();
-
-        if (extension == ".hdr")
-            return LoadRadiance(image, source);
-
-        byte[] bytes = source.Read();
-
-        return extension switch
-        {
-            ".png" => image.LoadPngFromBuffer(bytes),
-            ".jpg" or ".jpeg" => image.LoadJpgFromBuffer(bytes),
-            ".webp" => image.LoadWebpFromBuffer(bytes),
-            ".exr" => image.LoadExrFromBuffer(bytes),
-            _ => Error.FileUnrecognized
-        };
-    }
-
-    private static Error LoadRadiance(Image image, PoserAssetSource source)
-    {
-        // Godot's Radiance decoder only accepts a file path.
-        using var temporary = FileAccess.CreateTemp(FileAccess.ModeFlags.Write, "sky", "hdr");
-
-        if (temporary is null)
-            return FileAccess.GetOpenError();
-
-        string path = temporary.GetPathAbsolute();
-        temporary.Close();
-
-        using Stream input = source.OpenRead();
-
-        if (input.CanSeek && input.Length > Array.MaxLength)
-            throw new InvalidDataException($"'{source.Name}' is too large to read.");
-
-        const int blockSize = 64 * 1024;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(blockSize);
-
-        try
-        {
-            using var output = new FileStream(path, FileMode.Truncate, System.IO.FileAccess.Write);
-            int remaining = Array.MaxLength;
-            int read;
-
-            while ((read = input.Read(buffer)) != 0)
-            {
-                if (read > remaining)
-                    throw new InvalidDataException($"'{source.Name}' is too large to read.");
-
-                output.Write(buffer, 0, read);
-                remaining -= read;
-            }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-
-        return image.Load(path);
     }
 }

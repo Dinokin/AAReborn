@@ -1,10 +1,10 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
+using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Poser.Actors;
 using Godot;
 
-namespace AAReborn.Poser;
+namespace AAReborn.Rendering.Poser.Actors;
 
 internal enum PoseMode
 {
@@ -32,19 +32,9 @@ internal readonly record struct PoseSelection(PoseParts Parts, PoseMode Mode = P
             return new AauPhotoPose(clip, frame, joints, null);
 
         // Keep AA2U's fields readable and reuse the native stage codec for the exact editable expression.
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-
-        PoserSceneFormat.WritePose(writer, new PoserPose
-        {
-            Face = pose.Face,
-            FaceSample = pose.FaceSample,
-            Adjustments = pose.Adjustments
-        });
-
         return new AauPhotoPose(clip, frame, joints, pose.Face.ToPose())
         {
-            RemakeFace = stream.ToArray()
+            RemakeFace = PoserSceneFormat.EncodePoseFace(pose)
         };
     }
 
@@ -67,17 +57,12 @@ internal readonly record struct PoseSelection(PoseParts Parts, PoseMode Mode = P
         if ((Parts & PoseParts.Face) != 0)
         {
             if (imported.RemakeFace is { } encoded)
-            {
-                using var reader = new BinaryReader(new MemoryStream(encoded, false));
-                expression = PoserSceneFormat.ReadPose(reader);
-            }
+                expression = PoserSceneFormat.DecodePoseFace(encoded);
             else if (imported.Face is not null || Mode == PoseMode.Replace)
-            {
                 expression = new PoserPose
                 {
                     Face = PhotoFaceSettings.Neutral.FromPose(imported.Face)
                 };
-            }
         }
 
         IReadOnlyDictionary<string, Transform3D> joints = ApplyBones(start, actor, imported);
@@ -137,33 +122,5 @@ internal readonly record struct PoseSelection(PoseParts Parts, PoseMode Mode = P
         {
             return edited ??= new Dictionary<string, Transform3D>(start.Joints, StringComparer.Ordinal);
         }
-    }
-
-    internal static PoserPose Blend(PoserPose start, PoserPose end, float weight)
-    {
-        if (weight <= 0)
-            return start;
-
-        if (weight >= 1 || start.Joints == end.Joints)
-            return end;
-
-        var joints = new Dictionary<string, Transform3D>(Math.Max(start.Joints.Count, end.Joints.Count), StringComparer.Ordinal);
-
-        foreach ((string id, Transform3D from) in start.Joints)
-        {
-            Transform3D to = end.Joints.GetValueOrDefault(id, Transform3D.Identity);
-            joints.Add(id, from == to ? from : from.InterpolateWith(to, weight));
-        }
-
-        foreach ((string id, Transform3D to) in end.Joints)
-        {
-            if (!start.Joints.ContainsKey(id))
-                joints.Add(id, Transform3D.Identity.InterpolateWith(to, weight));
-        }
-
-        return end with
-        {
-            Joints = joints
-        };
     }
 }

@@ -32,7 +32,7 @@ internal sealed partial class PoserCharacter
         if (_applied?.FaceSample is not { } sample)
             return;
 
-        sample.ApplyJoints(SequenceRig, true);
+        PoserFaceJoints.ApplyJoints(SequenceRig, sample.Joints, true);
         SequenceRig.Controller?.ApplyEditorGaze();
 
         if (sample.Blend is not null)

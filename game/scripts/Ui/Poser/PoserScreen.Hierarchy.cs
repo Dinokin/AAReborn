@@ -8,13 +8,71 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly List<SceneEdit> _history = [];
+    private readonly LineEdit _search = new()
+    {
+        PlaceholderText = "Search hierarchy",
+        AccessibilityName = "Search hierarchy",
+        ClearButtonEnabled = true,
+        SizeFlagsHorizontal = SizeFlags.ExpandFill
+    };
+
+    private readonly Tree _tree = new()
+    {
+        Name = "SceneHierarchy",
+        HideRoot = true,
+        AllowRmbSelect = false
+    };
+
     private string _hierarchyQuery = "";
-    private int _savedStep;
     private SceneEntry? _selected;
     private bool _selecting;
-    private int _step;
-    private PoserItem CurrentItem => Inspected!.Item;
+
+    private TreeItem _treeRoot = null!;
+
+    private PanelContainer BuildHierarchy()
+    {
+        var hierarchy = new PanelContainer
+        {
+            Name = "HierarchyPanel"
+        };
+
+        _editorUi.AddChild(hierarchy);
+        var stack = new VBoxContainer();
+        stack.AddThemeConstantOverride("separation", EditorTheme.PropertiesSeparation);
+        hierarchy.AddChild(stack);
+        var searchBar = new HBoxContainer();
+        stack.AddChild(searchBar);
+
+        var add = new Button
+        {
+            Text = "+",
+            TooltipText = "Add item",
+            AccessibilityName = "Add item"
+        };
+
+        searchBar.AddChild(add);
+        searchBar.AddChild(_search);
+        add.Pressed += OpenAddMenu;
+        _search.TextChanged += FilterHierarchy;
+        _tree.SizeFlagsVertical = SizeFlags.ExpandFill;
+        stack.AddChild(_tree);
+        _tree.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        _tree.AddThemeConstantOverride("draw_guides", 0);
+        _tree.AddThemeConstantOverride("v_separation", 2);
+        _tree.AddThemeConstantOverride("h_separation", 6);
+        _treeRoot = _tree.CreateItem();
+        _tree.ButtonClicked += ToggleRowVisibility;
+        _tree.ItemSelected += TreeSelection;
+        _tree.GuiInput += HierarchyInput;
+        _tree.SetDragForwarding(Callable.From<Vector2, Variant>(DragItem), Callable.From<Vector2, Variant, bool>(CanDropItem), Callable.From<Vector2, Variant>(DropItem));
+
+        return hierarchy;
+
+        void OpenAddMenu()
+        {
+            ShowHierarchyMenu(add.GlobalPosition + new Vector2(0, add.Size.Y), Guid.Empty);
+        }
+    }
 
     private void FilterHierarchy(string search)
     {
@@ -208,38 +266,6 @@ public partial class PoserScreen
             FilterHierarchy("");
     }
 
-    private void RemoveForHistory(SceneEdit edit, SceneEntry branch)
-    {
-        PoserPerformance? remaining = _performance;
-        edit.RemovedPerformance = null;
-
-        if (remaining is { } performance)
-        {
-            remaining = branch.WithoutBranch(performance, _scene.Items);
-
-            if (remaining != performance)
-                edit.RemovedPerformance = performance;
-        }
-
-        edit.RemovedRoot = branch.Item;
-        edit.Descendants = branch.Children.IsEmpty ? null : branch.Snapshot(branch.Children.Length);
-        int previousCharacterCount = _scene.Characters.Count;
-        Remove(branch);
-
-        if (edit.RemovedPerformance is not null)
-        {
-            ApplyPerformance(remaining!.HasTracks ? remaining : null);
-        }
-        else if (_scene.Characters.Count != previousCharacterCount)
-        {
-            RefreshCharacterRelativeCamera();
-
-            RefreshInspector();
-        }
-
-        RefreshFilteredHierarchy();
-    }
-
     private void Remove(SceneEntry entry)
     {
         _ambientDirty = true;
@@ -267,41 +293,11 @@ public partial class PoserScreen
             RemoveBranch(entry);
     }
 
-    private void RemoveFromMenu()
-    {
-        CloseHierarchyMenu();
-
-        if (_scene.Items.TryGetValue(_menuParent, out SceneEntry? entry))
-            RemoveBranch(entry);
-    }
-
     private void RemoveBranch(SceneEntry entry)
     {
         var edit = new SceneEdit(entry.Index, entry.Item, null);
         Record(edit);
         RemoveForHistory(edit, entry);
-    }
-
-    private void DuplicateFromMenu()
-    {
-        CloseHierarchyMenu();
-
-        if (!_scene.Items.TryGetValue(_menuParent, out SceneEntry? source))
-            return;
-
-        PoserItem copy = source.Item with
-        {
-            Id = Guid.NewGuid(),
-            Name = source.Item.Name + " copy"
-        };
-
-        var edit = new SceneEdit(source.Index + 1, null, copy)
-        {
-            Descendants = source.CopyChildren(copy.Id)
-        };
-
-        Record(edit);
-        RestoreEdit(edit, copy);
     }
 
     private static void ApplyTransform(SceneEntry entry)
@@ -392,172 +388,11 @@ public partial class PoserScreen
         UpdateEntry(entry, item);
     }
 
-    private void Record(SceneEdit edit)
-    {
-        if (_gestureStep >= 0 && _step > _gestureStep && _step == _history.Count && _step != _savedStep)
-        {
-            if (edit is EnvironmentEdit sky && _history[^1] is EnvironmentEdit firstSky)
-            {
-                _history[^1] = firstSky with
-                {
-                    NextSky = sky.NextSky
-                };
-
-                return;
-            }
-
-            if (edit is not MovedBranchEdit && edit.Before is not null && edit.After is not null && edit.Before.ParentId == edit.After.ParentId && _history[^1] is not MovedBranchEdit and { Before: { } first, After: { } last } && first.ParentId == last.ParentId && last.Id == edit.Before.Id)
-            {
-                _history[^1] = _history[^1] with
-                {
-                    After = edit.After
-                };
-
-                return;
-            }
-        }
-
-        if (_history.Count > _step)
-        {
-            _history.RemoveRange(_step, _history.Count - _step);
-
-            if (_savedStep > _step)
-                _savedStep = -1;
-        }
-
-        _history.Add(edit);
-        _step++;
-        RefreshHistory();
-    }
-
-    private void Undo()
-    {
-        FinishDrag();
-
-        if (_step != 0)
-        {
-            SceneEdit edit = _history[--_step];
-
-            if (edit is StillEdit still)
-            {
-                if (_previewing)
-                    _frame = still.Frame;
-
-                ApplyPerformance(still.Previous, stills: [still.Before!]);
-            }
-            else if (edit is PerformanceEdit performance)
-            {
-                ApplyPerformance(performance.Previous);
-            }
-            else if (edit is EnvironmentEdit sky)
-            {
-                RestoreEnvironment(sky.PreviousSky);
-            }
-            else
-            {
-                RestoreEdit(edit, edit.Before, true);
-            }
-        }
-    }
-
-    private void Redo()
-    {
-        FinishDrag();
-
-        if (_step < _history.Count)
-        {
-            SceneEdit edit = _history[_step++];
-
-            if (edit is StillEdit still)
-                ApplyPerformance(still.Next, stills: [still.After!]);
-            else if (edit is PerformanceEdit performance)
-                ApplyPerformance(performance.Next);
-            else if (edit is EnvironmentEdit sky)
-                RestoreEnvironment(sky.NextSky);
-            else
-                RestoreEdit(edit, edit.After);
-        }
-    }
-
-    private void RestoreEdit(SceneEdit edit, PoserItem? state, bool undo = false)
-    {
-        if (edit is ImportedOutfitEdit import)
-        {
-            if (undo)
-                _scene.Outfits.RemoveAt(import.Current.CustomSlot);
-            else
-                _scene.Outfits.Add(import.Preset);
-        }
-
-        if (edit is AauSceneEdit scene)
-        {
-            RestoreAauScene(scene, undo);
-        }
-        else if (edit is PageEdit page)
-        {
-            ApplyPageEdit(page, undo);
-        }
-        else if (edit is DissolvedGroupEdit group)
-        {
-            ApplyDissolve(group, undo);
-        }
-        else if (state is null)
-        {
-            RemoveForHistory(edit, _scene.Items[(edit.Before ?? edit.After)!.Id]);
-        }
-        else if (_scene.Items.TryGetValue(state.Id, out SceneEntry? entry))
-        {
-            if (edit is MovedBranchEdit moved)
-            {
-                ApplyBranchMove(entry, _scene.Items.GetValueOrDefault(state.ParentId), state, undo ? moved.Index : moved.NextIndex);
-                RefreshFilteredHierarchy();
-            }
-            else
-            {
-                UpdateEntry(entry, state);
-            }
-
-            Select(entry);
-        }
-        else
-        {
-            int previousCharacterCount = _scene.Characters.Count;
-            SceneEntry restored = Insert(edit.RemovedRoot ?? state, edit.Index);
-
-            if (edit.Descendants is not null)
-                foreach (PoserItem child in edit.Descendants)
-                    Insert(child, -1);
-
-            if (edit.RemovedPerformance is not null)
-                ApplyPerformance(edit.RemovedPerformance);
-            else if (_scene.Characters.Count != previousCharacterCount)
-                RefreshCharacterRelativeCamera();
-
-            RefreshFilteredHierarchy();
-            Select(restored);
-        }
-
-        RefreshHistory();
-    }
-
-    private void RefreshHistory()
-    {
-        _editMenu.SetItemDisabled((int)EditAction.Undo, _step == 0);
-        _editMenu.SetItemDisabled((int)EditAction.Redo, _step == _history.Count);
-    }
+    private static Guid RowId(TreeItem row) => Guid.Parse(row.GetMetadata(0).AsString());
 
     private sealed class SceneEntry(PoserItem item, Node3D pivot, TreeItem row) : PoserInstance(item, pivot)
     {
         internal readonly TreeItem Row = row;
         internal bool ExpandedForSearch;
     }
-
-    private record SceneEdit(int Index, PoserItem? Before, PoserItem? After)
-    {
-        internal List<PoserItem>? Descendants { get; set; }
-        internal PoserItem? RemovedRoot { get; set; }
-        internal PoserPerformance? RemovedPerformance { get; set; }
-    }
-
-    private sealed record EnvironmentEdit(PoserEnvironment PreviousSky, PoserEnvironment NextSky) : SceneEdit(-1, null, null);
 }

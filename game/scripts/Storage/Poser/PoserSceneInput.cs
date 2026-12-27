@@ -1,7 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
-using AAReborn.Poser;
 using AAReborn.Storage.Installation;
 using Godot;
 
@@ -45,7 +44,7 @@ internal sealed class PoserSceneInput : IDisposable
         if (ImportedName is null || Assets.Files is not AndroidInstallationFiles android)
             return path;
 
-        string? destination = PoserItem.IsDocumentSource(path) ? android.RelativeDocumentPath(path) : path;
+        string? destination = PoserAssetSource.IsDocumentSource(path) ? android.RelativeDocumentPath(path) : path;
 
         return destination?.EndsWith(PoserSceneStore.Extension, StringComparison.OrdinalIgnoreCase) == true ? destination : null;
     }

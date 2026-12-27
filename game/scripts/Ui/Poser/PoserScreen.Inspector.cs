@@ -1,14 +1,20 @@
 using AAReborn.Poser;
-using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Poser.Actors;
-using AAReborn.Rendering.Poser.Objects;
 using AAReborn.Ui.Editors;
 using Godot;
+using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private readonly EditorInspector _inspector = new()
+    {
+        Name = "Inspector",
+        Docked = true,
+        Visible = false
+    };
+
     private readonly Label _inspectorKind = new()
     {
         VerticalAlignment = VerticalAlignment.Center
@@ -22,10 +28,16 @@ public partial class PoserScreen
     };
 
     private readonly VBoxContainer _inspectorRail = new();
+    private readonly SpinBox?[] _transformFields = new SpinBox?[9];
 
     private CharacterTab _characterTab;
     private Button _relinkCharacter = null!;
-    private ModelRuleTool _tool;
+
+    private bool _transformFolded;
+
+    private VBoxContainer _properties => _buildingPanel ?? _inspector.Properties;
+
+    private PoserItem CurrentItem => Inspected!.Item;
 
     private void VisibilityPicker(string label, IEnumerable<string> names, VisibilityActions actions)
     {
@@ -279,37 +291,10 @@ public partial class PoserScreen
         if (item.Kind is not (PoserItemKind.Group or PoserItemKind.Character))
             _properties.AddChild(new HSeparator());
 
-        void SetAnimatedCollision(bool enabled)
-        {
-            EditItem(entry.Item with
-            {
-                AnimatedCollision = enabled
-            });
-        }
-
         switch (item.Kind)
         {
             case PoserItemKind.Object:
-                AttachmentInspector(entry);
-
-                if (entry.Visual is not null)
-                    PartsInspector(entry);
-
-                var collision = new CheckButton
-                {
-                    Text = "Animated collision",
-                    ButtonPressed = item.AnimatedCollision,
-                    TooltipText = "Follow moving meshes and bones during playback. Detailed meshes can slow down physics."
-                };
-
-                collision.Toggled += SetAnimatedCollision;
-                _properties.AddChild(collision);
-
-                if (entry.Visual is not null && PoserObjectLoader.MaterialNotice(entry.Visual) is { Length: > 0 } notice)
-                    Wrapped(notice);
-
-                if (item.HostSource.Length != 0 || PoserObjectLoader.IsReplacement(entry.Visual, item.Source))
-                    ActionButton("Choose material source XX…", ChooseHost);
+                ObjectInspector(entry);
 
                 break;
             case PoserItemKind.Light:
@@ -329,9 +314,6 @@ public partial class PoserScreen
             default:
                 throw new ArgumentOutOfRangeException();
         }
-
-        if (item.Kind == PoserItemKind.Object)
-            MotionInspector(entry);
     }
 
     private void SectionTitle(string title)
@@ -481,98 +463,6 @@ public partial class PoserScreen
         button.Pressed += action.Invoke;
     }
 
-    private void CharacterLights(ActorLighting? lighting)
-    {
-        SectionTitle("Lighting");
-        ToggleField("Override stage lighting", lighting is not null, Toggle);
-
-        if (lighting is null)
-            return;
-
-        Field("Ambient", lighting.Ambient, 4, Ambient);
-        Field("Shadow", lighting.Shadow, 1, Shadow);
-        Field("Rim", lighting.Rim, 4, Rim);
-        Command(_properties, "Reset lighting", () => Toggle(false));
-
-        void Toggle(bool enabled)
-        {
-            EditItem(CurrentItem with
-            {
-                Lighting = enabled ? new ActorLighting(new ActorLight(Colors.White, 1), new ActorLight(Colors.Black, 0), new ActorLight(Colors.White, 0)) : null
-            });
-
-            RefreshInspector();
-        }
-
-        void Ambient(ActorLight light)
-        {
-            EditItem(CurrentItem with
-            {
-                Lighting = CurrentItem.Lighting! with
-                {
-                    Ambient = light
-                }
-            });
-        }
-
-        void Shadow(ActorLight light)
-        {
-            EditItem(CurrentItem with
-            {
-                Lighting = CurrentItem.Lighting! with
-                {
-                    Shadow = light
-                }
-            });
-        }
-
-        void Rim(ActorLight light)
-        {
-            EditItem(CurrentItem with
-            {
-                Lighting = CurrentItem.Lighting! with
-                {
-                    Rim = light
-                }
-            });
-        }
-
-        void Field(string name, ActorLight light, int maximum, Action<ActorLight> update)
-        {
-            string colorLabel = name + " color";
-            EditorColorControls.ColorControlRow color = EditorColorControls.BuildColorField(_properties, colorLabel, new EditorColorControls.ColorFieldBinding(colorLabel, light.Tint, Tint), OpenLightPicker);
-            SpinBox strength = SliderField(name + " strength", light.Strength, new NumberRange(0, maximum, .01), Strength);
-            AlignLightInputs(color.Hex, strength);
-
-            void Tint(Color tint)
-            {
-                light = light with
-                {
-                    Tint = tint
-                };
-
-                update(light);
-            }
-
-            void Strength(double amount)
-            {
-                light = light with
-                {
-                    Strength = (float)amount
-                };
-
-                update(light);
-            }
-        }
-    }
-
-    private static void AlignLightInputs(LineEdit hex, SpinBox strength)
-    {
-        float width = Math.Max(hex.GetCombinedMinimumSize().X, strength.GetCombinedMinimumSize().X);
-        hex.CustomMinimumSize = new Vector2(width, hex.CustomMinimumSize.Y);
-        strength.CustomMinimumSize = new Vector2(width, strength.CustomMinimumSize.Y);
-    }
-
     private SpinBox SliderField(string caption, double current, NumberRange range, Action<double> change)
     {
         _properties.AddChild(new Label
@@ -640,6 +530,110 @@ public partial class PoserScreen
             slider.SetValueNoSignal(amount);
             change(amount);
         }
+    }
+
+    private static OptionButton TargetPicker(Container panel, string title)
+    {
+        var picker = new OptionButton
+        {
+            AccessibilityName = title,
+            FitToLongestItem = false,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
+        panel.AddChild(picker);
+
+        return picker;
+    }
+
+    private void FrameSection(string title, bool folded, Action<bool> remember, Action<VBoxContainer> build)
+    {
+        var fold = new FoldableContainer
+        {
+            Title = title,
+            Folded = folded
+        };
+
+        _properties.AddChild(fold);
+        fold.FoldingChanged += Toggle;
+
+        if (!folded)
+            Toggle(false);
+
+        void Toggle(bool closed)
+        {
+            remember(closed);
+
+            if (closed || fold.GetChildCount() != 0)
+                return;
+
+            var panel = new VBoxContainer();
+            fold.AddChild(panel);
+            build(panel);
+        }
+    }
+
+    private static LineEdit FrameSearch(VBoxContainer panel, string title)
+    {
+        var search = new LineEdit
+        {
+            AccessibilityName = title,
+            PlaceholderText = title,
+            ClearButtonEnabled = true
+        };
+
+        panel.AddChild(search);
+
+        return search;
+    }
+
+    private static ItemList FrameList(VBoxContainer panel, string title)
+    {
+        var list = new ItemList
+        {
+            AccessibilityName = title,
+            CustomMinimumSize = new Vector2(0, 140),
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+
+        panel.AddChild(list);
+
+        return list;
+    }
+
+    private void DisplayTransform()
+    {
+        if (Inspected?.Player is null || _transformFields[0] is null)
+            return;
+
+        PoserItem.LocalComponents components = PoserItem.Decompose(Inspected.Pivot.Transform);
+        DisplayVector(TransformField.Position, components.Position);
+        DisplayVector(TransformField.Rotation, components.Rotation);
+        DisplayVector(TransformField.Scale, components.Scale);
+    }
+
+    private void DisplayVector(TransformField field, Vector3 vector)
+    {
+        for (var axis = 0; axis < 3; axis++)
+        {
+            SpinBox? spin = _transformFields[(int)field * 3 + axis];
+
+            if (spin is not null && Math.Abs(spin.Value - vector[axis]) >= .005 && !spin.GetLineEdit().HasFocus())
+                spin.SetValueNoSignal(vector[axis]);
+        }
+    }
+
+    private void ToggleField(string title, bool enabled, Action<bool> changed)
+    {
+        var toggle = new CheckBox
+        {
+            Text = title,
+            ButtonPressed = enabled
+        };
+
+        _properties.AddChild(toggle);
+        toggle.Toggled += changed.Invoke;
     }
 
     private readonly record struct VisibilityActions(Func<string, bool> IsVisible, Action<string, bool> Change, Action? HideAll = null);

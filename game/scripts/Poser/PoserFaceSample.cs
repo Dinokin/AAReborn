@@ -1,8 +1,5 @@
-using System.Buffers;
-using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Mmd;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using CharacterFaceAnimation = AAReborn.Rendering.Characters.Shared.Face.CharacterFaceAnimation;
@@ -14,81 +11,6 @@ internal sealed record PoserFaceSample
     internal MmdFaceMotion.Blend? Blend { get; init; }
     internal Encounter? Position { get; init; }
     internal required Joint[] Joints { get; init; }
-
-    internal static Joint[] CaptureJoints(CharacterModel.MotionRig rig, bool animatedGaze)
-    {
-        int faceCount = rig.Face.GetBoneCount();
-        int tongueCount = rig.Tongue?.Rig.GetBoneCount() ?? 0;
-        CharacterSkeleton.JointPose[] joints = ArrayPool<CharacterSkeleton.JointPose>.Shared.Rent(Math.Max(faceCount, tongueCount));
-        List<Joint> offsets = [];
-
-        try
-        {
-            Capture(rig.Face, faceCount, false);
-
-            if (rig.Tongue is { } tongue)
-                Capture(tongue.Rig, tongueCount, true);
-
-            return [.. offsets];
-        }
-        finally
-        {
-            ArrayPool<CharacterSkeleton.JointPose>.Shared.Return(joints);
-        }
-
-        void Capture(CharacterSkeleton skeleton, int count, bool tongue)
-        {
-            int changed = skeleton.CaptureOffsets(joints.AsSpan(0, count));
-
-            foreach (ref readonly CharacterSkeleton.JointPose joint in joints.AsSpan(0, changed))
-            {
-                string name = skeleton.GetBoneName(joint.Index);
-                Region? region = tongue ? Region.Tongue : Channel(name);
-
-                // Scene tracking is transient. Only motion can contribute new gaze offsets to a paused pose.
-                if (region.HasValue && (region != Region.Gaze || animatedGaze))
-                    offsets.Add(new Joint(region.Value, name, joint.Local));
-            }
-        }
-    }
-
-    private static Region? Channel(string name)
-    {
-        if (name == CharacterAppearanceMotion.BrowBone)
-            return Region.Brow;
-
-        if (CharacterFaceJoints.GazeSide(name).HasValue)
-            return Region.Gaze;
-
-        return CharacterFaceJoints.ExpressionKind(name) switch
-        {
-            CharacterFaceJoints.ExpressionBoneKind.Mouth => Region.Mouth,
-            CharacterFaceJoints.ExpressionBoneKind.Eye => Region.Pupil,
-            CharacterFaceJoints.ExpressionBoneKind.Highlight => Region.Shimmer,
-            null => null,
-            _ => throw new ArgumentOutOfRangeException(nameof(name))
-        };
-    }
-
-    internal void ApplyJoints(CharacterModel.MotionRig rig, bool reset = false)
-    {
-        const int stackLimit = 64;
-        Span<CharacterSkeleton.JointPose> poses = Joints.Length <= stackLimit ? stackalloc CharacterSkeleton.JointPose[Joints.Length] : new CharacterSkeleton.JointPose[Joints.Length];
-        var faceCount = 0;
-        int tongueStart = poses.Length;
-
-        foreach (ref readonly Joint joint in Joints.AsSpan())
-        {
-            bool tongue = joint.Region == Region.Tongue;
-            CharacterSkeleton? skeleton = tongue ? rig.Tongue?.Rig : rig.Face;
-
-            if (skeleton?.FindBone(joint.Name) is >= 0 and var index)
-                poses[tongue ? --tongueStart : faceCount++] = new CharacterSkeleton.JointPose(index, reset ? Transform3D.Identity : joint.Offset);
-        }
-
-        rig.Face.ApplyOffsets(poses[..faceCount]);
-        rig.Tongue?.Rig.ApplyOffsets(poses[tongueStart..]);
-    }
 
     internal PoserFaceSample Edit(PhotoFaceSettings before, PhotoFaceSettings after)
     {

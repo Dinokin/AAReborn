@@ -1,67 +1,20 @@
 ﻿using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
-using AAReborn.Rendering.Characters.Mmd;
 using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Rendering.Poser.Motion;
 using AAReborn.Rendering.Poser.Playback;
-using AAReborn.Storage.Poser;
-using Godot;
 
 namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private readonly Camera3D _performanceCamera = new()
-    {
-        Name = "PerformanceCamera",
-        Far = PoserItem.CameraFarDistance,
-        CullMask = CameraCullMask
-    };
-
     private double _frame, _lastFrame;
     private bool _heldPerformance;
     private PoserPerformance? _performance;
-    private bool _playing, _scrubbing, _watchCamera;
+    private bool _playing;
+    private bool _scrubbing;
+
     private bool AnimationRunning => _playing && !_scrubbing && !_capturing && _frame < _lastFrame;
-    private VmdMotion.CameraTrack? CameraTrack => _playback.Sources.Camera;
-
-    private void AssignTrack(Guid owner, PerformanceTrack track, string path)
-    {
-        PoserPerformance next = _performance ?? new PoserPerformance();
-        PoserTrackAsset asset = _playback.Sources.LoadTrack(track, path, next.Source(owner, track) == path);
-
-        if (track == PerformanceTrack.Camera && next.CameraScale == 0)
-            next = next with
-            {
-                CameraScale = InitialCameraScale()
-            };
-
-        if (owner != Guid.Empty)
-        {
-            SceneEntry entry = _scene.Items[owner];
-            MotionBinding.ValidateFace((PoserCharacter)entry.Visual!, entry.Item, track, asset);
-        }
-
-        PoserAssetSource.RememberPick(path);
-        ChangePerformance(next.WithSource(owner, track, path), asset);
-    }
-
-    private float InitialCameraScale()
-    {
-        foreach (Performer performer in _playback.Performers.Values)
-        {
-            if (performer.Eligible && performer.Entry.Visual is PoserCharacter actor)
-                return MmdBodyMotion.TranslationScale(actor.Rig);
-        }
-
-        foreach (SceneEntry entry in _scene.Characters)
-        {
-            if (entry.Visual is PoserCharacter actor && entry.Pivot.IsVisibleInTree())
-                return MmdBodyMotion.TranslationScale(actor.Rig);
-        }
-
-        return 1;
-    }
 
     private void ChangePerformance(PoserPerformance? next, PoserTrackAsset? picked = null)
     {
@@ -311,7 +264,7 @@ public partial class PoserScreen
         RefreshTransport();
     }
 
-    private void SetDancePhysics()
+    private void SetPlaybackPhysics()
     {
         if (_heldPerformance)
             _scene.HoldPhysics(false);
@@ -346,7 +299,7 @@ public partial class PoserScreen
 
         _frame = Math.Clamp(frame, 0, _lastFrame);
         _motionCamera.Clearance.Frame = double.NaN;
-        SetDancePhysics();
+        SetPlaybackPhysics();
         SampleScene(true, starting);
         SyncMusic();
         DisplayFrame();
@@ -358,35 +311,14 @@ public partial class PoserScreen
             RefreshInspector();
     }
 
-    private void RefreshPerformanceCamera()
+    private void InitializePlayer()
     {
-        if (_watchCamera && CameraTrack is not null)
-            EvaluateMotionCamera();
-
-        PresentCameraFocusPoints();
-    }
-
-    private void WatchPerformance(bool authored, bool restore = false)
-    {
-        _watchCamera = authored && CameraTrack is not null;
-
-        if (_watchCamera)
-        {
-            EndInteraction();
-
-            if (!restore)
-                _motionCamera.Clearance.Frame = double.NaN;
-
-            RefreshPerformanceCamera();
-            _performanceCamera.MakeCurrent();
-        }
-        else
-        {
-            _editor.MakeCurrent();
-        }
-
-        _cameraView.SetPressedNoSignal(_watchCamera);
-        PresentCameraFocusPoints(true);
+        ProcessPriority = -20;
+        AddChild(_clock.Soundtrack);
+        _stage.AddChild(_performanceCamera);
+        _scene.AddSupportProbe();
+        _motionCamera = new PoserMotionCamera(_stage, _performanceCamera, _playback);
+        _stage.AddChild(_focusMarkers);
     }
 
     private sealed record PerformanceEdit(PoserPerformance? Previous, PoserPerformance? Next) : SceneEdit(-1, null, null);

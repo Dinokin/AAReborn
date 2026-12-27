@@ -1,12 +1,9 @@
 using AAReborn.Poser;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Poser.Actors;
-using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Ui.Editors;
 using Godot;
-using Godot.Collections;
 
 namespace AAReborn.Ui.Poser;
 
@@ -18,45 +15,19 @@ public partial class PoserScreen
     private const int TapSlop = 8;
     private const float HierarchyHoldSeconds = 0.5f;
     private readonly CameraTouchGestures _touchView = new();
-    private PoserItem? _beforeDrag;
-    private PoserItem? _dragStart;
     private float _flightSpeed = 18;
     private int _gestureStep = -1;
     private int _heldFinger = -1;
     private Vector2 _holdPosition;
     private double _holdTime;
-    private Vector3 _jointDragDelta;
-    private Vector3 _jointDragStart;
-    private bool _jointDragging;
     private int? _jointTouch;
     private Vector2 _mouseOrigin;
     private Input.MouseModeEnum? _previousMouse;
     private bool _tap;
     private Vector2 _tapOrigin;
 
-    public override void _Process(double delta)
+    private void ProcessNavigation(double delta)
     {
-        AdvancePerformance(delta);
-
-        if (_cleanControls.Visible)
-            FadeCleanControls(delta);
-
-        bool twinkling = _environment.Sky == PoserSkyKind.Night && _environment.StarTwinkle > 0;
-
-        if (twinkling)
-            _skyLighting.AdvanceStars(delta);
-
-        if ((_playing || twinkling) && _previewImage is not null)
-        {
-            _previewElapsed += delta;
-
-            if (_previewElapsed >= AnimatedPreviewInterval)
-            {
-                _previewElapsed = 0;
-                _previewPending = true;
-            }
-        }
-
         if (_heldFinger >= 0)
         {
             _holdTime += delta;
@@ -75,16 +46,6 @@ public partial class PoserScreen
                 _editor.Position += movement.Normalized() * (_flightSpeed * (float)delta);
                 PresentGizmo();
             }
-        }
-
-        _scene.UpdateGaze(_editor);
-
-        if (_statusTime > 0)
-        {
-            _statusTime -= delta;
-
-            if (_statusTime <= 0)
-                _status.Hide();
         }
     }
 
@@ -385,31 +346,6 @@ public partial class PoserScreen
         return true;
     }
 
-    private void DrawJointMarkers()
-    {
-        if (PosingActor is { } actor)
-        {
-            _markerMap.Update(_markers, actor.Rig, _editor, actor.SelectedJoint);
-            _markerMap.Draw(_markers);
-            _gizmo.Hover(_markerMap.GizmoPointer);
-        }
-    }
-
-    private void ClearStageHover()
-    {
-        HoverStage(null);
-    }
-
-    private void HoverStage(Vector2? point)
-    {
-        _markerMap.Hover(_markers.Visible ? point : null, _markers);
-
-        if (_markers.Visible)
-            point = _markerMap.GizmoPointer;
-
-        _gizmo.Hover(point);
-    }
-
     private bool PickJoint(InputEvent input)
     {
         if (input is InputEventScreenTouch release && !release.Pressed && _jointTouch == release.Index)
@@ -454,244 +390,6 @@ public partial class PoserScreen
         return true;
     }
 
-    private bool BeginDrag(Vector2 point)
-    {
-        if (ShowFocusTools && !_watchCamera && _performance is not null && _playback.Performers.TryGetValue(_focusSelection, out Performer? performer) && performer.Eligible && performer.FocusOffset is { } offset)
-        {
-            if (!_gizmo.BeginDrag(point))
-                return false;
-
-            _focusDrag = new FocusDrag(_performance, offset, FocusOffsetBasis(performer, _motionCamera.FindSoloFocusPerformer()).Inverse());
-
-            return true;
-        }
-
-        if (_selected is null || !_gizmo.BeginDrag(point))
-            return false;
-
-        _beforeDrag = _selected.Item;
-        _dragStart = _selected.VisibleTransform();
-
-        if (PosingActor is { } actor)
-        {
-            _jointDragging = true;
-            _jointDragDelta = Vector3.Zero;
-
-            if (actor.JointTool == PoseTool.Ik)
-                _limbIk.Begin(actor.Rig, actor.Adjustments, actor.SelectedJoint, _mirrorBone);
-            else
-                _jointDragStart = JointVector(actor);
-        }
-
-        return true;
-    }
-
-    private void PresentGizmo(CameraFocus? selectedFocus = null)
-    {
-        PoserCharacter? actor = PosingActor;
-        _markers.Visible = actor is not null;
-
-        if (selectedFocus is null && !_watchCamera && ShowFocusTools && _playback.Performers.TryGetValue(_focusSelection, out Performer? performer))
-            selectedFocus = PoserMotionCamera.ResolveFocus(performer, FocusOffsetBasis(performer, _motionCamera.FindSoloFocusPerformer()));
-
-        if (selectedFocus is { } focus)
-        {
-            _gizmo.Present(_editor, new Transform3D(Basis.Identity, focus.Current), ModelRuleTool.Move);
-
-            return;
-        }
-
-        if (actor?.BoneTransform(actor.SelectedJoint) is { } anchor)
-        {
-            bool reflected = actor.JointTool == PoseTool.Rotate && anchor.Basis.Determinant() < 0;
-            ModelRuleTool tool;
-
-            switch (actor.JointTool)
-            {
-                case PoseTool.Ik:
-                    anchor.Basis = Basis.Identity;
-                    tool = ModelRuleTool.Move;
-
-                    break;
-                case PoseTool.Move:
-                    // Offsets are post-multiplied. Translation follows the unadjusted bone axes.
-                    anchor.Basis *= JointAdjustment(actor).Basis.Inverse();
-                    tool = ModelRuleTool.Move;
-
-                    break;
-                case PoseTool.Rotate:
-                    Basis rotation = JointAdjustment(actor).Basis.Orthonormalized();
-                    anchor.Basis = ModelRuleGizmo.RotationAxes(anchor.Basis.Orthonormalized() * rotation.Inverse(), rotation.GetEuler());
-                    tool = ModelRuleTool.Rotate;
-
-                    break;
-                case PoseTool.Scale:
-                    tool = ModelRuleTool.Scale;
-
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-
-            _gizmo.Present(_editor, anchor, tool, reflected);
-            _markers.QueueRedraw();
-
-            return;
-        }
-
-        if (_selected is null || !_selected.Pivot.IsVisibleInTree())
-        {
-            _gizmo.Hide();
-
-            return;
-        }
-
-        Transform3D pivot = _selected.Pivot.GlobalTransform;
-        Basis basis = Basis.Identity;
-
-        if (_tool != ModelRuleTool.Move)
-        {
-            Basis parentBasis = _selected.Pivot.GetParentNode3D()?.GlobalBasis ?? Basis.Identity;
-            basis = parentBasis * Basis.FromEuler(_selected.VisibleTransform().Rotation * (Mathf.Pi / 180));
-        }
-
-        _gizmo.Present(_editor, new Transform3D(basis, pivot.Origin), _tool);
-    }
-
-    private void DragTo(Vector2 pixel)
-    {
-        if (_focusDrag is { } focus)
-        {
-            Vector3 worldDelta = _gizmo.Drag(pixel);
-
-            if (worldDelta.IsFinite())
-                SetCameraFocus(_focusSelection, focus.Offset + focus.InverseBasis * worldDelta, false);
-
-            return;
-        }
-
-        if (_dragStart is not { } initial || _selected is null)
-            return;
-
-        Vector3 delta = _gizmo.Drag(pixel);
-
-        if (_jointDragging && PosingActor is { } actor)
-        {
-            if (!delta.IsFinite() || delta == _jointDragDelta)
-                return;
-
-            _jointDragDelta = delta;
-
-            if (actor.JointTool == PoseTool.Ik)
-                _limbIk.Move(delta, actor.Adjustments);
-            else
-                ChangeJointVector(actor, _jointDragStart + delta);
-
-            actor.PreviewJoints();
-            _jointControls?.Refresh();
-            PresentGizmo();
-
-            return;
-        }
-
-        PoserItem next = _tool switch
-        {
-            ModelRuleTool.Move => initial with
-            {
-                Position = initial.Position + (_selected.Pivot.GetParentNode3D()?.GlobalBasis.Inverse() * delta ?? delta)
-            },
-            ModelRuleTool.Rotate => initial with
-            {
-                Rotation = (Basis.FromEuler(initial.Rotation * (Mathf.Pi / 180)) * Basis.FromEuler(delta)).GetEuler() * (180 / Mathf.Pi)
-            },
-            ModelRuleTool.Scale => initial with
-            {
-                Scale = LimitScale(initial.Scale + delta, initial.Scale)
-            },
-            _ => throw new ArgumentOutOfRangeException()
-        };
-
-        if (next == _selected.Item)
-            return;
-
-        if (_scene.PropsActive && !_draggingPropBranch)
-        {
-            _scene.SuspendPropBranch(_selected);
-
-            _draggingPropBranch = true;
-        }
-
-        _selected.Item = next;
-        ApplyTransform(_selected);
-
-        if (next.Kind == PoserItemKind.Camera)
-            _previewPending = true;
-
-        PresentGizmo();
-    }
-
-    private static Vector3 LimitScale(Vector3 scale, Vector3 original)
-    {
-        const float smallest = 0.001f;
-
-        for (var axis = 0; axis < 3; axis++)
-        {
-            if (Mathf.Abs(scale[axis]) < smallest)
-                scale[axis] = Mathf.Sign(original[axis]) * smallest;
-        }
-
-        return scale;
-    }
-
-    private void FinishDrag()
-    {
-        _cancelFaceDrag?.Invoke();
-
-        if (_focusDrag is { } focus)
-        {
-            _focusDrag = null;
-            _gizmo.EndDrag();
-
-            if (_performance != focus.Before)
-                Record(new PerformanceEdit(focus.Before, _performance));
-
-            RefreshInspector();
-
-            return;
-        }
-
-        if (_beforeDrag is not { } initial)
-            return;
-
-        _gizmo.EndDrag();
-        _dragStart = null;
-        _beforeDrag = null;
-
-        if (_jointDragging)
-        {
-            _jointDragging = false;
-
-            if (_selected?.Visual is PoserCharacter actor && !_jointDragDelta.IsZeroApprox())
-                SaveJointChanges(actor);
-
-            return;
-        }
-
-        if (_draggingPropBranch)
-        {
-            _draggingPropBranch = false;
-
-            if (_selected is not null)
-                _scene.RebuildPropBranch(_selected);
-        }
-
-        if (_selected is not null && _selected.Item != initial)
-        {
-            Record(new SceneEdit(_selected.Index, initial, _selected.Item));
-            RefreshInspector();
-        }
-    }
-
     private void EndInteraction()
     {
         ClearStageHover();
@@ -710,110 +408,5 @@ public partial class PoserScreen
 
         if (IsInsideTree())
             GetViewport().WarpMouse(_mouseOrigin);
-    }
-
-    private SceneEntry? PickAt(Vector2 pixel)
-    {
-        const int markerHitRadius = 18;
-        Vector3 start = _editor.ProjectPosition(pixel, _editor.Near);
-        Vector3 end = _editor.ProjectPosition(pixel, _editor.Far);
-        float nearest = float.PositiveInfinity;
-        SceneEntry? marker = null;
-
-        foreach (SceneEntry entry in _scene.Items.Values)
-        {
-            if (entry.Item.Kind is not (PoserItemKind.Camera or PoserItemKind.Light) || entry.Visual is null || !entry.Pivot.IsVisibleInTree())
-                continue;
-
-            Vector3 position = entry.Pivot.GlobalPosition;
-            float distance = start.DistanceSquaredTo(position);
-
-            if (distance < nearest && !_editor.IsPositionBehind(position) && _editor.UnprojectPosition(position).DistanceSquaredTo(pixel) <= markerHitRadius * markerHitRadius)
-            {
-                nearest = distance;
-                marker = entry;
-            }
-        }
-
-        MeshInstance3D? nearestMesh = null;
-
-        // Renderer bounds follow the registered skin, including limbs that have moved outside the rest mesh.
-        long[] instances = RenderingServer.InstancesCullRay(start, end, _stage.World3D.Scenario);
-        const int stackLimit = 32;
-        Span<CharacterSkeleton.PickCandidate> candidates = instances.Length <= stackLimit ? stackalloc CharacterSkeleton.PickCandidate[instances.Length] : new CharacterSkeleton.PickCandidate[instances.Length];
-        var count = 0;
-        int nearestOrder = -1;
-
-        for (var order = 0; order < instances.Length; order++)
-        {
-            var id = (ulong)instances[order];
-
-            if (InstanceFromId(id) is not MeshInstance3D { Mesh: { } mesh } visual || (visual.Layers & CameraCullMask) == 0 || visual.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly || !visual.IsVisibleInTree())
-                continue;
-
-            Transform3D transform = visual.GlobalTransform;
-
-            if (transform.Basis.Determinant() == 0)
-                continue;
-
-            Transform3D inverse = transform.AffineInverse();
-
-            if (visual.Skin is not null && visual.GetNodeOrNull<CharacterSkeleton>(visual.Skeleton) is { } rig)
-            {
-                candidates[count++] = new CharacterSkeleton.PickCandidate(rig.Handle, id, transform, inverse * start, inverse * end, order);
-
-                continue;
-            }
-
-            using ArrayMesh? posed = visual.GetSkinReference() is null ? null : visual.BakeMeshFromCurrentSkeletonPose();
-            TriangleMesh? triangles = (posed is not null && posed.GetSurfaceCount() != 0 ? posed : mesh).GenerateTriangleMesh();
-
-            if (triangles is null)
-                continue;
-
-            using Dictionary intersection = triangles.IntersectSegment(inverse * start, inverse * end);
-
-            if (!intersection.TryGetValue("position", out Variant point))
-                continue;
-
-            float distance = start.DistanceSquaredTo(transform * point.AsVector3());
-
-            if (distance < nearest)
-            {
-                nearest = distance;
-                nearestOrder = order;
-                nearestMesh = visual;
-            }
-        }
-
-        if (count != 0)
-        {
-            candidates = candidates[..count];
-            CharacterSkeleton.Intersect(candidates);
-
-            foreach (ref readonly CharacterSkeleton.PickCandidate candidate in candidates)
-            {
-                if (candidate.Hit == 0)
-                    continue;
-
-                float distance = start.DistanceSquaredTo(candidate.World * candidate.Point);
-
-                // Equal distances preserve marker priority and the renderer's original order.
-                if (distance < nearest || (distance == nearest && candidate.Order < nearestOrder))
-                {
-                    nearest = distance;
-                    nearestOrder = candidate.Order;
-                    nearestMesh = InstanceFromId(candidate.Mesh) as MeshInstance3D;
-                }
-            }
-        }
-
-        for (Node? ancestor = nearestMesh; ancestor is not null; ancestor = ancestor.GetParent())
-        {
-            if (_scene.Owners.TryGetValue(ancestor, out SceneEntry? owner))
-                return owner;
-        }
-
-        return marker;
     }
 }

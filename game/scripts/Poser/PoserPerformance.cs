@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using AAReborn.Rendering.Poser;
 using Godot;
 
 namespace AAReborn.Poser;
@@ -17,12 +16,6 @@ internal enum PerformanceTrack : byte
 internal sealed record AssignmentTiming(double Start, double Length, double In, double Out, double Speed, bool Repeat)
 {
     internal double End => Start + Length;
-
-    internal NativeSequence.Timing Timing => new(Start, Length, In, Out)
-    {
-        Speed = Speed,
-        Repeat = Repeat ? 1 : 0
-    };
 }
 
 internal sealed record PoserPerformerTracks

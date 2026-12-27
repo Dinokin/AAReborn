@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 
@@ -26,4 +25,32 @@ internal sealed record PoserPose
             RightEye = Math.Min(value.RightEye, CharacterFaceAnimation.MaximumOpenness)
         };
     } = PhotoFaceSettings.Neutral;
+
+    internal static PoserPose Blend(PoserPose start, PoserPose end, float weight)
+    {
+        if (weight <= 0)
+            return start;
+
+        if (weight >= 1 || start.Joints == end.Joints)
+            return end;
+
+        var joints = new Dictionary<string, Transform3D>(Math.Max(start.Joints.Count, end.Joints.Count), StringComparer.Ordinal);
+
+        foreach ((string id, Transform3D from) in start.Joints)
+        {
+            Transform3D to = end.Joints.GetValueOrDefault(id, Transform3D.Identity);
+            joints.Add(id, from == to ? from : from.InterpolateWith(to, weight));
+        }
+
+        foreach ((string id, Transform3D to) in end.Joints)
+        {
+            if (!start.Joints.ContainsKey(id))
+                joints.Add(id, Transform3D.Identity.InterpolateWith(to, weight));
+        }
+
+        return end with
+        {
+            Joints = joints
+        };
+    }
 }

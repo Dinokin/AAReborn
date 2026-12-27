@@ -1,8 +1,9 @@
+using System.Buffers;
 using System.Text.Json;
 using AAReborn.AssetLoading;
-using AAReborn.Poser;
 using AAReborn.Storage.Installation;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace AAReborn.Storage.Poser;
 
@@ -16,7 +17,7 @@ internal sealed class PoserAssetSource : IDisposable
 
     internal PoserAssetSource(string source)
     {
-        _document = PoserItem.IsDocumentSource(source);
+        _document = IsDocumentSource(source);
         _installation = OperatingSystem.IsAndroid() ? Assets.Files as AndroidInstallationFiles : null;
 
         if (_document)
@@ -46,6 +47,8 @@ internal sealed class PoserAssetSource : IDisposable
         _staging?.Delete(true);
     }
 
+    internal static bool IsDocumentSource(string source) => source.StartsWith("content://", StringComparison.Ordinal);
+
     internal static bool IsFileError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException;
 
     internal Stream OpenRead()
@@ -64,12 +67,76 @@ internal sealed class PoserAssetSource : IDisposable
         return _installationPath is null ? File.ReadAllBytes(Reference) : _installation!.ReadAllBytes(_installationPath);
     }
 
+    internal Error LoadImage(Image image)
+    {
+        if (!Virtual)
+            return image.Load(Reference);
+
+        string extension = Path.GetExtension(Name).ToLowerInvariant();
+
+        if (extension == ".hdr")
+            return LoadRadiance(image);
+
+        byte[] bytes = Read();
+
+        return extension switch
+        {
+            ".png" => image.LoadPngFromBuffer(bytes),
+            ".jpg" or ".jpeg" => image.LoadJpgFromBuffer(bytes),
+            ".webp" => image.LoadWebpFromBuffer(bytes),
+            ".exr" => image.LoadExrFromBuffer(bytes),
+            _ => Error.FileUnrecognized
+        };
+    }
+
+    private Error LoadRadiance(Image image)
+    {
+        // Godot's Radiance decoder only accepts a file path.
+        using var temporary = FileAccess.CreateTemp(FileAccess.ModeFlags.Write, "sky", "hdr");
+
+        if (temporary is null)
+            return FileAccess.GetOpenError();
+
+        string path = temporary.GetPathAbsolute();
+        temporary.Close();
+
+        using Stream input = OpenRead();
+
+        if (input.CanSeek && input.Length > Array.MaxLength)
+            throw new InvalidDataException($"'{Name}' is too large to read.");
+
+        const int blockSize = 64 * 1024;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(blockSize);
+
+        try
+        {
+            using var output = new FileStream(path, FileMode.Truncate, System.IO.FileAccess.Write);
+            int remaining = Array.MaxLength;
+            int read;
+
+            while ((read = input.Read(buffer)) != 0)
+            {
+                if (read > remaining)
+                    throw new InvalidDataException($"'{Name}' is too large to read.");
+
+                output.Write(buffer, 0, read);
+                remaining -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return image.Load(path);
+    }
+
     internal bool HasSibling(string relative)
     {
         if (Virtual)
             return SiblingPath(relative) is { } path && _installation!.FileExists(path);
 
-        PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
+        ExtractedSceneAssets.CheckEmbeddedSibling(Reference, relative);
 
         return File.Exists(Path.Combine(Path.GetDirectoryName(Reference)!, relative));
     }
@@ -79,7 +146,7 @@ internal sealed class PoserAssetSource : IDisposable
         if (Virtual)
             return _installation!.OpenRead(SiblingPath(relative) ?? throw new FileNotFoundException(relative));
 
-        PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
+        ExtractedSceneAssets.CheckEmbeddedSibling(Reference, relative);
 
         return File.OpenRead(Path.Combine(Path.GetDirectoryName(Reference)!, relative));
     }
@@ -88,7 +155,7 @@ internal sealed class PoserAssetSource : IDisposable
     {
         if (!Virtual)
         {
-            PoserSceneStore.CheckEmbeddedSibling(Reference, relative);
+            ExtractedSceneAssets.CheckEmbeddedSibling(Reference, relative);
             string dependency = Path.GetFullPath(relative, Path.GetDirectoryName(Reference)!);
 
             if (!File.Exists(dependency))
@@ -140,7 +207,7 @@ internal sealed class PoserAssetSource : IDisposable
 
     internal static void RememberPick(string source)
     {
-        if (PoserItem.IsDocumentSource(source))
+        if (IsDocumentSource(source))
             AndroidPickedDocument.PersistReadAccess(source);
     }
 }

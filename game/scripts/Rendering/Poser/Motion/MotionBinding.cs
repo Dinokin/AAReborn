@@ -115,7 +115,7 @@ internal sealed class MotionBinding
                 return;
             }
 
-            var source = EncounterMotion.PositionSource.Decode(sources.Positions, clip.Take);
+            EncounterMotion.PositionSource source = sources.DecodeEncounter(clip.Take);
             binding.Position = BindPosition(actor, clip, source);
             binding.Clock = new EncounterMotion.PositionClock(clip.Link);
             BindMmd(actor, binding, clip);

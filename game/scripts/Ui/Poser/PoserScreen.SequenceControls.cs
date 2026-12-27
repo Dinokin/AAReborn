@@ -1,5 +1,4 @@
 ﻿using System.Collections.Immutable;
-using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Rendering.Poser.Motion;
@@ -15,33 +14,6 @@ public partial class PoserScreen
 
     private int _activeClip;
     private Guid _playlistOwner;
-
-    private PoserSequence Sequence => _performance?.Sequence ?? PoserSequence.Empty;
-    private double Seconds => _frame / VmdMotion.FramesPerSecond;
-
-    private void ToggleField(string title, bool enabled, Action<bool> changed)
-    {
-        var toggle = new CheckBox
-        {
-            Text = title,
-            ButtonPressed = enabled
-        };
-
-        _properties.AddChild(toggle);
-        toggle.Toggled += changed.Invoke;
-    }
-
-    private void SetTracks(Guid owner, PoserPerformerTracks tracks)
-    {
-        PoserPerformance current = _performance ?? new PoserPerformance();
-
-        PoserPerformance next = current with
-        {
-            Performers = tracks.HasTracks ? current.Performers.SetItem(owner, tracks) : current.Performers.Remove(owner)
-        };
-
-        ChangePerformance(next.HasTracks ? next : null);
-    }
 
     private void MotionInspector(SceneEntry entry)
     {

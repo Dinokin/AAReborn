@@ -123,7 +123,7 @@ internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks
         {
             Blend = Face is { UsesPalette: true } motion ? motion.CaptureBlend() : null,
             Position = Current?.EncounterFace?.Capture(),
-            Joints = PoserFaceSample.CaptureJoints(Actor!.SequenceRig, AnimatedGaze)
+            Joints = PoserFaceJoints.CaptureJoints(Actor!.SequenceRig, AnimatedGaze)
         };
     }
 

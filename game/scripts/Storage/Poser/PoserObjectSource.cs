@@ -1,6 +1,5 @@
 ﻿using AAReborn.Formats;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Poser;
 
 namespace AAReborn.Storage.Poser;
 
@@ -13,7 +12,7 @@ internal static class PoserObjectSource
             ".glb" => ObjectFormat.Glb,
             ".xx" => ObjectFormat.Model,
             ".xxo" => ObjectFormat.ReplacementFrame,
-            _ when PoserItem.IsDocumentSource(source.Reference) => null,
+            _ when PoserAssetSource.IsDocumentSource(source.Reference) => null,
             var extension => throw new InvalidDataException($"Unsupported object format '{extension}'. Choose an XX, XXO, or GLB file.")
         };
     }

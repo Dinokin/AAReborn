@@ -1,3 +1,4 @@
+using AAReborn.Poser;
 using AAReborn.Rendering.Poser.Actors;
 using AAReborn.Rendering.Poser.Playback;
 
@@ -7,6 +8,8 @@ public partial class PoserScreen
 {
     private readonly PoserPlayback _playback = new();
     private bool _previewing;
+
+    private PoserSequence Sequence => _performance?.Sequence ?? PoserSequence.Empty;
 
     private void ResetPlayers(bool restore)
     {

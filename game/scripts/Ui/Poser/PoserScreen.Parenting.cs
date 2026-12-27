@@ -6,10 +6,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private Guid _menuParent;
-
-    private static Guid RowId(TreeItem row) => Guid.Parse(row.GetMetadata(0).AsString());
-
     private SceneEntry? ParentAt(Vector2 position)
     {
         TreeItem? row = _tree.GetItemAtPosition(position);
@@ -264,6 +260,8 @@ public partial class PoserScreen
     }
 
     private readonly record struct HierarchyDrop(SceneEntry Entry, SceneEntry? Parent, int Index);
+
     private sealed record MovedBranchEdit(int PreviousIndex, int NextIndex, PoserItem PreviousItem, PoserItem NextItem) : SceneEdit(PreviousIndex, PreviousItem, NextItem);
+
     private sealed record DissolvedGroupEdit(int GroupIndex, PoserItem Group, DissolvedChild[] Children) : SceneEdit(GroupIndex, Group, null);
 }

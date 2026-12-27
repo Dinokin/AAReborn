@@ -4,8 +4,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private bool _draggingPropBranch;
-
     private void RefreshPartCollision(SceneEntry entry, PoserObjectParts.Change change)
     {
         if (change == PoserObjectParts.Change.Transform && _gestureStep >= 0)

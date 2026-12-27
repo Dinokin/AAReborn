@@ -1,6 +1,5 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Poser;
-using AAReborn.Rendering.Poser.Objects;
 using AAReborn.Rendering.Poser.Playback;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Poser;
@@ -11,7 +10,6 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
-    private static readonly string[] ObjectFilters = ["*.glb,*.xx,*.xxo ; 3D models"];
     private static readonly string[] OpenSceneFilters = [$"*{PoserSceneStore.Extension},*.scene ; Poser and AA2U scenes ; image/png,application/json,application/octet-stream"];
     private static readonly string[] SaveSceneFilters = [$"*{PoserSceneStore.Extension} ; Poser scene"];
     private Guid _coverCamera;
@@ -19,75 +17,6 @@ public partial class PoserScreen
     private string? _importedSceneName;
     private ExtractedSceneAssets? _sceneAssets;
     private string? _scenePath;
-
-    private void ChooseObject(Guid parent)
-    {
-        PickFile("Import object", ObjectFilters, source => ImportObject(source, parent));
-    }
-
-    private void ImportObject(string source, Guid parent)
-    {
-        Node3D visual = LoadPickedObject(source, "", source);
-
-        AddItem(new PoserItem
-        {
-            ParentId = parent,
-            Kind = PoserItemKind.Object,
-            Name = Path.GetFileNameWithoutExtension(PoserObjectLoader.DisplayFileName(visual, source)),
-            Source = source
-        }, visual);
-    }
-
-    private static bool IsFileError(Exception error) => PoserAssetSource.IsFileError(error);
-
-    private void ChooseHost()
-    {
-        PickFile("Choose material source", ["*.xx ; AA2 model"], ApplyHost);
-
-        void ApplyHost(string path)
-        {
-            ReplaceAsset(CurrentItem with
-            {
-                HostSource = path
-            }, path);
-        }
-    }
-
-    private static Node3D LoadPickedObject(string source, string host, string picked)
-    {
-        Node3D visual = PoserObjectLoader.Load(source, host);
-
-        try
-        {
-            PoserAssetSource.RememberPick(picked);
-
-            return visual;
-        }
-        catch
-        {
-            visual.Free();
-
-            throw;
-        }
-    }
-
-    private void ReplaceAsset(PoserItem item, string picked)
-    {
-        SceneEntry entry = _scene.Items[item.Id];
-        Node3D replacement = LoadPickedObject(item.Source, item.HostSource, picked);
-
-        if (item.HostSource.Length != 0 && !PoserObjectLoader.IsReplacement(replacement, item.Source))
-            item = item with
-            {
-                HostSource = ""
-            };
-
-        if (entry.Item != item)
-            Record(new SceneEdit(entry.Index, entry.Item, item));
-
-        UpdateEntry(entry, item, replacement);
-        Select(entry);
-    }
 
     private void Guard(Action proceed)
     {
@@ -219,7 +148,7 @@ public partial class PoserScreen
         foreach (PoserItem item in scene.Items)
             Insert(item, -1);
 
-        ApplyPerformance(scene.Performance is { } performance ? PoserMotionCamera.CaptureCameraFocusReferences(_playback.ResolveBodyMotions(performance, _scene.Items, Notice), _scene.Items) : null);
+        ApplyPerformance(scene.Performance is { } performance ? PoserMotionCamera.CaptureCameraFocusReferences(_playback.Sources.ResolveBodyMotions(performance, _scene.Items, Notice), _scene.Items) : null);
         RestoreSession(scene.Session);
     }
 
@@ -465,49 +394,6 @@ public partial class PoserScreen
                     TryFileAction(WriteScene, path);
                 }
             }
-        }
-    }
-
-    private void PickFile(string caption, string[] filters, Action<string> selected, FileDialog.FileModeEnum mode = FileDialog.FileModeEnum.OpenFile)
-    {
-        ShowFileDialog(CreateFileDialog(caption, filters, mode), selected);
-    }
-
-    private void ShowFileDialog(FileDialog dialog, Action<string> selected)
-    {
-        if (dialog.FileMode == FileDialog.FileModeEnum.OpenDir)
-        {
-            dialog.DirSelected += SelectDirectory;
-            dialog.PopupCenteredRatio(.7f);
-        }
-        else
-        {
-            EditorDialogs.ShowFileDialog(dialog, path => TryFileAction(selected, path));
-        }
-
-        void SelectDirectory(string folder)
-        {
-            dialog.QueueFree();
-            TryFileAction(selected, folder);
-        }
-    }
-
-    private FileDialog CreateFileDialog(string caption, string[] filters, FileDialog.FileModeEnum mode)
-    {
-        EndInteraction();
-
-        return EditorDialogs.CreateFileDialog(this, caption, filters, mode);
-    }
-
-    private void TryFileAction(Action<string> selected, string path)
-    {
-        try
-        {
-            selected(path);
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            Notice(error.Message);
         }
     }
 }

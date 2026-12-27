@@ -1,3 +1,4 @@
+using AAReborn.Formats.Mmd;
 using AAReborn.Rendering.Poser.Playback;
 
 namespace AAReborn.Ui.Poser;
@@ -5,6 +6,8 @@ namespace AAReborn.Ui.Poser;
 public partial class PoserScreen
 {
     private readonly PoserPlaybackClock _clock = new();
+
+    private double Seconds => _frame / VmdMotion.FramesPerSecond;
 
     private void SyncMusic()
     {

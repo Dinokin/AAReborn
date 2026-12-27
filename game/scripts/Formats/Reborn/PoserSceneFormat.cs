@@ -4,7 +4,6 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Mmd;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using CharacterFaceAnimation = AAReborn.Rendering.Characters.Shared.Face.CharacterFaceAnimation;
@@ -749,7 +748,29 @@ internal static partial class PoserSceneFormat
         };
     }
 
-    internal static void WritePose(BinaryWriter writer, PoserPose pose)
+    internal static byte[] EncodePoseFace(PoserPose pose)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+
+        WritePose(writer, new PoserPose
+        {
+            Face = pose.Face,
+            FaceSample = pose.FaceSample,
+            Adjustments = pose.Adjustments
+        });
+
+        return stream.ToArray();
+    }
+
+    internal static PoserPose DecodePoseFace(byte[] encoded)
+    {
+        using var reader = new BinaryReader(new MemoryStream(encoded, false));
+
+        return ReadPose(reader);
+    }
+
+    private static void WritePose(BinaryWriter writer, PoserPose pose)
     {
         writer.Write(pose.Clip);
         writer.Write(pose.Frame);
@@ -819,7 +840,7 @@ internal static partial class PoserSceneFormat
         }
     }
 
-    internal static PoserPose ReadPose(BinaryReader reader)
+    private static PoserPose ReadPose(BinaryReader reader)
     {
         var pose = new PoserPose
         {
@@ -1103,7 +1124,7 @@ internal static partial class PoserSceneFormat
             SourceLocation.Scene when !Path.IsPathRooted(source) => Path.GetFullPath(source, directories.Scene),
             SourceLocation.Absolute when Path.IsPathFullyQualified(source) => Path.GetFullPath(source),
             SourceLocation.Absolute when IsForeignAbsolutePath(source) => source,
-            SourceLocation.Document when PoserItem.IsDocumentSource(source) => source,
+            SourceLocation.Document when source.StartsWith("content://", StringComparison.Ordinal) => source,
             _ => throw new InvalidDataException("Invalid Poser source reference.")
         };
     }

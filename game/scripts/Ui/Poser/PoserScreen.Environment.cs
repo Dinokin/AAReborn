@@ -8,6 +8,7 @@ namespace AAReborn.Ui.Poser;
 
 public partial class PoserScreen
 {
+    private static readonly string[] SkyImageFilters = ["*.hdr,*.exr,*.png,*.jpg,*.jpeg,*.webp ; Sky images"];
     private PoserEnvironment _environment = PoserEnvironment.Default;
     private string _skyError = "";
 
@@ -162,4 +163,6 @@ public partial class PoserScreen
 
         _previewPending = true;
     }
+
+    private sealed record EnvironmentEdit(PoserEnvironment PreviousSky, PoserEnvironment NextSky) : SceneEdit(-1, null, null);
 }

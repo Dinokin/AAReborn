@@ -40,7 +40,7 @@ internal sealed class PoserPlaybackClock
         if (seconds + PoserSequence.TimeTolerance >= end)
             return false;
 
-        double sample = timing is null ? seconds : NativeSequence.Runtime->SourceTime(timing.Timing, seconds);
+        double sample = timing is null ? seconds : NativeSequence.Runtime->SourceTime(new NativeSequence.Timing(timing), seconds);
         _soundSpeed = timing?.Speed ?? 1;
         _soundOrigin = seconds - sample / _soundSpeed;
         _soundBoundary = Math.Min(end, _soundOrigin + (timing?.Out ?? soundLength) / _soundSpeed);
