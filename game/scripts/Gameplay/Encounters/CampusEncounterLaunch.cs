@@ -107,7 +107,7 @@ internal static class CampusEncounterLaunch
         return (CampusAction)request.ActionId switch
         {
             CampusAction.ForceEncounter => true,
-            CampusAction.UnpromptedEncounter => GameSettings.Instance.GetValue(EncounterAiOptions.Group, EncounterAiOptions.EvilLoversKey).AsBool(),
+            CampusAction.UnpromptedEncounter => EncounterAiOptions.EvilLoversEnabled,
             _ => false
         };
     }

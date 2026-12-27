@@ -1,17 +1,19 @@
 using System.Text.Json;
 using AAReborn.AssetLoading;
+using AAReborn.Settings;
 using AAReborn.Storage.Installation;
 using AAReborn.Storage.Logging;
 using Godot;
 
 namespace AAReborn.Storage.Settings;
 
-internal sealed record SavedSettings(Dictionary<(string Group, string Key), Variant> Values, JsonElement Ui, bool Missing = false);
+internal sealed record SavedSettings(Dictionary<(string Group, string Key), Variant> Values, JsonElement Ui, ShortcutBindings Shortcuts, bool Missing = false);
 
 internal static class SettingsFile
 {
     private const string FileName = "settings.json";
     private const string UiGroup = "ui";
+    private const string ShortcutsGroup = "shortcuts";
 
     // DEVIATION: AA2 used setting.ini. Keep Reborn preferences independent of the original game.
     internal static SavedSettings Read(IInstallationFiles files, EngineLog log)
@@ -69,21 +71,62 @@ internal static class SettingsFile
                 }
             }
 
-            return new SavedSettings(settings, ui);
+            return new SavedSettings(settings, ui, ReadShortcuts(ui));
         }
         catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return new SavedSettings([], default, true);
+            return new SavedSettings([], default, new ShortcutBindings(), true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             log.Warn($"Could not read {FileName}. {error.Message}");
 
-            return new SavedSettings([], default);
+            return new SavedSettings([], default, new ShortcutBindings());
         }
     }
 
-    internal static Error Write(IInstallationFiles files, Dictionary<string, Dictionary<string, Variant>> settings, UiAppearance appearance)
+    private static ShortcutBindings ReadShortcuts(JsonElement ui)
+    {
+        if (ui.ValueKind != JsonValueKind.Object || !ui.TryGetProperty(ShortcutsGroup, out JsonElement keys) || keys.ValueKind != JsonValueKind.Object)
+            return new ShortcutBindings();
+
+        Span<Key> assignments = stackalloc Key[ShortcutBindings.Entries.Length];
+
+        for (var index = 0; index < assignments.Length; index++)
+        {
+            ref readonly ShortcutBindings.Binding binding = ref ShortcutBindings.Entries[index];
+            assignments[index] = keys.TryGetProperty(binding.Id, out JsonElement saved) && saved.ValueKind == JsonValueKind.Number && saved.TryGetInt64(out long code) ? (Key)code : binding.Original;
+        }
+
+        return new ShortcutBindings(assignments);
+    }
+
+    private static void WriteUi(Utf8JsonWriter writer, UiAppearance appearance, ShortcutBindings shortcuts)
+    {
+        writer.WriteStartObject(UiGroup);
+        writer.WriteString("language", appearance.Language);
+        writer.WriteString("icons", appearance.Icons);
+        writer.WriteString("theme", appearance.Theme);
+        writer.WriteString("primary", appearance.Primary.ToHtml(false));
+        writer.WriteString("selection", appearance.Selection.ToHtml(false));
+        writer.WriteString("board", appearance.Board.ToHtml(false));
+        writer.WriteString("header", appearance.Header.ToHtml(false));
+        writer.WriteString("sidebar", appearance.Sidebar.ToHtml(false));
+        writer.WriteStartObject(ShortcutsGroup);
+
+        foreach (ShortcutBindings.Binding binding in ShortcutBindings.Entries)
+        {
+            Key physical = shortcuts.Assigned(binding.Original);
+
+            if (physical != binding.Original)
+                writer.WriteNumber(binding.Id, (long)physical);
+        }
+
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    }
+
+    internal static Error Write(IInstallationFiles files, Dictionary<string, Dictionary<string, Variant>> settings, UiAppearance appearance, ShortcutBindings shortcuts)
     {
         string directory = files.GetRebornDirectory();
         string path = Path.Combine(directory, FileName);
@@ -130,9 +173,7 @@ internal static class SettingsFile
                     writer.WriteEndObject();
                 }
 
-                writer.WriteStartObject(UiGroup);
-                appearance.Write(writer);
-                writer.WriteEndObject();
+                WriteUi(writer, appearance, shortcuts);
                 writer.WriteEndObject();
             }
 

@@ -575,7 +575,7 @@ public partial class SettingsScreen
 
     private string ShortcutLabel(Key original)
     {
-        Key key = _appearance.Shortcuts.Assigned(original);
+        Key key = _settings.Shortcuts.Assigned(original);
 
         return key == Key.None ? TextFor("unbound", "Unassigned") : OS.GetKeycodeString(key);
     }
@@ -624,7 +624,7 @@ public partial class SettingsScreen
             _ => physical
         };
 
-        if (physical != Key.Escape && !_appearance.Shortcuts.TryAssign(_editing, requested))
+        if (physical != Key.Escape && !_settings.Shortcuts.TryAssign(_editing, requested))
         {
             _capture.Text = TextFor("conflict", "Already assigned · Choose another");
 

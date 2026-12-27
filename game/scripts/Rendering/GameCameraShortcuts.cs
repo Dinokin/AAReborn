@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+using AAReborn.Settings;
 using Godot;
 
 namespace AAReborn.Rendering;
@@ -51,7 +51,7 @@ internal static class GameCameraShortcuts
     {
         Key key = Physical(keyEvent);
 
-        return Assets.Instance?.OpenedFiles is null ? key : Assets.Instance.Appearance.Shortcuts.Resolve(key) ?? Key.None;
+        return GameSettings.Instance?.Shortcuts is { } shortcuts ? shortcuts.Resolve(key) ?? Key.None : key;
     }
 
     internal static Key Physical(InputEventKey keyEvent)

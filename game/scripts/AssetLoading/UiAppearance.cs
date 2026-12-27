@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Settings;
 using AAReborn.Storage.Installation;
 using Godot;
 
@@ -21,7 +20,6 @@ internal sealed class UiAppearance
     private readonly IInstallationFiles _files;
     private readonly Dictionary<string, IconEntry> _loadedIcons = new(StringComparer.Ordinal);
     private readonly string _root;
-    private bool _dirty;
 
     internal UiAppearance(IInstallationFiles files, JsonElement saved)
     {
@@ -30,7 +28,6 @@ internal sealed class UiAppearance
 
         if (saved.ValueKind == JsonValueKind.Object)
         {
-            Shortcuts.Read(saved);
             Language = Name(saved, "language");
             Icons = Name(saved, "icons");
             Theme = Name(saved, "theme");
@@ -42,7 +39,6 @@ internal sealed class UiAppearance
         Reload();
     }
 
-    internal ShortcutBindings Shortcuts { get; } = new();
     internal Color Header { get; private set; } = DefaultHeader;
     internal Color Sidebar { get; private set; } = DefaultSidebar;
     internal UiStrings Strings { get; private set; } = UiStrings.Defaults;
@@ -55,7 +51,7 @@ internal sealed class UiAppearance
     internal bool CustomColors => Theme.Length == 0 && (Primary != DefaultPrimary || Selection != DefaultSelection || Board != DefaultBoard || Header != DefaultHeader || Sidebar != DefaultSidebar);
     internal bool InvalidPack { get; private set; }
 
-    internal bool Changed => _dirty || Shortcuts.Changed;
+    internal bool Changed { get; private set; }
 
     internal string[] Packs(Pack kind)
     {
@@ -118,7 +114,7 @@ internal sealed class UiAppearance
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }
 
-        _dirty = true;
+        Changed = true;
         Reload();
     }
 
@@ -163,16 +159,15 @@ internal sealed class UiAppearance
         Board = board;
         Header = chrome.Header;
         Sidebar = chrome.Sidebar;
-        _dirty = true;
+        Changed = true;
     }
 
     internal void Reset()
     {
-        Shortcuts.Reset();
         _loadedIcons.Clear();
         Language = Icons = Theme = "";
         Defaults();
-        _dirty = true;
+        Changed = true;
         Reload();
     }
 
@@ -328,23 +323,9 @@ internal sealed class UiAppearance
         return null;
     }
 
-    internal void Write(Utf8JsonWriter writer)
-    {
-        writer.WriteString("language", Language);
-        writer.WriteString("icons", Icons);
-        writer.WriteString("theme", Theme);
-        writer.WriteString("primary", Primary.ToHtml(false));
-        writer.WriteString("selection", Selection.ToHtml(false));
-        writer.WriteString("board", Board.ToHtml(false));
-        writer.WriteString("header", Header.ToHtml(false));
-        writer.WriteString("sidebar", Sidebar.ToHtml(false));
-        Shortcuts.Write(writer);
-    }
-
     internal void Saved()
     {
-        _dirty = false;
-        Shortcuts.Saved();
+        Changed = false;
     }
 
     private sealed record IconEntry(DateTime Revision, Texture2D Texture);

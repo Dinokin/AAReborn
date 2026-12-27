@@ -40,7 +40,7 @@ public partial class GameRoot
             return false;
 
         Key physical = GameCameraShortcuts.Physical(key);
-        ShortcutBindings shortcuts = Assets.Instance.Appearance.Shortcuts;
+        ShortcutBindings shortcuts = GameSettings.Instance.Shortcuts;
 
         if (shortcuts.Resolve(physical) is not { } code)
             return false;

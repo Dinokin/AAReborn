@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Godot;
 
 namespace AAReborn.Settings;
@@ -53,23 +52,46 @@ internal sealed class ShortcutBindings
     private readonly Dictionary<Key, Key> _assigned = new(Entries.Length);
     private readonly Dictionary<Key, Key> _commands = new(Entries.Length);
 
-    internal ShortcutBindings()
+    internal ShortcutBindings(ReadOnlySpan<Key> saved = default)
     {
-        Reset();
-        Changed = false;
+        if (saved.IsEmpty)
+        {
+            UseDefaults();
+
+            return;
+        }
+
+        for (var index = 0; index < Entries.Length; index++)
+        {
+            Key original = Entries[index].Original;
+            Key physical = Enum.IsDefined(saved[index]) ? saved[index] : original;
+
+            if (physical != Key.None && !_commands.TryAdd(physical, original))
+            {
+                UseDefaults();
+
+                return;
+            }
+
+            _assigned.Add(original, physical);
+        }
     }
 
     internal bool Changed { get; private set; }
 
     internal void Reset()
     {
+        UseDefaults();
+        Changed = true;
+    }
+
+    private void UseDefaults()
+    {
         _assigned.Clear();
         _commands.Clear();
 
         foreach (Binding binding in Entries)
             Assign(binding.Original, binding.Original);
-
-        Changed = true;
     }
 
     internal Key Assigned(Key original) => _assigned[original];
@@ -94,47 +116,6 @@ internal sealed class ShortcutBindings
 
         if (physical != Key.None)
             _commands[physical] = original;
-    }
-
-    internal void Read(JsonElement preferences)
-    {
-        if (!preferences.TryGetProperty("shortcuts", out JsonElement keys) || keys.ValueKind != JsonValueKind.Object)
-            return;
-
-        _commands.Clear();
-
-        foreach (Binding binding in Entries)
-        {
-            Key physical = binding.Original;
-
-            if (keys.TryGetProperty(binding.Id, out JsonElement saved) && saved.ValueKind == JsonValueKind.Number && saved.TryGetInt64(out long code) && Enum.IsDefined((Key)code))
-                physical = (Key)code;
-
-            if (_commands.ContainsKey(physical))
-            {
-                Reset();
-                Changed = false;
-
-                return;
-            }
-
-            Assign(binding.Original, physical);
-        }
-    }
-
-    internal void Write(Utf8JsonWriter writer)
-    {
-        writer.WriteStartObject("shortcuts");
-
-        foreach (Binding binding in Entries)
-        {
-            Key physical = _assigned[binding.Original];
-
-            if (physical != binding.Original)
-                writer.WriteNumber(binding.Id, (long)physical);
-        }
-
-        writer.WriteEndObject();
     }
 
     internal void Saved()
