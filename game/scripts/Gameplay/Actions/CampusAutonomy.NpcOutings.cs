@@ -223,25 +223,22 @@ internal sealed partial class CampusAutonomy
         int venue = OutingVenueRoom(group.ActionId);
         NpcOutingState outingState = NpcOutingStateFor(gathering);
 
-        if (IsManualPlayer(group.Initiator))
-            RegroupAtDestination(gathering);
-
         QueueNpcOutingStationLegs(gathering, outingState, venue);
 
-        if (!IsManualPlayer(group.Initiator))
-            // 5A08E0 moves NPCs off campus as each completes their exit while the manual invitee is still walking.
-            foreach (int seat in gathering.Seats)
-            {
-                if (AtNpcOutingExit(seat, outingState))
-                    TransferNpcOutingSeat(seat, venue);
-            }
-
-        // The PC-actor variants use the caller's exit-ready flag. The passive
-        // variants use the manual invitee's flag. Both time the entire trip.
+        // DEVIATION: original departs on PC readiness and can transfer NPCs individually. Wait together at the exit so late arrivals join the outing.
         double deadline = gathering.PlayerGroupTravelDeadline ?? group.Deadline;
 
-        if (ContinuePlayerGroupStationExit?.Invoke(venue) != true && Clock < deadline)
-            return false;
+        if (Clock < deadline)
+        {
+            if (ContinuePlayerGroupStationExit?.Invoke(venue) != true)
+                return false;
+
+            foreach (int seat in gathering.Seats)
+            {
+                if (seat != _class.PlayerSeat && !AtNpcOutingExit(seat, outingState))
+                    return false;
+            }
+        }
 
         foreach (int seat in gathering.Seats)
         {
