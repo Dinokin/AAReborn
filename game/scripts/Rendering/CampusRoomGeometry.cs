@@ -76,9 +76,10 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
                 continue;
 
             mesh ??= new ArrayMesh();
-            SetSurfaceChannels(arrays, frame, surface);
+            Material material = ReadMaterial(frame, surface);
+            SetSurfaceChannels(arrays, frame, surface, material);
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            mesh.SurfaceSetMaterial(surfaceIndex++, ReadMaterial(frame, surface));
+            mesh.SurfaceSetMaterial(surfaceIndex++, material);
         }
 
         // The first cloth query would otherwise build this triangle tree during room entry.
@@ -116,7 +117,7 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
         }
     }
 
-    private void SetSurfaceChannels(Array arrays, XxFrame frame, XxSurface surface)
+    private void SetSurfaceChannels(Array arrays, XxFrame frame, XxSurface surface, Material material)
     {
         int count = surface.Vertices.Length;
         Vector3[] vectors = ArrayPool<Vector3>.Shared.Rent(count * 2);
@@ -138,6 +139,21 @@ internal sealed class CampusRoomGeometry(XxModel model, Texture2D? additive, Fun
 
             if (ArtworkFrame.Size.X > OriginalCampusRooms.FrameSize.X && frame.Name == "MP12_O_00")
                 ExtendLanding(positions);
+
+            // Align the rail feet and submerged ends with the shadows and rungs painted into the bundled pool.
+            if (BuiltInTextures is not null && frame.Name == "MP28_O_00" && material is StandardMaterial3D { AlbedoTexture: CompressedTexture2D } ladder)
+            {
+                const int ladderTextureSize = 512;
+                Vector2 ladderUvOffset = new Vector2(-207, 5) / ladderTextureSize;
+
+                foreach (ref Vector2 uv in uvs)
+                    uv += ladderUvOffset;
+
+                // Coverage avoids a bright fringe when the mobile renderer resolves two-bit alpha.
+                ladder.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+                ladder.AlphaAntialiasingMode = BaseMaterial3D.AlphaAntiAliasing.AlphaToCoverageAndToOne;
+                ladder.AlphaAntialiasingEdge = 0.1f;
+            }
 
             using Variant vertices = positions;
             using Variant directions = normals;
