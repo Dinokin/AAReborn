@@ -3,7 +3,7 @@ using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.HighDetail;
 using Godot;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 

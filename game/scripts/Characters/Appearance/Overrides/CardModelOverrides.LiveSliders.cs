@@ -1,7 +1,9 @@
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal sealed partial class CardModelOverrides
 {

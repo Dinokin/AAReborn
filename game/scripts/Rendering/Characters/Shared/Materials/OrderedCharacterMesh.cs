@@ -1,9 +1,10 @@
 ﻿using System.Runtime.CompilerServices;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using Array = Godot.Collections.Array;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal sealed partial class OrderedCharacterMesh : CharacterSurface
 {
@@ -163,7 +164,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         return new NativeFace.DrawCommand(_drawSource, first, _drawSurfaces.Length, depth, _hasShapes ? 1 : 0);
     }
 
-    internal static void PrepareDraws(Node parent, JoltGarment? cloth, bool directionalShadows)
+    internal static void PrepareDraws(Node parent, Physics.JoltGarment? cloth, bool directionalShadows)
     {
         for (int i = 0, count = parent.GetChildCount(); i < count; i++)
         {

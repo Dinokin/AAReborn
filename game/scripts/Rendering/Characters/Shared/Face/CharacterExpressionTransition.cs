@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
+using AAReborn.Rendering.Characters.Shared.Native;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct CharacterExpressionTransition

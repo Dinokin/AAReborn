@@ -1,5 +1,7 @@
 ﻿using AAReborn.Characters.Appearance;
 using AAReborn.Rendering.Characters.Shared;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
 namespace AAReborn.Rendering.Characters.HighDetail;
 

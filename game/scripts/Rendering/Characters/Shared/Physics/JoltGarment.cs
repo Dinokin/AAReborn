@@ -1,7 +1,8 @@
-﻿using Godot;
-using static AAReborn.Rendering.Characters.Shared.NativeCharacter;
+﻿using AAReborn.Rendering.Characters.Shared.Native;
+using Godot;
+using static AAReborn.Rendering.Characters.Shared.Native.NativeCharacter;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal sealed partial class JoltGarment : Node
 {
@@ -180,7 +181,7 @@ internal sealed partial class JoltGarment : Node
             Bind();
     }
 
-    internal bool PendingMesh(OrderedCharacterMesh mesh)
+    internal bool PendingMesh(Materials.OrderedCharacterMesh mesh)
     {
         foreach (Replacement replacement in _replacements)
         {
@@ -278,7 +279,7 @@ internal sealed partial class JoltGarment : Node
             if (!IsInstanceValid(replacement.Node) || replacement.Node.Mesh != replacement.Dynamic)
                 continue;
 
-            CharacterShadows.RebindGarment(replacement.Node, replacement.Original, replacement.Skin);
+            Materials.CharacterShadows.RebindGarment(replacement.Node, replacement.Original, replacement.Skin);
         }
     }
 

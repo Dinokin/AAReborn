@@ -1,4 +1,6 @@
-namespace AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
+
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 internal sealed unsafe class NativeBlink
 {

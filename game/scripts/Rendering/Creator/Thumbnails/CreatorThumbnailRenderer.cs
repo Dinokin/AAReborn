@@ -3,13 +3,17 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Creator;
 using AAReborn.Content.Original;
-using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters;
 using AAReborn.Settings;
 using Godot;
+using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
-namespace AAReborn.Rendering.Creator;
+namespace AAReborn.Rendering.Creator.Thumbnails;
 
 internal sealed class CreatorThumbnailRenderer : IDisposable
 {

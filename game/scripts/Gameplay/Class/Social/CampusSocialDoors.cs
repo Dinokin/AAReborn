@@ -1,4 +1,5 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Modules;
 

@@ -4,7 +4,7 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 

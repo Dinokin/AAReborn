@@ -3,7 +3,7 @@ using AAReborn.Formats.Original.Models;
 using Godot;
 using Matrix = System.Numerics.Matrix4x4;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 // XL matrices are row-vector Direct3D matrices. The native updater uses their
 // third row as the outgoing ray; shading uses its normalized negative.

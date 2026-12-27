@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.Shared;

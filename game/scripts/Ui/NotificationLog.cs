@@ -9,11 +9,7 @@ internal sealed partial class NotificationLog : VBoxContainer
     private const int FadeWidth = 48;
     private const int GradientWidth = 256;
     private const int AccentWidth = 4;
-    private const int RowGap = 5;
     private const ulong NoticeDurationMilliseconds = 8000;
-    private const float HorizontalAnchor = .03f;
-    private const float VerticalAnchor = .75f;
-    private const float MaximumWidthRatio = .75f;
     private static readonly Color Regular = new("ffcf80");
     private static readonly Color Important = new("ff967e");
 
@@ -39,21 +35,8 @@ internal sealed partial class NotificationLog : VBoxContainer
 
     private ulong _oldestNoticeStartedAt;
 
-    internal NotificationLog()
-    {
-        Name = "Notifications";
-        MouseFilter = MouseFilterEnum.Ignore;
-        Alignment = AlignmentMode.End;
-        GrowVertical = GrowDirection.Begin;
-        AddThemeConstantOverride("separation", RowGap);
-    }
-
     public override void _Ready()
     {
-        SetAnchorAndOffset(Side.Right, HorizontalAnchor + MaximumWidthRatio, 0);
-        SetAnchorAndOffset(Side.Left, HorizontalAnchor, 0);
-        SetAnchorAndOffset(Side.Top, 0, 0);
-        SetAnchorAndOffset(Side.Bottom, VerticalAnchor, 0);
         Resized += FitNotices;
         SetProcess(false);
     }

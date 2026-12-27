@@ -6,6 +6,7 @@ using AAReborn.Rendering.Poser;
 using AAReborn.Settings;
 using AAReborn.Ui.Editors;
 using Godot;
+using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
 using EditorInspector = AAReborn.Ui.Editors.EditorInspector;
 using Environment = Godot.Environment;
 

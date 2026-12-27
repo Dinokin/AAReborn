@@ -3,10 +3,10 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {

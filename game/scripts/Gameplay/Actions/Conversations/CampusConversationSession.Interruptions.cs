@@ -3,7 +3,7 @@ using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Modules;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Conversations;
 
 internal enum CampusInterruptionCueKind
 {

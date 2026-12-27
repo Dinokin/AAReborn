@@ -1,9 +1,14 @@
 ﻿using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
 using Godot.Collections;
 using Array = Godot.Collections.Array;
+using CharacterDisplaySettings = AAReborn.Rendering.Characters.Shared.Materials.CharacterDisplaySettings;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters;
 

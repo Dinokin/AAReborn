@@ -6,6 +6,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
 
 namespace AAReborn.Ui.Campus;

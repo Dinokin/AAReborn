@@ -2,7 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Textures;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal sealed record ArchiveMember(string Pack, string Member);
 

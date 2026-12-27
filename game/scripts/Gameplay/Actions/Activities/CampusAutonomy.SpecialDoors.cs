@@ -1,3 +1,5 @@
+using AAReborn.Gameplay.Actions.Activities;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 

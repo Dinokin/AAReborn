@@ -1,6 +1,6 @@
 using AAReborn.AssetLoading;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal sealed record AauEyeEdits(string? LeftIris = null, string? RightIris = null, string? Highlight = null)
 {

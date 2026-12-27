@@ -1,6 +1,7 @@
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 internal readonly record struct EncounterHighlightMotion(int Revision, bool Enabled);
 

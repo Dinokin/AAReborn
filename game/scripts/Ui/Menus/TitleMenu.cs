@@ -339,7 +339,7 @@ public partial class TitleMenu : Control
 
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusIn && IsNodeReady() && Visible)
+        if (what == NotificationApplicationFocusIn && IsNodeReady() && IsVisibleInTree())
             RefreshLoadAvailability();
     }
 

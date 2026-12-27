@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal static unsafe partial class NativeAnimation
 {

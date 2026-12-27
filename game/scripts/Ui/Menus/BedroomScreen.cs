@@ -211,7 +211,7 @@ public partial class BedroomScreen : Control
         plate.ShadowSize = 6;
         plate.ShadowColor = new Color("05193877");
         _hud.GetNode<Panel>("Day").AddThemeStyleboxOverride("panel", plate);
-        TitlePrompt.StyleMessage(_saved);
+        StyleMessage(_saved);
         _notice.Text = TextFor("saved", "Game saved");
         SetAction(_roster, TextFor("roster", "Roster").ToUpperInvariant(), "people", Gloss(appearance.Primary, 88));
         _primaryFill = Gloss(Gold, 117);

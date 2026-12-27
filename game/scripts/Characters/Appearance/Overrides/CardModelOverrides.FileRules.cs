@@ -1,7 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.Models;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal enum AauFileOverrideKind
 {

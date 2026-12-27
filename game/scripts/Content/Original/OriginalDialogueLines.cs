@@ -1,5 +1,6 @@
 using AAReborn.Formats.Original;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 
 namespace AAReborn.Content.Original;
 

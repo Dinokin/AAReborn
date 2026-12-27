@@ -1,6 +1,7 @@
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
 using Godot;

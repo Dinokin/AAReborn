@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 // Ordinary conversation overlays use the original face meshes and texture UVs.
 // Native 0x50D260/0x50D2A0 update the two bound materials' diffuse alpha;

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 
 namespace AAReborn.Poser;
 

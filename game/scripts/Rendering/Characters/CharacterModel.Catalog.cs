@@ -1,10 +1,14 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
+using CharacterDisplaySettings = AAReborn.Rendering.Characters.Shared.Materials.CharacterDisplaySettings;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
 
 namespace AAReborn.Rendering.Characters;
 

@@ -3,7 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Textures;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal readonly record struct AauTanEdits(string? Name, uint? Color);
 

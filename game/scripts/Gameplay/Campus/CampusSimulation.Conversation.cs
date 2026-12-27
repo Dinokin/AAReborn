@@ -1,4 +1,6 @@
 ﻿using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Conversations;
+using AAReborn.Gameplay.Actions.Reactions;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;

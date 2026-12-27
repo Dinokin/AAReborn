@@ -2,6 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 using Godot;

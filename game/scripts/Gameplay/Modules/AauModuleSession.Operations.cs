@@ -1,5 +1,6 @@
 using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U;
+using AAReborn.Gameplay.Modules.Triggers;
 
 namespace AAReborn.Gameplay.Modules;
 

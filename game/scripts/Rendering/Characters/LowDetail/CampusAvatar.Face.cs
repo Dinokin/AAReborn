@@ -1,6 +1,8 @@
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.LowDetail;

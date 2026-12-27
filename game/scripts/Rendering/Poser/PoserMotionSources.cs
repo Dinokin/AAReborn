@@ -3,6 +3,7 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Mmd;
 using AAReborn.Storage.Poser;
 using Godot;

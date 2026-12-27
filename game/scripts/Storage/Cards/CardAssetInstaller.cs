@@ -1,6 +1,7 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class;

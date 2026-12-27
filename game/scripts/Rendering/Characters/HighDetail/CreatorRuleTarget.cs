@@ -1,6 +1,8 @@
 ﻿using AAReborn.Characters.Appearance;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters.HighDetail;
 

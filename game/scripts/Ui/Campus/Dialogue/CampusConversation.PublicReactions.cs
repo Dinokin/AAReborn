@@ -1,5 +1,5 @@
 using AAReborn.Gameplay.Actions.Dialogue;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 

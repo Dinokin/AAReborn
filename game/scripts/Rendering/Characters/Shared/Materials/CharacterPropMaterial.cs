@@ -1,7 +1,7 @@
 using AAReborn.Formats.Original.Models;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal static class CharacterPropMaterial
 {

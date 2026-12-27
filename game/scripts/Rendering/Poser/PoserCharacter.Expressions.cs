@@ -1,5 +1,7 @@
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Rendering.Poser;

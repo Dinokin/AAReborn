@@ -6,6 +6,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Creator;
 using AAReborn.Storage.Images;
 using AAReborn.Ui.Editors;

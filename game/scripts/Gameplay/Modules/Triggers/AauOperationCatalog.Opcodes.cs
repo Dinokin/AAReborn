@@ -1,4 +1,4 @@
-﻿namespace AAReborn.Gameplay.Modules;
+﻿namespace AAReborn.Gameplay.Modules.Triggers;
 
 internal enum AauActionOpcode
 {

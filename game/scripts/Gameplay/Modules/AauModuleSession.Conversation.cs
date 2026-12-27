@@ -1,7 +1,9 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Gameplay.Modules.Triggers;
 
 namespace AAReborn.Gameplay.Modules;
 

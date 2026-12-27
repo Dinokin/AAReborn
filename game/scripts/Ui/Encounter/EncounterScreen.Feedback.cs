@@ -6,7 +6,9 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Settings;
 using Godot;
 

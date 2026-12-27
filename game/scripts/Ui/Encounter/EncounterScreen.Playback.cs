@@ -4,10 +4,12 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
-using MotionPhase = AAReborn.Rendering.Characters.Shared.NativePlayback.EncounterPhase;
+using MotionPhase = AAReborn.Rendering.Characters.Shared.Native.NativePlayback.EncounterPhase;
 
 namespace AAReborn.Ui.Encounter;
 

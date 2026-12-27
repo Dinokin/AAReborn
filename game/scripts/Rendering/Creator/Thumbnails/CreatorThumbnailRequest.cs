@@ -1,8 +1,8 @@
-using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Creator;
 using Godot;
 
-namespace AAReborn.Rendering.Creator;
+namespace AAReborn.Rendering.Creator.Thumbnails;
 
 internal enum CatalogThumbnailKind
 {

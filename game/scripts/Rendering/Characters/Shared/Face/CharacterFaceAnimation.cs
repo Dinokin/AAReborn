@@ -1,12 +1,13 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using Godot.Collections;
 using Array = System.Array;
 using Range = System.Range;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 // Native morph samples are compiled once; playback changes only GPU blend weights.
 internal enum CharacterMorphMode

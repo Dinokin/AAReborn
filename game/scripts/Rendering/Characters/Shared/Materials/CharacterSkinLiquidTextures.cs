@@ -1,11 +1,13 @@
 using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Textures;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal sealed partial class CharacterSkinLiquidTextures : Node
 {

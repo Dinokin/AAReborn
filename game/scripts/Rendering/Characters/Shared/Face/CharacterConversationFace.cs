@@ -1,9 +1,10 @@
 using System.Runtime.InteropServices;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 // The face remains on its original joint hierarchy. Effects therefore share the
 // same authored/card-adjusted frame transforms as the face, rather than floating

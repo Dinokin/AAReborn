@@ -2,7 +2,7 @@ using AAReborn.Characters.Appearance;
 using Godot;
 using static AAReborn.Content.Original.OriginalLiquidContacts;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal sealed class CharacterLiquidState
 {

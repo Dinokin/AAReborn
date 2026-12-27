@@ -1,9 +1,10 @@
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using static AAReborn.Formats.Original.CharacterGazeFormat;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 // Recovered from AA2Play.exe dee8451a1c7dab60703c0be9b0e01a82053f5e98dbcaf09f704cd440923d4517.
 // Evidence: prototype/research/characters/gaze-semantics.md and matching full-static exports.

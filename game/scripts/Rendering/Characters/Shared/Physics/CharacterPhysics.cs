@@ -1,6 +1,7 @@
-﻿using Godot;
+﻿using AAReborn.Rendering.Characters.Shared.Native;
+using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal partial class CharacterPhysics : Node3D
 {

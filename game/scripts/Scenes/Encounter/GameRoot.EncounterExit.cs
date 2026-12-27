@@ -1,6 +1,6 @@
 ﻿using AAReborn.Content.Original;
-using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;

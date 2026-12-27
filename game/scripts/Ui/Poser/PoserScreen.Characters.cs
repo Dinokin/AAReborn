@@ -3,6 +3,7 @@ using AAReborn.Characters.Creator;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Poser;
 using AAReborn.Ui.Editors;
 using Godot;

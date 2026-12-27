@@ -1,4 +1,5 @@
-﻿using AAReborn.Gameplay.Encounters;
+﻿using AAReborn.Gameplay.Actions.Conversations;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 

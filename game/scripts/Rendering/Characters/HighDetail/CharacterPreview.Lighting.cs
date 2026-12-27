@@ -1,6 +1,8 @@
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using Godot;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
 namespace AAReborn.Rendering.Characters.HighDetail;
 

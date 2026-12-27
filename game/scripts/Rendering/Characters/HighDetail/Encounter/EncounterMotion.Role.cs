@@ -3,10 +3,13 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Content.Original;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using LoopClock = AAReborn.Rendering.Characters.Shared.NativePlayback.LoopClock;
+using LoopClock = AAReborn.Rendering.Characters.Shared.Native.NativePlayback.LoopClock;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {

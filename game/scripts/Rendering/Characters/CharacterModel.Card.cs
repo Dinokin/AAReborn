@@ -3,6 +3,7 @@ using AAReborn.Characters;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 
 namespace AAReborn.Rendering.Characters;

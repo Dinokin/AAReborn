@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 
 namespace AAReborn.Characters.Creator;
 

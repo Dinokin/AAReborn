@@ -4,7 +4,10 @@ using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
+using CharacterLiquidEffect = AAReborn.Rendering.Characters.Shared.Physics.CharacterLiquidEffect;
 
 namespace AAReborn.Ui.Encounter;
 

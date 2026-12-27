@@ -1,15 +1,15 @@
 ﻿using System.Runtime.InteropServices;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal sealed unsafe class NativeCharacter
 {
     private readonly ulong _actor;
     private readonly ulong _bodyNode;
-    private readonly CharacterPhysics _physics;
+    private readonly Physics.CharacterPhysics _physics;
 
-    internal NativeCharacter(CharacterPhysics physics)
+    internal NativeCharacter(Physics.CharacterPhysics physics)
     {
         _physics = physics;
         CharacterSkeleton body = physics.Hair.Body;

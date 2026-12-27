@@ -1,6 +1,7 @@
 using AAReborn.Formats.Mmd;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Mmd;
 
 namespace AAReborn.Rendering.Poser;

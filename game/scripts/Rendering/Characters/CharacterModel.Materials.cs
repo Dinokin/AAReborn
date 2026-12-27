@@ -1,14 +1,22 @@
 using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Formats.Original.Textures;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
+using CharacterMosaicAnimation = AAReborn.Rendering.Characters.Shared.Materials.CharacterMosaicAnimation;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
+using CharacterSkinLiquidTextures = AAReborn.Rendering.Characters.Shared.Materials.CharacterSkinLiquidTextures;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters;
 

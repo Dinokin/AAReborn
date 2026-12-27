@@ -7,6 +7,7 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 
 namespace AAReborn.Rendering.Characters.LowDetail;
 

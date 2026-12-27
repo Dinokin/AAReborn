@@ -1,9 +1,10 @@
-﻿using AAReborn.Gameplay.Campus;
+﻿using AAReborn.Gameplay.Actions.Conversations;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using Godot;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Activities;
 
 internal readonly record struct CampusActivityResult(int ActionId, int Initiator, IReadOnlyList<int> Participants, bool Success)
 {

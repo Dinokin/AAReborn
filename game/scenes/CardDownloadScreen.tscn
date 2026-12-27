@@ -10,3 +10,46 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Close" type="TextureButton" parent="."]
+layout_mode = 0
+accessibility_name = "Back"
+ignore_texture_size = true
+
+[node name="Browser" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+theme_override_constants/separation = 18
+
+[node name="Pagination" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = -64.0
+offset_right = -32.0
+offset_bottom = -20.0
+
+[node name="FilterDrawer" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+focus_behavior_recursive = 2
+color = Color(0, 0, 0, 0.52)
+
+[node name="OverwriteConfirmation" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+focus_behavior_recursive = 2
+color = Color(0, 0, 0, 0.52)

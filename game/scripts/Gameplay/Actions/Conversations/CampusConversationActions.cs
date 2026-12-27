@@ -3,7 +3,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Conversations;
 
 internal readonly record struct CampusConversationRequest(CampusAction Action, int InitiatorSeat, int RecipientSeat, int? AboutSeat);
 

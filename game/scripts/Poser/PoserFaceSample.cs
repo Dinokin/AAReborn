@@ -3,7 +3,9 @@ using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Mmd;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
+using CharacterFaceAnimation = AAReborn.Rendering.Characters.Shared.Face.CharacterFaceAnimation;
 
 namespace AAReborn.Poser;
 

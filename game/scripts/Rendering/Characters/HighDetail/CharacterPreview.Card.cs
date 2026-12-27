@@ -2,6 +2,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.HighDetail;

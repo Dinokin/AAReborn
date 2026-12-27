@@ -12,23 +12,22 @@ namespace AAReborn.Scenes;
 
 public partial class GameRoot : Control
 {
-    private readonly NotificationLog _notifications = new();
+    private NotificationLog _notifications = null!;
     private Control? _submenuButton;
     private bool _subscribed;
 
     public override void _Ready()
     {
-        _menu = GetNode<TitleMenu>("Menu");
+        _title = GetNode<TitleScreen>("Title");
         // Keep the authored UI coordinates independent of the configured window resolution.
-        GetWindow().ContentScaleSize = (Vector2I)_menu.Size;
-        _prompt = GetNode<TitlePrompt>("ExitPrompt");
+        GetWindow().ContentScaleSize = (Vector2I)UiLayout.Frame;
+        _prompt = GetNode<ConfirmationPrompt>("ConfirmationPrompt");
         _saveError = GetNode<AcceptDialog>("SaveError");
         _music = new MusicPlayer(GetNode<AudioStreamPlayer>("Music"));
         _clickSound = GetNode<AudioStreamPlayer>("ClickSound");
         CanvasLayer transitionLayer = GetNode<CanvasLayer>("TransitionLayer");
         _fade = transitionLayer.GetNode<ColorRect>("Fade");
-        transitionLayer.AddChild(_notifications);
-        transitionLayer.MoveChild(_notifications, _fade.GetIndex());
+        _notifications = transitionLayer.GetNode<NotificationLog>("Notifications");
 
         bool soundsLoaded = LoadMenuSounds();
 
@@ -40,15 +39,15 @@ public partial class GameRoot : Control
         }
 
         ApplyDefaultCursor();
-        SetupTitleArt();
+        GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
         _prompt.Confirmed += ConfirmPrompt;
         _prompt.Cancelled += CancelPrompt;
 
-        _menu.Chosen += ChooseTitleAction;
-        _menu.PageChanged += PlayPageSound;
-        _menu.Show();
-        _menu.PlayEntrance();
-        GameSession.Instance.CatalogChanged += _menu.RefreshLoadAvailability;
+        _title.Menu.Chosen += ChooseTitleAction;
+        _title.Menu.PageChanged += PlayPageSound;
+        _title.Menu.Show();
+        _title.Menu.PlayEntrance();
+        GameSession.Instance.CatalogChanged += _title.Menu.RefreshLoadAvailability;
         GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
         GameSession.Instance.ModuleEncounterRequested += OpenModuleEncounter;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
@@ -59,8 +58,8 @@ public partial class GameRoot : Control
         Tween introTween = BeginFade(Colors.White, 1);
         Reveal(introTween, FadeSeconds);
 
-        if (OS.HasFeature("android") && AndroidHardlinker.Execute().Active)
-            OpenHardlinker();
+        if (OS.HasFeature("android") && AndroidHardlinker.Execute() is { Active: true } transfer)
+            OpenHardlinker(transfer);
     }
 
     public override void _Process(double delta)
@@ -79,7 +78,7 @@ public partial class GameRoot : Control
 
         if (_subscribed)
         {
-            GameSession.Instance.CatalogChanged -= _menu.RefreshLoadAvailability;
+            GameSession.Instance.CatalogChanged -= _title.Menu.RefreshLoadAvailability;
             GameSession.Instance.ModuleNotice -= _notifications.ShowNotice;
             GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
@@ -97,7 +96,7 @@ public partial class GameRoot : Control
     private void SetMenuActive(bool active)
     {
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
-        Control activeScreen = (Control?)_settings ?? (Control?)_hardlinker ?? (Control?)_download ?? _editor ?? classScreen ?? (Control?)_roster ?? VisibleEncounter() ?? (Control?)_campus ?? (Control?)_bedroom ?? _menu;
+        Control activeScreen = (Control?)_settings ?? (Control?)_hardlinker ?? (Control?)_download ?? _editor ?? classScreen ?? (Control?)_roster ?? VisibleEncounter() ?? (Control?)_campus ?? (Control?)_bedroom ?? _title.Menu;
         activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
 
         if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
@@ -129,11 +128,14 @@ public partial class GameRoot : Control
             return;
         }
 
-        _menu.RestoreFocus(_mouseNavigation);
+        _title.Menu.RestoreFocus(_mouseNavigation);
     }
 
     private void ShowMissingAssets()
     {
+        // DEVIATION: AAReborn accepted shortcuts with missing assets. Disable them to avoid opening an unconnected prompt.
+        SetProcessInput(false);
+        SetProcessUnhandledInput(false);
         GetNode<Label>("MissingAssets").Show();
     }
 }

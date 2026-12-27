@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using Preset = AAReborn.Rendering.Poser.NativeSequence.AvatarPreset;
 

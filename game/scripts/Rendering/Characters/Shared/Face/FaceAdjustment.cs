@@ -1,4 +1,4 @@
-﻿namespace AAReborn.Rendering.Characters.Shared;
+﻿namespace AAReborn.Rendering.Characters.Shared.Face;
 
 internal enum FaceAdjustment
 {

@@ -1,5 +1,6 @@
 using AAReborn.Rendering.Characters.Shared;
 using Godot;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
 
 namespace AAReborn.Rendering.Characters;
 

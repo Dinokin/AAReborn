@@ -1,6 +1,7 @@
 using AAReborn.Characters.Creator;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using OutfitView = AAReborn.Rendering.Characters.HighDetail.CharacterPreview.OutfitView;
 

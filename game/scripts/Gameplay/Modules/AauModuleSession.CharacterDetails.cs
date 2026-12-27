@@ -1,6 +1,7 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Modules.Triggers;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Modules;

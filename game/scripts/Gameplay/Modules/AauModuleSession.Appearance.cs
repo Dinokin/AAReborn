@@ -3,6 +3,7 @@ using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.Modules.Triggers;
 
 namespace AAReborn.Gameplay.Modules;
 

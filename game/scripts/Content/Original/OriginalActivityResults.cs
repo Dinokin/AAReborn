@@ -1,5 +1,6 @@
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Activities;
 
 namespace AAReborn.Content.Original;
 

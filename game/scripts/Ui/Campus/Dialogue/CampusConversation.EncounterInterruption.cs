@@ -1,8 +1,9 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using Godot;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 

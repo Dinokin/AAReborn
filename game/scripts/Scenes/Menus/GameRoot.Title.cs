@@ -1,5 +1,5 @@
-﻿using AAReborn.Ui.Menus;
-using Godot;
+﻿using AAReborn.Storage.Hardlinker;
+using AAReborn.Ui.Menus;
 
 namespace AAReborn.Scenes;
 
@@ -7,37 +7,7 @@ public partial class GameRoot
 {
     private CardDownloadScreen? _download;
     private HardlinkerScreen? _hardlinker;
-    private TitleMenu _menu = null!;
-    private TextureRect _titleArt = null!;
-
-    private void SetupTitleArt()
-    {
-        _titleArt = GetNode<TextureRect>("Background");
-
-        _titleArt.Material = new ShaderMaterial
-        {
-            Shader = GD.Load<Shader>("res://game/shaders/ui/artwork_edges.gdshader")
-        };
-
-        Resized += FitTitleArt;
-        GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
-        FitTitleArt();
-    }
-
-    private void FitTitleArt()
-    {
-        Vector2 image = _titleArt.Texture.GetSize();
-        // The logo and face occupy the span between 9.5% and 78% of the artwork.
-        const float leftCropLimit = .095f;
-        const float focalWidth = .685f;
-        float width = Math.Clamp(Size.Y * image.Aspect(), Size.X, Size.X / focalWidth);
-        float height = width / image.Aspect();
-        float left = Math.Max((Size.X - width) / 2, -width * leftCropLimit);
-        float top = Math.Max(0, (Size.Y - height) / 2);
-        var material = (ShaderMaterial)_titleArt.Material;
-        material.SetShaderParameter("canvas", Size);
-        material.SetShaderParameter("image_rect", new Vector4(left, top, width, height));
-    }
+    private TitleScreen _title = null!;
 
     private void ChooseTitleAction(TitleChoice choice)
     {
@@ -61,7 +31,7 @@ public partial class GameRoot
 
                 break;
             case TitleChoice.Hardlinker:
-                FadeTo(OpenHardlinker, _confirmSound);
+                FadeTo(() => OpenHardlinker(null), _confirmSound);
 
                 break;
             case TitleChoice.Download:
@@ -77,11 +47,16 @@ public partial class GameRoot
         }
     }
 
-    private void OpenHardlinker()
+    private void OpenHardlinker(TransferStatus? resumedTransfer)
     {
         SetMenuActive(false);
-        _menu.Hide();
-        _hardlinker = new HardlinkerScreen();
+        _title.Menu.Hide();
+
+        _hardlinker = new HardlinkerScreen
+        {
+            ResumedTransfer = resumedTransfer
+        };
+
         _hardlinker.Closed += CloseHardlinker;
         AddChild(_hardlinker);
     }
@@ -91,7 +66,7 @@ public partial class GameRoot
         _hardlinker!.Hide();
         _hardlinker.QueueFree();
         _hardlinker = null;
-        _menu.Show();
+        _title.Menu.Show();
         SetMenuActive(true);
         RestoreFocus();
         PlayClick(_cancelSound);

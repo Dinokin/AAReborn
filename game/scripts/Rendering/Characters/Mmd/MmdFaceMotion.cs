@@ -3,8 +3,10 @@ using System.Runtime.InteropServices;
 using AAReborn.Formats.Mmd;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using static AAReborn.Rendering.Characters.Shared.CharacterFaceAnimation.Side;
+using static AAReborn.Rendering.Characters.Shared.Face.CharacterFaceAnimation.Side;
 
 namespace AAReborn.Rendering.Characters.Mmd;
 

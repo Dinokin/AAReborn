@@ -4,7 +4,7 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Activities;
 
 internal sealed record StationDeparture(int ActionId, int Initiator, IReadOnlyList<int> Participants)
 {

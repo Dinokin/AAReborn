@@ -1,6 +1,6 @@
 ﻿using AAReborn.Formats.AA2U;
 
-namespace AAReborn.Gameplay.Modules;
+namespace AAReborn.Gameplay.Modules.Triggers;
 
 internal sealed record AauInvocation(AauExecutionBudget Budget, Action<int, AauValue[]> Action, Func<AauOperationKey, AauValue[], AauValue> Expression);
 internal sealed class AauExecutionLimitException() : Exception("AA2Unlimited event execution limit reached.");

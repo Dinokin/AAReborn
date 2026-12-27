@@ -3,7 +3,7 @@ using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal static unsafe class NativePlayback
 {

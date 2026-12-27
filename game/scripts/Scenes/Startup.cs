@@ -5,7 +5,7 @@ namespace AAReborn.Scenes;
 
 public partial class Startup : ColorRect
 {
-    private const string TitlePath = "res://game/scenes/Title.tscn";
+    private const string GameRootPath = "res://game/scenes/GameRoot.tscn";
     private const double FadeSeconds = 0.5;
     private const double DisplaySeconds = 2.0;
     private bool _leaving;
@@ -132,12 +132,11 @@ public partial class Startup : ColorRect
         _sequence?.Kill();
         Tween fade = CreateTween();
         fade.TweenProperty(_logo, "modulate:a", 0.0, FadeSeconds);
-        var openTitleCallback = Callable.From(OpenTitle);
-        fade.TweenCallback(openTitleCallback);
+        fade.TweenCallback(Callable.From(OpenGameRoot));
     }
 
-    private void OpenTitle()
+    private void OpenGameRoot()
     {
-        GetTree().ChangeSceneToFile(TitlePath);
+        GetTree().ChangeSceneToFile(GameRootPath);
     }
 }

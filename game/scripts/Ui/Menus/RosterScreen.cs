@@ -5,6 +5,7 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class;
 using AAReborn.Rendering.Creator;
+using AAReborn.Rendering.Creator.Thumbnails;
 using AAReborn.Settings;
 using AAReborn.Storage.Cards;
 using AAReborn.Ui.Wardrobe;
@@ -16,6 +17,7 @@ internal readonly record struct CampusRosterStatus(bool AtHome, bool CanTrack);
 
 public partial class RosterScreen : Control
 {
+    internal const string ScenePath = "res://game/scenes/RosterScreen.tscn";
     private static readonly Vector2 RosterSeatSize = new(210, 101);
     private static readonly Color RosterLabelColor = new("#17233b");
 
@@ -34,7 +36,7 @@ public partial class RosterScreen : Control
     private WardrobeScreen? _wardrobe;
     private CreatorThumbnailCache? _wardrobeThumbnails;
 
-    [Export] public string BackgroundArt { get; set; } = "sp_01_05_00.bmp";
+    [Export] public string BackgroundArt { get; set; } = "";
 
     internal bool CloseOnEscape { get; set; } = true;
     internal Func<int, CampusRosterStatus>? ReadCampusStatus { get; set; }

@@ -4,6 +4,7 @@ using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Modules.Compatibility;
+using AAReborn.Gameplay.Modules.Triggers;
 using AAReborn.Storage.Modules;
 
 namespace AAReborn.Gameplay.Modules;

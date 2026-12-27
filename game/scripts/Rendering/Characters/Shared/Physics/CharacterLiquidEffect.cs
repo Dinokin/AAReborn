@@ -3,9 +3,9 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using Godot;
 using LiquidTailMode = AAReborn.Content.Original.OriginalEncounterCatalog.LiquidTailMode;
-using static AAReborn.Rendering.Characters.Shared.CharacterPhysics;
+using static AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal partial class CharacterLiquidEffect : Node3D
 {
@@ -51,7 +51,7 @@ internal partial class CharacterLiquidEffect : Node3D
             ProcessPhysicsPriority = 1
         };
 
-        effect._rig = CharacterModel.BuildLiquid(effect, savedState.Mesh, CharacterLighting.ForModel(targetModel)?.Binding);
+        effect._rig = CharacterModel.BuildLiquid(effect, savedState.Mesh, Materials.CharacterLighting.ForModel(targetModel)?.Binding);
 
         return effect;
     }
@@ -59,7 +59,7 @@ internal partial class CharacterLiquidEffect : Node3D
     public override void _EnterTree()
     {
         // These surfaces use the prop lighting shader outside the ordered character draws.
-        OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects++;
+        Materials.OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects++;
     }
 
     public override unsafe void _Ready()
@@ -150,7 +150,7 @@ internal partial class CharacterLiquidEffect : Node3D
 
     public override void _ExitTree()
     {
-        OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects--;
+        Materials.OrderedCharacterMesh.InViewport(GetViewport()).LiquidEffects--;
 
         if (_stream != 0)
         {

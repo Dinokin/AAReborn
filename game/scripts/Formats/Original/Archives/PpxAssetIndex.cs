@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AAReborn.AssetLoading;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 
 namespace AAReborn.Formats.Original.Archives;
 

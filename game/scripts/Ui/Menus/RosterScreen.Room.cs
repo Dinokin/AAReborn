@@ -36,8 +36,6 @@ public partial class RosterScreen
     public override void _Ready()
     {
         SetProcessInput(_statueRoster);
-        _transferIn = GetNode<TextureButton>("TransferIn");
-        _transferOut = GetNode<TextureButton>("TransferOut");
         TextureButton back = GetNode<TextureButton>("Cancel");
         back.Pressed += Back;
         TextureRect background = GetNode<TextureRect>("Background");
@@ -45,8 +43,6 @@ public partial class RosterScreen
 
         if (background.Texture is null)
         {
-            _transferIn.Hide();
-            _transferOut.Hide();
             back.Hide();
             GetNode<Label>("MissingAssets").Show();
 
@@ -66,7 +62,6 @@ public partial class RosterScreen
         backdrop.SetShaderParameter("board_size", boardSize);
         backdrop.SetShaderParameter("strip", new Vector2(UiLayout.Frame.Y / 2 - center, center - HeaderHeight));
         background.Material = backdrop;
-        background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         background.Resized += ResizeBackdrop;
         ResizeBackdrop();
 
@@ -81,29 +76,12 @@ public partial class RosterScreen
         _bars = new RosterBars(this, back, BarLayout.Roster);
 
         // DEVIATION: group system commands in the header and show only actions valid for the selected seat.
-        _transferIn.Hide();
-        _transferOut.Hide();
-
         if (!_campusRoster && !_selectPlayer)
         {
-            _clothes = new TextureButton
-            {
-                Name = "Clothes",
-                IgnoreTextureSize = true
-            };
-
-            _random = new TextureButton
-            {
-                Name = "Random",
-                IgnoreTextureSize = true
-            };
-
-            AddChild(_clothes);
-            AddChild(_random);
-            _bars.SetupFooter(_random, SideInset, LayoutPreset.BottomLeft);
-            _bars.SetupFooter(_transferOut, RightColumn - FooterButtonWidth - ButtonGap, LayoutPreset.BottomRight);
-            _bars.SetupFooter(_transferIn, RightColumn, LayoutPreset.BottomRight);
-            _bars.SetupFooter(_clothes, RightColumn, LayoutPreset.BottomRight);
+            _random = AddFooterButton("Random", SideInset, LayoutPreset.BottomLeft);
+            _transferOut = AddFooterButton("TransferOut", RightColumn - FooterButtonWidth - ButtonGap, LayoutPreset.BottomRight, TextureButton.StretchModeEnum.Scale);
+            _transferIn = AddFooterButton("TransferIn", RightColumn, LayoutPreset.BottomRight, TextureButton.StretchModeEnum.Scale);
+            _clothes = AddFooterButton("Clothes", RightColumn, LayoutPreset.BottomRight);
             _transferIn.Pressed += PickCard;
             _transferOut.Pressed += RequestTransferOut;
             _clothes.Pressed += () => ActionRequested?.Invoke(MenuAction.Clothes, _clothes);
@@ -138,6 +116,21 @@ public partial class RosterScreen
 
         if (_statueRoster)
             SelectPlayerOpinions();
+    }
+
+    private TextureButton AddFooterButton(string name, int left, LayoutPreset anchor, TextureButton.StretchModeEnum stretch = TextureButton.StretchModeEnum.Keep)
+    {
+        var button = new TextureButton
+        {
+            Name = name,
+            IgnoreTextureSize = true,
+            StretchMode = stretch
+        };
+
+        AddChild(button);
+        _bars.SetupFooter(button, left, anchor);
+
+        return button;
     }
 
     private void RequestTransferOut()

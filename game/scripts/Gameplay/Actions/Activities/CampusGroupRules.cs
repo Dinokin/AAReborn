@@ -1,11 +1,11 @@
 ﻿using AAReborn.Characters;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Activities;
 
 internal sealed record CampusGroupTask(int ActionId, int Initiator, int DestinationRoom, IReadOnlyList<int> Participants, double Deadline)
 {

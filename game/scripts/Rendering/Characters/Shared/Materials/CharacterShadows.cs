@@ -1,8 +1,9 @@
-﻿using AAReborn.Settings;
+﻿using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Settings;
 using Godot;
 using Environment = Godot.Environment;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal sealed partial class CharacterShadows : Node
 {

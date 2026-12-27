@@ -5,7 +5,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Creator;
 using Godot;
 
-namespace AAReborn.Rendering.Creator;
+namespace AAReborn.Rendering.Creator.Thumbnails;
 
 internal sealed class CreatorThumbnailCache
 {

@@ -2,9 +2,9 @@ using AAReborn.AssetLoading;
 using AAReborn.Audio.Encounter;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal enum EncounterExpressionState
 {

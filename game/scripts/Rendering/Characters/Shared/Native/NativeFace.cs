@@ -1,11 +1,12 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using Godot.NativeInterop;
 using static AAReborn.Formats.Original.CharacterGazeFormat;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal static unsafe partial class NativeFace
 {

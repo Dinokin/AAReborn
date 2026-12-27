@@ -21,6 +21,24 @@ internal static class UiStyle
         button.AddThemeColorOverride("font_focus_color", Colors.White);
     }
 
+    internal static void StyleMessage(ColorRect panel)
+    {
+        const float messageScale = .8f;
+        UiAppearance appearance = Assets.Instance.Appearance;
+
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/ui/menu_message.gdshader")
+        };
+
+        panel.PivotOffsetRatio = Vector2.One / 2;
+        panel.Scale = Vector2.One * messageScale;
+        material.SetShaderParameter("panel_size", panel.Size);
+        material.SetShaderParameter("header", appearance.Header);
+        material.SetShaderParameter("accent", appearance.Primary);
+        panel.Material = material;
+    }
+
     internal static ShaderMaterial Fill(Color accent, bool highlighted = false)
     {
         var material = new ShaderMaterial

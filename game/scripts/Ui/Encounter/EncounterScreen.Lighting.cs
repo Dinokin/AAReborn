@@ -1,7 +1,9 @@
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
 namespace AAReborn.Ui.Encounter;
 

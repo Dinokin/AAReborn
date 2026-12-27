@@ -1,4 +1,4 @@
-﻿namespace AAReborn.Gameplay.Actions;
+﻿namespace AAReborn.Gameplay.Actions.Activities;
 
 internal enum CampusEffortChoice
 {

@@ -3,7 +3,9 @@ using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
+using CharacterSurface = AAReborn.Rendering.Characters.Shared.Materials.CharacterSurface;
 
 namespace AAReborn.Rendering.Characters.LowDetail;
 

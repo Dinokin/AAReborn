@@ -9,6 +9,7 @@ using AAReborn.Settings;
 using Godot;
 using Godot.Collections;
 using Array = Godot.Collections.Array;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
 namespace AAReborn.Rendering;
 

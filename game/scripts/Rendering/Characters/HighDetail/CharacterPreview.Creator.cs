@@ -1,7 +1,9 @@
 ﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Creator;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.HighDetail;

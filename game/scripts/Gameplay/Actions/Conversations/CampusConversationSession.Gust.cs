@@ -4,7 +4,7 @@ using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Modules;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Conversations;
 
 internal sealed partial class CampusConversationSession
 {

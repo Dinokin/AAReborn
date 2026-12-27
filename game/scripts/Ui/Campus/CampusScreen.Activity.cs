@@ -1,6 +1,8 @@
 using AAReborn.AssetLoading;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Activities;
+using AAReborn.Gameplay.Actions.Reactions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Settings;
@@ -386,7 +388,7 @@ public partial class CampusScreen
         StopNpcVoice();
         PauseRoomActors(true);
         _hud.Hide();
-        RosterScreen roster = GD.Load<PackedScene>("res://game/scenes/RosterScreen.tscn").Instantiate<RosterScreen>();
+        RosterScreen roster = GD.Load<PackedScene>(RosterScreen.ScenePath).Instantiate<RosterScreen>();
         roster.Name = "GroupSubject";
         roster.ConfigureConversationSubjects(seat => seat != _details.PlayerSeat && _details.Roster.ContainsKey(seat));
 

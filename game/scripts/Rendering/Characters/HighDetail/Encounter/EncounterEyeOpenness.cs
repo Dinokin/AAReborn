@@ -1,8 +1,8 @@
 using AAReborn.Content.Original;
 using AAReborn.Gameplay;
-using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal enum EncounterEyeCondition
 {

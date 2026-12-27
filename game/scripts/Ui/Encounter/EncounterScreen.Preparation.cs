@@ -4,6 +4,7 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Ui.Campus;
 using Godot;
 using static AAReborn.Rendering.CampusRoomArt;

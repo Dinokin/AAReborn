@@ -1,4 +1,5 @@
 ﻿using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;

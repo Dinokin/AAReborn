@@ -1,6 +1,6 @@
 ﻿using AAReborn.Gameplay.Class.Social;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Reactions;
 
 internal sealed class CampusManualFight(CampusSocialState social, CampusSocialOutcome outcome, int playerSeat)
 {

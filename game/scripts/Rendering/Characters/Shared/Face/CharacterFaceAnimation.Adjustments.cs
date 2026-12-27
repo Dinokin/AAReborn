@@ -1,9 +1,10 @@
-﻿using Godot;
+﻿using AAReborn.Rendering.Characters.Shared.Native;
+using Godot;
 using Godot.Collections;
 using Godot.NativeInterop;
 using Array = Godot.Collections.Array;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 internal sealed partial class CharacterFaceAnimation
 {

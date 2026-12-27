@@ -1,12 +1,12 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Creator;
 using AAReborn.Formats.Original.Textures;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Rendering.Characters;
-using AAReborn.Rendering.Characters.Shared;
 using Godot;
 
-namespace AAReborn.Rendering.Creator;
+namespace AAReborn.Rendering.Creator.Thumbnails;
 
 internal static class CreatorThumbnailSwatch
 {

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 

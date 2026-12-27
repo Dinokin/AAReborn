@@ -1,7 +1,7 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal sealed partial class CardModelOverrides
 {

@@ -1,7 +1,7 @@
 ﻿using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Modules.Compatibility;
 
-namespace AAReborn.Gameplay.Modules;
+namespace AAReborn.Gameplay.Modules.Triggers;
 
 internal enum AauBindingFailure
 {

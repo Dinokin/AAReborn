@@ -1,7 +1,9 @@
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
+using EncounterClothing = AAReborn.Rendering.Characters.HighDetail.Encounter.EncounterClothing;
 
 namespace AAReborn.Rendering.Characters;
 

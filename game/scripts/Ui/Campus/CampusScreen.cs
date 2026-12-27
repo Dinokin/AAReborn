@@ -4,6 +4,8 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Activities;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
@@ -88,14 +90,7 @@ public partial class CampusScreen : Control
 
     public override void _Ready()
     {
-        _room = new CampusRoomView
-        {
-            Name = "Room",
-            MouseFilter = MouseFilterEnum.Pass
-        };
-
-        AddChild(_room);
-        _room.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _room = GetNode<CampusRoomView>("Room");
 
         if (_initialPregnancyExpulsion is null && Assets.Instance is { InstallationPath: not null } assets)
         {

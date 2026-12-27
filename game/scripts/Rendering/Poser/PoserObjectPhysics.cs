@@ -1,5 +1,6 @@
 using AAReborn.Rendering.Characters.Shared;
 using Godot;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
 namespace AAReborn.Rendering.Poser;
 

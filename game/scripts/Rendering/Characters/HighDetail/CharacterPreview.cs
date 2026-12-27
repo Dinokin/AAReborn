@@ -3,8 +3,14 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
+using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 using Environment = Godot.Environment;
 
 namespace AAReborn.Rendering.Characters.HighDetail;

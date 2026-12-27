@@ -1,7 +1,8 @@
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Class.Social;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 

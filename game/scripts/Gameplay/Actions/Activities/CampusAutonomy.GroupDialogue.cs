@@ -1,5 +1,6 @@
 ﻿using AAReborn.Audio;
 using AAReborn.Characters;
+using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Actions.Dialogue;
 
 namespace AAReborn.Gameplay.Actions;

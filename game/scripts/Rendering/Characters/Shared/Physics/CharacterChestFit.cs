@@ -1,8 +1,8 @@
 ﻿using AAReborn.Formats.Original.Cards;
 using Godot;
-using static AAReborn.Rendering.Characters.Shared.NativeCharacter;
+using static AAReborn.Rendering.Characters.Shared.Native.NativeCharacter;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal sealed class CharacterChestFit
 {

@@ -1,10 +1,16 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using Godot;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters.HighDetail;
 

@@ -4,8 +4,14 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters.LowDetail;
 

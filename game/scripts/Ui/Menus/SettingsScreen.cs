@@ -14,17 +14,6 @@ public partial class SettingsScreen : Control
     private readonly List<AudioStream> _auditions = new(PreviewVoiceSuffixes.Length + 1);
     private readonly ShaderMaterial _backdrop = new();
     private readonly Dictionary<(string Group, string Key), List<Action>> _bindings = new();
-    private readonly AudioStreamPlayer _cue = new();
-
-    private readonly AcceptDialog _errorDialog = new()
-    {
-        Title = "Settings"
-    };
-
-    private readonly AudioStreamPlayer _preview = new()
-    {
-        Name = "VolumePreview"
-    };
 
     private readonly StyleBoxFlat _selection = new()
     {
@@ -37,10 +26,13 @@ public partial class SettingsScreen : Control
     private int _auditionPersonality = NoPreviewPersonality;
     private Category _category;
     private ColorDialog? _colorDialog;
+    private AudioStreamPlayer _cue = null!;
     private bool _customResolution;
+    private AcceptDialog _errorDialog = null!;
     private MarginContainer _inset = null!;
     private Control _layout = null!;
     private SoundRow? _pendingPreview;
+    private AudioStreamPlayer _preview = null!;
     private bool _previewDragging;
     private string _previewKey = "";
     private int _previewPersonalityId = NoPreviewPersonality;
@@ -56,9 +48,9 @@ public partial class SettingsScreen : Control
         Theme = MakeTheme();
         _settings = GameSettings.Instance;
         _appearance = Assets.Instance.Appearance;
-        AddChild(_errorDialog);
-        AddChild(_cue);
-        AddChild(_preview);
+        _errorDialog = GetNode<AcceptDialog>("SaveError");
+        _cue = GetNode<AudioStreamPlayer>("Cue");
+        _preview = GetNode<AudioStreamPlayer>("VolumePreview");
         _settings.ValueChanged += RefreshBinding;
         _backdrop.Shader = GD.Load<Shader>("res://game/shaders/ui/settings.gdshader");
         BuildLayout();

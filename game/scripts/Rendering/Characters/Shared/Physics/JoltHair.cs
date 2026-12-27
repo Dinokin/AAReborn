@@ -1,8 +1,9 @@
 ﻿using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using static AAReborn.Rendering.Characters.Shared.NativeCharacter;
+using static AAReborn.Rendering.Characters.Shared.Native.NativeCharacter;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal sealed partial class JoltHair(CharacterSkeleton body, bool liveSliders)
 {

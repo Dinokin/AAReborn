@@ -2,7 +2,10 @@
 using AAReborn.Audio;
 using AAReborn.Formats.Original;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
 
 namespace AAReborn.Rendering.Characters.HighDetail;
 

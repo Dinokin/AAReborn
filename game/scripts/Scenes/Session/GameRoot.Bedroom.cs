@@ -14,8 +14,7 @@ public partial class GameRoot
     {
         if (_bedroom is null)
         {
-            _titleArt.Hide();
-            _menu.Hide();
+            _title.Hide();
             EnableGameplayBack();
         }
 
@@ -56,9 +55,8 @@ public partial class GameRoot
         RestoreSystemBack();
         GameSession.Instance.EndClass();
         _submenuButton = null;
-        _menu.ProcessMode = ProcessModeEnum.Inherit;
-        _titleArt.Show();
-        _menu.Show();
+        _title.Menu.ProcessMode = ProcessModeEnum.Inherit;
+        _title.Show();
         RestoreFocus();
         _music.Play(TitleMusic);
     }

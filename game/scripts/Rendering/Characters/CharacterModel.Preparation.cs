@@ -2,11 +2,13 @@ using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Storage.Cache;
 
 namespace AAReborn.Rendering.Characters;

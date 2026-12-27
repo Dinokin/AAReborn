@@ -4,7 +4,7 @@ using AAReborn.Settings;
 using Godot;
 using Vector4 = System.Numerics.Vector4;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 // Reusable native lighting inputs for the shared high-quality material. Views
 // that do not supply a binding retain the shader's existing defaults.

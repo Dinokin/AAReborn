@@ -1,8 +1,9 @@
 ﻿using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using static AAReborn.Rendering.Characters.Shared.CharacterPhysics;
+using static AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal sealed partial class JoltHair
 {

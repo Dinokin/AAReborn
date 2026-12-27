@@ -3,6 +3,7 @@ using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;

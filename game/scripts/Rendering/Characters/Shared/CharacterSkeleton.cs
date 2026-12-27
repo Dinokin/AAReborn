@@ -1,4 +1,6 @@
 ﻿using System.Runtime.InteropServices;
+using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.Shared;
@@ -7,8 +9,8 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 {
     private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
     private readonly List<string> _names = [];
-    private TtyBody? _body;
-    private JoltGarment? _garment;
+    private Physics.TtyBody? _body;
+    private Physics.JoltGarment? _garment;
 
     private JoltHair? _hair;
     private ulong _mountVersion = ulong.MaxValue;
@@ -388,15 +390,15 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
             switch (GetChild(index))
             {
-                case TtyBody body:
+                case Physics.TtyBody body:
                     _body = body;
 
                     continue;
-                case JoltGarment garment:
+                case Physics.JoltGarment garment:
                     _garment = garment;
 
                     continue;
-                case HairLockModifier hair:
+                case Physics.HairLockModifier hair:
                     _hair = hair.Simulation;
 
                     continue;

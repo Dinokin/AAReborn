@@ -4,7 +4,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal static unsafe partial class NativeAnimation
 {

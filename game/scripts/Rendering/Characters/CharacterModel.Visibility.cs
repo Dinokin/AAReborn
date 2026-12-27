@@ -2,6 +2,7 @@ using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters;
 

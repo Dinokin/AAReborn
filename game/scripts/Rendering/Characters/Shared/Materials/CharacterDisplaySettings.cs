@@ -1,7 +1,7 @@
 using AAReborn.Settings;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal sealed partial class CharacterDisplaySettings : Node
 {

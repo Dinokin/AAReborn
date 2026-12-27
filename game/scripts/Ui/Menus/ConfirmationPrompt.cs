@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using Godot;
 using static AAReborn.Ui.UiStyle;
 
@@ -13,49 +13,19 @@ internal enum PromptAction
     TransferOut = 4
 }
 
-public partial class TitlePrompt : ColorRect
+public partial class ConfirmationPrompt : ColorRect
 {
-    private const float MessageScale = .8f;
     private const int AnswerSize = 21;
     private const int HighlightSize = 25;
-    private static readonly Vector2 LeftAnswer = new(37, 99);
-    private static readonly Vector2 RightAnswer = new(243, 99);
 
-    private readonly Button _cancel = new()
-    {
-        Name = "Cancel"
-    };
-
-    private readonly Button _exit = new()
-    {
-        Name = "Exit"
-    };
-
-    private readonly ColorRect _noFill = new()
-    {
-        MouseFilter = MouseFilterEnum.Ignore,
-        ShowBehindParent = true
-    };
-
-    private readonly Label _question = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        MaxLinesVisible = 2,
-        TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-    };
-
-    private readonly ColorRect _quit = new()
-    {
-        Name = "Quit"
-    };
-
-    private readonly ColorRect _yesFill = new()
-    {
-        MouseFilter = MouseFilterEnum.Ignore,
-        ShowBehindParent = true
-    };
+    private Button _cancel = null!;
+    private ColorRect _cancelFill = null!;
+    private Button _confirm = null!;
+    private ColorRect _confirmFill = null!;
+    private Vector2 _leftAnswer;
+    private ColorRect _panel = null!;
+    private Label _question = null!;
+    private Vector2 _rightAnswer;
 
     internal event Action? Confirmed;
     internal event Action? Cancelled;
@@ -63,9 +33,14 @@ public partial class TitlePrompt : ColorRect
     public override void _Ready()
     {
         // DEVIATION: share the menu frame and lettering with the bedroom save notice instead of baking text into the artwork.
-        _quit.Size = new Vector2(464, 192);
-        AddChild(_quit);
-        _quit.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
+        _panel = GetNode<ColorRect>("Panel");
+        _question = _panel.GetNode<Label>("Question");
+        _confirm = _panel.GetNode<Button>("Confirm");
+        _cancel = _panel.GetNode<Button>("Cancel");
+        _leftAnswer = _confirm.Position;
+        _rightAnswer = _cancel.Position;
+        _confirmFill = _confirm.GetNode<ColorRect>("Fill");
+        _cancelFill = _cancel.GetNode<ColorRect>("Fill");
 
         var lettering = new FontVariation
         {
@@ -78,17 +53,15 @@ public partial class TitlePrompt : ColorRect
         _question.AddThemeColorOverride("font_color", Colors.White);
         _question.AddThemeColorOverride("font_outline_color", new Color("081d48"));
         _question.AddThemeConstantOverride("outline_size", 3);
-        Place(_quit, _question, new Rect2(46, 26, 372, 68));
 
         var empty = new StyleBoxEmpty();
-        AddAnswer(_exit, _yesFill);
-        AddAnswer(_cancel, _noFill);
+        BindAnswer(_confirm);
+        BindAnswer(_cancel);
         _cancel.Pressed += () => Cancelled?.Invoke();
-        _exit.Pressed += () => Confirmed?.Invoke();
+        _confirm.Pressed += () => Confirmed?.Invoke();
 
-        void AddAnswer(Button button, ColorRect fill)
+        void BindAnswer(Button button)
         {
-            button.ClipText = true;
             button.AddThemeStyleboxOverride("normal", empty);
             button.AddThemeStyleboxOverride("hover", empty);
             button.AddThemeStyleboxOverride("pressed", empty);
@@ -97,9 +70,6 @@ public partial class TitlePrompt : ColorRect
             button.AddThemeConstantOverride("outline_size", 3);
             button.AddThemeColorOverride("font_outline_color", new Color("081d48"));
             WhiteText(button);
-            Place(_quit, button, new Rect2(0, 0, 184, 62));
-            Place(button, fill, new Rect2(Vector2.Zero, button.Size));
-            fill.PivotOffset = fill.Size / 2;
             button.FocusEntered += () => Highlight(button);
             button.MouseEntered += Hover;
             button.MouseExited += Leave;
@@ -125,8 +95,8 @@ public partial class TitlePrompt : ColorRect
 
     private void Highlight(Button? selected)
     {
-        HighlightAnswer(_exit, _yesFill, selected == _exit);
-        HighlightAnswer(_cancel, _noFill, selected == _cancel);
+        HighlightAnswer(_confirm, _confirmFill, selected == _confirm);
+        HighlightAnswer(_cancel, _cancelFill, selected == _cancel);
     }
 
     private static void HighlightAnswer(Button button, ColorRect fill, bool selected)
@@ -136,31 +106,14 @@ public partial class TitlePrompt : ColorRect
         button.AddThemeFontSizeOverride("font_size", selected ? HighlightSize : AnswerSize);
     }
 
-    internal static void StyleMessage(ColorRect panel)
-    {
-        UiAppearance appearance = Assets.Instance.Appearance;
-
-        var material = new ShaderMaterial
-        {
-            Shader = GD.Load<Shader>("res://game/shaders/ui/menu_message.gdshader")
-        };
-
-        panel.PivotOffsetRatio = Vector2.One / 2;
-        panel.Scale = Vector2.One * MessageScale;
-        material.SetShaderParameter("panel_size", panel.Size);
-        material.SetShaderParameter("header", appearance.Header);
-        material.SetShaderParameter("accent", appearance.Primary);
-        panel.Material = material;
-    }
-
     internal void Open(bool mouseNavigation, PromptAction action, string memberName)
     {
         UiStrings strings = Assets.Instance.Strings;
         bool transferOut = action == PromptAction.TransferOut;
-        StyleMessage(_quit);
+        StyleMessage(_panel);
         UiAppearance appearance = Assets.Instance.Appearance;
-        _yesFill.Material = Fill(transferOut ? appearance.Selection : appearance.Primary);
-        _noFill.Material = Fill(transferOut ? appearance.Primary : appearance.Selection);
+        _confirmFill.Material = Fill(transferOut ? appearance.Selection : appearance.Primary);
+        _cancelFill.Material = Fill(transferOut ? appearance.Primary : appearance.Selection);
 
         _question.Text = action switch
         {
@@ -173,10 +126,9 @@ public partial class TitlePrompt : ColorRect
         };
 
         _cancel.Text = transferOut ? strings.Get("common.cancel", "Cancel") : strings.Get("common.no", "No");
-        _exit.Text = transferOut ? strings.Get("roster.transferOut", "Transfer out") : strings.Get("common.yes", "Yes");
-        _cancel.Position = transferOut ? LeftAnswer : RightAnswer;
-        _exit.Position = transferOut ? RightAnswer : LeftAnswer;
-        GetParent().MoveChild(this, -1);
+        _confirm.Text = transferOut ? strings.Get("roster.transferOut", "Transfer out") : strings.Get("common.yes", "Yes");
+        _cancel.Position = transferOut ? _leftAnswer : _rightAnswer;
+        _confirm.Position = transferOut ? _rightAnswer : _leftAnswer;
         Show();
         _cancel.GrabFocus();
         Highlight(mouseNavigation ? null : _cancel);

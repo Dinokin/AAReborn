@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using BoneMotion = AAReborn.Formats.Original.Models.KysHairDescriptor.BoneMotion;
 using CoupledRange = AAReborn.Formats.Original.Models.KysHairDescriptor.CoupledRange;

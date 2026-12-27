@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal static unsafe partial class NativeFace
 {

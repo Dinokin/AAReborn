@@ -1,4 +1,5 @@
-﻿using AAReborn.Gameplay.Class.Social;
+﻿using AAReborn.Gameplay.Actions.Activities;
+using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
 

@@ -1,5 +1,6 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Modules;
+using AAReborn.Gameplay.Modules.Triggers;
 using AAReborn.Storage.Modules;
 
 namespace AAReborn.Characters.Creator;

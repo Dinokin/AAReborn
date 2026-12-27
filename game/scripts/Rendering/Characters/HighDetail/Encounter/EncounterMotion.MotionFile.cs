@@ -3,7 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
 using Godot;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {

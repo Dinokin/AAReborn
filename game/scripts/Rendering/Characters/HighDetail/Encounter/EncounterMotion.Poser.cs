@@ -2,10 +2,11 @@
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using Phase = AAReborn.Rendering.Characters.Shared.NativePlayback.EncounterPhase;
+using Phase = AAReborn.Rendering.Characters.Shared.Native.NativePlayback.EncounterPhase;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {

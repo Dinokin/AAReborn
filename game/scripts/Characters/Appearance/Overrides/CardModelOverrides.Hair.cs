@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using AAReborn.AssetLoading;
 
-namespace AAReborn.Characters.Appearance;
+namespace AAReborn.Characters.Appearance.Overrides;
 
 internal sealed record AauExtraHair(byte Slot, byte Flip, byte Adjustment)
 {

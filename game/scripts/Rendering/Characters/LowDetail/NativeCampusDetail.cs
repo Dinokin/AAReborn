@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
 namespace AAReborn.Rendering.Characters.LowDetail;
 

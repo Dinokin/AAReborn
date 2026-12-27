@@ -5,7 +5,6 @@ namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private const string RosterScene = "res://game/scenes/RosterScreen.tscn";
     private RosterScreen? _roster;
     private Control? _rosterOrigin;
 
@@ -24,7 +23,7 @@ public partial class GameRoot
         SetMenuActive(false);
         _rosterOrigin = _submenuButton;
         _submenuButton = null;
-        _roster = Instantiate<RosterScreen>(RosterScene);
+        _roster = Instantiate<RosterScreen>(RosterScreen.ScenePath);
 
         if (_campus is { } campus)
         {

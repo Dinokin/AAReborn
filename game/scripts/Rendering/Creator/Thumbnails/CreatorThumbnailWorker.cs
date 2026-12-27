@@ -3,7 +3,7 @@ using AAReborn.Storage.Cache;
 using Godot;
 using Thread = System.Threading.Thread;
 
-namespace AAReborn.Rendering.Creator;
+namespace AAReborn.Rendering.Creator.Thumbnails;
 
 internal sealed partial class CreatorThumbnailWorker
 {

@@ -1,6 +1,8 @@
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
 using Godot;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
+using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
 
 namespace AAReborn.Rendering.Characters;
 

@@ -6,6 +6,7 @@ using AAReborn.Content.Original;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Settings;
 using Godot;
 using Environment = System.Environment;

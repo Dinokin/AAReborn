@@ -1,6 +1,6 @@
 ﻿using AAReborn.Gameplay.Class.Social;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Conversations;
 
 internal sealed partial class CampusConversationSession
 {

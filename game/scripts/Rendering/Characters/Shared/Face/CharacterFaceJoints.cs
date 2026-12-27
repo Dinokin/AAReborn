@@ -1,6 +1,6 @@
-using static AAReborn.Rendering.Characters.Shared.CharacterFaceAnimation.Side;
+using static AAReborn.Rendering.Characters.Shared.Face.CharacterFaceAnimation.Side;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 internal static class CharacterFaceJoints
 {

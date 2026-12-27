@@ -33,7 +33,7 @@ public partial class GameRoot
         if (input is InputEventMouse mouse)
         {
             _mouseNavigation = true;
-            _menu.ReleasePointerFocus(mouse);
+            _title.Menu.ReleasePointerFocus(mouse);
         }
         else if (input is InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)
         {
@@ -63,14 +63,14 @@ public partial class GameRoot
         else if (_roster is not null)
             _roster.Back();
         else
-            return _menu.TryBack();
+            return _title.Menu.TryBack();
 
         return true;
     }
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (_prompt.TryCancel(input) || _menu.TryFocusNavigation(input))
+        if (_prompt.TryCancel(input) || _title.Menu.TryFocusNavigation(input))
             GetViewport().SetInputAsHandled();
     }
 

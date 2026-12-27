@@ -6,7 +6,7 @@ namespace AAReborn.Scenes;
 
 public partial class GameRoot
 {
-    private TitlePrompt _prompt = null!;
+    private ConfirmationPrompt _prompt = null!;
     private PromptAction _promptAction = PromptAction.Quit;
     private Control? _quitReturnFocus;
     private bool _quitting;
@@ -25,6 +25,7 @@ public partial class GameRoot
         if (action == PromptAction.Quit)
             _quitReturnFocus = GetViewport().GuiGetFocusOwner();
 
+        MoveChild(_prompt, -1);
         _prompt.Open(_mouseNavigation, action, memberName);
         SetMenuActive(false);
     }

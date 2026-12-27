@@ -6,6 +6,7 @@ using AAReborn.Content.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -16,10 +17,11 @@ using AAReborn.Gameplay.Modules;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using AAReborn.Ui.Menus;
 using Godot;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 
@@ -793,7 +795,7 @@ internal sealed partial class CampusConversation : Control
     {
         if (CampusConversationSession.NeedsSubject(actionId))
         {
-            RosterScreen roster = GD.Load<PackedScene>("res://game/scenes/RosterScreen.tscn").Instantiate<RosterScreen>();
+            RosterScreen roster = GD.Load<PackedScene>(RosterScreen.ScenePath).Instantiate<RosterScreen>();
             roster.Name = "ConversationSubjects";
             roster.ConfigureConversationSubjects(seat => _session.CanChoose(actionId, seat, ActionContext(), MeetingWorld is not null));
             roster.CloseOnEscape = false;

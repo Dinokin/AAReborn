@@ -7,6 +7,8 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.LowDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
 using Environment = System.Environment;

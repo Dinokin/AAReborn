@@ -10,11 +10,15 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
+using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
 namespace AAReborn.Ui.Encounter;
 

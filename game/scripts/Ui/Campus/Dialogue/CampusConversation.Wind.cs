@@ -2,7 +2,8 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
-using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
+using AAReborn.Rendering.Characters.Shared.Native;
+using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
 

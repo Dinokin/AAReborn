@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Formats.AA2U;

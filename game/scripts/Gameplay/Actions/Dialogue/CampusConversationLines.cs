@@ -7,6 +7,7 @@ using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 
 namespace AAReborn.Gameplay.Actions.Dialogue;
 

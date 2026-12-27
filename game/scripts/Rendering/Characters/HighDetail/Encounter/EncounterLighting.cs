@@ -1,8 +1,8 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed class EncounterLighting
 {

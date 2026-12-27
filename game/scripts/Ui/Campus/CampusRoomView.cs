@@ -4,11 +4,14 @@ using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using Godot;
 using static AAReborn.Content.Original.OriginalCampusRooms;
 using static AAReborn.Rendering.CampusRoomArt;
 using static AAReborn.Rendering.RoomBackdrop;
+using CharacterDrawOrder = AAReborn.Rendering.Characters.Shared.Materials.CharacterDrawOrder;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
 
 namespace AAReborn.Ui.Campus;
 

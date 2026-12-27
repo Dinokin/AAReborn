@@ -1,8 +1,14 @@
 ﻿using AAReborn.Content.Original;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
+using CharacterDisplaySettings = AAReborn.Rendering.Characters.Shared.Materials.CharacterDisplaySettings;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
+using CharacterSkinLiquidTextures = AAReborn.Rendering.Characters.Shared.Materials.CharacterSkinLiquidTextures;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterClothing : Node
 {

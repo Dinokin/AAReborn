@@ -1,6 +1,6 @@
 using Godot;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal static class EncounterSimpleBody
 {

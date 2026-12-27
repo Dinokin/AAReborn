@@ -1,6 +1,6 @@
 ﻿using AAReborn.Formats.AA2U;
 
-namespace AAReborn.Gameplay.Modules;
+namespace AAReborn.Gameplay.Modules.Triggers;
 
 internal static partial class AauOperationCatalog
 {

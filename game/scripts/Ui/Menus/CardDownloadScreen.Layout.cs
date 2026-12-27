@@ -159,20 +159,11 @@ public partial class CardDownloadScreen : Control
         [200] = "Phantom (Male)"
     };
 
-    private readonly HBoxContainer _browser = new();
-
     private readonly HFlowContainer _cards = new()
     {
         SizeFlagsHorizontal = SizeFlags.ExpandFill,
         Alignment = FlowContainer.AlignmentMode.Center,
         LastWrapAlignment = FlowContainer.LastWrapAlignmentMode.Begin
-    };
-
-    private readonly ColorRect _confirmation = new()
-    {
-        Visible = false,
-        Color = new Color(0, 0, 0, .52f),
-        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
     };
 
     private readonly TextureRect _cover = Cover(176);
@@ -188,19 +179,11 @@ public partial class CardDownloadScreen : Control
         CustomMinimumSize = new Vector2(DetailsWidth, 0)
     };
 
-    private readonly ColorRect _drawer = new()
-    {
-        Color = new Color(0, 0, 0, .52f),
-        Visible = false,
-        FocusBehaviorRecursive = FocusBehaviorRecursiveEnum.Enabled
-    };
-
     private readonly CheckBox _featured = new()
     {
         Text = "Currently featured"
     };
 
-    private readonly HBoxContainer _footer = new();
     private readonly OptionButton _gender = new();
 
     private readonly CheckBox _hidden = new()
@@ -283,9 +266,13 @@ public partial class CardDownloadScreen : Control
 
     private ShaderMaterial _accentFill = null!;
     private ShaderMaterial _actionFill = null!;
+    private HBoxContainer _browser = null!;
     private Button _cancel = null!;
     private Button _cancelTransfer = null!;
+    private ColorRect _confirmation = null!;
     private Button _download = null!;
+    private ColorRect _drawer = null!;
+    private HBoxContainer _footer = null!;
     private Button _next = null!;
     private Button _openFilters = null!;
     private Button _previous = null!;
@@ -420,30 +407,24 @@ public partial class CardDownloadScreen : Control
         Theme.SetColor("font_outline_color", "GoldAction", new Color("ffec9faa"));
         Theme.SetConstant("outline_size", "GoldAction", 2);
 
-        var background = new ColorRect
-        {
-            Color = colors.Board
-        };
-
-        AddChild(background);
-        background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-
-        var close = new TextureButton
-        {
-            IgnoreTextureSize = true,
-            AccessibilityName = "Back"
-        };
-
-        AddChild(close);
+        GetNode<ColorRect>("Background").Color = colors.Board;
+        TextureButton close = GetNode<TextureButton>("Close");
         close.Pressed += Back;
         new RosterBars(this, close).Refresh("Download");
 
-        AddChild(_browser);
-        _browser.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _browser = GetNode<HBoxContainer>("Browser");
         _browser.OffsetTop = RosterBars.HeaderHeight;
         _browser.OffsetBottom = RosterBars.FooterTop - UiLayout.Frame.Y;
-        _browser.OffsetLeft = 20;
-        _browser.AddThemeConstantOverride("separation", 18);
+        _footer = GetNode<HBoxContainer>("Pagination");
+        _drawer = GetNode<ColorRect>("FilterDrawer");
+        _confirmation = GetNode<ColorRect>("OverwriteConfirmation");
+
+        // Keep content and dialogs above the header and footer added by RosterBars.
+        MoveChild(_browser, -1);
+        MoveChild(_footer, -1);
+        MoveChild(_drawer, -1);
+        MoveChild(_confirmation, -1);
+
         BuildResults();
         BuildDetails(colors);
         BuildFilters(colors);
@@ -536,8 +517,6 @@ public partial class CardDownloadScreen : Control
 
     private void BuildFilters(UiAppearance colors)
     {
-        AddChild(_drawer);
-        _drawer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _drawer.GuiInput += DismissDrawer;
 
         var sidebar = new PanelContainer
@@ -671,12 +650,6 @@ public partial class CardDownloadScreen : Control
         _scroll.AddChild(_cards);
         _cards.AddThemeConstantOverride("h_separation", 10);
         _cards.AddThemeConstantOverride("v_separation", 12);
-        AddChild(_footer);
-        _footer.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
-        _footer.OffsetTop = -64;
-        _footer.OffsetBottom = -20;
-        _footer.OffsetLeft = 32;
-        _footer.OffsetRight = -32;
         ActionButton(_footer, "Back", Back).Icon = GD.Load<Texture2D>("res://game/textures/svgs/return.svg");
         _footer.AddSpacer(false);
         _previous = ActionButton(_footer, "Previous", () => LoadPage(_page - 1));
@@ -732,9 +705,6 @@ public partial class CardDownloadScreen : Control
 
     private void BuildConfirmation()
     {
-        AddChild(_confirmation);
-        _confirmation.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-
         var panel = new ColorRect
         {
             Size = new Vector2(580, 252)
@@ -742,7 +712,7 @@ public partial class CardDownloadScreen : Control
 
         _confirmation.AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
-        TitlePrompt.StyleMessage(panel);
+        UiStyle.StyleMessage(panel);
         _notice.AddThemeFontSizeOverride("font_size", 28);
         _notice.AddThemeFontOverride("font", Theme.GetFont("font", "MenuAction"));
         _notice.AddThemeColorOverride("font_color", UiAppearance.Highlight);

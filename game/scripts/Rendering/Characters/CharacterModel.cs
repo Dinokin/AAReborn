@@ -1,15 +1,29 @@
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
+using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using AAReborn.Storage.Cache;
 using Godot;
 using Array = System.Array;
+using CharacterDisplaySettings = AAReborn.Rendering.Characters.Shared.Materials.CharacterDisplaySettings;
+using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
+using CharacterMosaicAnimation = AAReborn.Rendering.Characters.Shared.Materials.CharacterMosaicAnimation;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
+using CharacterShadows = AAReborn.Rendering.Characters.Shared.Materials.CharacterShadows;
+using CharacterSkinLiquidTextures = AAReborn.Rendering.Characters.Shared.Materials.CharacterSkinLiquidTextures;
+using EncounterClothing = AAReborn.Rendering.Characters.HighDetail.Encounter.EncounterClothing;
+using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
+using TtyBody = AAReborn.Rendering.Characters.Shared.Physics.TtyBody;
 
 namespace AAReborn.Rendering.Characters;
 

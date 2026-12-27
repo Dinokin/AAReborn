@@ -1,6 +1,6 @@
 using AAReborn.Rendering.Characters.Mmd;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Face;
 
 internal sealed partial class CharacterFaceAnimation
 {

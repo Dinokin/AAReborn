@@ -1,5 +1,7 @@
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
+using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
 
 namespace AAReborn.Rendering.Characters.HighDetail;
 

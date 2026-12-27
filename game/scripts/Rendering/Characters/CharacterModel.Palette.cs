@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Rendering.Characters;

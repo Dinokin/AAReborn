@@ -6,7 +6,7 @@ using AAReborn.Formats.Original;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Encounters;
 
-namespace AAReborn.Rendering.Characters.HighDetail;
+namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {

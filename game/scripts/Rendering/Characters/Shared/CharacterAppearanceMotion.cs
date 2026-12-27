@@ -1,8 +1,10 @@
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using static AAReborn.Formats.Original.Models.XaAppearance;
-using static AAReborn.Rendering.Characters.Shared.NativeFace.AdjustmentMode;
+using static AAReborn.Rendering.Characters.Shared.Native.NativeFace.AdjustmentMode;
 
 namespace AAReborn.Rendering.Characters.Shared;
 

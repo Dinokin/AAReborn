@@ -2,7 +2,7 @@
 using System.Buffers.Binary;
 using System.IO.Hashing;
 using System.Text;
-using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Native;
 
 namespace AAReborn.Rendering.Characters;
 

@@ -42,6 +42,7 @@ internal partial class HardlinkerScreen : ColorRect
     private ShaderMaterial _gold = null!;
     private bool _quitOnBack;
     private TransferStatus _state = new(TransferPhase.Idle, "");
+    internal TransferStatus? ResumedTransfer { private get; init; }
     internal event Action? Closed;
 
     public override void _Ready()
@@ -90,7 +91,7 @@ internal partial class HardlinkerScreen : ColorRect
 
         AddChild(panel);
         panel.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
-        TitlePrompt.StyleMessage(panel);
+        UiStyle.StyleMessage(panel);
 
         var heading = new Label
         {
@@ -161,7 +162,7 @@ internal partial class HardlinkerScreen : ColorRect
         _back.Pressed += BackOrCancel;
         _action.Pressed += Activate;
 
-        if (OS.HasFeature("android") && AndroidHardlinker.Execute() is { Active: true } saved)
+        if (OS.HasFeature("android") && (ResumedTransfer ?? AndroidHardlinker.Execute()) is { Active: true } saved)
             Display(saved);
         else
             Display(_state);

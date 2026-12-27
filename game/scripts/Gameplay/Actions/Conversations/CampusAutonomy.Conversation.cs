@@ -1,4 +1,5 @@
 ﻿using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using Godot;

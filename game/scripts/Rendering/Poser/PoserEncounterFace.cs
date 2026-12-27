@@ -3,7 +3,10 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Poser;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 
 namespace AAReborn.Rendering.Poser;
 

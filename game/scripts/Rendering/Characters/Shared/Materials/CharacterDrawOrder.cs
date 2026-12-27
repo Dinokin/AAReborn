@@ -1,10 +1,11 @@
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using Godot.Collections;
 using Array = Godot.Collections.Array;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal enum CharacterDrawPass
 {

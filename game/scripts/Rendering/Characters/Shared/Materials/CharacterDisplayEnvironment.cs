@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using Godot;
 using Environment = Godot.Environment;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal static class CharacterDisplayEnvironment
 {

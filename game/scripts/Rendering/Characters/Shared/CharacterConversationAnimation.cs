@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using AAReborn.Formats.Original;
+using AAReborn.Rendering.Characters.Shared.Face;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using Clip = AAReborn.Formats.Original.CharacterPose.ClipFields;
 using Track = AAReborn.Formats.Original.CharacterPose.Track;
@@ -25,7 +27,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _photoCount;
     private NativeAnimation.PhotoJoint[] _photoJoints = [];
     private string?[] _photoNames = [];
-    private CharacterPhysics _physics = null!;
+    private Physics.CharacterPhysics _physics = null!;
     private CharacterModel.ConversationPose _pose = null!;
     private ConversationState _presentation;
     private CharacterSkeleton _rig = null!;
@@ -45,7 +47,7 @@ internal partial class CharacterConversationAnimation : Node
 
     internal NativeAnimation.Waist PhotoWaist => new(_rig.FindBone(CharacterModel.WaistBone), _pose.WaistScale);
 
-    internal static CharacterConversationAnimation Create(Node3D model, CharacterPhysics physics, Playback playback, CharacterConversationFace? face)
+    internal static CharacterConversationAnimation Create(Node3D model, Physics.CharacterPhysics physics, Playback playback, CharacterConversationFace? face)
     {
         var animation = new CharacterConversationAnimation
         {

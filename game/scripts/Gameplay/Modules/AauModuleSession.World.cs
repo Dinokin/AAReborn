@@ -1,5 +1,6 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Modules.Triggers;
 
 namespace AAReborn.Gameplay.Modules;
 
@@ -168,7 +169,7 @@ internal sealed partial class AauModuleSession
         operations.Expression(AauIntegerOpcode.GetMLocationTarget, static (invocation, operands) => new AauValue(invocation.Session.LocationTarget(operands[0].Integer)));
         operations.Expression(AauIntegerOpcode.GetEventPreviousRoom, static (_, _) => new AauValue(UnknownRoom));
         operations.Expression(AauIntegerOpcode.GetPCRoomTarget, static (invocation, _) => new AauValue(invocation.Session.PlayerRoomTarget(invocation.Signal.Id)));
-        operations.Expression(AauBooleanOpcode.IsPrivateRoom, static (_, operands) => AauPrimitiveOperations.IsPrivateRoom(operands));
+        operations.Expression(AauBooleanOpcode.IsPrivateRoom, static (_, operands) => Triggers.AauPrimitiveOperations.IsPrivateRoom(operands));
         operations.Expression(AauIntegerOpcode.GetDelayedEventPeriod, static (invocation, _) => new AauValue((invocation.Signal.Context as DelayContext)?.Period ?? UnknownPeriod));
         operations.Expression(AauBooleanOpcode.GetDelayedEventRequired, static (invocation, _) => new AauValue((invocation.Signal.Context as DelayContext)?.Required ?? false));
         operations.Expression(AauStringOpcode.GetDelayedEventLabel, static (invocation, _) => new AauValue((invocation.Signal.Context as DelayContext)?.Label ?? ""));

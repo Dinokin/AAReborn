@@ -2,6 +2,7 @@ using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Modules.Triggers;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Modules;

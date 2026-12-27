@@ -2,7 +2,7 @@
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 
-namespace AAReborn.Gameplay.Actions;
+namespace AAReborn.Gameplay.Actions.Activities;
 
 internal sealed record SpecialDoorTrip(int Destination, int Follower, CampusSocialOutcome Outcome);
 

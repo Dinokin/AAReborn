@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 
-namespace AAReborn.Rendering.Characters.Shared;
+namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal sealed partial class JoltGarment
 {

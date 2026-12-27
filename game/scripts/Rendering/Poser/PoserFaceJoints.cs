@@ -1,8 +1,9 @@
 using System.Runtime.InteropServices;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
-using static AAReborn.Rendering.Characters.Shared.NativeFace;
+using static AAReborn.Rendering.Characters.Shared.Native.NativeFace;
 
 namespace AAReborn.Rendering.Poser;
 

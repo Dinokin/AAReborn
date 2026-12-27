@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
+using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 
 namespace AAReborn.Poser;
