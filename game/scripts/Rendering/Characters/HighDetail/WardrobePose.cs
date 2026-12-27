@@ -1,4 +1,3 @@
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using CharacterPhysics = AAReborn.Rendering.Characters.Shared.Physics.CharacterPhysics;
@@ -51,7 +50,7 @@ internal static class WardrobePose
     {
         physics.Hair.Body.ApplyModelPose(frames);
 
-        NativeAnimation.PlaceHead(physics.Head.Pieces, frames["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(physics.Head.Binding.InverseNeck, Inverted: 1));
+        NativeRig.PlaceHead(physics.Head.Pieces, frames["a01_J_Neck_03"], true, new NativeRig.HeadOrigin(physics.Head.Binding.InverseNeck, Inverted: 1));
     }
 
     internal readonly record struct Clips(bool Male, int Initial, int Editing);

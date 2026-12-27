@@ -617,7 +617,7 @@ internal static partial class CharacterModel
             const int firstByte = LipShadeFirstColumn * RgbaBytes;
             const int rowBytes = (LipShadeLastColumn - LipShadeFirstColumn) * RgbaBytes;
             int stride = image.GetWidth() * RgbaBytes;
-            using var mapped = new NativeFace.ImagePixels(image);
+            using var mapped = new NativeRendering.ImagePixels(image);
             ReadOnlySpan<byte> above = mapped.Pixels.Slice(skinAbove * stride + firstByte, rowBytes);
             ReadOnlySpan<byte> below = mapped.Pixels.Slice(skinBelow * stride + firstByte, rowBytes);
 

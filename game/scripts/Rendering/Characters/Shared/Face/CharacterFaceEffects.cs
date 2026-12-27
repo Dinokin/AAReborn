@@ -15,7 +15,7 @@ internal sealed class CharacterFaceEffects
     private const int CheekRenderPriority = 1;
     private const float AlphaByteScale = byte.MaxValue;
     private readonly Overlay[] _overlays;
-    private readonly List<NativeFace.MaterialUpdate> _updates;
+    private readonly List<NativeRendering.MaterialUpdate> _updates;
 
     internal CharacterFaceEffects(IEnumerable<MeshInstance3D> meshes)
     {
@@ -41,7 +41,7 @@ internal sealed class CharacterFaceEffects
         }
 
         _overlays = [.. overlays];
-        _updates = new List<NativeFace.MaterialUpdate>(_overlays.Length);
+        _updates = new List<NativeRendering.MaterialUpdate>(_overlays.Length);
         Apply(0, 0, 0, null);
     }
 
@@ -99,11 +99,11 @@ internal sealed class CharacterFaceEffects
             {
                 case Effect.Highlights:
                     if (highlights.HasValue)
-                        _updates.Add(new NativeFace.MaterialUpdate(overlay.Instance, highlights.Value));
+                        _updates.Add(new NativeRendering.MaterialUpdate(overlay.Instance, highlights.Value));
 
                     continue;
                 case Effect.Tears:
-                    _updates.Add(new NativeFace.MaterialUpdate(overlay.Instance, TearsVisible(tearMode)));
+                    _updates.Add(new NativeRendering.MaterialUpdate(overlay.Instance, TearsVisible(tearMode)));
 
                     continue;
                 case Effect.Blush:
@@ -115,7 +115,7 @@ internal sealed class CharacterFaceEffects
 
             float intensity = overlay.Effect == Effect.Blush ? blush : blushLines;
             float opacity = float.IsFinite(intensity) ? Math.Clamp(intensity, 0f, 1f) : 0f;
-            _updates.Add(new NativeFace.MaterialUpdate(overlay.Instance, opacity > 0));
+            _updates.Add(new NativeRendering.MaterialUpdate(overlay.Instance, opacity > 0));
 
             for (int surface = 0, count = mesh.Mesh?.GetSurfaceCount() ?? 0; surface < count; surface++)
             {
@@ -124,11 +124,11 @@ internal sealed class CharacterFaceEffects
                 if (materials.Ordinary is not ShaderMaterial shader)
                     continue;
 
-                _updates.Add(new NativeFace.MaterialUpdate
+                _updates.Add(new NativeRendering.MaterialUpdate
                 {
                     Material = shader.GetInstanceId(),
                     Secondary = materials.Simple?.GetInstanceId() ?? 0,
-                    Write = NativeFace.MaterialWrite.Scalar,
+                    Write = NativeRendering.MaterialWrite.Scalar,
                     Color = new Vector4(0, 0, 0, opacity)
                 });
             }
@@ -137,17 +137,17 @@ internal sealed class CharacterFaceEffects
         Submit(CollectionsMarshal.AsSpan(_updates));
     }
 
-    private static unsafe void Submit(ReadOnlySpan<NativeFace.MaterialUpdate> updates)
+    private static unsafe void Submit(ReadOnlySpan<NativeRendering.MaterialUpdate> updates)
     {
         if (updates.IsEmpty)
             return;
 
-        fixed (NativeFace.MaterialUpdate* changes = updates)
+        fixed (NativeRendering.MaterialUpdate* changes = updates)
         {
             fixed (byte* scalar = "opacity"u8, vector = "tint"u8, secondary = "material_alpha"u8)
             {
-                var names = new NativeFace.MaterialParameters((nint)scalar, (nint)vector, (nint)secondary);
-                NativeFace.Runtime->SubmitMaterials(changes, updates.Length, names);
+                var names = new NativeRendering.MaterialParameters((nint)scalar, (nint)vector, (nint)secondary);
+                NativeRendering.Runtime->SubmitMaterials(changes, updates.Length, names);
             }
         }
     }
@@ -178,7 +178,7 @@ internal sealed class CharacterFaceEffects
         private readonly bool _hasLeftHighlight;
         private readonly bool _hasRightHighlight;
         private readonly MotionOverlay[] _overlays;
-        private readonly NativeFace.MaterialUpdate[] _updates;
+        private readonly NativeRendering.MaterialUpdate[] _updates;
         private Strengths? _applied;
         private Strengths _basis;
         private int _revision;
@@ -245,7 +245,7 @@ internal sealed class CharacterFaceEffects
                         Material = material.GetInstanceId(),
                         Simple = materials.Simple?.GetInstanceId() ?? 0,
                         NativeOpacity = nativeOpacity,
-                        Write = material is BaseMaterial3D ? NativeFace.MaterialWrite.AlbedoAlpha : tint.HasValue ? NativeFace.MaterialWrite.Vector : NativeFace.MaterialWrite.Scalar,
+                        Write = material is BaseMaterial3D ? NativeRendering.MaterialWrite.AlbedoAlpha : tint.HasValue ? NativeRendering.MaterialWrite.Vector : NativeRendering.MaterialWrite.Scalar,
                         Tint = tint.GetValueOrDefault()
                     });
 
@@ -284,7 +284,7 @@ internal sealed class CharacterFaceEffects
             }
 
             _overlays = [.. overlays];
-            _updates = new NativeFace.MaterialUpdate[_overlays.Length];
+            _updates = new NativeRendering.MaterialUpdate[_overlays.Length];
             _revision = EncounterSimpleBody.Revision;
         }
 
@@ -342,7 +342,7 @@ internal sealed class CharacterFaceEffects
 
                 float opacity = overlay.NativeOpacity * strength;
 
-                _updates[count++] = new NativeFace.MaterialUpdate(overlay.Target.Instance, opacity > 0)
+                _updates[count++] = new NativeRendering.MaterialUpdate(overlay.Target.Instance, opacity > 0)
                 {
                     Material = overlay.Material,
                     Secondary = overlay.Simple,
@@ -379,7 +379,7 @@ internal sealed class CharacterFaceEffects
             internal ulong Material { get; init; }
             internal ulong Simple { get; set; }
             internal float NativeOpacity { get; init; }
-            internal NativeFace.MaterialWrite Write { get; init; }
+            internal NativeRendering.MaterialWrite Write { get; init; }
             internal Vector4 Tint { get; init; }
         }
     }

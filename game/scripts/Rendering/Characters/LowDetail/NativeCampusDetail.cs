@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using JoltGarment = AAReborn.Rendering.Characters.Shared.Physics.JoltGarment;
 
@@ -22,8 +21,7 @@ internal static unsafe class NativeCampusDetail
             Bones = (nint)bones
         };
 
-        var request = new CharacterSkeleton.Request(body.Handle, CharacterSkeleton.Command.BindCampusDetail, bank.Names.Length, (long)source, (nint)(&binding));
-        var bound = (int)NativeAnimation.Joint(request);
+        int bound = NativeCampus.Runtime->BindDetail(body.Handle, in binding, bank.Names.Length, source);
 
         if (bound < 0)
             throw new InvalidDataException("Missing campus animation joints.");
@@ -102,7 +100,7 @@ internal static unsafe class NativeCampusDetail
     {
         fixed (Frame* start = frames)
         {
-            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.CampusDetailBatch, frames.Length, 0, (nint)start)) < 0)
+            if (NativeCampus.Runtime->DetailBatch(start, frames.Length) < 0)
                 throw new InvalidOperationException("Invalid detailed campus motion binding.");
         }
     }
@@ -124,7 +122,7 @@ internal static unsafe class NativeCampusDetail
     private readonly record struct Source(int Index, Quaternion Bind);
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Binding(nint Sources, nint Targets, nint Bones, nint Contacts, Vector3 HipOffset, float Size, float Height);
+    internal readonly record struct Binding(nint Sources, nint Targets, nint Bones, nint Contacts, Vector3 HipOffset, float Size, float Height);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Contact(int joint, int tip)

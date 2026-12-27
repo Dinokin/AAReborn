@@ -49,7 +49,7 @@ internal sealed class CreatorModelTargets
                 return new CreatorRuleTarget(_rig.Skeleton, joint, joint, offset);
 
             if (_baked is not null && _baked.Frames.TryGetValue(name, out Transform3D bakedBone))
-                return new CreatorRuleTarget(_baked.Attachment, -1, -1, NativeAnimation.Compose(bakedBone, offset));
+                return new CreatorRuleTarget(_baked.Attachment, -1, -1, NativeRig.Compose(bakedBone, offset));
 
             return null;
         }

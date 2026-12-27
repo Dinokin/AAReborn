@@ -111,7 +111,7 @@ internal static class CreatorThumbnailSwatch
         // The game uses only the red channel to blend between skin and tan.
         var skin = new Color("efd3bc");
         Color tan = CharacterModel.ReadAppearanceColor(CardModelOverrides.DefaultTanColor);
-        using var mapped = new NativeFace.ImagePixels(image);
+        using var mapped = new NativeRendering.ImagePixels(image);
         Span<byte> pixels = mapped.Pixels;
         int minimum = byte.MaxValue;
         var maximum = 0;

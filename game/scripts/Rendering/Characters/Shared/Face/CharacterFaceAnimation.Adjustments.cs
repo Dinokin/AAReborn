@@ -14,7 +14,7 @@ internal sealed partial class CharacterFaceAnimation
     private int _adjustmentCount;
 
     private int _availableAdjustments;
-    private NativeFace.ShapeUpdate[] _largeShapeBatch = [];
+    private NativeRendering.ShapeUpdate[] _largeShapeBatch = [];
     private NativeFace.LipGap _lipGap;
     private SkinnedSurface? _lips;
 
@@ -27,9 +27,9 @@ internal sealed partial class CharacterFaceAnimation
         const int stackLimit = 64;
 
         if (_adjustmentCount > stackLimit && _largeShapeBatch.Length < _adjustmentCount)
-            _largeShapeBatch = new NativeFace.ShapeUpdate[_adjustmentCount];
+            _largeShapeBatch = new NativeRendering.ShapeUpdate[_adjustmentCount];
 
-        Span<NativeFace.ShapeUpdate> changes = _adjustmentCount <= stackLimit ? stackalloc NativeFace.ShapeUpdate[_adjustmentCount] : _largeShapeBatch;
+        Span<NativeRendering.ShapeUpdate> changes = _adjustmentCount <= stackLimit ? stackalloc NativeRendering.ShapeUpdate[_adjustmentCount] : _largeShapeBatch;
         var count = 0;
 
         foreach (SkinnedSurface surface in _skinnedSurfaces)
@@ -51,16 +51,16 @@ internal sealed partial class CharacterFaceAnimation
                 if (weight < 0 && adjustments.Fields[index] is FaceAdjustment.SquintLeft or FaceAdjustment.SquintRight)
                     weight *= widening;
 
-                changes[count++] = new NativeFace.ShapeUpdate(adjustments.Instance, adjustments.Fields.Count - index, weight);
+                changes[count++] = new NativeRendering.ShapeUpdate(adjustments.Instance, adjustments.Fields.Count - index, weight);
             }
         }
 
         if (count == 0)
             return;
 
-        fixed (NativeFace.ShapeUpdate* first = changes)
+        fixed (NativeRendering.ShapeUpdate* first = changes)
         {
-            NativeFace.Runtime->AdjustShapes(first, count);
+            NativeRendering.Runtime->AdjustShapes(first, count);
         }
     }
 

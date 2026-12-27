@@ -108,7 +108,7 @@ public partial class CharacterPreview
         if (PhotoBone is not { } bone)
             return;
 
-        NativeAnimation.RotatePhoto(PhotoJoints, bone, PhotoMirrorBone, radians);
+        NativeRig.RotatePhoto(PhotoJoints, bone, PhotoMirrorBone, radians);
         _editorAnimation?.RefreshPose();
         PhotoRotationChanged?.Invoke();
     }

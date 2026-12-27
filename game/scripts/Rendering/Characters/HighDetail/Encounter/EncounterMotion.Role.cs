@@ -73,7 +73,7 @@ internal sealed partial class EncounterMotion
             }
         }
 
-        internal NativePlayback.RoleTick Tick => new(_clock, _motions.Main.Duration, _motions.Main.Cycles);
+        internal RoleTick Tick => new(_clock, _motions.Main.Duration, _motions.Main.Cycles);
 
         internal LoopClock Clock
         {

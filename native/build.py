@@ -126,7 +126,8 @@ def build(target, jobs, clean):
 
             options.append(f"ccflags={ccflags}")
         else:
-            options.append("ccflags=-mavx2")
+            # Jolt assumes these instruction sets are available with AVX2.
+            options.append("ccflags=-mavx2 -mbmi -mlzcnt -mf16c")
 
     if target == Target.EDITOR:
         options.append("target=editor")

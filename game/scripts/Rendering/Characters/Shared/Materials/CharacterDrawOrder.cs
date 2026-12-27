@@ -21,7 +21,7 @@ internal sealed partial class CharacterDrawOrder : Node
     private readonly DrawQueue _frames = new();
     private readonly HashSet<Node> _indexedParents = [];
     private readonly System.Collections.Generic.Dictionary<Node, int> _indices = [];
-    private readonly List<NativeFace.DrawTransform> _transforms = [];
+    private readonly List<NativeRendering.DrawTransform> _transforms = [];
     private ulong _indexedRevision;
     private OrderedCharacterMesh.ViewportMeshes _meshes = null!;
     private bool _treeChanged = true;
@@ -65,7 +65,7 @@ internal sealed partial class CharacterDrawOrder : Node
             CollectFrames(model, Transform3D.Identity, view, frames);
 
             if (frames.Bounds.Count != 0)
-                NativeFace.UpdateTransforms([], CollectionsMarshal.AsSpan(frames.Bounds), 0, view.Transform.Origin);
+                NativeRendering.UpdateTransforms([], CollectionsMarshal.AsSpan(frames.Bounds), 0, view.Transform.Origin);
 
             frames.Apply(detachedThumbnail: true);
         }
@@ -103,8 +103,8 @@ internal sealed partial class CharacterDrawOrder : Node
     private void ApplyDrawOrder(Camera3D camera)
     {
         Span<DrawBranch> branches = CollectionsMarshal.AsSpan(_branches);
-        Span<NativeFace.DrawTransform> transforms = CollectionsMarshal.AsSpan(_transforms);
-        NativeFace.UpdateTransforms(transforms, CollectionsMarshal.AsSpan(_frames.Bounds), camera.GetInstanceId(), default);
+        Span<NativeRendering.DrawTransform> transforms = CollectionsMarshal.AsSpan(_transforms);
+        NativeRendering.UpdateTransforms(transforms, CollectionsMarshal.AsSpan(_frames.Bounds), camera.GetInstanceId(), default);
 
         for (var index = 1; index < branches.Length; index++)
         {
@@ -158,7 +158,7 @@ internal sealed partial class CharacterDrawOrder : Node
         _frames.Bounds.Clear();
         _branches.Add(new DrawBranch(_viewport, 0, -1, true));
 
-        _transforms.Add(new NativeFace.DrawTransform
+        _transforms.Add(new NativeRendering.DrawTransform
         {
             Visible = 1,
             World = Transform3D.Identity
@@ -195,7 +195,7 @@ internal sealed partial class CharacterDrawOrder : Node
         bool spatialChain = _branches[parentIndex].SpatialChain && node is Node3D { TopLevel: false };
         _branches.Add(new DrawBranch(node, node.GetIndex(), bounds, spatialChain));
 
-        _transforms.Add(new NativeFace.DrawTransform
+        _transforms.Add(new NativeRendering.DrawTransform
         {
             Instance = node is Node3D ? node.GetInstanceId() : 0,
             Drawable = node is OrderedCharacterMesh ? 1 : 0,
@@ -233,12 +233,12 @@ internal sealed partial class CharacterDrawOrder : Node
 
     internal sealed class DrawQueue
     {
-        internal readonly List<NativeFace.DrawBounds> Bounds = [];
-        private readonly List<NativeFace.DrawCommand> _commands = [];
+        internal readonly List<NativeRendering.DrawBounds> Bounds = [];
+        private readonly List<NativeRendering.DrawCommand> _commands = [];
         private readonly Comparison<int> _compare;
         private readonly List<DrawFrame> _frames = [];
         private readonly List<int> _order = [];
-        private readonly List<NativeFace.DrawSurface> _surfaces = [];
+        private readonly List<NativeRendering.DrawSurface> _surfaces = [];
 
         internal DrawQueue() => _compare = Compare;
 
@@ -257,7 +257,7 @@ internal sealed partial class CharacterDrawOrder : Node
             if (mesh.SortedDraw is not { } sorted)
                 return -1;
 
-            NativeFace.DrawBounds bounds = mesh.DrawBounds(sorted, world);
+            NativeRendering.DrawBounds bounds = mesh.DrawBounds(sorted, world);
             bounds.Branch = branch;
             Bounds.Add(bounds);
 
@@ -295,7 +295,7 @@ internal sealed partial class CharacterDrawOrder : Node
             if (first.Priority != second.Priority)
                 return second.Priority.CompareTo(first.Priority);
 
-            Span<NativeFace.DrawBounds> bounds = CollectionsMarshal.AsSpan(Bounds);
+            Span<NativeRendering.DrawBounds> bounds = CollectionsMarshal.AsSpan(Bounds);
             int distance = bounds[second.Bounds].Distance.CompareTo(bounds[first.Bounds].Distance);
 
             return distance != 0 ? distance : right - left;
@@ -359,13 +359,13 @@ internal sealed partial class CharacterDrawOrder : Node
             Span<int> order = CollectionsMarshal.AsSpan(_order);
             Sort(order);
 
-            fixed (NativeFace.DrawCommand* commands = CollectionsMarshal.AsSpan(_commands))
+            fixed (NativeRendering.DrawCommand* commands = CollectionsMarshal.AsSpan(_commands))
             {
-                fixed (NativeFace.DrawSurface* surfaces = CollectionsMarshal.AsSpan(_surfaces))
+                fixed (NativeRendering.DrawSurface* surfaces = CollectionsMarshal.AsSpan(_surfaces))
                 {
                     fixed (int* indices = order)
                     {
-                        var batch = new NativeFace.DrawBatch
+                        var batch = new NativeRendering.DrawBatch
                         {
                             Commands = commands,
                             Surfaces = surfaces,
@@ -373,12 +373,12 @@ internal sealed partial class CharacterDrawOrder : Node
                             Count = count
                         };
 
-                        NativeFace.DrawCursor cursor = default;
+                        NativeRendering.DrawCursor cursor = default;
 
                         while (cursor.Frame < count)
                         {
                             if (commands[order[cursor.Frame]].Source.Instance != 0)
-                                cursor = NativeFace.Runtime->SubmitDraws(&batch, cursor);
+                                cursor = NativeRendering.Runtime->SubmitDraws(&batch, cursor);
 
                             if (cursor.Frame == count)
                                 break;
@@ -391,7 +391,7 @@ internal sealed partial class CharacterDrawOrder : Node
                             if (neededLight != frame.Mesh.NeedsDirectionalLight)
                                 lightReceivers += neededLight ? -1 : 1;
 
-                            cursor = new NativeFace.DrawCursor(cursor.Frame + 1, offset);
+                            cursor = new NativeRendering.DrawCursor(cursor.Frame + 1, offset);
                         }
                     }
                 }

@@ -160,7 +160,9 @@ internal sealed class CampusMotion
                 fixed (int* bones = indices)
                 {
                     var binding = new Binding((nint)bytes, (nint)blocks, (nint)bones, (nint)digest, source.KeyCount, rig.FindBone(rigPrefix + "_N_spin"));
-                    rig.Send(CharacterSkeleton.Command.BindCampus, indices.Length, &binding);
+
+                    if (NativeCampus.Runtime->BindMotion(_rig, in binding, indices.Length) < 0)
+                        throw new InvalidOperationException("Invalid campus motion binding.");
                 }
             }
         }
@@ -190,7 +192,13 @@ internal sealed class CampusMotion
         _clock.Pending = checkpoint.Pending is { } pending ? new NativePlayback.Cursor(pending.Slot, pending.Frame, pending.Loops) : new NativePlayback.Cursor(-1, 0);
         _clock.Elapsed = checkpoint.FadeElapsedMilliseconds;
         StandingPhaseDegrees = checkpoint.StandingPhaseDegrees;
-        Submit([Request(1, default, [])], 0, clockOnly ? CharacterSkeleton.Command.CampusClocks : CharacterSkeleton.Command.Campus);
+        ReadOnlySpan<FrameRequest> frames = [Request(1, default, [])];
+
+        if (clockOnly)
+            AdvanceClocks(frames, 0);
+        else
+            Submit(frames, 0);
+
         GC.KeepAlive(this);
     }
 
@@ -232,24 +240,37 @@ internal sealed class CampusMotion
         return HasBounds(clip) && clip.Duration == 0 && clip.StartFrame > 0 ? StaticPosePeriod : 0;
     }
 
-    internal static void AdvanceClocks(ReadOnlySpan<FrameRequest> frames, uint milliseconds)
-    {
-        Submit(frames, milliseconds, CharacterSkeleton.Command.CampusClocks);
-    }
-
-    internal static void SamplePoses(ReadOnlySpan<FrameRequest> frames)
-    {
-        Submit(frames, 0, CharacterSkeleton.Command.CampusPoses);
-    }
-
-    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames, uint milliseconds, CharacterSkeleton.Command command = CharacterSkeleton.Command.Campus)
+    internal static unsafe void AdvanceClocks(ReadOnlySpan<FrameRequest> frames, uint milliseconds)
     {
         if (frames.IsEmpty)
             return;
 
         fixed (FrameRequest* start = frames)
         {
-            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, command, frames.Length, milliseconds, (nint)start)) < 0)
+            NativeCampus.Runtime->AdvanceClocks(start, frames.Length, milliseconds);
+        }
+    }
+
+    internal static unsafe void SamplePoses(ReadOnlySpan<FrameRequest> frames)
+    {
+        if (frames.IsEmpty)
+            return;
+
+        fixed (FrameRequest* start = frames)
+        {
+            if (NativeCampus.Runtime->ApplyPoses(start, frames.Length) < 0)
+                throw new InvalidOperationException("Invalid campus motion binding.");
+        }
+    }
+
+    internal static unsafe void Submit(ReadOnlySpan<FrameRequest> frames, uint milliseconds)
+    {
+        if (frames.IsEmpty)
+            return;
+
+        fixed (FrameRequest* start = frames)
+        {
+            if (NativeCampus.Runtime->Submit(start, frames.Length, milliseconds) < 0)
                 throw new InvalidOperationException("Invalid campus motion binding.");
         }
     }
@@ -262,7 +283,7 @@ internal sealed class CampusMotion
     private sealed record MotionData(byte[] Bytes, XaAnimation.Track[] Tracks, int[] Indices, NativeAnimation.KeyBlock[] Blocks, int KeyCount, byte[] Digest);
 
     internal readonly record struct Playback(int Slot, float Frame, int Loops = 0);
-    private readonly record struct Binding(nint Bytes, nint Blocks, nint Bones, nint Digest, int KeyCount, int Spine);
+    internal readonly record struct Binding(nint Bytes, nint Blocks, nint Bones, nint Digest, int KeyCount, int Spine);
     internal readonly record struct Head(ulong Node, int Bone);
     internal readonly record struct FrameRequest(ulong Rig, nint Clock, nint Clips, int Count, float Rate, ulong HeadNode, int HeadBone, int HairCount, nint Hair);
 }

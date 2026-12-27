@@ -68,7 +68,7 @@ internal static partial class CharacterModel
         bool upperHalf = chestSize > SizeMidpoint;
 
         ReadOnlySpan<string> bones = ["a01_J_MuneL_01", "a01_J_MuneL_02", "a01_J_ChikuL_01", "a01_J_MuneR_01", "a01_J_MuneR_02", "a01_J_ChikuR_01"];
-        Span<NativeAnimation.ChestRange> ranges = stackalloc NativeAnimation.ChestRange[bones.Length];
+        Span<NativeModel.ChestRange> ranges = stackalloc NativeModel.ChestRange[bones.Length];
         var count = 0;
 
         foreach (char side in "LR")
@@ -79,7 +79,7 @@ internal static partial class CharacterModel
             ranges[count++] = Range(endpoint + "T", "01", "s");
         }
 
-        NativeAnimation.FitChest(ranges, chestSize);
+        NativeModel.FitChest(ranges, chestSize);
 
         for (var i = 0; i < ranges.Length; i++)
         {
@@ -87,13 +87,13 @@ internal static partial class CharacterModel
                 pose[bones[i]] = ranges[i].First;
         }
 
-        NativeAnimation.ChestRange Range(string endpoint, string segment, string upperSuffix)
+        NativeModel.ChestRange Range(string endpoint, string segment, string upperSuffix)
         {
             var middle = $"{endpoint}B_{segment}{suffix}";
             string low = upperHalf ? middle : $"{endpoint}_S_{segment}{suffix}";
             string high = upperHalf ? $"{endpoint}B_D_{segment}{upperSuffix}" : middle;
 
-            return frames.TryGetValue(low, out Transform3D from) && frames.TryGetValue(high, out Transform3D to) ? new NativeAnimation.ChestRange(from, to, 1) : default;
+            return frames.TryGetValue(low, out Transform3D from) && frames.TryGetValue(high, out Transform3D to) ? new NativeModel.ChestRange(from, to, 1) : default;
         }
     }
 
@@ -247,12 +247,12 @@ internal static partial class CharacterModel
         if (male || figure is < 0 or >= FigureCount)
             return Vector3.One;
 
-        return NativeAnimation.FitWaist(figure, waistSize);
+        return NativeModel.FitWaist(figure, waistSize);
     }
 
     internal readonly record struct RibbonFit(Basis Regular, Basis Alternate)
     {
-        internal static RibbonFit Create(int figure, ReadOnlySpan<byte> fields) => NativeAnimation.FitRibbons(figure, fields[OriginalCardFields.ChestSize], fields[OriginalCardFields.ChestHeight]);
+        internal static RibbonFit Create(int figure, ReadOnlySpan<byte> fields) => NativeModel.FitRibbons(figure, fields[OriginalCardFields.ChestSize], fields[OriginalCardFields.ChestHeight]);
 
         internal void Apply(Dictionary<string, Transform3D> rest, Dictionary<string, Transform3D> pose)
         {
@@ -262,7 +262,7 @@ internal static partial class CharacterModel
             void Rotate(string name, Basis rotation)
             {
                 if (pose.TryGetValue(name, out Transform3D local) || rest.TryGetValue(name, out local))
-                    pose[name] = NativeAnimation.Compose(local, new Transform3D(rotation, Vector3.Zero));
+                    pose[name] = NativeRig.Compose(local, new Transform3D(rotation, Vector3.Zero));
             }
         }
     }

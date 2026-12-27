@@ -1,21 +1,22 @@
+#include "character.h"
 #include "../jobs.h"
 #include "core/object/class_db.h"
-#include "../playback.h"
+#include "../playback/playback.h"
 #include "../runtime_random.h"
-#include "lanes.h"
+#include "../simd/lanes.h"
 #include "fixed_step.h"
 #include "core/config/engine.h"
 #include "slots.h"
-#include "math.h"
+#include "cloth/fit_math.h"
 #include <algorithm>
 #include <cfloat>
 #include <queue>
 #include <type_traits>
 #include <unordered_set>
-#include "../rig.h"
-#include "../pose_simd.h"
-#include "../encounter.h"
-#include "../transform_simd.h"
+#include "../rig/rig.h"
+#include "../simd/pose_simd.h"
+#include "../rig/head_placement.h"
+#include "../simd/transform_simd.h"
 #include "scene/resources/mesh.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
@@ -27,10 +28,21 @@
 #include "scene/resources/3d/skin.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_device.h"
-#include "surface.inl"
+#include <Jolt/Jolt.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Geometry/ClosestPoint.h>
+#include <meshoptimizer.h>
+#include <vector>
+#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
+#include <Jolt/Physics/SoftBody/SoftBodyMotionProperties.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
+#include <array>
+#include <optional>
+#include <cmath>
+#include "cloth/surface_step.h"
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
-#include "deformation.h"
-#include "garment_gpu.h"
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Physics/Constraints/ConstraintPart/AngleConstraintPart.h>
 #include <Jolt/Physics/Constraints/ConstraintPart/SpringPart.h>
@@ -40,182 +52,45 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 
+using namespace JPH;
+
+namespace
+{
+    Vec3 interpolate(Vec3Arg start, Vec3Arg end, float fraction)
+    {
+        return start + (end - start) * fraction;
+    }
+
+    Vector3 vector3(const Float3& point)
+    {
+        return {point.x, point.y, point.z};
+    }
+
+    Float3 float3(const Vector3& point)
+    {
+        return {point.x, point.y, point.z};
+    }
+}
+
+#include "cloth/surface.inl"
+#include "cloth/garment_gpu.h"
+
 namespace aa
 {
-    using point3 = motion_math::vector;
-    using joint_matrix = motion_math::joint;
-
-    struct surface_contact
-    {
-        point3 start;
-        point3 end;
-        float first_radius;
-        float last_radius;
-    };
-
-    struct collider_fit
-    {
-        int bone;
-        surface_contact shape;
-    };
-
-    struct collider_input
-    {
-        joint_matrix frame;
-        int count;
-    };
-
     namespace
     {
-        point3 point(const Vector3& vector)
-        {
-            return {vector.x, vector.y, vector.z};
-        }
-
-        joint_matrix transform(const Transform3D& source)
-        {
-            return {{point(source.basis[0]), point(source.basis[1]), point(source.basis[2])}, point(source.origin)};
-        }
-    }
-
-    int update_contacts(AACharacterRig& rig, const collider_input& input, const collider_fit* fit, surface_contact* output)
-    {
-        joint_matrix segment {};
-        int last = -1;
-        for (auto index = 0; index < input.count; ++index)
-        {
-            auto& binding = fit[index];
-            if (index == 0 || binding.bone != last)
-            {
-                if (binding.bone < 0 || binding.bone >= rig.get_bone_count())
-                    return 0;
-
-                last = binding.bone;
-                auto local = transform(rig.get_bone_global_pose(last));
-                segment = {input.frame.basis * local.basis, input.frame.basis * local.origin + input.frame.origin};
-            }
-
-            auto& shape = binding.shape;
-            output[index] = {segment.basis * shape.start + segment.origin, segment.basis * shape.end + segment.origin, shape.first_radius, shape.last_radius};
-        }
-
-        return 1;
-    }
-
-    namespace
-    {
-        struct simulation_sheet : worker_job
-        {
-            garment_simulation simulation;
-            fixed_step ticks;
-            std::vector<Float3> positions, previous, current;
-            surface_pose inputs[2];
-            unsigned current_input = 0;
-            std::unique_ptr<garment_gpu> gpu;
-            std::vector<dynamic_draw> streams;
-            double elapsed = 0;
-            bool pending = false;
-            std::optional<surface_drape> redrape;
-
-            simulation_sheet(const surface_pattern& pattern, const surface_pose& initial) : worker_job {execute}, simulation(pattern, initial), positions(pattern.count), previous(pattern.count), current(pattern.count), inputs {initial, initial} {}
-
-            void update()
-            {
-                const auto& input = inputs[current_input];
-                bool initial = simulation.initial;
-                if (initial)
-                    ticks = {};
-
-                ticks.advance(elapsed);
-                if (!ticks.count && initial)
-                {
-                    simulation.advance(input, 0, current.data(), previous.data());
-                    previous = current;
-                }
-
-                for (auto tick = 0; tick < ticks.count; ++tick)
-                {
-                    previous.swap(current);
-                    float weight = ticks.sample(tick);
-                    if (initial || weight == 1)
-                        simulation.advance(input, fixed_step::seconds, current.data(), previous.data());
-                    else
-                        simulation.advance(input.between(inputs[current_input ^ 1], weight), fixed_step::seconds, current.data(), previous.data());
-
-                    if (initial)
-                    {
-                        previous = current;
-                        initial = false;
-                    }
-                }
-
-                // Only the particle prefix is ours. The scene thread owns the palette suffix.
-                const float blend = ticks.blend();
-                if (blend == 0)
-                {
-                    std::memcpy(positions.data(), previous.data(), previous.size() * sizeof(Float3));
-
-                    return;
-                }
-
-                // Three unaligned packets span exactly one SIMD width of packed XYZ vertices.
-                const auto weight = simd::splat(blend);
-                size_t i = 0;
-                for (; i + simd::width <= previous.size(); i += simd::width)
-                {
-                    simd::lane from[3], to[3];
-                    static_assert(sizeof(from) == simd::width * sizeof(Float3));
-                    std::memcpy(from, previous.data() + i, sizeof(from));
-                    std::memcpy(to, current.data() + i, sizeof(to));
-                    for (auto packet = 0; packet < 3; ++packet)
-                        from[packet] = simd::sum(from[packet], simd::product_of(simd::difference(to[packet], from[packet]), weight));
-                    std::memcpy(positions.data() + i, from, sizeof(from));
-                }
-
-                for (; i < previous.size(); ++i)
-                    interpolate(Vec3(previous[i]), Vec3(current[i]), blend).StoreFloat3(&positions[i]);
-            }
-
-            static void execute(worker_job* job)
-            {
-                auto& sheet = *static_cast<simulation_sheet*>(job);
-                if (sheet.redrape)
-                    sheet.simulation.redrape(*sheet.redrape, sheet.inputs[sheet.current_input]);
-
-                sheet.update();
-                sheet.deform_streams();
-            }
-
-            void deform_streams()
-            {
-                for (auto i = 0; i < static_cast<int>(streams.size()); ++i)
-                    aa_cloth_deform(&simulation, i, positions.data(), streams[i].output());
-            }
-        };
-
-        // Hair and liquid step synchronously. Cloth workers have independent storage.
-        struct rigid_workspace
-        {
-            // A 128 KiB pair queue plus 1024 contacts (~480 KiB), step arrays and islands.
-            static constexpr uint scratch_bytes = 768 * 1024;
-            JobSystemSingleThreaded jobs {cMaxPhysicsJobs};
-            TempAllocatorImplWithMallocFallback scratch {scratch_bytes};
-        };
-
-        thread_local std::unique_ptr<rigid_workspace> rigid_work;
-
-        bool step_rigid(PhysicsSystem& physics, float seconds, int steps)
-        {
-            if (!rigid_work)
-                rigid_work = std::make_unique<rigid_workspace>();
-
-            return physics.Update(seconds, steps, &rigid_work->scratch, &rigid_work->jobs) == EPhysicsUpdateError::None;
-        }
-
-        #include "binding.h"
+        #include "binding.inl"
+        #include "rigid_body.inl"
         #include "liquid.inl"
-        #include "garment_fit.h"
+        #include "hair.inl"
+        #include "body/springs.inl"
+        #include "body/fit.inl"
+        #include "cloth/sheet_job.inl"
+        #include "cloth/garment_fit.inl"
+        #include "cloth/pattern_mesh.inl"
     }
+
+    #include "cloth/garment_state.inl"
 
     // Owned by the detached rig until its actual pose and room colliders are available.
     struct campus_garment
@@ -227,9 +102,6 @@ namespace aa
 
     namespace
     {
-        #include "hair.inl"
-        #include "secondary.inl"
-
         // DEVIATION: the animated legs used to lead the displayed cloth by one tick.
         // Keep the live pose for solver input and delay only the published skeleton.
         struct display_pose
@@ -315,7 +187,7 @@ namespace aa
             uint64_t resumed_frame = UINT64_MAX;
             simulation_modes modes;
             display_pose display;
-            tty::state body;
+            body_springs::state body;
             garment_state garment;
             std::unique_ptr<hair::chains> hair_chains;
             std::unique_ptr<liquid::world> liquid_world;
@@ -340,73 +212,6 @@ namespace aa
             return actor;
         }
 
-        simulation_sheet* lookup(handle actor, handle id)
-        {
-            character_state* character = scene->actors.find(actor);
-            return character ? character->sheets.find(id) : nullptr;
-        }
-
-        handle create_sheet(handle actor, const surface_pattern& pattern, const surface_pose& initial)
-        {
-            character_state* character = scene->actors.find(actor);
-            if (!character || pattern.count <= 0 || pattern.index_count <= 0)
-                return 0;
-
-            return character->sheets.create(pattern, initial);
-        }
-
-        struct step_interval
-        {
-            double duration;
-            uint32_t reset;
-            std::optional<surface_drape> redrape;
-        };
-
-        void finish_sheet(simulation_sheet& sheet)
-        {
-            if (sheet.pending)
-                jobs->finish(sheet);
-        }
-
-        void submit(simulation_sheet& sheet, const surface_pose& pose, const step_interval& interval)
-        {
-            finish_sheet(sheet);
-            sheet.current_input ^= 1;
-            sheet.inputs[sheet.current_input] = pose;
-            sheet.elapsed = interval.duration;
-            sheet.redrape = interval.redrape;
-            if (interval.reset)
-            {
-                sheet.simulation.previous = pose;
-                sheet.simulation.initial = true;
-            }
-
-            sheet.pending = true;
-            sheet.particles = sheet.simulation.render_count;
-            jobs->submit(sheet);
-        }
-
-        const Float3* complete(handle actor, handle id)
-        {
-            simulation_sheet* sheet = lookup(actor, id);
-            if (!sheet)
-                return nullptr;
-
-            finish_sheet(*sheet);
-            sheet->pending = false;
-            return sheet->positions.data();
-        }
-
-        void destroy_sheet(handle actor, handle id)
-        {
-            character_state* character = scene->actors.find(actor);
-            if (character)
-            {
-                complete(actor, id);
-                character->sheets.erase(id);
-            }
-        }
-
         struct temporary_pose
         {
             AACharacterRig& rig;
@@ -422,9 +227,10 @@ namespace aa
             }
         };
 
-        #include "deformation.inl"
-        #include "garment.inl"
-        #include "body.inl"
+        #include "cloth/sheet.inl"
+        #include "cloth/binding.inl"
+        #include "cloth/garment.inl"
+        #include "body/rig.inl"
 
         void destroy_actor(handle actor)
         {
@@ -456,7 +262,7 @@ namespace aa
             switch (input.part)
             {
                 case simulation_part::body:
-                    return tty::bind(*character, input) ? 0 : -1;
+                    return body_springs::bind(*character, input) ? 0 : -1;
                 case simulation_part::garment:
                     return garment_bind(actor, character, input) ? 0 : -1;
                 case simulation_part::hair:
@@ -520,19 +326,6 @@ namespace aa
             return character ? garment_capture(actor, *character, output) : -1;
         }
 
-        struct FrameInput
-        {
-            handle actor;
-            uint64_t rig, body;
-            double seconds;
-            uint64_t wardrobe_frame;
-            int32_t preparing, piece_count;
-            const HeadBinding* head;
-            const HeadPiece* pieces;
-        };
-
-        static_assert(sizeof(FrameInput) == 64 && offsetof(FrameInput, head) == 48);
-
         void align_head(const FrameInput& input, const Transform3D* offset, const Transform3D& placement, uint64_t frame)
         {
             for (auto i = 0; i < input.piece_count; ++i)
@@ -554,14 +347,6 @@ namespace aa
                 }
             }
         }
-
-        struct WindTarget
-        {
-            handle actor;
-            int hair;
-        };
-
-        static_assert(sizeof(WindTarget) == 16);
 
         void set_wind(const Wind& wind, int gust, const WindTarget& first, const WindTarget& second)
         {
@@ -593,7 +378,7 @@ namespace aa
                 const bool springs = character.modes.running[static_cast<int>(simulation_part::body)];
                 const auto world = springs && rig.detail ? Transform3D(Basis::from_scale(frame.world.basis.get_scale()), Vector3()) : frame.world;
                 if (springs && !character.held)
-                    tty::advance(character.body, rig, world, frame.seconds);
+                    body_springs::advance(character.body, rig, world, frame.seconds);
 
                 if (!character.held && !garment_step(frame.actor, character, frame, rig))
                     return false;
@@ -611,7 +396,7 @@ namespace aa
                     character.display.apply(rig, frame);
                 }
                 if (springs)
-                    tty::apply(character.body, rig, world);
+                    body_springs::apply(character.body, rig, world);
 
                 if (neck >= 0)
                 {
@@ -704,164 +489,6 @@ namespace aa
             return 0;
         }
 
-        // AA2Play shape, control and tip tables (54E790, 54DC60, 54F830).
-        constexpr float ShapeCurves[][18] = {
-            {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, -0.10471976f, 0.0f, 0.07f, 0.0f, -0.03f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, -0.10471976f, -0.13962634f, 0.07f, 0.08f, -0.03f, -0.04f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, -0.08726647f, 0.0f, 0.06f, 0.0f, -0.05f},
-            {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, -0.08726647f, -0.12217305f, 0.06f, 0.1f, -0.05f, -0.1f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, -0.12217305f, 0.0f, 0.13f, 0.0f, -0.05f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, -0.12217305f, -0.17453294f, 0.13f, 0.14f, -0.05f, -0.03f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-            {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-            {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.2f, 1.2f, 1.0f, 0.9f, 1.0f, 0.9f, 1.1f, 1.15f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.2f, 1.15f, 0.9f, 0.9f, 0.9f, 0.9f, 1.15f, 1.05f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.2f, 1.15f, 1.0f, 0.95f, 1.0f, 0.95f, 1.1f, 1.15f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-            {1.0f, 1.0f, 1.0f, 1.0f, 1.15f, 1.15f, 0.95f, 0.95f, 0.95f, 0.95f, 1.15f, 1.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.2f, 1.25f, 1.0f, 0.95f, 1.0f, 0.95f, 1.1f, 1.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f, 1.25f, 1.1f, 0.95f, 0.95f, 0.95f, 0.95f, 1.1f, 1.15f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.05f, 1.05f, 1.0f, 1.0f, 1.4f, 1.4f, 0.7f, 0.7f, 0.7f, 0.7f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-            {1.05f, 1.1f, 1.0f, 1.05f, 1.4f, 1.3f, 0.7f, 0.7f, 0.7f, 0.7f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.1f, 1.1f, 1.1f, 1.05f, 1.4f, 1.5f, 0.8f, 0.8f, 0.8f, 0.8f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.1f, 1.1f, 1.05f, 1.1f, 1.5f, 1.45f, 0.8f, 0.8f, 0.8f, 0.8f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.05f, 1.0f, 1.05f, 1.4f, 1.5f, 0.8f, 0.8f, 0.8f, 0.8f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-            {1.05f, 1.05f, 1.05f, 1.05f, 1.5f, 1.45f, 0.8f, 0.8f, 0.8f, 0.8f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}
-        };
-
-        constexpr float ControlCurves[][28] = {
-            {0.10471976f, 0.296706f, 0.10471976f, 0.17453294f, 0.0f, 0.0f, -0.10471976f, -0.296706f, -0.10471976f, -0.17453294f, 0.0f, -0.17453294f, -0.15707964f, -0.17453294f, -0.06f, -0.08f, 0.15707964f, 0.43633232f, 0.12f, 0.16f, -0.09f, -0.3f, 0.15f, 0.3f, -0.03f, -0.1f, 0.03f, 0.1f},
-            {0.296706f, 0.31415927f, 0.17453294f, 0.22689281f, 0.0f, 0.0f, -0.296706f, -0.31415927f, -0.17453294f, -0.22689281f, -0.17453294f, -0.22689281f, -0.17453294f, -0.2617994f, -0.08f, -0.18f, 0.43633232f, 0.43633232f, 0.16f, 0.12f, -0.3f, -0.3f, 0.3f, 0.3f, -0.1f, -0.15f, 0.1f, 0.15f},
-            {0.15707964f, 0.34906587f, 0.10471976f, 0.2617994f, 0.0f, 0.0f, -0.15707964f, -0.27925268f, -0.10471976f, -0.20943952f, 0.0f, -0.20943952f, -0.20943952f, -0.17453294f, -0.08f, -0.12f, 0.20943952f, 0.43633232f, 0.16f, 0.24f, -0.12f, -0.35f, 0.2f, 0.35f, -0.05f, -0.2f, 0.05f, 0.2f},
-            {0.34906587f, 0.2617994f, 0.2617994f, 0.34906587f, 0.0f, 0.0f, -0.27925268f, -0.20943952f, -0.20943952f, -0.27925268f, -0.20943952f, -0.20943952f, -0.17453294f, -0.20943952f, -0.12f, -0.18f, 0.43633232f, 0.34906587f, 0.24f, 0.12f, -0.35f, -0.3f, 0.35f, 0.3f, -0.2f, -0.2f, 0.2f, 0.2f},
-            {0.15707964f, 0.34906587f, 0.10471976f, 0.2617994f, 0.0f, 0.0f, -0.15707964f, -0.34906587f, -0.10471976f, -0.2617994f, 0.0f, -0.2617994f, -0.20943952f, -0.17453294f, -0.06f, -0.12f, 0.20943952f, 0.43633232f, 0.12f, 0.24f, -0.08f, -0.35f, 0.2f, 0.35f, -0.05f, -0.2f, 0.05f, 0.2f},
-            {0.34906587f, 0.296706f, 0.2617994f, 0.2617994f, 0.0f, 0.0f, -0.34906587f, -0.296706f, -0.2617994f, -0.2617994f, -0.2617994f, -0.2617994f, -0.17453294f, -0.2617994f, -0.12f, -0.18f, 0.43633232f, 0.43633232f, 0.24f, 0.12f, -0.35f, -0.3f, 0.35f, 0.3f, -0.2f, -0.2f, 0.2f, 0.2f}
-        };
-
-        constexpr float TipDepths[][2] = {{0.198f, 0.27f}, {0.198f, 0.27f}, {0.198f, 0.27f}, {0.198f, 0.27f}, {0.198f, 0.27f}, {0.198f, 0.27f}, {0.195f, 0.24f}, {0.19f, 0.25f}, {0.195f, 0.24f}, {0.195f, 0.23f}, {0.195f, 0.23f}, {0.19f, 0.23f}};
-
-        enum class spring_shape : int32_t
-        {
-            preset = 0,
-            curved = 1,
-            directional = 2
-        };
-
-        struct chest_fit
-        {
-            spring_shape mode;
-            int32_t shape_curve, control_curve, tip_curve;
-            float weight, blend, roundness, direction, height, spacing, depth;
-
-            float interpolate(const float* endpoints, int column) const
-            {
-                return endpoints[column] + (endpoints[column + 1] - endpoints[column]) * blend;
-            }
-
-            float evaluate(float slider, int low, int high) const
-            {
-                return interpolate(ControlCurves[control_curve], slider < 0 ? low : high) * std::abs(slider);
-            }
-        };
-
-        enum class chest_chain : int
-        {
-            root,
-            middle,
-            tip,
-            end
-        };
-
-        void configure_chest(const chest_fit& fit, tty::parameters& group, chest_chain chain)
-        {
-            const auto* shape = ShapeCurves[fit.shape_curve];
-            const bool directional = fit.mode == spring_shape::directional;
-            switch (chain)
-            {
-                case chest_chain::root:
-                    group.angles.x = fit.evaluate(fit.direction, 0, 6);
-                    group.angles.y = fit.evaluate(fit.spacing, 12, 16);
-                    group.angles.z = 0;
-                    group.translation.x = fit.evaluate(fit.spacing, 14, 18);
-                    group.translation.y = fit.evaluate(fit.height, 20, 22);
-                    group.translation.z = fit.evaluate(fit.depth, 24, 26);
-                    group.scale.x = 1;
-                    group.scale.y = 1 + (1.3f - 1) * fit.roundness * .01f;
-                    group.scale.z = 1;
-                    break;
-                case chest_chain::middle:
-                    group.angles.x = fit.evaluate(fit.direction, 2, 8);
-                    group.angles.y = 0;
-                    group.angles.z = 0;
-                    group.scale.x = fit.interpolate(shape, 0);
-                    group.scale.y = fit.interpolate(shape, 2);
-                    group.scale.z = fit.interpolate(shape, 4);
-                    break;
-                case chest_chain::tip:
-                    group.angles.x = directional ? fit.evaluate(fit.direction, 4, 10) : 0;
-                    group.angles.y = directional ? 0 : fit.interpolate(shape, 14);
-                    group.angles.z = directional ? 0 : fit.interpolate(shape, 16);
-                    group.translation.x = fit.interpolate(shape, 12);
-                    group.translation.y = 0;
-                    group.translation.z = 0;
-                    group.scale.x = fit.interpolate(shape, 6);
-                    group.scale.y = fit.interpolate(shape, 8);
-                    group.scale.z = fit.interpolate(shape, 10);
-                    break;
-                case chest_chain::end:
-                    return;
-            }
-        }
-
-        struct chain_fit
-        {
-            Transform3D anchor_upper, output_upper;
-            int parent_source, group, blend_anchor, blend_output;
-        };
-
-        struct spring_range
-        {
-            tty::endpoint lower, upper;
-        };
-
-        struct spring_batch
-        {
-            tty::chain* chains;
-            const chain_fit* helpers;
-            const spring_range* endpoints;
-            int count;
-        };
-
-        static_assert(sizeof(chain_fit) == 112 && sizeof(spring_range) == 336 && sizeof(spring_batch) == 32);
-
-        int prepare_springs(uint64_t skeleton, const chest_fit& fit, const spring_batch& batch)
-        {
-            auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(skeleton));
-            if (!rig || !batch.chains || !batch.helpers || !batch.endpoints)
-                return 0;
-
-            if (static_cast<unsigned>(fit.shape_curve) >= std::size(ShapeCurves) || static_cast<unsigned>(fit.control_curve) >= std::size(ControlCurves) || static_cast<unsigned>(fit.tip_curve) >= std::size(TipDepths))
-                return 0;
-
-            constexpr auto tip_weight = .3f;
-            const auto& depths = TipDepths[fit.tip_curve];
-            const float tip_depth = depths[0] + (depths[1] - depths[0]) * tip_weight;
-            for (auto i = 0; i < batch.count; ++i)
-            {
-                auto& chain = batch.chains[i];
-                const auto& helper = batch.helpers[i];
-                if (static_cast<unsigned>(helper.parent_source) >= static_cast<unsigned>(rig->get_bone_count()))
-                    return 0;
-
-                chain.parent = rig->get_bone_parent(helper.parent_source);
-                if (chain.side)
-                    continue;
-
-                if (static_cast<unsigned>(helper.group) >= tty::chest_chains)
-                    return 0;
-
-                const auto& range = batch.endpoints[helper.group];
-                tty::blend_chain(chain, range.lower, range.upper, fit.weight);
-                if (fit.mode != spring_shape::preset)
-                    configure_chest(fit, chain.spring, static_cast<chest_chain>(helper.group));
-
-                if (helper.blend_anchor)
-                    chain.anchor = chain.anchor.interpolate_with(helper.anchor_upper, fit.blend);
-                if (helper.blend_output)
-                    chain.output = chain.output.interpolate_with(helper.output_upper, fit.blend);
-                if (helper.group == static_cast<int>(chest_chain::end))
-                    chain.tip_depth = tip_depth;
-            }
-
-            return 1;
-        }
-
         int warming_garment(handle actor)
         {
             auto* character = scene->actors.find(actor);
@@ -880,17 +507,17 @@ namespace aa
             decltype(&run_frame) run = run_frame;
             decltype(&reset_springs) reset = reset_springs;
             decltype(&capture_garment) capture = capture_garment;
-            decltype(&prepare_springs) springs = prepare_springs;
+            decltype(&body_springs::prepare_springs) springs = body_springs::prepare_springs;
             decltype(&set_wind) wind = set_wind;
             decltype(&warming_garment) warming = warming_garment;
             decltype(&snapshot) transfer = snapshot;
         };
 
-        static_assert(sizeof(runtime_interface) == 88 && sizeof(chest_fit) == 44);
+        static_assert(sizeof(runtime_interface) == 88);
         static_assert(sizeof(Float3) == 12 && sizeof(surface_pose) == 416);
     }
 
-    const void* simulation_api()
+    const void* physics_api()
     {
         static constexpr runtime_interface api;
         return &api;
@@ -929,7 +556,7 @@ namespace aa
     void shutdown_simulation()
     {
         scene.reset();
-        rigid_work.reset();
+        rigid_body::rigid_work.reset();
         garment_compute.release();
     }
 }

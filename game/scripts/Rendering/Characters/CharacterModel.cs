@@ -506,7 +506,7 @@ internal static partial class CharacterModel
 
             int headAttachmentStart = model.GetChildCount();
 
-            head = NativeAnimation.FitHead(head, appearance[OriginalCardFields.HeadSize], appearance[OriginalCardFields.HeadLength]);
+            head = NativeModel.FitHead(head, appearance[OriginalCardFields.HeadSize], appearance[OriginalCardFields.HeadLength]);
             FormattableString faceNameFormat = $"{prefix}_10_{faceSlot:D2}_00.xx";
             string faceName = FormattableString.Invariant(faceNameFormat);
             AssetFile? faceFile = prepared is null ? ReadModelAsset(Maker, faceName, "jg2e01_", overrides) : null;
@@ -631,8 +631,8 @@ internal static partial class CharacterModel
             CharacterConversationAnimation? editorAnimation = null;
             CharacterConversationAnimation? bodyAnimation = null;
             MotionRig? motionRig = null;
-            var headBinding = new NativeAnimation.HeadBinding(bodyRig.Skeleton.Handle, NativeAnimation.Inverse(rig["a01_J_Neck_03"]), bodyRig.Find("a01_J_Neck_03"));
-            physics.Head = new NativeAnimation.BoundHead(headBinding, BindHeadPieces());
+            var headBinding = new NativeRig.HeadBinding(bodyRig.Skeleton.Handle, NativeModel.Inverse(rig["a01_J_Neck_03"]), bodyRig.Find("a01_J_Neck_03"));
+            physics.Head = new NativeRig.BoundHead(headBinding, BindHeadPieces());
 
             if (previewBinding?.SequencePlayback == true)
                 motionRig = new MotionRig(bodyRig.Skeleton, faceRenderRig!.Skeleton, activeFaceAnimation, physics)
@@ -941,7 +941,7 @@ internal static partial class CharacterModel
                     bool hairChanged = headChanged || changes.Hair || hairPartsChanged || hairLayersChanged;
 
                     if (headChanged)
-                        creatorHeadDelta = NativeAnimation.FitHead(rig["a01_J_Neck_03"], updatedCardFields[OriginalCardFields.HeadSize], updatedCardFields[OriginalCardFields.HeadLength], head);
+                        creatorHeadDelta = NativeModel.FitHead(rig["a01_J_Neck_03"], updatedCardFields[OriginalCardFields.HeadSize], updatedCardFields[OriginalCardFields.HeadLength], head);
 
                     if (hairChanged)
                     {
@@ -1010,7 +1010,7 @@ internal static partial class CharacterModel
                 void RefreshEditorAttachments(bool rebind)
                 {
                     if (rebind)
-                        physics.Head = new NativeAnimation.BoundHead(headBinding, BindHeadPieces());
+                        physics.Head = new NativeRig.BoundHead(headBinding, BindHeadPieces());
                     else if (creatorGlasses is not null)
                         UpdateGlassesOffset();
 
@@ -1020,18 +1020,18 @@ internal static partial class CharacterModel
                     }
                     else
                     {
-                        NativeAnimation.HeadPiece[] pieces = physics.Head.Pieces;
+                        NativeRig.HeadPiece[] pieces = physics.Head.Pieces;
                         ulong tongueId = tongue?.GetInstanceId() ?? 0;
 
                         var first = 0;
 
                         for (var index = 0; index <= pieces.Length; index++)
                         {
-                            if (index < pieces.Length && pieces[index].Kind != NativeAnimation.HeadPieceKind.Rig && pieces[index].Instance != tongueId)
+                            if (index < pieces.Length && pieces[index].Kind != NativeRig.HeadPieceKind.Rig && pieces[index].Instance != tongueId)
                                 continue;
 
                             if (index > first)
-                                NativeAnimation.PlaceHead(pieces.AsSpan(first, index - first), creatorHeadDelta, false);
+                                NativeRig.PlaceHead(pieces.AsSpan(first, index - first), creatorHeadDelta, false);
 
                             first = index + 1;
                         }
@@ -1056,8 +1056,8 @@ internal static partial class CharacterModel
                     }
                     else
                     {
-                        var origin = new NativeAnimation.HeadOrigin(headBinding.InverseNeck, headBinding.Body, headBinding.Neck, 1);
-                        NativeAnimation.PlaceHead(physics.Head.Pieces, creatorHeadDelta, changes.Rig, origin);
+                        var origin = new NativeRig.HeadOrigin(headBinding.InverseNeck, headBinding.Body, headBinding.Neck, 1);
+                        NativeRig.PlaceHead(physics.Head.Pieces, creatorHeadDelta, changes.Rig, origin);
                     }
 
                     if (changes.Hair)
@@ -1541,7 +1541,7 @@ internal static partial class CharacterModel
 
             BuildResult ResumePlayback(SceneChange next)
             {
-                NativeAnimation.PlaceHead(physics.Head.Pieces, rig["a01_J_Neck_03"], true, new NativeAnimation.HeadOrigin(headBinding.InverseNeck, Inverted: 1));
+                NativeRig.PlaceHead(physics.Head.Pieces, rig["a01_J_Neck_03"], true, new NativeRig.HeadOrigin(headBinding.InverseNeck, Inverted: 1));
                 SetMouthLiquidVisible(model, conversation.Liquid is { MouthVisible: true });
                 tongue?.ResetExpression();
                 faceController!.OtherCharacterFrame = null;
@@ -1658,9 +1658,9 @@ internal static partial class CharacterModel
                 physics.Cloth?.SetSkirt(catalogGeometry.SkirtMeshes ?? []);
             }
 
-            NativeAnimation.HeadPiece[] BindHeadPieces()
+            NativeRig.HeadPiece[] BindHeadPieces()
             {
-                List<NativeAnimation.HeadPiece> pieces = [];
+                List<NativeRig.HeadPiece> pieces = [];
                 Transform3D glassesOffset = GlassesOffset();
 
                 for (int child = headAttachmentStart, end = model.GetChildCount(); child < end; child++)
@@ -1669,19 +1669,19 @@ internal static partial class CharacterModel
 
                     if (attachment is CharacterSkeleton skeleton)
                     {
-                        pieces.Add(new NativeAnimation.HeadPiece(skeleton.Handle, NativeAnimation.HeadPieceKind.Rig));
+                        pieces.Add(new NativeRig.HeadPiece(skeleton.Handle, NativeRig.HeadPieceKind.Rig));
                     }
                     else if (attachment is MeshInstance3D { Skin: null } mesh)
                     {
                         bool glasses = liveSliders && creatorGlasses?.Contains(mesh) == true;
-                        pieces.Add(new NativeAnimation.HeadPiece(mesh.GetInstanceId(), glasses ? NativeAnimation.HeadPieceKind.Glasses : NativeAnimation.HeadPieceKind.Rigid, glassesOffset));
+                        pieces.Add(new NativeRig.HeadPiece(mesh.GetInstanceId(), glasses ? NativeRig.HeadPieceKind.Glasses : NativeRig.HeadPieceKind.Rigid, glassesOffset));
 
                         if (glasses && glassesOffset != Transform3D.Identity)
                             mesh.Transform = glassesOffset;
                     }
                     else if (attachment is CharacterTongue)
                     {
-                        pieces.Add(new NativeAnimation.HeadPiece(attachment.GetInstanceId(), NativeAnimation.HeadPieceKind.Rigid));
+                        pieces.Add(new NativeRig.HeadPiece(attachment.GetInstanceId(), NativeRig.HeadPieceKind.Rigid));
                     }
                 }
 
@@ -1700,9 +1700,9 @@ internal static partial class CharacterModel
             {
                 Transform3D offset = GlassesOffset();
 
-                foreach (ref NativeAnimation.HeadPiece piece in physics.Head.Pieces.AsSpan())
+                foreach (ref NativeRig.HeadPiece piece in physics.Head.Pieces.AsSpan())
                 {
-                    if (piece.Kind == NativeAnimation.HeadPieceKind.Glasses)
+                    if (piece.Kind == NativeRig.HeadPieceKind.Glasses)
                         piece = piece with
                         {
                             Rest = offset
@@ -2153,14 +2153,14 @@ internal static partial class CharacterModel
         internal CampusLegs? Footwear { get; set; }
         internal Func<EncounterOutfit, bool>? ChangeCampusClothing { get; init; }
         internal Func<EncounterOutfit, PreparedClothing>? PrepareCampusBody { get; init; }
-        internal required NativeAnimation.BoundHead Head { get; init; }
+        internal required NativeRig.BoundHead Head { get; init; }
         internal CharacterConversationFace? Controller { get; init; }
         internal CharacterTongue? Tongue { get; init; }
         internal CharacterFaceEffects.MotionEffects? FaceEffects { get; init; }
 
         internal void MoveHead(bool reset)
         {
-            NativeAnimation.MoveHead(Head.Binding, Head.Pieces, reset);
+            NativeRig.MoveHead(Head.Binding, Head.Pieces, reset);
         }
 
         internal void ResetSprings()

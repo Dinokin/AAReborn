@@ -8,10 +8,10 @@ using static AAReborn.Formats.Original.Models.CharacterGazeFormat;
 
 namespace AAReborn.Rendering.Characters.Shared.Native;
 
-internal static unsafe partial class NativeFace
+internal static unsafe class NativeFace
 {
     internal const int DirectWeights = -1;
-    internal static readonly Api* Runtime = (Api*)NativeAnimation.Face;
+    internal static readonly Api* Runtime = (Api*)NativeApi.Face;
 
     internal static void PreviewBlink(ref float clock, double delta, ulong[] meshes)
     {
@@ -50,14 +50,6 @@ internal static unsafe partial class NativeFace
                     Runtime->Vertices(output, mapping, samples);
                 }
             }
-        }
-    }
-
-    internal static void Adjust(ref Transform3D local, ReadOnlySpan<Adjustment> adjustments)
-    {
-        fixed (Adjustment* changes = adjustments)
-        {
-            Runtime->Adjust(ref local, changes, adjustments.Length);
         }
     }
 
@@ -159,33 +151,18 @@ internal static unsafe partial class NativeFace
         internal delegate* unmanaged[Cdecl]<ref Tongue, in MouthInput, MouthExpression*, TongueBatch*, void> ApplyTongue;
         internal delegate* unmanaged[Cdecl]<ref float, float, ulong*, int, void> PreviewBlink;
         internal delegate* unmanaged[Cdecl]<in PaletteBatch, float*, int, void> Palette;
-        internal delegate* unmanaged[Cdecl]<ulong, ulong, void> CopyWeights;
         internal delegate* unmanaged[Cdecl]<in ShapeMesh, Vector3*, CharacterFaceAnimation.Side, int> Compose;
         internal delegate* unmanaged[Cdecl]<XxVertex*, in Mapping, in ShapeMesh, void> Vertices;
-        internal delegate* unmanaged[Cdecl]<ref Transform3D, Adjustment*, int, void> Adjust;
-        internal delegate* unmanaged[Cdecl]<HairScale*, int, int, void> ScaleHair;
-        internal delegate* unmanaged[Cdecl]<ref Transform3D, int, int, void> ScaleEye;
-        internal delegate* unmanaged[Cdecl]<in Geometry, int, void> CopyGeometry;
-        internal delegate* unmanaged[Cdecl]<in SurfaceInput, void> PrepareSurface;
-        internal delegate* unmanaged[Cdecl]<XxVertex*, FigureSection*, int, int, void> FitSection;
         internal delegate* unmanaged[Cdecl]<in ChannelSampling, ref Mapping, in VertexSeries, void> SampleVertices;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<in ExpressionSource, ExpressionSelection*, float*, float*, void> SelectChannels;
         internal delegate* unmanaged[Cdecl]<AppearanceKey*, int, in Appearance, AppearanceSelection*, void> SelectAppearance;
-        internal delegate* unmanaged[Cdecl]<MaterialUpdate*, int, in MaterialParameters, void> SubmitMaterials;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<int, float, float, float> BrowTime;
         internal delegate* unmanaged[Cdecl, SuppressGCTransition]<float, float, float*, PhotoMouth*, void> PhotoMouth;
-        internal delegate* unmanaged[Cdecl]<ShadowPair*, int, void> SyncCasters;
-        internal delegate* unmanaged[Cdecl]<DrawBatch*, DrawCursor, DrawCursor> SubmitDraws;
-        internal delegate* unmanaged[Cdecl]<DrawTransform*, int, DrawBounds*, in DrawView, int> UpdateTransforms;
-        internal delegate* unmanaged[Cdecl]<ulong, ulong, ImageBuffer> GetImageBuffer;
-        internal delegate* unmanaged[Cdecl]<in SurfaceInput, in MeshTarget, void> AddSurface;
         internal delegate* unmanaged[Cdecl]<ref PositionFace, double, ulong, in ExpressionInput, void> SamplePositionFace;
         internal delegate* unmanaged[Cdecl]<ref FaceRigs, FaceJoint*, int, float*, void> AdjustFaceJoints;
         internal delegate* unmanaged[Cdecl]<in ShapeMesh, in AdjustmentBasis, AdjustmentResult> AdjustmentShape;
         internal delegate* unmanaged[Cdecl]<ulong, in godot_variant, Vector3*, in LipGap, void> BindLipGap;
         internal delegate* unmanaged[Cdecl]<in NativePlayback.Track, NativePlayback.Key*, float, JawMotion> BindJaw;
-        internal delegate* unmanaged[Cdecl]<ShapeUpdate*, int, void> AdjustShapes;
-        internal delegate* unmanaged[Cdecl]<ProjectionTarget*, int, in ProjectionParameters, Transform3D*, int> SubmitProjections;
         internal delegate* unmanaged[Cdecl]<ulong, in Eyes, in EyeTarget, void> AimEyes;
     }
 
@@ -193,9 +170,6 @@ internal static unsafe partial class NativeFace
     internal struct EyePreview
     {
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct ShapeUpdate(ulong Instance, int FromEnd, float Weight);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct AdjustmentBasis(nint Positions, nint Normals, CharacterFaceAnimation.Side Side, int Corner)
@@ -228,8 +202,6 @@ internal static unsafe partial class NativeFace
         internal CharacterFaceAnimation.Side Side;
     }
 
-    internal readonly record struct MorphVertex(Vector3 Position, Vector3 Normal);
-
     internal readonly record struct VertexSeries(nint Output, int Count, int Normals);
 
     internal readonly record struct MorphSource(nint Positions, int Count);
@@ -254,17 +226,6 @@ internal static unsafe partial class NativeFace
     }
 
     internal readonly record struct VertexMap(ushort[] Mesh, ushort[] Morph, bool Normals, float Blend);
-
-    [Flags]
-    internal enum AdjustmentMode
-    {
-        Move = 1,
-        Rotate = 2,
-        Scale = 4
-    }
-
-
-    internal readonly record struct Adjustment(XaAppearance.BoneKey First, XaAppearance.BoneKey Last, int Percent, AdjustmentMode Mode);
 
     internal readonly record struct PaletteBinding(ulong Instance, ulong Geometry, int Offset, int Count);
 

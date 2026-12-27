@@ -1,6 +1,6 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Encounters;
-using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Settings;
 using Godot;
 using static AAReborn.Ui.EncounterPositionNames;
@@ -757,7 +757,7 @@ public partial class EncounterScreen
         }
 
         const int chevronCount = 9;
-        int lit = 1 + Mathf.RoundToInt(Mathf.InverseLerp(NativePlayback.EncounterClock.MinimumSpeed, NativePlayback.EncounterClock.MaximumSpeed, _clock.Speed) * (chevronCount - 1));
+        int lit = 1 + Mathf.RoundToInt(Mathf.InverseLerp(EncounterMotion.EncounterClock.MinimumSpeed, EncounterMotion.EncounterClock.MaximumSpeed, _clock.Speed) * (chevronCount - 1));
 
         if (_litChevrons == lit)
             return;

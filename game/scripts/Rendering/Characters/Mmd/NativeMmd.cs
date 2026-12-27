@@ -8,7 +8,7 @@ namespace AAReborn.Rendering.Characters.Mmd;
 
 internal static unsafe class NativeMmd
 {
-    internal static Api* Runtime => (Api*)NativeAnimation.Mmd;
+    internal static readonly Api* Runtime = (Api*)NativeApi.Mmd;
 
     internal enum FocusGroup
     {

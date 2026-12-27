@@ -90,7 +90,7 @@ internal static partial class CharacterModel
                 _disposed = true;
 
                 if (_encoder != 0)
-                    NativeAnimation.Encoder.Free(_encoder);
+                    NativeCompression.Encoder.Free(_encoder);
 
                 ArrayPool<byte>.Shared.Return(_plain);
                 ArrayPool<byte>.Shared.Return(_compressed);
@@ -170,13 +170,13 @@ internal static partial class CharacterModel
 
             // Keep the context for this entry only. Different drains can run on different pool threads.
             if (_encoder == 0)
-                _encoder = NativeAnimation.Encoder.Create();
+                _encoder = NativeCompression.Encoder.Create();
 
             nuint encoded;
 
             fixed (byte* source = plain, destination = _compressed)
             {
-                encoded = _encoder == 0 ? 0 : NativeAnimation.Encoder.Compress(_encoder, destination, (nuint)limit, source, (nuint)plain.Length, CompressionLevel);
+                encoded = _encoder == 0 ? 0 : NativeCompression.Encoder.Compress(_encoder, destination, (nuint)limit, source, (nuint)plain.Length, CompressionLevel);
             }
 
             // Zstd returns errors as size_t values outside the destination range.
@@ -272,7 +272,7 @@ internal static partial class CharacterModel
                 Span<byte> compressed = _compressed.AsSpan(0, stored);
                 file.ReadExactly(compressed);
 
-                if (!NativeAnimation.DecodeZstd(compressed, plain))
+                if (!NativeCompression.DecodeZstd(compressed, plain))
                     throw new InvalidDataException("Invalid compressed character cache block.");
             }
 

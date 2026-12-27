@@ -235,8 +235,5 @@ namespace aa
             }
     };
 
-    extern job_queue* jobs;
-    const void* simulation_api();
-    void flush_garments();
-    void shutdown_simulation();
+    inline job_queue* jobs = nullptr;
 }

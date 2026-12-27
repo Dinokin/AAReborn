@@ -217,12 +217,12 @@ static aa::OpusLength read_opus_packets(const aa::OpusSource& source, int16_t* p
     return {static_cast<int32_t>(frames), channels};
 }
 
-aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t capacity, uint64_t stream_id)
+static aa::OpusLength read_opus(const aa::OpusSource& source, int16_t* pcm, int32_t capacity, uint64_t stream_id)
 {
     if (!stream_id)
         return read_opus_packets(source, pcm, capacity);
 
-    const OpusLength audio = read_opus_packets(source, nullptr, 0);
+    const aa::OpusLength audio = read_opus_packets(source, nullptr, 0);
     if (!audio.frames)
         return {};
 
@@ -231,7 +231,7 @@ aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t cap
     if (samples.resize(sample_count * sizeof(int16_t)) != OK)
         return {};
 
-    const OpusLength decoded = read_opus_packets(source, reinterpret_cast<int16_t*>(samples.ptrw()), sample_count);
+    const aa::OpusLength decoded = read_opus_packets(source, reinterpret_cast<int16_t*>(samples.ptrw()), sample_count);
     if (decoded.frames != audio.frames || decoded.channels != audio.channels)
         return {};
 
@@ -245,4 +245,14 @@ aa::OpusLength aa::read_opus(const OpusSource& source, int16_t* pcm, int32_t cap
     stream->set_data(samples);
 
     return audio;
+}
+
+const void* aa::audio_api()
+{
+    static constexpr struct
+    {
+        decltype(&read_opus) opus = read_opus;
+    } api {};
+
+    return &api;
 }

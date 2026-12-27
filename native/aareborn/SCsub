@@ -45,7 +45,8 @@ module = env_modules.Clone()
 module.Prepend(CPPPATH=[(opus / "include").as_posix()])
 if env["builtin_libogg"]:
     module.Prepend(CPPPATH=["#thirdparty/libogg"])
-module.add_source_files(env.modules_sources, "*.cpp")
+for pattern in ("*.cpp", "animation/*.cpp", "campus/*.cpp", "face/*.cpp", "mmd/*.cpp", "model/*.cpp", "playback/*.cpp", "rendering/*.cpp", "rig/*.cpp", "sequence/*.cpp"):
+    module.add_source_files(env.modules_sources, pattern)
 
 runtime = env_modules.Clone()
 runtime.Prepend(CPPPATH=["#thirdparty/jolt_physics", "#thirdparty/meshoptimizer"])

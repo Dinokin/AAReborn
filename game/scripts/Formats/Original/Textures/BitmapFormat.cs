@@ -265,7 +265,7 @@ internal static class BitmapFormat
             return Error.FileCorrupt;
 
         using var destination = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-        using var mapped = new NativeFace.ImagePixels(destination);
+        using var mapped = new NativeRendering.ImagePixels(destination);
         Span<byte> rgba = mapped.Pixels;
 
         int rowBytes = width * RgbaChannels;

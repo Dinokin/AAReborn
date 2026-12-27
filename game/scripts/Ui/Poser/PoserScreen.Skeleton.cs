@@ -409,7 +409,7 @@ public partial class PoserScreen
     {
         if (actor.JointTool == PoseTool.Rotate)
         {
-            NativeAnimation.RotatePhoto(actor.Adjustments, actor.SelectedJoint, _mirrorBone, vector);
+            NativeRig.RotatePhoto(actor.Adjustments, actor.SelectedJoint, _mirrorBone, vector);
 
             return;
         }

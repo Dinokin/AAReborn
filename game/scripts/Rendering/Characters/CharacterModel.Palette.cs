@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -107,7 +106,7 @@ internal static partial class CharacterModel
             image.ClearMipmaps();
             image.Convert(Image.Format.Rgba8);
 
-            using (var mapped = new NativeFace.ImagePixels(image))
+            using (var mapped = new NativeRendering.ImagePixels(image))
             {
                 ApplyPattern(mapped.Pixels, hue, lightness, ramp);
             }
@@ -254,7 +253,7 @@ internal static partial class CharacterModel
             var tanShadow = new Color(TanShadowRed, TanShadowGreen, 0);
             byte[] skinLookup = PaletteLookup(Palette.Skin, skin, shadow);
             byte[] tanLookup = PaletteLookup(Palette.Skin, tan, tanShadow);
-            using var mapped = new NativeFace.ImagePixels(image, mask);
+            using var mapped = new NativeRendering.ImagePixels(image, mask);
             Span<byte> pixels = mapped.Pixels;
             ReadOnlySpan<byte> masks = mapped.Mask;
 
@@ -324,7 +323,7 @@ internal static partial class CharacterModel
                     }
                 }
 
-                using var mapped = new NativeFace.ImagePixels(image);
+                using var mapped = new NativeRendering.ImagePixels(image);
                 Span<byte> pixels = mapped.Pixels;
                 var opacity = (byte)color.A8;
 
@@ -346,7 +345,7 @@ internal static partial class CharacterModel
 
         private static void ApplyLookup(Image image, ReadOnlySpan<byte> lookup)
         {
-            using var mapped = new NativeFace.ImagePixels(image);
+            using var mapped = new NativeRendering.ImagePixels(image);
             Span<byte> pixels = mapped.Pixels;
             int alphaStride = lookup.Length == AlphaLookupStride ? 0 : AlphaLookupStride;
 

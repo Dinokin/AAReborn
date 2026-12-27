@@ -208,7 +208,7 @@ internal sealed partial class AauCardMetadata
         {
             byte[] decoded = GC.AllocateUninitializedArray<byte>(decodedSize);
 
-            return NativeAnimation.DecodeZstd(compressed.Span, decoded) ? decoded : [];
+            return NativeCompression.DecodeZstd(compressed.Span, decoded) ? decoded : [];
         }
     }
 

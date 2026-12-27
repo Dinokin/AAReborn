@@ -1,0 +1,45 @@
+#include "rendering.h"
+#include "blend_shapes.h"
+#include "mesh_vertex.h"
+#include "../rig/rig.h"
+#include "../simd/transform_simd.h"
+#include "core/io/image.h"
+#include "scene/3d/camera_3d.h"
+#include "scene/resources/3d/skin.h"
+#include "scene/resources/material.h"
+#include "scene/resources/mesh.h"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+    using aa::rendering::MorphVertex;
+    using aa::rendering::Vertex;
+    using aa::rendering::set_weight;
+
+    #include "blend_shapes.inl"
+    #include "draw_order.inl"
+    #include "mesh_surface.inl"
+    #include "materials.inl"
+}
+
+const void* aa::rendering_api()
+{
+    static constexpr struct
+    {
+        decltype(&copy_weights) copy_weights_fn = copy_weights;
+        decltype(&copy_geometry) copy_geometry_fn = copy_geometry;
+        decltype(&prepare_surface) prepare_surface_fn = prepare_surface;
+        decltype(&fit_section) fit_section_fn = fit_section;
+        decltype(&submit_materials) submit_materials_fn = submit_materials;
+        decltype(&sync_casters) sync_casters_fn = sync_casters;
+        decltype(&submit_draws) submit_draws_fn = submit_draws;
+        decltype(&update_transforms) update_transforms_fn = update_transforms;
+        decltype(&image_buffer) image_buffer_fn = image_buffer;
+        decltype(&add_surface) add_surface_fn = add_surface;
+        decltype(&adjust_shapes) adjust_shapes_fn = adjust_shapes;
+        decltype(&submit_projections) submit_projections_fn = submit_projections;
+    } api {};
+
+    return &api;
+}

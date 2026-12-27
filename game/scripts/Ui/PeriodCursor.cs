@@ -1,5 +1,4 @@
-﻿using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Rendering.Characters.Shared.Native;
+﻿using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Ui;
@@ -18,7 +17,7 @@ internal static class PeriodCursor
         {
             const int rgbaBytes = 4;
             const int rgbChannels = 3;
-            using var mapped = new NativeFace.ImagePixels(image);
+            using var mapped = new NativeRendering.ImagePixels(image);
             Span<byte> pixels = mapped.Pixels;
 
             for (var offset = 0; offset < pixels.Length; offset += rgbaBytes)

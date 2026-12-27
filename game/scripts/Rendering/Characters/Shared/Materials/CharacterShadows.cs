@@ -46,7 +46,7 @@ internal sealed partial class CharacterShadows : Node
     private CharacterLighting? _lighting;
     private Node3D? _model;
     private Vector3 _shadowDirection = LightDirection;
-    private NativeFace.ShadowPair[] _shadowPairs = [];
+    private NativeRendering.ShadowPair[] _shadowPairs = [];
     private ShaderMaterial? _skipSurface;
 
     internal void ReleaseCasters()
@@ -195,7 +195,7 @@ internal sealed partial class CharacterShadows : Node
         if (!direction.IsEqualApprox(_shadowDirection))
             UpdateProjection(direction);
 
-        NativeFace.SyncCasters(_shadowPairs);
+        NativeRendering.SyncCasters(_shadowPairs);
     }
 
     internal void Attach(Node3D model, Camera3D viewCamera, Vector3? direction, int shadowMapPixels)
@@ -484,12 +484,12 @@ internal sealed partial class CharacterShadows : Node
         _usedDepth.Clear();
 
         if (_shadowPairs.Length != _casters.Count)
-            _shadowPairs = new NativeFace.ShadowPair[_casters.Count];
+            _shadowPairs = new NativeRendering.ShadowPair[_casters.Count];
 
         var index = 0;
 
         foreach ((MeshInstance3D source, MeshInstance3D caster) in _casters)
-            _shadowPairs[index++] = new NativeFace.ShadowPair(source.GetInstanceId(), caster.GetInstanceId());
+            _shadowPairs[index++] = new NativeRendering.ShadowPair(source.GetInstanceId(), caster.GetInstanceId());
     }
 
     private void UpdateProjection(Vector3 direction)
@@ -553,7 +553,7 @@ internal sealed partial class CharacterShadows : Node
     {
         const int atlasHeight = JitterSize * JitterSize;
         using var image = Image.CreateEmpty(JitterSize, atlasHeight, false, Image.Format.Rgba8);
-        using var mapped = new NativeFace.ImagePixels(image);
+        using var mapped = new NativeRendering.ImagePixels(image);
         Span<byte> atlas = mapped.Pixels;
 
         // Reproduce AA2's CRT random sequence and paired radial/angle strata with a fixed seed.

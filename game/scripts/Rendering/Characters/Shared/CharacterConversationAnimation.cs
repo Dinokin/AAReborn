@@ -14,7 +14,7 @@ internal partial class CharacterConversationAnimation : Node
     private const int AnimationPriority = -20;
     private const string BreathingSpineBone = "a01_J_Spin_020";
 
-    private NativeAnimation.Bone[] _bones = [];
+    private NativeRig.Bone[] _bones = [];
     private CondomPackage? _condomPackage;
     private bool _extraJoints;
     private CharacterConversationFace? _face;
@@ -26,7 +26,7 @@ internal partial class CharacterConversationAnimation : Node
     private int _neck;
     private int _neckBone;
     private int _photoCount;
-    private NativeAnimation.PhotoJoint[] _photoJoints = [];
+    private NativeRig.PhotoJoint[] _photoJoints = [];
     private string?[] _photoNames = [];
     private CharacterPhysics _physics = null!;
     private CharacterModel.ConversationPose _pose = null!;
@@ -35,7 +35,7 @@ internal partial class CharacterConversationAnimation : Node
     private ulong _rigVersion = ulong.MaxValue;
     private ulong _skirtRigVersion = ulong.MaxValue;
     private Timeline? _skirtTimeline;
-    private NativeAnimation.IndexedBone[] _skirtTracks = [];
+    private NativeRig.IndexedBone[] _skirtTracks = [];
     private int _spine;
     private Timeline _timeline = null!;
 
@@ -162,7 +162,7 @@ internal partial class CharacterConversationAnimation : Node
         ulong version = _rig.GetVersion();
 
         if (_extraJoints && _rigVersion == version)
-            NativeAnimation.AdjustPhoto(_rig, _photoJoints.AsSpan(0, _photoCount), NativeAnimation.PhotoPhase.Restore);
+            NativeRig.AdjustPhoto(_rig, _photoJoints.AsSpan(0, _photoCount), NativeRig.PhotoPhase.Restore);
 
         _photoCount = 0;
         _extraJoints = false;
@@ -202,14 +202,14 @@ internal partial class CharacterConversationAnimation : Node
         {
             if (adjustments.Count > _photoJoints.Length)
             {
-                _photoJoints = new NativeAnimation.PhotoJoint[adjustments.Count];
+                _photoJoints = new NativeRig.PhotoJoint[adjustments.Count];
                 _photoNames = new string?[adjustments.Count];
             }
 
             foreach ((string name, Transform3D offset) in adjustments)
             {
                 int index = _photoCount++;
-                ref NativeAnimation.PhotoJoint joint = ref _photoJoints[index];
+                ref NativeRig.PhotoJoint joint = ref _photoJoints[index];
 
                 if (_photoNames[index] != name)
                 {
@@ -270,17 +270,17 @@ internal partial class CharacterConversationAnimation : Node
     {
         ReadOnlySpan<Transform3D> sampled = _skirtTimeline is null ? [] : _skirtTimeline.Sample();
 
-        fixed (NativeAnimation.Bone* bones = _bones)
+        fixed (NativeRig.Bone* bones = _bones)
         {
-            fixed (NativeAnimation.IndexedBone* skirt = _skirtTracks)
+            fixed (NativeRig.IndexedBone* skirt = _skirtTracks)
             {
                 fixed (Transform3D* samples = sampled)
                 {
-                    fixed (NativeAnimation.PhotoJoint* photo = _photoJoints)
+                    fixed (NativeRig.PhotoJoint* photo = _photoJoints)
                     {
-                        fixed (NativeAnimation.HeadPiece* pieces = _physics.Head.Pieces)
+                        fixed (NativeRig.HeadPiece* pieces = _physics.Head.Pieces)
                         {
-                            var submission = new NativeAnimation.Submission
+                            var submission = new NativeRig.Submission
                             {
                                 Skeleton = _rig.Handle,
                                 Bones = bones,
@@ -312,7 +312,7 @@ internal partial class CharacterConversationAnimation : Node
 
     private void BindBones(ulong version)
     {
-        _bones = new NativeAnimation.Bone[_rig.GetBoneCount()];
+        _bones = new NativeRig.Bone[_rig.GetBoneCount()];
         const int stackJointLimit = 512;
         Span<int> parents = _bones.Length <= stackJointLimit ? stackalloc int[_bones.Length] : new int[_bones.Length];
         _rig.ReadParentIndices(parents);
@@ -327,7 +327,7 @@ internal partial class CharacterConversationAnimation : Node
 
             int parent = parents[bone];
 
-            _bones[count++] = new NativeAnimation.Bone
+            _bones[count++] = new NativeRig.Bone
             {
                 Index = bone,
                 Frame = frame,
@@ -355,14 +355,14 @@ internal partial class CharacterConversationAnimation : Node
         for (var index = 0; index < tracks.Length; index++)
             indices[tracks[index].Name] = index;
 
-        List<NativeAnimation.IndexedBone> bindings = new(indices.Count);
+        List<NativeRig.IndexedBone> bindings = new(indices.Count);
 
         foreach ((string name, int index) in indices)
         {
             int bone = _rig.FindBone(name);
 
             if (bone >= 0)
-                bindings.Add(new NativeAnimation.IndexedBone(bone, index));
+                bindings.Add(new NativeRig.IndexedBone(bone, index));
         }
 
         _skirtTracks = bindings.ToArray();
@@ -374,7 +374,7 @@ internal partial class CharacterConversationAnimation : Node
         if (_skirtTimeline is not { } timeline)
             return;
 
-        NativeAnimation.SubmitIndexed(_rig, _skirtTracks, timeline.Sample());
+        NativeRig.SubmitIndexed(_rig, _skirtTracks, timeline.Sample());
     }
 
     private unsafe void UpdateView(double delta)

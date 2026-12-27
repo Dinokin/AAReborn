@@ -1,23 +1,23 @@
 ﻿using System.Runtime.InteropServices;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal sealed unsafe class NativeCharacter
 {
+    private static readonly Api* Runtime = (Api*)NativeApi.Physics;
     private readonly ulong _actor;
     private readonly ulong _bodyNode;
-    private readonly Physics.CharacterPhysics _physics;
+    private readonly CharacterPhysics _physics;
 
-    internal NativeCharacter(Physics.CharacterPhysics physics)
+    internal NativeCharacter(CharacterPhysics physics)
     {
         _physics = physics;
         CharacterSkeleton body = physics.Hair.Body;
         _bodyNode = body.GetInstanceId();
         _actor = Runtime->Create(body.Handle);
     }
-
-    private static Api* Runtime => (Api*)NativeAnimation.Simulation;
 
     internal ulong WardrobeFrame { private get; set; }
 
@@ -135,12 +135,12 @@ internal sealed unsafe class NativeCharacter
 
     internal void Simulate(CharacterSkeleton rig, double seconds, bool preparing = false)
     {
-        ref NativeAnimation.BoundHead head = ref _physics.Head;
+        ref NativeRig.BoundHead head = ref _physics.Head;
         bool body = rig.Handle == head.Binding.Body;
 
-        fixed (NativeAnimation.HeadPiece* pieces = body ? head.Pieces : null)
+        fixed (NativeRig.HeadPiece* pieces = body ? head.Pieces : null)
         {
-            NativeAnimation.HeadBinding binding = body ? head.Binding : default;
+            NativeRig.HeadBinding binding = body ? head.Binding : default;
             var input = new SimulationFrame(_actor, rig.Handle, _bodyNode, seconds, WardrobeFrame, preparing ? 1 : 0, body ? head.Pieces.Length : 0, body ? (nint)(&binding) : 0, (nint)pieces);
 
             if (Runtime->Run(input) < 0)

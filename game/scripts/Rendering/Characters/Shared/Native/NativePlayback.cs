@@ -6,7 +6,7 @@ namespace AAReborn.Rendering.Characters.Shared.Native;
 
 internal static unsafe class NativePlayback
 {
-    private static Api* Runtime => (Api*)NativeAnimation.PlaybackApi;
+    private static readonly Api* Runtime = (Api*)NativeApi.Playback;
 
     internal static float MatchPhase(in XaAnimation.ClipFields clip, in XaAnimation.ClipFields source, float frame)
     {
@@ -115,42 +115,6 @@ internal static unsafe class NativePlayback
         }
     }
 
-    internal enum EncounterPhase
-    {
-        Plain,
-        Loop,
-        Completion,
-        Recovery
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct PositionClock
-    {
-        private EncounterClock _committed;
-        private ulong _randomState;
-        private long _step;
-        internal float Weight;
-        internal float Axis;
-        private int _second;
-        internal readonly bool Second => _second != 0;
-
-        internal void Sample(double seconds, ulong seed, in VariationInput input)
-        {
-            Runtime->SamplePosition(ref this, seconds, seed, in input);
-        }
-    }
-
-    internal readonly record struct VariationInput(Vector2 Durations, EncounterPhase Phase, float MinimumSpeed = EncounterClock.MinimumSpeed, float SpeedRange = EncounterClock.MaximumSpeed - EncounterClock.MinimumSpeed);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct LoopAxis
-    {
-        internal double Remaining;
-        internal float CurrentCoordinate;
-        private float _rate;
-        private float _target;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     internal struct LoopClock
     {
@@ -158,62 +122,6 @@ internal static unsafe class NativePlayback
         internal double Elapsed;
         internal int Boundary;
         internal float Overrun;
-    }
-
-    internal readonly record struct RoleTick(LoopClock Clock, float Duration, int Cycles);
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct EncounterTick
-    {
-        internal Vector2 Durations;
-        internal RoleTick First;
-        internal RoleTick Second;
-        internal int Count;
-        internal float MinimumSpeed, SpeedRange;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct EncounterClock
-    {
-        internal const float MinimumSpeed = .5f;
-        internal const float MaximumSpeed = 3.5f;
-
-        internal double Elapsed;
-        private double _cooldown;
-        internal LoopAxis Amplitude;
-        internal LoopAxis Direction;
-        internal LoopAxis Ending;
-        internal float Speed;
-        private float _impulse;
-        internal float Weight;
-        private int _changed;
-        private int _second;
-
-        internal readonly bool Second => _second != 0;
-
-        internal void ResetVariation()
-        {
-            Amplitude = default;
-            Direction = default;
-            _impulse = 0;
-            _cooldown = 0;
-            _changed = 0;
-        }
-
-        internal void ChangeSpeed(float difference)
-        {
-            float speed = Math.Clamp(Speed + difference, MinimumSpeed, MaximumSpeed);
-            _impulse += Math.Max(0, speed - Speed);
-            _changed = 1;
-            Speed = speed;
-        }
-
-        internal void Advance(double seconds, EncounterPhase phase, ref EncounterTick tick)
-        {
-            tick.MinimumSpeed = MinimumSpeed;
-            tick.SpeedRange = MaximumSpeed - MinimumSpeed;
-            Runtime->Encounter(ref this, seconds, phase, ref tick);
-        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -298,10 +206,8 @@ internal static unsafe class NativePlayback
         internal delegate* unmanaged[Cdecl]<ref Turn, double, void> Turn;
         internal delegate* unmanaged[Cdecl]<ref Wind, double, void> Wind;
         internal delegate* unmanaged[Cdecl]<ref Wind, void> SeedWind;
-        internal delegate* unmanaged[Cdecl]<ref EncounterClock, double, EncounterPhase, ref EncounterTick, void> Encounter;
         internal delegate* unmanaged[Cdecl]<ref Launch, uint, uint> Projectile;
         internal delegate* unmanaged[Cdecl]<ref BreathClock, void> SeedBreath;
         internal delegate* unmanaged[Cdecl]<ulong, Transform3D*, Appearance*, void> PlaceItem;
-        internal delegate* unmanaged[Cdecl]<ref PositionClock, double, ulong, in VariationInput, void> SamplePosition;
     }
 }

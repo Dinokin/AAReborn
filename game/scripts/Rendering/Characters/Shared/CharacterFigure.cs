@@ -1,4 +1,3 @@
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -114,7 +113,7 @@ internal static class CharacterFigure
         var frames = new Dictionary<string, XxFrame>(StringComparer.Ordinal);
         Register(model.Root, frames);
 
-        NativeFace.FigureSection* sections = stackalloc NativeFace.FigureSection[2];
+        NativeRendering.FigureSection* sections = stackalloc NativeRendering.FigureSection[2];
 
         foreach (SviFigureFormat.Section from in lower)
         {
@@ -131,9 +130,9 @@ internal static class CharacterFigure
                     {
                         fixed (Vector2* firstUvs = from.Uvs, lastUvs = to.Uvs)
                         {
-                            sections[0] = new NativeFace.FigureSection((nint)indices, blendNormals ? (nint)firstNormals : 0, (nint)firstUvs);
-                            sections[1] = new NativeFace.FigureSection(0, (nint)lastNormals, (nint)lastUvs);
-                            NativeFace.Runtime->FitSection(output, sections, from.Indices.Length, chestSize);
+                            sections[0] = new NativeRendering.FigureSection((nint)indices, blendNormals ? (nint)firstNormals : 0, (nint)firstUvs);
+                            sections[1] = new NativeRendering.FigureSection(0, (nint)lastNormals, (nint)lastUvs);
+                            NativeRendering.Runtime->FitSection(output, sections, from.Indices.Length, chestSize);
                         }
                     }
                 }

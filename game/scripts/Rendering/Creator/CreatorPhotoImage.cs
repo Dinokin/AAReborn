@@ -56,7 +56,7 @@ internal static class CreatorPhotoImage
     {
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        using var mapped = new NativeFace.ImagePixels(image);
+        using var mapped = new NativeRendering.ImagePixels(image);
         Span<byte> pixels = mapped.Pixels;
 
         for (var offset = 0; offset < pixels.Length; offset += 4)

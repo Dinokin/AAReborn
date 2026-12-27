@@ -1,6 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared.Native;
+using AAReborn.Rendering.Characters.Shared.Physics;
 using Godot;
 using Array = Godot.Collections.Array;
 
@@ -14,8 +15,8 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private static readonly ConditionalWeakTable<Viewport, ViewportMeshes> Groups = new();
     private readonly List<SurfaceDraws> _draws = [];
     private bool _directionalShadows;
-    private NativeFace.DrawSource _drawSource;
-    private NativeFace.DrawSurface[] _drawSurfaces = [];
+    private NativeRendering.DrawSource _drawSource;
+    private NativeRendering.DrawSurface[] _drawSurfaces = [];
     private bool _hasHardwareCullMaterials;
     private bool _hasShapes;
     private bool _mirrored;
@@ -127,7 +128,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         SyncDeformation(skin, false, false);
     }
 
-    internal NativeFace.DrawBounds DrawBounds(in XxSortedDraw sorted, Transform3D world)
+    internal NativeRendering.DrawBounds DrawBounds(in XxSortedDraw sorted, Transform3D world)
     {
         if (RigFrame >= 0 && _sortRig is null)
             _sortRig = GetNodeOrNull<CharacterSkeleton>(Skeleton);
@@ -135,7 +136,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (_sortRig is null)
             world *= FrameTransform;
 
-        return new NativeFace.DrawBounds
+        return new NativeRendering.DrawBounds
         {
             Rig = _sortRig?.Handle ?? 0,
             Bone = RigFrame,
@@ -145,7 +146,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         };
     }
 
-    internal NativeFace.DrawCommand QueueDraws(List<NativeFace.DrawSurface> surfaces, float depth, bool directionalShadows, bool detachedThumbnail)
+    internal NativeRendering.DrawCommand QueueDraws(List<NativeRendering.DrawSurface> surfaces, float depth, bool directionalShadows, bool detachedThumbnail)
     {
         if (_drawSource.Instance == 0 || directionalShadows != _directionalShadows || (_hasHardwareCullMaterials && (detachedThumbnail || _mirrored)))
             return default;
@@ -161,10 +162,10 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         int first = surfaces.Count;
         surfaces.AddRange(_drawSurfaces.AsSpan());
 
-        return new NativeFace.DrawCommand(_drawSource, first, _drawSurfaces.Length, depth, _hasShapes ? 1 : 0);
+        return new NativeRendering.DrawCommand(_drawSource, first, _drawSurfaces.Length, depth, _hasShapes ? 1 : 0);
     }
 
-    internal static void PrepareDraws(Node parent, Physics.JoltGarment? cloth, bool directionalShadows)
+    internal static void PrepareDraws(Node parent, JoltGarment? cloth, bool directionalShadows)
     {
         for (int i = 0, count = parent.GetChildCount(); i < count; i++)
         {
@@ -255,7 +256,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             MeshInstance3D? visibleOutline = draws.OutlineEnabled ? draws.Outline : null;
 
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
-            _drawSurfaces[surface] = new NativeFace.DrawSurface(draws.Color.GetInstanceId(), visibleOutline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
+            _drawSurfaces[surface] = new NativeRendering.DrawSurface(draws.Color.GetInstanceId(), visibleOutline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
             draws.Color.SortingOffset = rendererDepth + drawIndex;
 
             drawIndex++;
@@ -269,7 +270,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         }
 
         SyncDeformation(skin, meshChanged, newCaster);
-        _drawSource = new NativeFace.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
+        _drawSource = new NativeRendering.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
 
         if (shadowChanged)
             _shadowCaster!.Visible = System.Array.Exists(_shadowMaterials, CastsShadow);
@@ -321,7 +322,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         _submittedMesh = source;
 
         if (_drawSurfaces.Length != _draws.Count)
-            _drawSurfaces = new NativeFace.DrawSurface[_draws.Count];
+            _drawSurfaces = new NativeRendering.DrawSurface[_draws.Count];
     }
 
     private static ArrayMesh DrawGeometry(ArrayMesh source, Array packed, int surface)
@@ -471,14 +472,14 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         foreach (SurfaceDraws draws in _draws)
         {
-            NativeFace.CopyWeights(this, draws.Color);
+            NativeRendering.CopyWeights(this, draws.Color);
 
             if (draws.OutlineEnabled && draws.Outline is { } outline)
-                NativeFace.CopyWeights(this, outline);
+                NativeRendering.CopyWeights(this, outline);
         }
 
         if (_shadowCaster is { } shadow)
-            NativeFace.CopyWeights(this, shadow);
+            NativeRendering.CopyWeights(this, shadow);
     }
 
     internal sealed class ViewportMeshes(Viewport viewport)

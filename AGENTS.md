@@ -223,12 +223,19 @@ Each system owns the meaning of the AA2 tables it uses. For example, the NPC pla
 
 ### Native module
 
-| Path under `native/aareborn`                   | Responsibility                                                                                       |
-|------------------------------------------------|------------------------------------------------------------------------------------------------------|
-| `register_types.cpp`                           | Registers the `AARemakeAnimation` singleton, exposes the native API and implements XA sampling.      |
-| `rig.cpp` and `hierarchy.h`                    | Maintain the bone hierarchy, apply pose changes and publish attachment and skin transforms to Godot. |
-| `playback.cpp`, `face.cpp` and `encounter.cpp` | Evaluate character motion, facial animation and encounter playback.                                  |
-| `mmd.cpp` and `sequence.cpp`                   | Evaluate imported motion and timed sequence tracks.                                                  |
-| `physics`                                      | Character physics, collision handling and deformation of hair, clothing and the body.                |
-| `campus_hair.cpp`                              | Hair simulation for campus avatars.                                                                  |
-| `audio.cpp`                                    | Native Opus decoding using libopus.                                                                  |
+| Path under `native/aareborn` | Responsibility                                                                                          |
+|------------------------------|---------------------------------------------------------------------------------------------------------|
+| `register_types.cpp`         | Registers Godot classes and the singleton, connects frame callbacks and manages module lifetime.        |
+| `native_api.cpp`             | Checks the API version and publishes the 13 domain tables used by the C# NativeApi loader.              |
+| `animation/`                 | Decodes and samples XA tracks, maps poses and runs encounter playback and timing.                       |
+| `rig/`                       | Owns the bone hierarchy, joint commands, pose submission, head placement, picking and skin publication. |
+| `model/`                     | Fits proportions, applies appearance adjustments and sliders, composes frames and binds skins.          |
+| `face/` and `rendering/`     | Evaluate gaze, expressions and morphs, then prepare surfaces, materials and draw submissions.           |
+| `playback/`                  | Advances clocks, voice, appearance and procedural motion.                                               |
+| `mmd/` and `sequence/`       | Retarget imported motion and evaluate timed sequence tracks.                                            |
+| `campus/`                    | Binds and updates campus avatars, including their hair simulation.                                      |
+| `physics/`                   | Coordinates character simulation, rigid bodies, hair, liquid, body springs and cloth.                   |
+| `simd/`                      | Provides shared vector operations for pose, transform and simulation code.                              |
+| `audio.cpp`                  | Decodes Opus audio using libopus.                                                                       |
+| `compression.cpp`            | Owns the Zstandard compression and decompression interface.                                             |
+| `coreclr/host.cpp`           | Hosts the managed runtime on Android in a separate library.                                             |

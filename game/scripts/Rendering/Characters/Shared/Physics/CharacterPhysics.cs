@@ -5,7 +5,7 @@ namespace AAReborn.Rendering.Characters.Shared.Physics;
 
 internal partial class CharacterPhysics : Node3D
 {
-    internal NativeAnimation.BoundHead Head;
+    internal NativeRig.BoundHead Head;
 
     internal TtyBody Secondary { get; } = new()
     {

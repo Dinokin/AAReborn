@@ -4,7 +4,7 @@ using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
-using Phase = AAReborn.Rendering.Characters.Shared.Native.NativePlayback.EncounterPhase;
+using Phase = AAReborn.Rendering.Characters.HighDetail.Encounter.EncounterMotion.EncounterPhase;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
@@ -97,7 +97,7 @@ internal sealed partial class EncounterMotion
     internal sealed class PositionClock
     {
         private readonly ulong _seed;
-        private NativePlayback.PositionClock _clock;
+        private PositionClockState _clock;
         private Phase _phase;
 
         internal PositionClock(Guid link)
@@ -122,7 +122,7 @@ internal sealed partial class EncounterMotion
             }
 
             if (phase != Phase.Plain)
-                _clock.Sample(seconds, _seed, new NativePlayback.VariationInput(durations, phase));
+                _clock.Sample(seconds, _seed, new VariationInput(durations, phase));
         }
     }
 
@@ -247,7 +247,7 @@ internal sealed partial class EncounterMotion
 
             fixed (BoundTrack* mainTracks = step.Main.Tracks, firstTracks = step.First.Tracks, secondTracks = step.Second.Tracks)
             {
-                fixed (TransformKeyframe* mainKeys = step.Main.Keys, firstKeys = step.First.Keys, secondKeys = step.Second.Keys)
+                fixed (NativeAnimation.TransformKeyframe* mainKeys = step.Main.Keys, firstKeys = step.First.Keys, secondKeys = step.Second.Keys)
                 {
                     var request = new PoseRequest
                     {
@@ -271,7 +271,7 @@ internal sealed partial class EncounterMotion
         }
 
         private readonly record struct RigTrack(int Index, int Bone);
-        private readonly record struct BoundMotion(Clip Window, BoundTrack[]? Tracks, TransformKeyframe[]? Keys);
+        private readonly record struct BoundMotion(Clip Window, BoundTrack[]? Tracks, NativeAnimation.TransformKeyframe[]? Keys);
 
         private readonly record struct BoundStep(double Start, EncounterEndingPhase FacePhase, BoundMotion Main, float MouthOrigin)
         {

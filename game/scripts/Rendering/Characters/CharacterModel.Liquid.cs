@@ -46,7 +46,7 @@ internal static partial class CharacterModel
         Material CreateMaterial(XxFrame frame, XxSurface surface, XxMaterial native, Texture2D? texture) => lighting is null ? CharacterPropMaterial.Create(surface, native, texture, null) : CharacterPropMaterial.Create(frame, surface, native, texture, lighting);
 
         const int batchSize = 32;
-        Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[batchSize];
+        Span<NativeModel.RestBind> bindings = stackalloc NativeModel.RestBind[batchSize];
 
         foreach (XxFrame frame in Frames(liquidModel.Root))
         {
@@ -62,17 +62,17 @@ internal static partial class CharacterModel
             {
                 XxBone bone = frame.Bones[i];
                 slots[bone.VertexBoneIndex] = i;
-                bindings[count++] = new NativeAnimation.RestBind(bone.Bind, rig.Find(bone.Name));
+                bindings[count++] = new NativeModel.RestBind(bone.Bind, rig.Find(bone.Name));
 
                 if (count == batchSize)
                 {
-                    NativeAnimation.BindRest(skin, bindings);
+                    NativeModel.BindRest(skin, bindings);
                     count = 0;
                 }
             }
 
-            bindings[count++] = new NativeAnimation.RestBind(Transform3D.Identity, rig.Find(frame.Name));
-            NativeAnimation.BindRest(skin, bindings[..count]);
+            bindings[count++] = new NativeModel.RestBind(Transform3D.Identity, rig.Find(frame.Name));
+            NativeModel.BindRest(skin, bindings[..count]);
             var mesh = new ArrayMesh();
             var bones = new Dictionary<int, Transform3D>();
 

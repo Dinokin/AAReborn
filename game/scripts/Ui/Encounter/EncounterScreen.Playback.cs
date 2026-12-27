@@ -3,10 +3,9 @@ using AAReborn.Characters;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
-using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
-using MotionPhase = AAReborn.Rendering.Characters.Shared.Native.NativePlayback.EncounterPhase;
+using MotionPhase = AAReborn.Rendering.Characters.HighDetail.Encounter.EncounterMotion.EncounterPhase;
 
 namespace AAReborn.Ui.Encounter;
 
@@ -28,7 +27,7 @@ public partial class EncounterScreen
     private int? _aimFinger;
     private Vector2 _aimOffset;
 
-    private NativePlayback.EncounterClock _clock = new()
+    private EncounterMotion.EncounterClock _clock = new()
     {
         Speed = StandardPlaybackSpeed
     };

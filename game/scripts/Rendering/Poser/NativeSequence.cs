@@ -9,7 +9,7 @@ namespace AAReborn.Rendering.Poser;
 
 internal static unsafe class NativeSequence
 {
-    internal static readonly Api* Runtime = (Api*)NativeAnimation.Sequence;
+    internal static readonly Api* Runtime = (Api*)NativeApi.Sequence;
 
     internal static void UpdateProps(ReadOnlySpan<ulong> bindings)
     {

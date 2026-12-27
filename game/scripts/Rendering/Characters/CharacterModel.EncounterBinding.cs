@@ -1,5 +1,4 @@
 using AAReborn.Formats.Original.Models;
-using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
@@ -19,7 +18,7 @@ internal static partial class CharacterModel
         if (anatomyBone < 0 || pelvisBone < 0 || FindRestTransform(root, anatomyFrame, true) is not { } anatomy || FindRestTransform(root, pelvisFrame, true) is not { } pelvis)
             return null;
 
-        return new EncounterAnatomyAttachment(anatomyBone, pelvisBone, NativeAnimation.Compose(pelvis, anatomy, true));
+        return new EncounterAnatomyAttachment(anatomyBone, pelvisBone, NativeRig.Compose(pelvis, anatomy, true));
 
         static Transform3D? FindRestTransform(XxFrame frame, string name, bool isRoot)
         {
@@ -31,7 +30,7 @@ internal static partial class CharacterModel
             foreach (XxFrame child in frame.Children)
             {
                 if (FindRestTransform(child, name, isRoot && frame.AauTransformParent) is { } childTransform)
-                    return ignoreRootTransform ? childTransform : NativeAnimation.Compose(LocalTransform(frame, null), childTransform);
+                    return ignoreRootTransform ? childTransform : NativeRig.Compose(LocalTransform(frame, null), childTransform);
             }
 
             return null;
@@ -40,7 +39,7 @@ internal static partial class CharacterModel
 
     internal readonly record struct EncounterAnatomyAttachment(int Bone, int Pelvis, Transform3D FromPelvis);
 
-    internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<CharacterSkeleton, NativeAnimation.BoundHead, EncounterAnatomyAttachment?> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame)
+    internal sealed record EncounterBinding(IReadOnlyDictionary<string, Transform3D> Pose, Action<CharacterSkeleton, NativeRig.BoundHead, EncounterAnatomyAttachment?> Bind, EncounterOutfit Outfit, Func<float> RelativeMotionFrame)
     {
         internal required EncounterTextures Textures { get; init; }
         internal bool BodyOnly { get; init; }

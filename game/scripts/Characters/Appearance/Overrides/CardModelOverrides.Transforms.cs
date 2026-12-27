@@ -195,7 +195,7 @@ internal sealed partial class CardModelOverrides
             int index = batch.Index(selector.Name);
 
             foreach (AauSrt adjustment in sequence)
-                batch.Changes.Add(new NativeAnimation.SliderChange(adjustment, index, AauSliderOperation.Add));
+                batch.Changes.Add(new NativeModel.SliderChange(adjustment, index, AauSliderOperation.Add));
         }
 
         foreach (SliderValue slider in _sliderValues)
@@ -203,11 +203,11 @@ internal sealed partial class CardModelOverrides
             SliderDefinition definition = slider.Definition;
 
             if (slider.Group == model.Group && (definition.Target & model.Target) != 0)
-                batch.Changes.Add(new NativeAnimation.SliderChange(slider.Adjustment, batch.Index(definition.Name), definition.Operation));
+                batch.Changes.Add(new NativeModel.SliderChange(slider.Adjustment, batch.Index(definition.Name), definition.Operation));
         }
 
         if (batch.Targets.Count != 0)
-            NativeAnimation.SliderModifiers(CollectionsMarshal.AsSpan(batch.Changes), CollectionsMarshal.AsSpan(batch.Targets), HasLiveSliders && model.Target == AauTransformTarget.Frame);
+            NativeModel.SliderModifiers(CollectionsMarshal.AsSpan(batch.Changes), CollectionsMarshal.AsSpan(batch.Targets), HasLiveSliders && model.Target == AauTransformTarget.Frame);
     }
 
     private static AauModelGroup ModelGroup(string model)
@@ -254,9 +254,9 @@ internal sealed partial class CardModelOverrides
 
     private sealed class ModifierBatch
     {
-        internal readonly List<NativeAnimation.SliderChange> Changes = [];
+        internal readonly List<NativeModel.SliderChange> Changes = [];
         internal readonly Dictionary<string, int> Indices = new(StringComparer.Ordinal);
-        internal readonly List<NativeAnimation.SliderTarget> Targets = [];
+        internal readonly List<NativeModel.SliderTarget> Targets = [];
 
         internal int Index(string name)
         {
@@ -265,7 +265,7 @@ internal sealed partial class CardModelOverrides
             if (!exists)
             {
                 index = Targets.Count;
-                Targets.Add(new NativeAnimation.SliderTarget(AauSrt.Identity));
+                Targets.Add(new NativeModel.SliderTarget(AauSrt.Identity));
             }
 
             return index;

@@ -52,7 +52,7 @@ internal static class AudioDecoder
                 case AudioEncoding.Wave when ReadPcmWaveDuration(bytes) is { } duration:
                     return duration;
                 case AudioEncoding.Opus:
-                    return (double)NativeAnimation.ReadOpus(bytes, false).Frames / OpusRate;
+                    return (double)NativeAudio.ReadOpus(bytes, false).Frames / OpusRate;
                 case AudioEncoding.Wave or AudioEncoding.Vorbis:
                     using (AudioStream stream = LoadStream(bytes, encoding))
                     {
@@ -195,7 +195,7 @@ internal static class AudioDecoder
 
         try
         {
-            NativeAnimation.ReadOpus(bytes, soundtrack, stream: stream);
+            NativeAudio.ReadOpus(bytes, soundtrack, stream: stream);
 
             return new DecodedAudio(stream);
         }
@@ -209,10 +209,10 @@ internal static class AudioDecoder
 
     private static DecodedAudio DecodeOpusWithSamples(ReadOnlySpan<byte> bytes, bool soundtrack)
     {
-        NativeAnimation.OpusLength audio = NativeAnimation.ReadOpus(bytes, soundtrack);
+        NativeAudio.OpusLength audio = NativeAudio.ReadOpus(bytes, soundtrack);
         byte[] pcm = GC.AllocateUninitializedArray<byte>(checked(audio.Frames * audio.Channels * sizeof(short)));
 
-        if (NativeAnimation.ReadOpus(bytes, soundtrack, pcm) != audio)
+        if (NativeAudio.ReadOpus(bytes, soundtrack, pcm) != audio)
             throw new InvalidDataException("Unexpected Ogg Opus sample count.");
 
         var stream = new AudioStreamWav

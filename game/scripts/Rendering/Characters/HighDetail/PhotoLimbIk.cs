@@ -134,7 +134,7 @@ internal sealed class PhotoLimbIk
         {
             chain->Delta = worldDelta;
 
-            if (NativeAnimation.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.SolveLimb, -1, 0, (nint)chain)) == 0)
+            if (NativeRig.Joint(new CharacterSkeleton.Request(0, CharacterSkeleton.Command.SolveLimb, -1, 0, (nint)chain)) == 0)
                 return;
         }
 

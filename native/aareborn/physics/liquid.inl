@@ -9,43 +9,10 @@ namespace liquid
         remove
     };
 
-    enum class shape_type : int32_t
-    {
-        sphere,
-        capsule,
-        box
-    };
-
-    struct pose
-    {
-        Float3 origin;
-        Float4 rotation;
-    };
-
-    struct body_input
-    {
-        pose rest;
-        Float3 size;
-        float radius, mass, friction, bounce, drag, spin_drag;
-        Float3 angular_factor, linear_factor;
-        shape_type shape;
-        uint16_t group, mask;
-    };
-
-    struct joint_source
-    {
-        int first, second;
-        Transform3D local;
-        Basis parent;
-        int override_parent;
-        Float3 lower[2], upper[2], stiffness[2], damping[2];
-    };
-
-    struct link
-    {
-        const joint_source& source;
-        pose parent, child;
-    };
+    using rigid_body::body_input;
+    using rigid_body::joint_source;
+    using rigid_body::link;
+    using rigid_body::pose;
 
     struct particle_frame
     {
@@ -71,87 +38,6 @@ namespace liquid
         Transform3D attachment, local;
     };
 
-    pose rigid_pose(const Transform3D& matrix)
-    {
-        const auto rotation = matrix.basis.get_rotation_quaternion();
-
-        return {Float3(matrix.origin.x, matrix.origin.y, matrix.origin.z), Float4(rotation.x, rotation.y, rotation.z, rotation.w)};
-    }
-
-    struct definition
-    {
-        Transform3D pose, local;
-        int scale_shape, kinematic;
-    };
-
-    Transform3D transform_of(const pose& source)
-    {
-        const auto& q = source.rotation;
-        const auto& p = source.origin;
-        return Transform3D(Basis(Quaternion(q.x, q.y, q.z, q.w)), Vector3(p.x, p.y, p.z));
-    }
-
-    void normalize_axes(Basis& basis)
-    {
-        for (auto axis = 0; axis < 3; ++axis)
-            basis.set_column(axis, basis.get_column(axis).normalized());
-    }
-
-    Transform3D rigid(Transform3D bone, const Transform3D& local)
-    {
-        normalize_axes(bone.basis);
-        return compose(bone, local).orthonormalized();
-    }
-
-    void anchor(const Transform3D& neck, const Transform3D& reference, const Transform3D& local, Transform3D& result)
-    {
-        result = rigid(compose(neck, reference), local);
-    }
-
-    float drag(float damping, float ticks)
-    {
-        return ticks * (1 - std::pow(1 - std::clamp(damping, 0.f, 1.f), 1.f / ticks));
-    }
-
-    void prepare_properties(body_input& body, const Vector3& scale, bool kinematic, float ticks)
-    {
-        const float transverse = std::max(scale.x, scale.z);
-        const float radius = body.shape == shape_type::sphere ? std::max(scale.y, transverse) : transverse;
-        constexpr auto minimum = .01f;
-        constexpr float maximum = 30;
-        body.radius = std::clamp(body.radius * radius, minimum, maximum);
-        body.size.x = std::clamp(std::abs(body.size.x) * scale.x, minimum, maximum);
-        body.size.y = std::clamp(std::abs(body.size.y) * scale.y, minimum, maximum);
-        body.size.z = std::clamp(std::abs(body.size.z) * scale.z, minimum, maximum);
-        body.bounce = body.mass <= 0 && body.bounce == 1 ? 0 : std::clamp(body.bounce, 0.f, 1.f);
-        body.mass = kinematic || body.mass <= 0 ? 0 : std::clamp(body.mass, .01f, 1000.f);
-        body.friction = std::clamp(body.friction, 0.f, 1.f);
-        body.drag = drag(body.drag, ticks);
-        body.spin_drag = drag(body.spin_drag, ticks);
-    }
-
-    void prepare_body(body_input& body, const definition& source, effect_binding* binding)
-    {
-        const auto lengths = source.pose.basis.get_scale_abs();
-        prepare_properties(body, source.scale_shape ? lengths : Vector3(1, 1, 1), source.kinematic, static_cast<float>(Engine::get_singleton()->get_physics_ticks_per_second()));
-        body.rest = rigid_pose(rigid(source.pose, source.local));
-        if (binding)
-        {
-            binding->inverse = source.local.affine_inverse();
-            binding->scale = lengths;
-        }
-    }
-
-    link prepare_link(const joint_source& source, const body_input* bodies, const Transform3D* anchors)
-    {
-        const auto relative = anchors ? compose(anchors[source.first].inverse(), anchors[source.second]) : compose(transform_of(bodies[source.first].rest).affine_inverse(), transform_of(bodies[source.second].rest));
-        auto parent = compose(relative, source.local);
-        if (source.override_parent)
-            parent.basis = source.parent;
-
-        return {source, rigid_pose(parent), rigid_pose(source.local)};
-    }
-
     enum class tail_mode : int
     {
         uniform,
@@ -176,13 +62,13 @@ namespace liquid
         const Vector3& pitch_axis;
     };
 
-    static_assert(sizeof(emitter) == 96 && sizeof(definition) == 104 && sizeof(joint_source) == 192);
+    static_assert(sizeof(emitter) == 96);
 
     int prepare_particle(particle_frame& particle, const body_input& body, const emitter& settings, const shot& input)
     {
         if (settings.restore)
         {
-            particle.transform = rigid_pose(compose(settings.world, input.saved));
+            particle.transform = rigid_body::rigid_pose(compose(settings.world, input.saved));
             return 1;
         }
 
@@ -207,12 +93,12 @@ namespace liquid
         const float pitch = Math::deg_to_rad((runtime_random::fraction() * 2 - 1) * settings.pitch);
         const auto& world = settings.world;
         const auto direction = settings.velocity.rotated(input.yaw_axis, yaw).rotated(input.pitch_axis, pitch);
-        auto initial = compose(world, transform_of(body.rest));
+        auto initial = compose(world, rigid_body::transform_of(body.rest));
         if (settings.attract)
             initial.origin = world.origin;
 
         const auto velocity = direction * speed * tail;
-        particle.transform = rigid_pose(initial);
+        particle.transform = rigid_body::rigid_pose(initial);
         particle.velocity = Float3(velocity.x, velocity.y, velocity.z);
         particle.gravity = settings.gravity * tail;
         return 1;
@@ -247,7 +133,9 @@ namespace liquid
         for (auto i = 0; i < batch.count; ++i)
         {
             const auto& source = batch.sources[i];
-            prepare_body(batch.bodies[i], {rig->get_bone_global_rest(source.bone), source.local, source.scale_shape, source.kinematic}, batch.bindings + i);
+            const auto lengths = rigid_body::prepare_body(batch.bodies[i], {rig->get_bone_global_rest(source.bone), source.local, source.scale_shape, source.kinematic});
+            batch.bindings[i].inverse = source.local.affine_inverse();
+            batch.bindings[i].scale = lengths;
             if (!prepare_particle(batch.particles[i], batch.bodies[i], settings, {source.saved, i, yaw_axis, pitch_axis}))
                 return 0;
         }
@@ -295,7 +183,7 @@ namespace liquid
 
     static_assert(sizeof(stream_batch) == 120 && offsetof(stream_batch, skeleton) == 16);
     static_assert(sizeof(collider_binding) == 60 && sizeof(effect_binding) == 168);
-    static_assert(sizeof(body_input) == 96 && sizeof(particle_frame) == 64);
+    static_assert(sizeof(particle_frame) == 64);
     static_assert(sizeof(launch) == 176 && sizeof(frame) == 80 && sizeof(stream_frame) == 88 && offsetof(stream_frame, effect_world) == 40);
 
     struct particle
@@ -434,63 +322,7 @@ namespace liquid
         Body* create(const body_input& input, const pose& transform, particle* part, uint64_t tag)
         {
             ObjectLayer layer = part ? (input.mass > 0 ? drop : fixed) : collider;
-            return create_body(physics.GetBodyInterfaceNoLock(), input, transform, {layer, tag, layer == drop});
-        }
-
-        struct body_options
-        {
-            ObjectLayer layer;
-            uint64_t tag;
-            bool dynamic;
-        };
-
-        static Body* create_body(BodyInterface& bodies, const body_input& input, const pose& transform, body_options options)
-        {
-            RefConst<Shape> shape;
-            switch (input.shape)
-            {
-                case shape_type::sphere:
-                    shape = new SphereShape(input.radius);
-                    break;
-                case shape_type::capsule:
-                    shape = new CapsuleShape(input.size.y * .5f, input.radius);
-                    break;
-                case shape_type::box:
-                    shape = new BoxShape(Vec3(input.size), std::min(.05f, Vec3(input.size).ReduceMin()));
-                    break;
-                default:
-                    return nullptr;
-            }
-
-            BodyCreationSettings settings(shape, Vec3(transform.origin), Quat(transform.rotation), options.dynamic ? EMotionType::Dynamic : EMotionType::Kinematic, options.layer);
-            settings.mUserData = options.tag;
-            settings.mFriction = input.friction;
-            settings.mRestitution = input.bounce;
-            if (options.dynamic)
-            {
-                settings.mMotionQuality = EMotionQuality::LinearCast;
-                settings.mLinearDamping = input.drag;
-                settings.mAngularDamping = input.spin_drag;
-                settings.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
-                settings.mMassPropertiesOverride.mMass = input.mass;
-                settings.mInertiaMultiplier = input.angular_factor.x > 0 ? 1 / input.angular_factor.x : 1;
-                uint axes = 0;
-                for (auto axis = 0; axis < 3; ++axis)
-                {
-                    if (Vec3(input.linear_factor)[axis] != 0)
-                        axes |= 1u << axis;
-                    if (Vec3(input.angular_factor)[axis] != 0)
-                        axes |= 1u << (axis + 3);
-                }
-                if (axes)
-                    settings.mAllowedDOFs = static_cast<EAllowedDOFs>(axes);
-            }
-
-            Body* body = bodies.CreateBody(settings);
-            if (body)
-                bodies.AddBody(body->GetID(), options.dynamic ? EActivation::Activate : EActivation::DontActivate);
-
-            return body;
+            return rigid_body::create_body(physics.GetBodyInterfaceNoLock(), input, transform, {layer, tag, layer == drop});
         }
 
         bool bind_targets(const frame& input)
@@ -523,41 +355,12 @@ namespace liquid
             physics.AddConstraint(constraint);
         }
 
-        static void configure_joint(SixDOFConstraintSettings& settings, const link& joint, SixDOFConstraintSettings::EAxis end)
-        {
-            settings.mSpace = EConstraintSpace::LocalToBodyCOM;
-            settings.mPosition1 = Vec3(joint.parent.origin);
-            settings.mAxisX1 = Quat(joint.parent.rotation).RotateAxisX();
-            settings.mAxisY1 = Quat(joint.parent.rotation).RotateAxisY();
-            settings.mPosition2 = Vec3(joint.child.origin);
-            settings.mAxisX2 = Quat(joint.child.rotation).RotateAxisX();
-            settings.mAxisY2 = Quat(joint.child.rotation).RotateAxisY();
-            using axis = SixDOFConstraintSettings::EAxis;
-            for (auto i = 0; i < end; ++i)
-            {
-                float lower = Vec3(joint.source.lower[i / 3])[i % 3];
-                float upper = Vec3(joint.source.upper[i / 3])[i % 3];
-                if (lower == upper)
-                {
-                    settings.MakeFixedAxis(static_cast<axis>(i));
-                    continue;
-                }
-
-                if (lower < upper)
-                    settings.SetLimitedAxis(static_cast<axis>(i), lower, upper);
-
-                float stiffness = Vec3(joint.source.stiffness[i / 3])[i % 3];
-                if (stiffness > 0)
-                    settings.mMotorSettings[i] = MotorSettings(ESpringMode::StiffnessAndDamping, stiffness, Vec3(joint.source.damping[i / 3])[i % 3]);
-            }
-        }
-
         static SixDOFConstraint* make_joint(Body& a, Body& b, const link& joint)
         {
             using axis = SixDOFConstraintSettings::EAxis;
             SixDOFConstraintSettings settings;
             settings.mSwingType = ESwingType::Cone;
-            configure_joint(settings, joint, axis::Num);
+            rigid_body::configure_joint(settings, joint, axis::Num);
             auto* constraint = static_cast<SixDOFConstraint*>(settings.Create(a, b));
             for (auto i = 0; i < axis::Num; ++i)
             {
@@ -601,7 +404,7 @@ namespace liquid
 
             shot.joints.reserve(input.joint_count);
             for (auto i = 0; i < input.joint_count; ++i)
-                connect(shot, prepare_link(input.joints[i], input.batch.bodies, nullptr));
+                connect(shot, rigid_body::prepare_link(input.joints[i], input.batch.bodies, nullptr));
 
             input.id = id;
             ++active;
@@ -651,7 +454,7 @@ namespace liquid
                             target_pose = compose(world, skeleton.get_bone_global_pose(previous_bone));
                         }
 
-                        state.transform = rigid_pose(compose(target_pose, binding.attachment));
+                        state.transform = rigid_body::rigid_pose(compose(target_pose, binding.attachment));
                     }
 
                     bodies.SetPositionAndRotationWhenChanged(body.GetID(), Vec3(state.transform.origin), Quat(state.transform.rotation), EActivation::DontActivate);
@@ -749,15 +552,15 @@ namespace liquid
                 previous_bone = binding.bone;
                 joint = rig->get_bone_global_pose(previous_bone);
                 if (!initialize)
-                    normalize_axes(joint.basis);
+                    rigid_body::normalize_axes(joint.basis);
             }
 
             auto& spec = update.targets[i];
             if (initialize)
-                prepare_properties(spec, binding.scale_shape ? joint.basis.get_scale_abs() : Vector3(1, 1, 1), binding.kinematic, ticks);
+                rigid_body::prepare_properties(spec, binding.scale_shape ? joint.basis.get_scale_abs() : Vector3(1, 1, 1), binding.kinematic, ticks);
 
-            const auto local = initialize ? rigid(joint, binding.local) : compose(joint, binding.local).orthonormalized();
-            spec.rest = rigid_pose(compose(update.world, local));
+            const auto local = initialize ? rigid_body::rigid(joint, binding.local) : compose(joint, binding.local).orthonormalized();
+            spec.rest = rigid_body::rigid_pose(compose(update.world, local));
             if (!initialize && advance)
             {
                 auto& surface = simulation.targets[i];
@@ -784,7 +587,7 @@ namespace liquid
                 simulation.move_target(simulation.targets[i], update.targets[i].rest, update.seconds);
 
         constexpr auto collision_steps = 2;
-        return step_rigid(simulation.physics, update.seconds, collision_steps);
+        return rigid_body::step_rigid(simulation.physics, update.seconds, collision_steps);
     }
 
     bool bind(std::unique_ptr<world>& simulation, const binding_input& input)

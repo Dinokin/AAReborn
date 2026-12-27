@@ -161,7 +161,7 @@ internal sealed partial class PpxAssetIndex
                 file.ReadExactly(chunk.ArchiveOffset, compressed);
             }
 
-            if (!NativeAnimation.DecodeZstd(compressed, buffer.Bytes[..decodedSize]))
+            if (!NativeCompression.DecodeZstd(compressed, buffer.Bytes[..decodedSize]))
                 throw new InvalidDataException("PPX Zstandard decode length mismatch.");
 
             return buffer;

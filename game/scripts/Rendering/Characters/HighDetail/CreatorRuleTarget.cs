@@ -44,12 +44,12 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
 
         _appliedDelta = delta;
 
-        var input = new NativeAnimation.SliderPreview(Adjustment.Baseline, Adjustment.Factors, delta, Offset.Basis)
+        var input = new NativeModel.SliderPreview(Adjustment.Baseline, Adjustment.Factors, delta, Offset.Basis)
         {
             Frame = frame ? 1 : 0
         };
 
-        NativeAnimation.SliderResult result = NativeAnimation.PreviewSlider(input);
+        NativeModel.SliderResult result = NativeModel.PreviewSlider(input);
         binding?.Update(result.Modifier);
         figure?.Update(result.Modifier);
         _bindTranslation = result.Translation;
@@ -80,7 +80,7 @@ internal sealed record CreatorRuleTarget(Node3D Anchor, int Joint, int AxesJoint
     internal Transform3D GetPose()
     {
         if (Anchor is not CharacterSkeleton skeleton)
-            return NativeAnimation.Compose(Anchor.GlobalTransform, Offset);
+            return NativeRig.Compose(Anchor.GlobalTransform, Offset);
 
         Span<CharacterSkeleton.JointPose> joints = stackalloc CharacterSkeleton.JointPose[2];
         joints[0] = new CharacterSkeleton.JointPose(Joint, default);

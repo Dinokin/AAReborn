@@ -9,8 +9,8 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 {
     private readonly Dictionary<string, int> _indices = new(StringComparer.Ordinal);
     private readonly List<string> _names = [];
-    private Physics.TtyBody? _body;
-    private Physics.JoltGarment? _garment;
+    private TtyBody? _body;
+    private JoltGarment? _garment;
 
     private JoltHair? _hair;
     private ulong _mountVersion = ulong.MaxValue;
@@ -20,7 +20,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
     internal CharacterSkeleton()
     {
-        Handle = (ulong)NativeAnimation.Joint(new Request(GetInstanceId(), Command.Create, -1, 0, 0));
+        Handle = (ulong)NativeRig.Joint(new Request(GetInstanceId(), Command.Create, -1, 0, 0));
         ProcessPriority = int.MaxValue;
     }
 
@@ -30,7 +30,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
     internal int Send(Command action, int index = -1, void* fields = null, long argument = 0)
     {
-        long result = NativeAnimation.Joint(new Request(Handle, action, index, argument, (nint)fields));
+        long result = NativeRig.Joint(new Request(Handle, action, index, argument, (nint)fields));
 
         if (result < 0)
             throw new InvalidOperationException($"Failed to apply {action} to character joint {index}.");
@@ -114,14 +114,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     {
         var rotation = new JointRotation(initial, degrees);
         Send(Command.RotateJoint, index, &rotation);
-    }
-
-    internal void AddCampusFrames(ReadOnlySpan<CampusFrame> frames)
-    {
-        fixed (CampusFrame* batch = frames)
-        {
-            Send(Command.CampusFrames, frames.Length, batch);
-        }
     }
 
     internal void AddBone(string name)
@@ -302,7 +294,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         {
             var batch = new SliderSlots((nint)frame, (nint)bind, modifier);
 
-            return (int)NativeAnimation.Joint(new Request(0, Command.SliderSlots, frames.Length, binds.Length, (nint)(&batch)));
+            return (int)NativeRig.Joint(new Request(0, Command.SliderSlots, frames.Length, binds.Length, (nint)(&batch)));
         }
     }
 
@@ -357,7 +349,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
     {
         fixed (PickCandidate* entries = candidates)
         {
-            NativeAnimation.Joint(new Request(0, Command.Pick, candidates.Length, 0, (nint)entries));
+            NativeRig.Joint(new Request(0, Command.Pick, candidates.Length, 0, (nint)entries));
         }
     }
 
@@ -390,15 +382,15 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
             switch (GetChild(index))
             {
-                case Physics.TtyBody body:
+                case TtyBody body:
                     _body = body;
 
                     continue;
-                case Physics.JoltGarment garment:
+                case JoltGarment garment:
                     _garment = garment;
 
                     continue;
-                case Physics.HairLockModifier hair:
+                case HairLockModifier hair:
                     _hair = hair.Simulation;
 
                     continue;
@@ -474,13 +466,6 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
 
     private readonly record struct JointRotation(Transform3D Initial, Vector3 Degrees);
 
-    internal struct CampusFrame
-    {
-        internal Transform3D Local;
-        internal int Parent, Identity, ScaleHeight;
-        internal float Height;
-    }
-
     internal readonly record struct SliderSlot(ulong Handle, int Index, Transform3D Origin);
     private readonly record struct SliderSlots(nint Frames, nint Binds, Transform3D Modifier);
 
@@ -521,9 +506,7 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         Globals = 41,
         SolveLimb = 44,
         BindExpressions = 45,
-        Campus = 47,
         Thumbnail = 52,
-        BindCampus = 53,
         Chain = 55,
         JointState = 57,
         Offsets = 59,
@@ -535,13 +518,8 @@ internal sealed unsafe partial class CharacterSkeleton : Node3D
         ReadGlobals = 66,
         CameraFocus = 69,
         Mount = 70,
-        CampusFrames = 72,
         MatchesLayout = 73,
         ParentIndices = 74,
-        BindCampusDetail = 76,
-        CampusDetailBatch = 77,
-        CampusClocks = 78,
-        CampusPoses = 79,
         CaptureOffsets = 80
     }
 

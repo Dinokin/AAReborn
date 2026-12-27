@@ -1,4 +1,3 @@
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -38,7 +37,7 @@ internal readonly record struct AauSrt(Vector3 Scale, Vector3 Rotation, Vector3 
         }
     }
 
-    internal AauSrt Adjust(AauSrt other, AauSliderOperation operation) => NativeAnimation.AdjustSlider(this, other, operation);
+    internal AauSrt Adjust(AauSrt other, AauSliderOperation operation) => NativeModel.AdjustSlider(this, other, operation);
 
-    internal Transform3D Transform(bool keepFrameInvertible) => NativeAnimation.ComposeSlider(this, keepFrameInvertible);
+    internal Transform3D Transform(bool keepFrameInvertible) => NativeModel.ComposeSlider(this, keepFrameInvertible);
 }

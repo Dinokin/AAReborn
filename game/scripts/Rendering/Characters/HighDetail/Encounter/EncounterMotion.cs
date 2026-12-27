@@ -1,7 +1,6 @@
 ﻿using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
-using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
@@ -184,14 +183,14 @@ internal sealed partial class EncounterMotion
         }
     }
 
-    internal void Advance(ref NativePlayback.EncounterClock clock, double delta, NativePlayback.EncounterPhase phase, Vector2 durations)
+    internal void Advance(ref EncounterClock clock, double delta, EncounterPhase phase, Vector2 durations)
     {
-        bool matched = phase == NativePlayback.EncounterPhase.Recovery || _style is { Category: >= (int)EncounterStyleCategory.CaressClimax };
+        bool matched = phase == EncounterPhase.Recovery || _style is { Category: >= (int)EncounterStyleCategory.CaressClimax };
         Role first = matched ? _primary : _initiator;
         bool advanceFirst = first.ActiveLoop is not null;
         bool advanceSecond = !matched && _recipient.ActiveLoop is not null;
 
-        var tick = new NativePlayback.EncounterTick
+        var tick = new EncounterTick
         {
             Durations = durations,
             First = advanceFirst ? first.Tick : advanceSecond ? _recipient.Tick : default,

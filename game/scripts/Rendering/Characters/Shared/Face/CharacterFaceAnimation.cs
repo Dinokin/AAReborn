@@ -211,9 +211,9 @@ internal sealed partial class CharacterFaceAnimation
             transforms[next++] = transform;
         }
 
-        var input = new NativeFace.SurfaceInput
+        var input = new NativeRendering.SurfaceInput
         {
-            Open = new NativeFace.Geometry
+            Open = new NativeRendering.Geometry
             {
                 Frame = openFrame
             },
@@ -222,7 +222,7 @@ internal sealed partial class CharacterFaceAnimation
             Count = count
         };
 
-        NativeFace.MorphVertex[] vertices = ArrayPool<NativeFace.MorphVertex>.Shared.Rent(checked(count * capacity));
+        NativeRendering.MorphVertex[] vertices = ArrayPool<NativeRendering.MorphVertex>.Shared.Rent(checked(count * capacity));
         Vector3[] geometry = ArrayPool<Vector3>.Shared.Rent(checked(count * 2));
 
         try
@@ -234,7 +234,7 @@ internal sealed partial class CharacterFaceAnimation
                 int batch = Math.Min(capacity, ChannelBlendShapeCount - first);
 
                 for (var i = 0; i < count; i++)
-                    vertices[i] = new NativeFace.MorphVertex(source.Vertices[i].Position, source.Vertices[i].Normal);
+                    vertices[i] = new NativeRendering.MorphVertex(source.Vertices[i].Position, source.Vertices[i].Normal);
 
                 for (var i = 1; i < batch; i++)
                     vertices.AsSpan(0, count).CopyTo(vertices.AsSpan(i * count, count));
@@ -255,7 +255,7 @@ internal sealed partial class CharacterFaceAnimation
         finally
         {
             ArrayPool<Vector3>.Shared.Return(geometry);
-            ArrayPool<NativeFace.MorphVertex>.Shared.Return(vertices);
+            ArrayPool<NativeRendering.MorphVertex>.Shared.Return(vertices);
         }
 
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes);
@@ -292,7 +292,7 @@ internal sealed partial class CharacterFaceAnimation
 
             if (liveMeshes.TryGetValue(animated.Mesh.Name, out MeshInstance3D? live))
             {
-                NativeFace.CopyWeights(animated.Mesh, live);
+                NativeRendering.CopyWeights(animated.Mesh, live);
 
                 _meshes[index] = animated with
                 {
@@ -335,7 +335,7 @@ internal sealed partial class CharacterFaceAnimation
         var positions = new Vector3[vertices.Length];
         var normals = new Vector3[vertices.Length];
 
-        NativeFace.CopyGeometry(vertices, positions, normals);
+        NativeRendering.CopyGeometry(vertices, positions, normals);
 
         return new BakedVertices(positions, normals);
     }
@@ -594,9 +594,9 @@ internal sealed partial class CharacterFaceAnimation
         GC.KeepAlive(track);
     }
 
-    private unsafe void SampleVertices(XxSurface source, MorphTrack[] tracks, NativeFace.MorphVertex[] vertices, Range range)
+    private unsafe void SampleVertices(XxSurface source, MorphTrack[] tracks, NativeRendering.MorphVertex[] vertices, Range range)
     {
-        fixed (NativeFace.MorphVertex* output = vertices)
+        fixed (NativeRendering.MorphVertex* output = vertices)
         {
             var series = new NativeFace.VertexSeries((nint)output, source.Vertices.Length, source.MorphNormals ? 1 : 0);
 
@@ -755,7 +755,7 @@ internal sealed partial class CharacterFaceAnimation
         };
     }
 
-    private static unsafe void Bake(XxVertex[] source, ReadOnlySpan<NativeFace.MorphVertex> vertices, ref NativeFace.SurfaceInput input, Span<Vector3> geometry)
+    private static unsafe void Bake(XxVertex[] source, ReadOnlySpan<NativeRendering.MorphVertex> vertices, ref NativeRendering.SurfaceInput input, Span<Vector3> geometry)
     {
         // Weighted transforms accumulate into both channels. Rigid transforms overwrite them.
         if (input.Slots != null)
@@ -763,7 +763,7 @@ internal sealed partial class CharacterFaceAnimation
 
         fixed (XxVertex* attributes = source)
         {
-            fixed (NativeFace.MorphVertex* sampled = vertices)
+            fixed (NativeRendering.MorphVertex* sampled = vertices)
             {
                 fixed (Vector3* points = geometry)
                 {
@@ -771,7 +771,7 @@ internal sealed partial class CharacterFaceAnimation
                     input.Open.Positions = points;
                     input.Open.Normals = points + vertices.Length;
                     input.Sampled = sampled;
-                    NativeFace.Runtime->PrepareSurface(input);
+                    NativeRendering.Runtime->PrepareSurface(input);
                 }
             }
         }

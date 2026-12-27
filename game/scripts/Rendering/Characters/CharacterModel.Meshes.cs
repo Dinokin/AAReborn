@@ -35,7 +35,7 @@ internal static partial class CharacterModel
         IReadOnlyDictionary<string, MeshInstance3D>? materialSources = null, IReadOnlySet<string>? hiddenMaterials = null, bool skinRigidFrames = false, System.Collections.Generic.Dictionary<XxFrame, PreparedFrame>? preparedMeshes = null, System.Collections.Generic.Dictionary<string, Transform3D>? positionedFrames = null, List<CreatorReplacement>? replacements = null)
     {
         const int batchSize = 32;
-        Span<NativeAnimation.SkinBind> bindings = stackalloc NativeAnimation.SkinBind[batchSize];
+        Span<NativeModel.SkinBind> bindings = stackalloc NativeModel.SkinBind[batchSize];
         appearance.CreatorTextureNames?.UnionWith(sourceModel.Textures.Keys);
         System.Collections.Generic.Dictionary<string, Transform3D> frames = positionedFrames ?? FrameTransforms(rootFrame, origin, shared, pose);
         System.Collections.Generic.Dictionary<string, Transform3D>? closedFrames = closedPose is null ? null : FrameTransforms(rootFrame, origin, shared, closedPose);
@@ -80,7 +80,7 @@ internal static partial class CharacterModel
                 {
                     XxBone bone = frame.Bones[start + i];
                     AauSliderTransform? slider = sliders?.GetValueOrDefault(bone.Name);
-                    ref NativeAnimation.SkinBind binding = ref bindings[i];
+                    ref NativeModel.SkinBind binding = ref bindings[i];
                     binding.Bind = bone.Bind;
                     binding.Modified = slider is null ? 0 : 1;
 
@@ -119,14 +119,14 @@ internal static partial class CharacterModel
                 if (appendFrame)
                     frameBoneIndex = skinRig!.Find(frame.Name);
 
-                NativeAnimation.BindSkin(skin, bindings[..count], appendFrame ? frameBoneIndex : null);
+                NativeModel.BindSkin(skin, bindings[..count], appendFrame ? frameBoneIndex : null);
 
                 if (!needsPoses && bindIndex != 0)
                     continue;
 
                 for (var i = 0; i < count; i++)
                 {
-                    ref readonly NativeAnimation.SkinBind binding = ref bindings[i];
+                    ref readonly NativeModel.SkinBind binding = ref bindings[i];
 
                     if (binding.HasOpen == 0)
                         continue;
@@ -145,7 +145,7 @@ internal static partial class CharacterModel
             if (skin is not null && frame.Bones.Length == 0)
             {
                 frameBoneIndex = skinRig!.Find(frame.Name);
-                NativeAnimation.BindRest(skin, [new NativeAnimation.RestBind(Transform3D.Identity, frameBoneIndex)]);
+                NativeModel.BindRest(skin, [new NativeModel.RestBind(Transform3D.Identity, frameBoneIndex)]);
             }
 
             Array? faceChannels = null;
@@ -502,16 +502,16 @@ internal static partial class CharacterModel
                         {
                             fixed (Transform3D* transforms = bones, blinkTransforms = blink)
                             {
-                                var request = new NativeFace.SurfaceInput
+                                var request = new NativeRendering.SurfaceInput
                                 {
-                                    Open = new NativeFace.Geometry
+                                    Open = new NativeRendering.Geometry
                                     {
                                         Vertices = source,
                                         Positions = positions,
                                         Normals = normals,
                                         Frame = pose.Frame
                                     },
-                                    Closed = new NativeFace.Geometry
+                                    Closed = new NativeRendering.Geometry
                                     {
                                         Vertices = alternate != null ? alternate : output.Closed.HasValue ? source : null,
                                         Positions = closedPositions,
@@ -531,10 +531,10 @@ internal static partial class CharacterModel
                                 if (output.Mesh is { } mesh)
                                     fixed (int* triangles = surface.Indices)
                                     {
-                                        NativeFace.Runtime->AddSurface(request, new NativeFace.MeshTarget(mesh.GetInstanceId(), (nint)triangles, surface.Indices.Length, palette.Slots is null ? 0 : 1));
+                                        NativeRendering.Runtime->AddSurface(request, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)triangles, surface.Indices.Length, palette.Slots is null ? 0 : 1));
                                     }
                                 else
-                                    NativeFace.Runtime->PrepareSurface(request);
+                                    NativeRendering.Runtime->PrepareSurface(request);
                             }
                         }
                     }
@@ -612,7 +612,7 @@ internal static partial class CharacterModel
         var positions = new Vector3[surface.Positions.Length];
         var normals = new Vector3[positions.Length];
 
-        NativeFace.CopyGeometry(vertices, positions, normals);
+        NativeRendering.CopyGeometry(vertices, positions, normals);
 
         return surface with
         {

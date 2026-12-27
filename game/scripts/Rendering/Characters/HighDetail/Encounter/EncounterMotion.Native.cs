@@ -7,7 +7,7 @@ namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {
-    private static unsafe EncounterApi* Runtime => (EncounterApi*)NativeAnimation.Encounter;
+    private static readonly unsafe EncounterApi* Runtime = (EncounterApi*)NativeApi.Encounter;
 
     private readonly record struct FitRequest(int Index, Transform3D Unscaled, Transform3D Baseline, int Bone = -1);
 
@@ -41,7 +41,7 @@ internal sealed partial class EncounterMotion
         internal Transform3D NeckInverse;
         internal Transform3D FromPelvis;
         internal float RelativeFrame;
-        internal NativeAnimation.HeadPiece* Head;
+        internal NativeRig.HeadPiece* Head;
         internal int PieceCount;
     }
 
@@ -52,14 +52,105 @@ internal sealed partial class EncounterMotion
     private unsafe struct EncounterApi
     {
         internal delegate* unmanaged[Cdecl]<in Clip, double, float> Frame;
-        internal delegate* unmanaged[Cdecl]<TransformKeyframe*, KeyRange*, in Clip, Transform3D*, int, void> Initial;
+        internal delegate* unmanaged[Cdecl]<NativeAnimation.TransformKeyframe*, KeyRange*, in Clip, Transform3D*, int, void> Initial;
         internal delegate* unmanaged[Cdecl]<FitRequest*, int, ulong, void> Fit;
         internal delegate* unmanaged[Cdecl]<PoseRequest*, int> Apply;
         internal delegate* unmanaged[Cdecl]<ref LoopClock, in Clip, double, void> Advance;
         internal delegate* unmanaged[Cdecl]<in Baseline, Bindings*, int, void> ResetTracks;
         internal delegate* unmanaged[Cdecl]<in Bindings, in Bindings, int*, int, int> BindFade;
-        internal delegate* unmanaged[Cdecl]<byte*, TransformKeyframe*, NativeAnimation.KeyBlock*, int, void> DecodeKeys;
+        internal delegate* unmanaged[Cdecl]<ref EncounterClock, double, EncounterPhase, ref EncounterTick, void> Encounter;
+        internal delegate* unmanaged[Cdecl]<ref PositionClockState, double, ulong, in VariationInput, void> SamplePosition;
     }
 
-    internal readonly record struct TransformKeyframe(int Frame, Quaternion Rotation, Vector3 Position, Vector3 Scale);
+    internal enum EncounterPhase
+    {
+        Plain = 0,
+        Loop = 1,
+        Completion = 2,
+        Recovery = 3
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PositionClockState
+    {
+        private EncounterClock _committed;
+        private ulong _randomState;
+        private long _step;
+        internal float Weight;
+        internal float Axis;
+        private int _second;
+        internal readonly bool Second => _second != 0;
+
+        internal unsafe void Sample(double seconds, ulong seed, in VariationInput input)
+        {
+            Runtime->SamplePosition(ref this, seconds, seed, in input);
+        }
+    }
+
+    internal readonly record struct VariationInput(Vector2 Durations, EncounterPhase Phase, float MinimumSpeed = EncounterClock.MinimumSpeed, float SpeedRange = EncounterClock.MaximumSpeed - EncounterClock.MinimumSpeed);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LoopAxis
+    {
+        internal double Remaining;
+        internal float CurrentCoordinate;
+        private float _rate;
+        private float _target;
+    }
+
+    internal readonly record struct RoleTick(LoopClock Clock, float Duration, int Cycles);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct EncounterTick
+    {
+        internal Vector2 Durations;
+        internal RoleTick First;
+        internal RoleTick Second;
+        internal int Count;
+        internal float MinimumSpeed, SpeedRange;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct EncounterClock
+    {
+        internal const float MinimumSpeed = .5f;
+        internal const float MaximumSpeed = 3.5f;
+
+        internal double Elapsed;
+        private double _cooldown;
+        internal LoopAxis Amplitude;
+        internal LoopAxis Direction;
+        internal LoopAxis Ending;
+        internal float Speed;
+        private float _impulse;
+        internal float Weight;
+        private int _changed;
+        private int _second;
+
+        internal readonly bool Second => _second != 0;
+
+        internal void ResetVariation()
+        {
+            Amplitude = default;
+            Direction = default;
+            _impulse = 0;
+            _cooldown = 0;
+            _changed = 0;
+        }
+
+        internal void ChangeSpeed(float difference)
+        {
+            float speed = Math.Clamp(Speed + difference, MinimumSpeed, MaximumSpeed);
+            _impulse += Math.Max(0, speed - Speed);
+            _changed = 1;
+            Speed = speed;
+        }
+
+        internal unsafe void Advance(double seconds, EncounterPhase phase, ref EncounterTick tick)
+        {
+            tick.MinimumSpeed = MinimumSpeed;
+            tick.SpeedRange = MaximumSpeed - MinimumSpeed;
+            Runtime->Encounter(ref this, seconds, phase, ref tick);
+        }
+    }
 }

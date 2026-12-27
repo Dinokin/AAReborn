@@ -150,7 +150,7 @@ internal sealed unsafe partial class MmdBodyMotion
         return scale < 0 ? throw new InvalidOperationException("Missing MMD rig joint.") : scale;
     }
 
-    internal void Apply(float frame, ulong stageSupportId, in NativeAnimation.BoundHead head = default, bool reset = false)
+    internal void Apply(float frame, ulong stageSupportId, in NativeRig.BoundHead head = default, bool reset = false)
     {
         fixed (Body* body = &_body)
         {
@@ -158,7 +158,7 @@ internal sealed unsafe partial class MmdBodyMotion
             {
                 fixed (Binding* bindings = CollectionsMarshal.AsSpan(_bindings))
                 {
-                    fixed (NativeAnimation.HeadPiece* pieces = head.Pieces)
+                    fixed (NativeRig.HeadPiece* pieces = head.Pieces)
                     {
                         fixed (int* byBone = _bindingByBone)
                         {
@@ -218,8 +218,8 @@ internal sealed unsafe partial class MmdBodyMotion
         internal Binding* Bindings;
         internal int* ByBone;
         internal int ChannelCount, BindingCount;
-        internal NativeAnimation.HeadBinding Head;
-        internal NativeAnimation.HeadPiece* Pieces;
+        internal NativeRig.HeadBinding Head;
+        internal NativeRig.HeadPiece* Pieces;
         internal int PieceCount, ResetHead;
     }
 

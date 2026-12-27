@@ -203,7 +203,7 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
         try
         {
-            using (var mapped = new NativeFace.ImagePixels(composed))
+            using (var mapped = new NativeRendering.ImagePixels(composed))
             {
                 Compose(composed.GetSize(), mapped.Pixels, part, treatment);
             }

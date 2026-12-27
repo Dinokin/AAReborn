@@ -18,19 +18,19 @@ public partial class CampusAvatar
     private static void AddBones(CharacterSkeleton rig, Prepared prepared)
     {
         string heightRoot = prepared.RigPrefix + "_N_zentai";
-        Span<CharacterSkeleton.CampusFrame> frames = stackalloc CharacterSkeleton.CampusFrame[BindingBatchSize];
+        Span<NativeCampus.Bone> frames = stackalloc NativeCampus.Bone[BindingBatchSize];
         var pending = 0;
         AddFrame(prepared.Body.Source.Model.Root, -1, true, frames);
 
         if (pending != 0)
-            rig.AddCampusFrames(frames[..pending]);
+            NativeCampus.AddFrames(rig.Handle, frames[..pending]);
 
-        void AddFrame(XxFrame frame, int parent, bool modelRoot, Span<CharacterSkeleton.CampusFrame> batch)
+        void AddFrame(XxFrame frame, int parent, bool modelRoot, Span<NativeCampus.Bone> batch)
         {
             int bone = rig.GetBoneCount();
             rig.RegisterName(frame.Name);
 
-            batch[pending++] = new CharacterSkeleton.CampusFrame
+            batch[pending++] = new NativeCampus.Bone
             {
                 Local = frame.Transform,
                 Parent = parent,
@@ -41,7 +41,7 @@ public partial class CampusAvatar
 
             if (pending == batch.Length)
             {
-                rig.AddCampusFrames(batch);
+                NativeCampus.AddFrames(rig.Handle, batch);
                 pending = 0;
             }
 
@@ -55,7 +55,7 @@ public partial class CampusAvatar
         if (UsesOriginal)
             _outfitFootwear = new OutfitFootwear(body.Source.SupportedShoeModes);
 
-        Span<NativeAnimation.RestBind> bindings = stackalloc NativeAnimation.RestBind[BindingBatchSize];
+        Span<NativeModel.RestBind> bindings = stackalloc NativeModel.RestBind[BindingBatchSize];
         MeshInstance3D? outdoorFoot = null;
 
         foreach (BodyMesh mesh in body.Source.Meshes)
@@ -106,17 +106,17 @@ public partial class CampusAvatar
                         continue;
 
                     slots[bone.VertexBoneIndex] = fallback++;
-                    bindings[count++] = new NativeAnimation.RestBind(bone.Bind, skeletonBone);
+                    bindings[count++] = new NativeModel.RestBind(bone.Bind, skeletonBone);
 
                     if (count == BindingBatchSize)
                     {
-                        NativeAnimation.BindRest(skin, bindings);
+                        NativeModel.BindRest(skin, bindings);
                         count = 0;
                     }
                 }
 
-                bindings[count++] = new NativeAnimation.RestBind(Transform3D.Identity, frameBone);
-                NativeAnimation.BindRest(skin, bindings[..count]);
+                bindings[count++] = new NativeModel.RestBind(Transform3D.Identity, frameBone);
+                NativeModel.BindRest(skin, bindings[..count]);
                 MeshInstance3D skinned = Mesh(body.Source.Model, frame, palette, new MeshBones(slots, fallback));
                 skinned.Name = frame.Name + suffix;
                 skinned.Skin = skin;

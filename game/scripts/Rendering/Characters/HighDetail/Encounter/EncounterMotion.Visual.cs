@@ -58,7 +58,7 @@ internal sealed partial class EncounterMotion
         private CharacterModel.EncounterAnatomyAttachment? _anatomyAttachment;
         private bool _anatomyFollowsPelvis;
         private Action<float, float, double>? _animateFace;
-        private NativeAnimation.HeadPiece[] _attachments = [];
+        private NativeRig.HeadPiece[] _attachments = [];
         private Transform3D[] _baseline = [];
         private CharacterModel.EncounterBinding _binding;
         private EncounterClothing _clothing;
@@ -105,7 +105,7 @@ internal sealed partial class EncounterMotion
                 _animateFace = animate;
             }
 
-            void BindRig(CharacterSkeleton rig, NativeAnimation.BoundHead head, CharacterModel.EncounterAnatomyAttachment? anatomyAttachment)
+            void BindRig(CharacterSkeleton rig, NativeRig.BoundHead head, CharacterModel.EncounterAnatomyAttachment? anatomyAttachment)
             {
                 _rig = rig;
                 _neck = head.Binding.Neck;
@@ -527,11 +527,11 @@ internal sealed partial class EncounterMotion
             {
                 fixed (BoundTrack* main = _tracks.Tracks, first = _firstVariationTracks.Tracks, second = _secondVariationTracks.Tracks, outgoing = _fadingTracks.Tracks)
                 {
-                    fixed (TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
+                    fixed (NativeAnimation.TransformKeyframe* mainKeys = motions.Main.Keys, firstKeys = motions.FirstVariation?.Keys, secondKeys = motions.SecondVariation?.Keys, outgoingKeys = _fadingMotion?.Keys)
                     {
                         fixed (int* map = _outgoingByBone)
                         {
-                            fixed (NativeAnimation.HeadPiece* pieces = _attachments)
+                            fixed (NativeRig.HeadPiece* pieces = _attachments)
                             {
                                 CharacterModel.EncounterAnatomyAttachment anatomy = _anatomyAttachment.GetValueOrDefault();
 

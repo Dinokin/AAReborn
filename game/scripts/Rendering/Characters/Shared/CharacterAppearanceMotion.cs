@@ -4,7 +4,7 @@ using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using static AAReborn.Formats.Original.Models.XaAppearance;
-using static AAReborn.Rendering.Characters.Shared.Native.NativeFace.AdjustmentMode;
+using static AAReborn.Rendering.Characters.Shared.Native.NativeModel.AdjustmentMode;
 
 namespace AAReborn.Rendering.Characters.Shared;
 
@@ -32,7 +32,7 @@ internal static class CharacterAppearanceMotion
         {
             Dictionary<string, Dictionary<int, BoneKey>> keys = ReadKeys(edit, byName.ContainsKey);
 
-            Span<NativeFace.Adjustment> changes = stackalloc NativeFace.Adjustment[Adjustments.Length];
+            Span<NativeModel.Adjustment> changes = stackalloc NativeModel.Adjustment[Adjustments.Length];
 
             foreach ((string name, Dictionary<int, BoneKey> track) in keys)
             {
@@ -43,10 +43,10 @@ internal static class CharacterAppearanceMotion
                 foreach (AdjustmentSource adjustment in Adjustments)
                 {
                     if (track.TryGetValue(adjustment.FirstKeyIndex, out BoneKey first) && track.TryGetValue(adjustment.Last, out BoneKey last))
-                        changes[count++] = new NativeFace.Adjustment(first, last, card[adjustment.CardFieldOffset], adjustment.Mode);
+                        changes[count++] = new NativeModel.Adjustment(first, last, card[adjustment.CardFieldOffset], adjustment.Mode);
                 }
 
-                NativeFace.Adjust(ref local, changes[..count]);
+                NativeModel.Adjust(ref local, changes[..count]);
                 locals[name] = local;
             }
         }
@@ -98,7 +98,7 @@ internal static class CharacterAppearanceMotion
                 continue;
 
             Transform3D local = locals.GetValueOrDefault(eye, frame.Transform);
-            NativeFace.Runtime->ScaleEye(ref local, card[OriginalCardFields.EyeWidth], card[OriginalCardFields.EyeHeight]);
+            NativeModel.ScaleEye(ref local, card[OriginalCardFields.EyeWidth], card[OriginalCardFields.EyeHeight]);
             locals[eye] = local;
         }
 
@@ -203,7 +203,7 @@ internal static class CharacterAppearanceMotion
 
         Dictionary<string, Dictionary<int, BoneKey>> keys = ReadKeys(motion, byName.ContainsKey);
         var names = new string[keys.Count];
-        var scales = new NativeFace.HairScale[keys.Count];
+        var scales = new NativeModel.HairScale[keys.Count];
         var count = 0;
 
         foreach ((string name, Dictionary<int, BoneKey> track) in keys)
@@ -213,7 +213,7 @@ internal static class CharacterAppearanceMotion
                 continue;
 
             names[count] = name;
-            scales[count++] = new NativeFace.HairScale(byName[name].Transform, first.Scale, last.Scale);
+            scales[count++] = new NativeModel.HairScale(byName[name].Transform, first.Scale, last.Scale);
         }
 
         return count == 0 ? null : new HairLength(names, scales, count);
@@ -386,13 +386,13 @@ internal static class CharacterAppearanceMotion
         keys.Sort(static (left, right) => left.Frame.CompareTo(right.Frame));
     }
 
-    internal sealed class HairLength(string[] names, NativeFace.HairScale[] scales, int count)
+    internal sealed class HairLength(string[] names, NativeModel.HairScale[] scales, int count)
     {
         private readonly Dictionary<string, Transform3D> _pose = new(count, StringComparer.Ordinal);
 
         internal Dictionary<string, Transform3D> Sample(byte percent)
         {
-            NativeFace.ScaleHair(scales.AsSpan(0, count), percent);
+            NativeModel.ScaleHair(scales.AsSpan(0, count), percent);
 
             for (var index = 0; index < count; index++)
                 _pose[names[index]] = scales[index].Pose;
@@ -401,7 +401,7 @@ internal static class CharacterAppearanceMotion
         }
     }
 
-    private readonly record struct AdjustmentSource(int FirstKeyIndex, int Last, int CardFieldOffset, NativeFace.AdjustmentMode Mode);
+    private readonly record struct AdjustmentSource(int FirstKeyIndex, int Last, int CardFieldOffset, NativeModel.AdjustmentMode Mode);
 
     internal sealed record FacePose(Dictionary<string, Transform3D> Pose, Dictionary<string, XxVertex[]> Blink, Transform3D? ClosedBrow)
     {

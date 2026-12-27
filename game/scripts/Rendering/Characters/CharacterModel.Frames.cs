@@ -66,7 +66,7 @@ internal static partial class CharacterModel
 
     internal readonly ref struct FrameHierarchy
     {
-        private readonly NativeAnimation.ModelFrame[] _frames;
+        private readonly NativeModel.ModelFrame[] _frames;
         private readonly FrameTransformSources? _sources;
         internal readonly int Count;
 
@@ -74,10 +74,10 @@ internal static partial class CharacterModel
         {
             _sources = sources;
             Count = CountFrames(root);
-            _frames = ArrayPool<NativeAnimation.ModelFrame>.Shared.Rent(Count + 1);
-            _frames[0] = new NativeAnimation.ModelFrame(origin, -1);
+            _frames = ArrayPool<NativeModel.ModelFrame>.Shared.Rent(Count + 1);
+            _frames[0] = new NativeModel.ModelFrame(origin, -1);
             RegisterBranch(root, 0, 1, true);
-            NativeAnimation.ComposeHierarchy(_frames.AsSpan(0, Count + 1));
+            NativeModel.ComposeHierarchy(_frames.AsSpan(0, Count + 1));
         }
 
         private static int CountFrames(XxFrame frame)
@@ -94,11 +94,11 @@ internal static partial class CharacterModel
         {
             // Duplicate names share a lookup key, but their children must inherit distinct transforms.
             if (_sources?.Shared is { } shared && shared.TryGetValue(frame.Name, out Transform3D transform))
-                _frames[index] = new NativeAnimation.ModelFrame(transform, -1);
+                _frames[index] = new NativeModel.ModelFrame(transform, -1);
             else if (root && !frame.AauTransformParent)
                 _frames[index] = _frames[parent];
             else
-                _frames[index] = new NativeAnimation.ModelFrame(_sources is { } bindings ? LocalTransform(frame, bindings.Pose) : frame.Transform, parent);
+                _frames[index] = new NativeModel.ModelFrame(_sources is { } bindings ? LocalTransform(frame, bindings.Pose) : frame.Transform, parent);
 
             int next = index + 1;
             bool originalRoot = root && frame.AauTransformParent;
@@ -136,7 +136,7 @@ internal static partial class CharacterModel
 
         public void Dispose()
         {
-            ArrayPool<NativeAnimation.ModelFrame>.Shared.Return(_frames);
+            ArrayPool<NativeModel.ModelFrame>.Shared.Return(_frames);
         }
     }
 }

@@ -14,7 +14,7 @@ internal sealed partial class EncounterMotion
         internal float MouthMotionOrigin { get; init; }
         internal bool MissingAsset { get; init; }
 
-        internal TransformKeyframe[] Keys { get; init; } = [];
+        internal NativeAnimation.TransformKeyframe[] Keys { get; init; } = [];
         internal Clip Window => new(Duration, StartFrame, EndFrame, Cycles, Reverse ? 1 : 0);
 
         internal unsafe float Frame(double elapsed) => Runtime->Frame(Window, elapsed);
@@ -29,7 +29,7 @@ internal sealed partial class EncounterMotion
             KeyRange* ranges = stackalloc KeyRange[batchSize];
             Transform3D* poses = stackalloc Transform3D[batchSize];
 
-            fixed (TransformKeyframe* keys = Keys)
+            fixed (NativeAnimation.TransformKeyframe* keys = Keys)
             {
                 for (var first = 0; first < Tracks.Length; first += batchSize)
                 {
@@ -111,7 +111,7 @@ internal sealed partial class EncounterMotion
             Clip clip = timing.Window;
             var window = new SampleWindow(sampleWindow?.Start ?? clip.Start, sampleWindow?.End ?? clip.End);
             Track[] motionTracks;
-            TransformKeyframe[] keys;
+            NativeAnimation.TransformKeyframe[] keys;
 
             if (indexTracks)
             {
@@ -178,7 +178,7 @@ internal sealed partial class EncounterMotion
             return tracks.ToArray();
         }
 
-        private TransformKeyframe[] ReadIndexed(IndexedTrack[] tracks, Track[] motionTracks, SampleWindow window)
+        private NativeAnimation.TransformKeyframe[] ReadIndexed(IndexedTrack[] tracks, Track[] motionTracks, SampleWindow window)
         {
             const int stackTrackLimit = 256;
             Span<NativeAnimation.KeyBlock> blocks = tracks.Length <= stackTrackLimit ? stackalloc NativeAnimation.KeyBlock[tracks.Length] : new NativeAnimation.KeyBlock[tracks.Length];
@@ -209,21 +209,21 @@ internal sealed partial class EncounterMotion
             return Decode(total, blocks[..blockCount], CollectionsMarshal.AsSpan(authored));
         }
 
-        private unsafe TransformKeyframe[] Decode(int total, ReadOnlySpan<NativeAnimation.KeyBlock> blocks, ReadOnlySpan<NativeAnimation.KeyBlock> authored = default)
+        private unsafe NativeAnimation.TransformKeyframe[] Decode(int total, ReadOnlySpan<NativeAnimation.KeyBlock> blocks, ReadOnlySpan<NativeAnimation.KeyBlock> authored = default)
         {
-            TransformKeyframe[] keys = GC.AllocateUninitializedArray<TransformKeyframe>(total);
+            NativeAnimation.TransformKeyframe[] keys = GC.AllocateUninitializedArray<NativeAnimation.TransformKeyframe>(total);
 
             fixed (byte* bytes = motionBytes)
             {
-                fixed (TransformKeyframe* destination = keys)
+                fixed (NativeAnimation.TransformKeyframe* destination = keys)
                 {
                     fixed (NativeAnimation.KeyBlock* ranges = blocks, extra = authored)
                     {
                         if (!blocks.IsEmpty)
-                            Runtime->DecodeKeys(bytes, destination, ranges, blocks.Length);
+                            NativeAnimation.DecodeKeys(bytes, destination, ranges, blocks.Length);
 
                         if (!authored.IsEmpty)
-                            Runtime->DecodeKeys(bytes, destination, extra, authored.Length);
+                            NativeAnimation.DecodeKeys(bytes, destination, extra, authored.Length);
                     }
                 }
             }

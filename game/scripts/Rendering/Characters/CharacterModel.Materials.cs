@@ -108,7 +108,7 @@ internal static partial class CharacterModel
         private Color _glasses;
         private Color _hair;
         private ImageTexture? _hairGloss;
-        private List<NativeFace.ProjectionTarget>? _hairGlossProjections;
+        private List<NativeRendering.ProjectionTarget>? _hairGlossProjections;
         private bool _hairGlossRead;
         private Dictionary<ShaderMaterial, ImageTexture?>? _hairHighlightMaterials;
         private int _highlight;
@@ -1118,8 +1118,8 @@ internal static partial class CharacterModel
             if (palette == Palette.Hair && surface.SphericalGloss is { DotLimit: not 0 } spherical)
             {
                 material.SetShaderParameter(Uniforms.GlossDotMax, spherical.DotLimit);
-                var target = new NativeFace.ProjectionTarget(material.GetInstanceId(), 0, -1, spherical.LocalOffset);
-                SubmitHairProjections(new Span<NativeFace.ProjectionTarget>(ref target), &glossFrame);
+                var target = new NativeRendering.ProjectionTarget(material.GetInstanceId(), 0, -1, spherical.LocalOffset);
+                SubmitHairProjections(new Span<NativeRendering.ProjectionTarget>(ref target), &glossFrame);
 
                 if (_overrides?.HasLiveSliders == true)
                     material.SetMeta(CreatorHairGlossMetadata, true);
@@ -1182,7 +1182,7 @@ internal static partial class CharacterModel
             int bone = rig.Find(settings.ReferenceFrame);
 
             if (bone >= 0)
-                (_hairGlossProjections ??= []).Add(new NativeFace.ProjectionTarget(material.GetInstanceId(), rig.Skeleton.Handle, bone, settings.LocalOffset));
+                (_hairGlossProjections ??= []).Add(new NativeRendering.ProjectionTarget(material.GetInstanceId(), rig.Skeleton.Handle, bone, settings.LocalOffset));
         }
 
         internal unsafe void UpdateHairGlossProjections()
@@ -1196,15 +1196,15 @@ internal static partial class CharacterModel
                 _hairGlossProjections.RemoveRange(active, _hairGlossProjections.Count - active);
         }
 
-        private static unsafe int SubmitHairProjections(Span<NativeFace.ProjectionTarget> targets, Transform3D* initial)
+        private static unsafe int SubmitHairProjections(Span<NativeRendering.ProjectionTarget> targets, Transform3D* initial)
         {
-            fixed (NativeFace.ProjectionTarget* first = targets)
+            fixed (NativeRendering.ProjectionTarget* first = targets)
             {
                 fixed (byte* mode = "gloss_mode"u8, reference = "gloss_reference"u8, center = "gloss_center"u8, up = "gloss_up"u8)
                 {
-                    var names = new NativeFace.ProjectionParameters((nint)mode, (nint)reference, (nint)center, (nint)up, MinimumGlossDeterminant, (int)ShaderGlossMode.Specular, (int)ShaderGlossMode.Reflection);
+                    var names = new NativeRendering.ProjectionParameters((nint)mode, (nint)reference, (nint)center, (nint)up, MinimumGlossDeterminant, (int)ShaderGlossMode.Specular, (int)ShaderGlossMode.Reflection);
 
-                    return NativeFace.Runtime->SubmitProjections(first, targets.Length, names, initial);
+                    return NativeRendering.Runtime->SubmitProjections(first, targets.Length, names, initial);
                 }
             }
         }

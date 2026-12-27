@@ -325,7 +325,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         Color underwearShade = usesSkin ? default : Colors.White - CharacterModel.LowPaletteShadow(underwear);
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        using var mapped = new NativeFace.ImagePixels(image, skin);
+        using var mapped = new NativeRendering.ImagePixels(image, skin);
         Span<byte> pixels = mapped.Pixels;
         ReadOnlySpan<byte> skinPixels = mapped.Mask;
 
@@ -383,7 +383,7 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
     {
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
-        using var mapped = new NativeFace.ImagePixels(image);
+        using var mapped = new NativeRendering.ImagePixels(image);
         Span<byte> pixels = mapped.Pixels;
 
         const int channelRange = byte.MaxValue + 1;

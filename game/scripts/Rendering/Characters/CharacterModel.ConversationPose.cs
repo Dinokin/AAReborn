@@ -196,9 +196,9 @@ internal static partial class CharacterModel
 
         internal Transform3D? Local(string name) => _indices.TryGetValue(name, out int slot) ? _locals[slot].Local : null;
 
-        internal void AdjustPhoto(CharacterSkeleton rig, Span<NativeAnimation.PhotoJoint> joints)
+        internal void AdjustPhoto(CharacterSkeleton rig, Span<NativeRig.PhotoJoint> joints)
         {
-            NativeAnimation.AdjustPhoto(rig, joints, NativeAnimation.PhotoPhase.Adjust, _locals);
+            NativeRig.AdjustPhoto(rig, joints, NativeRig.PhotoPhase.Adjust, _locals);
         }
 
         internal int Slot(string name) => _indices.GetValueOrDefault(name, -1);
@@ -226,13 +226,13 @@ internal static partial class CharacterModel
             }
         }
 
-        internal bool Submit(ref NativeAnimation.Submission submission)
+        internal bool Submit(ref NativeRig.Submission submission)
         {
             if (_waist >= 0 && !_firstSample)
                 Frames[_waist].Global = _authoredWaist;
 
             submission.First = _firstSample ? 1 : 0;
-            bool extraJoints = NativeAnimation.Submit(ref submission, new NativeAnimation.PoseFrames(Frames, _locals), new NativeAnimation.Waist(_waist, WaistScale), ref _authoredWaist);
+            bool extraJoints = NativeRig.Submit(ref submission, new NativeAnimation.PoseFrames(Frames, _locals), new NativeAnimation.Waist(_waist, WaistScale), ref _authoredWaist);
             _firstSample = false;
 
             return extraJoints;

@@ -1,8 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
-using AAReborn.Rendering.Characters.Shared;
-using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using BoneMotion = AAReborn.Formats.Original.Models.KysHairDescriptor.BoneMotion;
 using CoupledRange = AAReborn.Formats.Original.Models.KysHairDescriptor.CoupledRange;
@@ -86,9 +84,7 @@ internal sealed unsafe class CampusHairPhysics
 
     internal void Initialize()
     {
-        var api = (HairApi*)NativeAnimation.CampusHair;
-
-        if (api->Initialize(Binding()) == 0)
+        if (NativeCampus.Runtime->Initialize(Binding()) == 0)
             throw new InvalidOperationException("Campus hair frame is unavailable.");
 
         GC.KeepAlive(this);
@@ -128,12 +124,6 @@ internal sealed unsafe class CampusHairPhysics
             for (var boneIndex = 0; boneIndex < saved.Length; boneIndex++)
                 _bones[chain.Offset + boneIndex].RestoreCheckpoint(saved[boneIndex]);
         }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HairApi
-    {
-        internal delegate* unmanaged[Cdecl]<in Hair, int> Initialize;
     }
 
     internal readonly record struct Hair(nint Bones, nint Chains, int Count, int First, int Last, int IncludeEnds, ulong Avatar);
