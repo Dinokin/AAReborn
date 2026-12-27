@@ -1,5 +1,7 @@
 using System.Numerics;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -10,7 +12,6 @@ internal sealed partial class CampusSocialState
     private const int DislikeRelationshipAxis = 2;
     private const int HateRelationshipAxis = 3;
     private const int StrongOpinionLevel = 0;
-    private const int UnknownPopularityTier = -1;
     internal const int IntrusionHistoryType = 17;
     private const int NativeOpinionRoomCount = 40;
     private const int NeutralOpinionLevel = 2;
@@ -111,12 +112,6 @@ internal sealed partial class CampusSocialState
         OpinionField.TeacherEncounter,
         OpinionField.TeacherLover
     ];
-
-    private readonly HashSet<int> _mostPopularSeats = [];
-    private int _highestPopularityTier = UnknownPopularityTier;
-    private bool _popularityDirty = true;
-
-    private int[]? _popularityTiers;
 
     private CampusSocialRelation? OpinionRelationship(Actor owner, int targetSeat)
     {
@@ -360,62 +355,26 @@ internal sealed partial class CampusSocialState
         return Enumerable.Range(0, GameSession.SeatCount).Any(seat => OrdinaryMatrixLevel(ownerSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel && OrdinaryMatrixLevel(targetSeat, seat, LoveRelationshipAxis) == StrongOpinionLevel);
     }
 
-    internal void InvalidateRelationships()
+    internal bool IsHighestLove(int ownerSeat, int targetSeat)
     {
-        _popularityDirty = true;
-        _planningRelationships = null;
-        _bottomThree = null;
-    }
+        (int ownerSeat, int targetSeat) relationshipKey = (ownerSeat, targetSeat);
 
-    internal void UpdatePopularityCache()
-    {
-        if (!_popularityDirty)
-            return;
-
-
-        _popularityTiers ??= new int[ClassData.SeatCount];
-        Array.Clear(_popularityTiers);
-        int highestScore = UnknownPopularityTier;
-        _highestPopularityTier = UnknownPopularityTier;
-        _mostPopularSeats.Clear();
-
-        Span<long> scores = stackalloc long[ClassData.SeatCount];
-        scores.Clear();
-        uint signedContributions = 0;
-
-        foreach (((int OwnerSeat, int OtherSeat) pair, CampusSocialRelation relation) in _relationships)
-        {
-            if (pair.OwnerSeat == pair.OtherSeat)
-                continue;
-
-            int contribution = PopularityContribution(relation);
-            scores[pair.OtherSeat] += contribution;
-
-            if (contribution < 0)
-                signedContributions |= 1u << pair.OtherSeat;
-        }
-
-        foreach (int seat in _actors.Keys)
-        {
-            // Signed counts from an imported save can make checked addition sensitive to owner order.
-            int score = (signedContributions & (1u << seat)) != 0 ? Popularity(seat) : checked((int)scores[seat]);
-
-            _popularityTiers[seat] = PopularityTierFromScore(score);
-
-            if (score > highestScore)
+        return _relationships.TryGetValue(relationshipKey, out CampusSocialRelation? relation) &&
+            relation.Levels[0] == 0 &&
+            !_relationships.Any(entry => entry.Key.OwnerSeat == ownerSeat && entry.Value.Levels[0] == 0 && entry.Value.Counts[0] > relation.Counts[0]) &&
+            // 545850/545960 derive the strongest-Love list from retained relationship
+            // entries, including self and absent seats. Live entries replace their
+            // saved snapshot so relationship changes take effect immediately.
+            !_actors[ownerSeat].SavedLoveRelationships.Any(savedRelationship =>
             {
-                highestScore = score;
-                _highestPopularityTier = PopularityTierFromScore(score);
-                _mostPopularSeats.Clear();
-                _mostPopularSeats.Add(seat);
-            }
-            else if (score == highestScore)
-            {
-                _mostPopularSeats.Add(seat);
-            }
-        }
+                if (savedRelationship.Level != 0)
 
-        _popularityDirty = false;
+                    return false;
+
+                (int ownerSeat, int Seat) savedKey = (ownerSeat, savedRelationship.Seat);
+
+                return !_relationships.ContainsKey(savedKey) && savedRelationship.Count > relation.Counts[0];
+            });
     }
 
     internal bool IsHighestRelationship(int ownerSeat, int targetSeat, int axis)
@@ -443,9 +402,17 @@ internal sealed partial class CampusSocialState
 
         foreach (int subject in perceived)
         {
-            if (CampusIntrusionReactionRules.WrongGenderRoom(room, _actors[subject].Gender))
+            if (CampusRoomRules.WrongGenderRoom(room, _actors[subject].Gender))
                 _actors[observer].Status.RecordEvent(IntrusionHistoryType, 0, subject);
         }
+    }
+
+    internal bool HasOtherCheater(int owner, int listener)
+    {
+        const int cheaterOpinion = 7;
+        Actor actor = _actors[owner];
+
+        return actor.HasOpinion(listener) && !actor.Opinion(listener, cheaterOpinion) && Enumerable.Range(0, GameSession.SeatCount).Any(seat => seat != owner && actor.Opinion(seat, cheaterOpinion));
     }
 
     internal void ObserveAffectionPair(int observer, int first, int second)

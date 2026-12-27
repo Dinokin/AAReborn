@@ -27,7 +27,7 @@ internal sealed partial class CampusConversation
 
         _preview.Hide();
         _teacherDismissalIdentity = GameSession.Instance.RemovalIdentity(GameSession.TeacherSeat);
-        EncounterPhaseScript script = _dialogue.TeacherDismissal(GameSession.Instance);
+        EncounterPhaseScript script = _dialogue.TeacherDismissal();
         var captions = OriginalEncounterDialogue.DismissalCaptions(script.Captions).ToList();
         ReplaceTeacherDismissalName(captions);
         _teacherDismissalCaption = string.Join('\n', captions);

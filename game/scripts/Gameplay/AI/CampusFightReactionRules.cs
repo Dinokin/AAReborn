@@ -1,0 +1,52 @@
+﻿namespace AAReborn.Gameplay.AI;
+
+// 590E10/category4. Fight reactions omit the sociability and ordinary-pair
+// sentiment multipliers; rows126/127 describe the entire room, not perception.
+internal static class CampusFightReactionRules
+{
+    private const int TableRows = 136;
+    private const int TableColumns = 7;
+
+    internal static int[] Evaluate(float[][] table, ReadOnlySpan<bool> rows)
+    {
+        if (table.Length != TableRows || rows.Length != TableRows)
+            throw new ArgumentException("Fight reactions require136 rows and seven native columns.");
+
+        var reactionWeights = new int[TableColumns];
+
+        for (var reactionColumn = 0; reactionColumn < TableColumns; reactionColumn++)
+        {
+            float reactionWeight = table[0][reactionColumn];
+
+            for (var ordinaryFactorRow = 1; ordinaryFactorRow <= 53; ordinaryFactorRow++)
+            {
+                if (rows[ordinaryFactorRow])
+                    reactionWeight *= table[ordinaryFactorRow][reactionColumn];
+            }
+
+            foreach (int relationshipFactorRow in new[]
+            {
+                59, 63, 64, 65, 70
+            })
+            {
+                if (rows[relationshipFactorRow])
+                    reactionWeight *= table[relationshipFactorRow][reactionColumn];
+            }
+
+            reactionWeight *= table[rows[126] ? 126 : 127][reactionColumn];
+
+            foreach (int lateFactorRow in new[]
+            {
+                129, 130, 131
+            })
+            {
+                if (rows[lateFactorRow])
+                    reactionWeight *= table[lateFactorRow][reactionColumn];
+            }
+
+            reactionWeights[reactionColumn] = CampusAiMath.RoundWeight(reactionWeight);
+        }
+
+        return reactionWeights;
+    }
+}

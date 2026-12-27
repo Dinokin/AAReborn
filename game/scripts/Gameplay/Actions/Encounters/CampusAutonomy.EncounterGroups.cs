@@ -1,0 +1,398 @@
+﻿using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
+using Godot;
+
+namespace AAReborn.Gameplay.Actions;
+
+internal sealed partial class CampusAutonomy
+{
+    private const double EncounterGroupFacingSeconds = 1;
+
+    internal Action? PlayerEncounterGroupFall { get; set; }
+    internal Action? PlayerEncounterGroupCost { get; set; }
+
+    private bool BeginEncounterGroup(int observer, int proposalRoom, HashSet<int> busy)
+    {
+        bool canAskPlayer = CanInvitePlayerToGroup((int)CampusAction.GroupEncounter, proposalRoom);
+        var available = new List<NpcCandidate>();
+
+        foreach (int candidateSeat in _class.Roster.Keys)
+        {
+            if (candidateSeat == observer || !TryTargetLocation(candidateSeat, out CampusActorLocation location) || location.Room != proposalRoom || (IsManualPlayer(candidateSeat) && !canAskPlayer))
+                continue;
+
+            if (IsUnavailableForGroup(candidateSeat) || ClassifyOrdinaryTarget(candidateSeat, busy) != OrdinaryTargetAvailability.Ordinary)
+                continue;
+
+            var candidate = new NpcCandidate(candidateSeat, proposalRoom);
+            available.Add(candidate);
+        }
+
+        CampusGroupTask? group = CampusGroupRules.Begin(new CampusGroupProposal((int)CampusAction.GroupEncounter, new NpcCandidate(observer, proposalRoom), _period), available, GroupContext, true);
+
+        if (group is null)
+            return false;
+
+        var gathering = new Gathering(group);
+        StartGathering(gathering);
+        busy.UnionWith(gathering.Seats);
+
+        return true;
+    }
+
+    private void StartEncounterGathering(Gathering gathering)
+    {
+        CampusGroupTask group = gathering.Group!;
+        EncounterGroupRoute route = IsManualPlayer(group.Initiator) ? EncounterGroupRoute.PlayerInitiator : HasManualPlayer(gathering) ? EncounterGroupRoute.PlayerParticipant : EncounterGroupRoute.NonChat;
+
+        var groupState = new EncounterGroupState(group, route)
+        {
+            Holding = route != EncounterGroupRoute.NonChat
+        };
+
+        gathering.EncounterGroup = groupState;
+        _gatherings.Add(gathering);
+
+        foreach (int participantSeat in gathering.Seats)
+        {
+            if (IsManualPlayer(participantSeat))
+                continue;
+
+            var plan = new NpcPlan((int)CampusAction.GroupEncounter, null, gathering.DestinationRoom);
+
+            var routine = new Routine(participantSeat, plan, false)
+            {
+                Gathering = gathering,
+                Stage = RoutineStage.Gathering
+            };
+
+            _routines[participantSeat] = routine;
+
+            _world.SetMotion(participantSeat, new CampusActorMotion(false)
+            {
+                Action = (int)CampusAction.GroupEncounter
+            });
+        }
+    }
+
+    private IReadOnlyList<CampusEncounterRequest> SelectEncounterGroupPairs(CampusGroupTask group, int room) => _social.SelectGroupEncounterPairs(group, _class, _draw, _planner, RoomOccupants(room), CanSeeEncounterForGroup);
+
+    private bool CanSeeEncounterForGroup(int observer)
+    {
+        if (!TryTargetLocation(observer, out CampusActorLocation location))
+            return false;
+
+        IEnumerable<CampusEncounterRequest> requests = _npcEncounters.Values.Select(encounter => encounter.Session.Request);
+
+        if (_observedEncounter is { } manual)
+            requests = requests.Append(manual);
+
+        foreach (CampusEncounterRequest request in requests)
+        {
+            if (HasVisibleEncounterMotion(request) && TryTargetLocation(request.InitiatorSeat, out CampusActorLocation initiatorLocation) && TryTargetLocation(request.RecipientSeat, out CampusActorLocation recipientLocation) && initiatorLocation.Room == location.Room && recipientLocation.Room == location.Room && (CanObserveEncounter(location.Pose, initiatorLocation.Pose) || CanObserveEncounter(location.Pose, recipientLocation.Pose)))
+                return true;
+        }
+
+        return false;
+    }
+
+    private void ContinueEncounterGathering(Gathering gathering)
+    {
+        EncounterGroupState groupState = gathering.EncounterGroup!;
+
+        if (gathering.Failed || groupState.Task.Participants.Prepend(groupState.Task.Initiator).Any(seat => !_class.Roster.ContainsKey(seat) || !TryTargetLocation(seat, out CampusActorLocation location) || location.Room != gathering.DestinationRoom))
+        {
+            ReleaseEncounterGathering(gathering, false, false);
+
+            return;
+        }
+
+        switch (groupState.Phase)
+        {
+            case EncounterGroupPhase.Announce:
+                AnnounceEncounterGroup(gathering, groupState);
+                groupState.Phase = EncounterGroupPhase.Hold;
+
+                break;
+            case EncounterGroupPhase.Hold:
+                HoldEncounterGroup(gathering, groupState);
+
+                break;
+            case EncounterGroupPhase.WaitForProposal:
+                ContinueEncounterGroupProposal(gathering, groupState);
+
+                break;
+            case EncounterGroupPhase.AwaitAnswer:
+                break;
+            case EncounterGroupPhase.WaitForReply:
+                ContinueEncounterGroupReply(gathering, groupState);
+
+                break;
+            case EncounterGroupPhase.Dispatch:
+                DispatchEncounterGroup(gathering, groupState);
+
+                break;
+            case EncounterGroupPhase.CancelAfterProposal:
+                CancelEncounterGroupAfterProposal(gathering);
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(groupState.Phase));
+        }
+    }
+
+    private void ContinueEncounterGroupReply(Gathering gathering, EncounterGroupState groupState)
+    {
+        if (Clock >= gathering.GroupSpeechUntil)
+            groupState.Phase = EncounterGroupPhase.Dispatch;
+    }
+
+    private void DispatchEncounterGroup(Gathering gathering, EncounterGroupState groupState)
+    {
+        if (groupState.Route == EncounterGroupRoute.PlayerParticipant)
+            groupState.Encounters = SelectEncounterGroupPairs(groupState.Task, groupState.Task.DestinationRoom);
+
+        ReleaseEncounterGathering(gathering, true, true);
+    }
+
+    private void CancelEncounterGroupAfterProposal(Gathering gathering)
+    {
+        if (Clock >= gathering.GroupSpeechUntil)
+            ReleaseEncounterGathering(gathering, false, false);
+    }
+
+    private void AnnounceEncounterGroup(Gathering gathering, EncounterGroupState groupState)
+    {
+        _encounterReactionActors.Remove(gathering.Initiator);
+        CampusVoicePlayback? playback = groupState.Route != EncounterGroupRoute.NonChat && _lowTalk.EncounterGroupProposalVoice(_class.Roster[gathering.Initiator]) is { } voice ? _callbacks.PlayPublicVoice?.Invoke(gathering.Initiator, gathering.DestinationRoom, voice) : null;
+        PrepareGroupVoice(gathering, playback, StartAnnouncement);
+
+        void StartAnnouncement(double duration)
+        {
+            // Convert the audio slot's real seconds to the scaled campus clock.
+            gathering.GroupDialogueUntil = Clock + Engine.TimeScale * duration;
+            gathering.GroupSpeechUntil = gathering.GroupDialogueUntil;
+
+            if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
+                PlayerGroupCall?.Invoke();
+            else
+                _world.SetMotion(gathering.Initiator, new CampusActorMotion(false)
+                {
+                    Action = (int)CampusAction.GroupEncounter,
+                    Gesture = CampusGesture.CallGroup
+                });
+
+            if (groupState.Route == EncounterGroupRoute.NonChat)
+                groupState.Encounters = SelectEncounterGroupPairs(groupState.Task, groupState.Task.DestinationRoom);
+
+            groupState.FacingUntil = Clock + EncounterGroupFacingSeconds;
+        }
+    }
+
+    private void HoldEncounterGroup(Gathering gathering, EncounterGroupState groupState)
+    {
+        if (groupState.Task.Participants.Count == 0 || (groupState.Route != EncounterGroupRoute.PlayerParticipant && groupState.Encounters.Count == 0))
+        {
+            groupState.Phase = EncounterGroupPhase.CancelAfterProposal;
+
+            return;
+        }
+
+        if (groupState.Route == EncounterGroupRoute.PlayerInitiator)
+            PlayerEncounterGroupCost?.Invoke();
+
+        if (groupState.Route == EncounterGroupRoute.PlayerParticipant)
+        {
+            groupState.ReplySeat = _class.PlayerSeat;
+        }
+        else
+        {
+            int replyIndex = CampusRandom.FirstShuffledIndex(groupState.Task.Participants.Count, _draw);
+            groupState.ReplySeat = groupState.Task.Participants[replyIndex];
+        }
+
+        // 5A9E90 starts state 8 on the leader with 59FD00's selected invitee.
+        if (groupState.Route == EncounterGroupRoute.NonChat && groupState.ReplySeat is { } inviteeSeat && TryTargetLocation(gathering.Initiator, out CampusActorLocation leader) && TryTargetLocation(inviteeSeat, out CampusActorLocation invitee))
+            groupState.LeaderTurn = BeginLookOnlyTurn(gathering.Initiator, leader.Pose, invitee.Pose.Origin);
+
+        groupState.Holding = true;
+
+        foreach (int attendeeSeat in groupState.Task.Participants)
+        {
+            if (!IsManualPlayer(attendeeSeat) && _world.Location(attendeeSeat) is { } participant && TryTargetLocation(gathering.Initiator, out CampusActorLocation initiator))
+            {
+                Transform3D facing = Face(participant.Pose, initiator.Pose.Origin);
+                _world.Move(attendeeSeat, participant.Room, facing);
+            }
+        }
+
+        groupState.Phase = EncounterGroupPhase.WaitForProposal;
+    }
+
+    private void ContinueEncounterGroupProposal(Gathering gathering, EncounterGroupState groupState)
+    {
+        if (groupState.LeaderTurn is { Progress: < 1 } turn && TryTargetLocation(gathering.Initiator, out CampusActorLocation leader))
+            AdvanceLookOnlyTurn(turn, gathering.Initiator, leader);
+
+        if (groupState.Route == EncounterGroupRoute.PlayerParticipant)
+        {
+            if (Clock >= groupState.FacingUntil)
+            {
+                groupState.Phase = EncounterGroupPhase.AwaitAnswer;
+                OpenIncomingGroup?.Invoke(groupState.Task);
+            }
+
+            return;
+        }
+
+        if (Clock < gathering.GroupSpeechUntil || (groupState.Route == EncounterGroupRoute.NonChat && Clock < groupState.FacingUntil))
+            return;
+
+        if (groupState.Route == EncounterGroupRoute.PlayerInitiator && groupState.ReplySeat is { } reply)
+        {
+            PlayGroupSpeech(gathering, reply, GroupReplyRow, null);
+            groupState.Phase = EncounterGroupPhase.WaitForReply;
+        }
+        else
+        {
+            groupState.Phase = EncounterGroupPhase.Dispatch;
+        }
+    }
+
+    private bool AnswerIncomingEncounterGroup(CampusGroupTask invitation, int responseCode)
+    {
+        Gathering? gathering = _gatherings.FirstOrDefault(candidate => candidate.EncounterGroup is { Phase: EncounterGroupPhase.AwaitAnswer } awaitingGroupState && ReferenceEquals(awaitingGroupState.Task, invitation));
+
+        if (gathering is null)
+            return false;
+
+        EncounterGroupState groupState = gathering.EncounterGroup!;
+        bool playerAccepted = responseCode == (int)CampusResponse.Accepted;
+        IReadOnlyList<int> participants = playerAccepted ? invitation.Participants : invitation.Participants.Where(seat => seat != _class.PlayerSeat).ToArray();
+
+        groupState.Task = invitation with
+        {
+            Participants = participants,
+            PlayerResponded = true
+        };
+
+        groupState.Phase = participants.Count == 0 ? EncounterGroupPhase.CancelAfterProposal : EncounterGroupPhase.Dispatch;
+
+        return playerAccepted;
+    }
+
+    private CampusAiActivity? ReadEncounterGatheringActivity(int actorSeat)
+    {
+        if (ReadEncounterGroupApproachActivity(actorSeat) is { } approaching)
+            return approaching;
+
+        foreach (Gathering gathering in _gatherings)
+        {
+            if (gathering.EncounterGroup is not { } groupState || (actorSeat != groupState.Task.Initiator && !groupState.Task.Participants.Contains(actorSeat)))
+                continue;
+
+            bool lookingAtInvitee = actorSeat == gathering.Initiator && groupState.LeaderTurn is not null;
+
+            return new CampusAiActivity((int)(lookingAtInvitee ? CampusAiState.LookOnly : CampusAiState.Idle), (int)CampusAction.GroupEncounter, ControllerTargetSeat: lookingAtInvitee ? groupState.ReplySeat : null, GestureId: _world.NativeGesture(actorSeat), CanBeContacted: false, PreserveActivity: groupState.Holding);
+        }
+
+        return null;
+    }
+
+    private void ReleaseEncounterGathering(Gathering gathering, bool dispatch, bool fall)
+    {
+        EncounterGroupState groupState = gathering.EncounterGroup!;
+        IReadOnlyList<CampusEncounterRequest> encounters = dispatch ? groupState.Encounters : [];
+
+        var paired = encounters.SelectMany(request => new[]
+        {
+            request.InitiatorSeat, request.RecipientSeat
+        }).ToHashSet();
+
+        _gatherings.Remove(gathering);
+
+        foreach (int participantSeat in gathering.Seats)
+        {
+            if (_routines.TryGetValue(participantSeat, out Routine? routine) && routine.Gathering == gathering)
+            {
+                _routines.Remove(participantSeat);
+                _world.SetMotion(participantSeat, new CampusActorMotion(false));
+
+                if (!paired.Contains(participantSeat) && !fall)
+                    _ready[participantSeat] = Clock + IdleDelay(participantSeat);
+            }
+        }
+
+        bool includesPlayer = groupState.Task.Participants.Any(IsManualPlayer);
+
+        if (groupState.Route == EncounterGroupRoute.PlayerInitiator || includesPlayer)
+            if (PlayerActivityFinished is { } finished)
+            {
+                bool hasEncounters = encounters.Count > 0;
+                finished(new CampusActivityResult((int)CampusAction.GroupEncounter, groupState.Task.Initiator, groupState.Task.Participants, hasEncounters));
+            }
+
+        if (fall)
+            foreach (int unpairedSeat in groupState.Task.Participants.Append(groupState.Task.Initiator))
+            {
+                if (!paired.Contains(unpairedSeat))
+                    BeginUnpairedEncounterGroupFall(unpairedSeat, gathering.DestinationRoom);
+            }
+
+        if (encounters.Count > 0)
+            foreach (CampusEncounterRequest request in encounters)
+                StartGroupEncounterApproach(request);
+    }
+
+    private void BeginUnpairedEncounterGroupFall(int participantSeat, int recoveryRoom)
+    {
+        if (!_class.Roster.ContainsKey(participantSeat))
+            return;
+
+        double until = Clock + IdleDelay(participantSeat, true);
+        _ready[participantSeat] = until;
+        RegisterFallRecovery(participantSeat, (int)CampusAction.None, recoveryRoom, until);
+
+        if (IsManualPlayer(participantSeat))
+            PlayerEncounterGroupFall?.Invoke();
+        else
+            _world.SetMotion(participantSeat, new CampusActorMotion(false)
+            {
+                Gesture = CampusGesture.FightFall
+            });
+    }
+
+    internal enum EncounterGroupRoute
+    {
+        PlayerInitiator = 0,
+        PlayerParticipant = 1,
+        NonChat = 2
+    }
+
+    internal enum EncounterGroupPhase
+    {
+        Announce = 0,
+        Hold = 1,
+        WaitForProposal = 2,
+        AwaitAnswer = 3,
+        WaitForReply = 4,
+        Dispatch = 5,
+        CancelAfterProposal = 6
+    }
+
+    private sealed class EncounterGroupState(CampusGroupTask task, EncounterGroupRoute route)
+    {
+        internal readonly EncounterGroupRoute Route = route;
+        internal IReadOnlyList<CampusEncounterRequest> Encounters = task.Encounters;
+        internal double FacingUntil;
+        internal bool Holding;
+        internal LookOnlyTurn? LeaderTurn;
+        internal EncounterGroupPhase Phase;
+        internal int? ReplySeat;
+        internal CampusGroupTask Task = task;
+    }
+}

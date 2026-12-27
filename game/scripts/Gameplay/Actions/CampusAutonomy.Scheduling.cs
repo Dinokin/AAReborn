@@ -1,8 +1,7 @@
 using AAReborn.Characters;
-using AAReborn.Gameplay.Actions.Dialogue;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Modules;
 
 namespace AAReborn.Gameplay.Actions;
@@ -13,7 +12,6 @@ internal sealed partial class CampusAutonomy
     private readonly NpcPlanner _planner;
     private readonly List<int> _planningOrder = [];
     private readonly Dictionary<int, double> _ready = [];
-
     private readonly HashSet<int> _scheduledBusySeats = new(GameSession.SeatCount);
     private Task? _discardedScore;
     private NpcPlanner.PlanningWork? _planning;
@@ -84,7 +82,7 @@ internal sealed partial class CampusAutonomy
             if (IsManualPlayer(actorSeat))
                 continue;
 
-            if (_world.Location(actorSeat) is not { } location || location.Room is >= PublicActivityRoomLimit and <= LastFollowerTimeoutPausedRoom)
+            if (_world.Location(actorSeat) is not { } location || CampusRoomId.IsPrivateRoom(location.Room))
                 continue;
 
             // A preceding handler can end a pair or cross a doorway. Later
@@ -105,7 +103,7 @@ internal sealed partial class CampusAutonomy
             if ((!busy.Contains(actorSeat) || unpairedWander || unpairedLink || CanReactDuringContactPursuit(ReadAiActivity(actorSeat))) && (PlanEncounterContinuation(actorSeat, busy) || PlanEncounterObservation(actorSeat, busy)))
                 continue;
 
-            if (_routines.TryGetValue(actorSeat, out Routine? planningLink) && planningLink.Plan.Action == StalkFromAfarAction && planningLink.OrdinaryLink is { } planningState)
+            if (_routines.TryGetValue(actorSeat, out Routine? planningLink) && planningLink.Plan.Action == (int)CampusAction.StalkFromAfar && planningLink.OrdinaryLink is { } planningState)
                 planningState.ControllerTarget = null; //517C80 clears158 before priority/ordinary planning.
 
             NpcReactionToken? idleReaction = SelectIdleObservationReaction(actorSeat, location.Room, busy);
@@ -167,7 +165,7 @@ internal sealed partial class CampusAutonomy
                     subjects.Add(new NpcCandidate(candidate, candidateLocation.Room));
             }
 
-            if (IsManualPlayer(player) && playerRoom is >= 0 and < PublicActivityRoomLimit && _class.Roster.ContainsKey(player))
+            if (IsManualPlayer(player) && playerRoom is >= 0 and < CampusRoomId.PublicRoomCount && _class.Roster.ContainsKey(player))
             {
                 var playerSubject = new NpcCandidate(player, playerRoom);
                 subjects.Add(playerSubject);
@@ -186,19 +184,6 @@ internal sealed partial class CampusAutonomy
 
         _planningOrder.RemoveAll(_ineligiblePlanners.Contains);
         _social.UpdatePopularityCache();
-    }
-
-    private void TryEveningAcknowledgement(int actorSeat, int room)
-    {
-        if (_period != CampusPeriod.Evening || !_routines.TryGetValue(actorSeat, out Routine? routine) || routine.Plan is not { Action: (int)CampusAction.None, TargetSeat: null, Room: AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom } || routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Departing) || !_aggregatePerceivedSeats.TryGetValue(actorSeat, out int[]? perceived) || !perceived.Contains(_class.PlayerSeat))
-            return;
-
-        CampusAiActivity activity = ReadControllerActivity(actorSeat);
-        // The final station exit is still part of the home-bound travel.
-        bool travellingHome = activity.AiState == (int)CampusAiState.RoomTravel || (routine.Stage == RoutineStage.Departing && room == (int)CampusRoom.Station && activity.AiState == (int)CampusAiState.Unknown);
-
-        if (activity.ActionId == (int)CampusAction.None && travellingHome && _social.TryRecordEveningAcknowledgement(actorSeat, _class.PlayerSeat))
-            PlayPublicVoiceCue(actorSeat, room, CampusLowTalk.PublicVoiceCue.EveningAcknowledgement);
     }
 
     private static bool CanReactDuringContactPursuit(CampusAiActivity activity) =>
@@ -334,7 +319,7 @@ internal sealed partial class CampusAutonomy
             if (!SameRoom(target))
                 return false;
 
-            if (choice.Action is StalkAction or StalkFromAfarAction)
+            if (choice.Action is (int)CampusAction.Stalk or (int)CampusAction.StalkFromAfar)
                 return true;
 
             return CanContactTarget(target, choice.Action);

@@ -7,6 +7,11 @@ using AAReborn.Formats.Original.Cards;
 
 namespace AAReborn.Gameplay.Modules;
 
+internal sealed record AauHighDetailContext(int Seat) : AauEventContext
+{
+    internal required int Clothing { get; set; }
+}
+
 internal sealed partial class AauModuleSession
 {
     private const int NoSkirt = -1;

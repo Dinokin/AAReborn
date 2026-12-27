@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -43,12 +42,5 @@ internal sealed partial class CampusSocialState
             player.Status.ConsumeEncounterAgreements(partner);
             _actors[partner].Status.ConsumeEncounterAgreements(_playerSeat);
         }
-    }
-
-    internal void RecordSkipClass(int initiator, int recipient, CampusPeriod period)
-    {
-        int[] seats = [initiator, recipient];
-        RecordOutingAbsence(_actors[initiator], period, seats);
-        RecordOutingAbsence(_actors[recipient], period, seats);
     }
 }

@@ -1,5 +1,4 @@
 using AAReborn.Characters;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
 
@@ -8,10 +7,17 @@ namespace AAReborn.Gameplay.Campus;
 internal sealed partial class CampusWorld
 {
     private const int SundayDateStationAnchorCount = 2;
+    private const int SundayLoveAxis = 0;
+    private const int SundayLikeAxis = 1;
+    private const int SundayHighRelationshipLevel = 0;
+    private const int SundayMiddleRelationshipLevel = 1;
+    private const int SundayStrongLoveTickets = 10;
+    private const int SundayModerateLoveTickets = 7;
+    private const int SundayStrongLikeTickets = 5;
+    private const int SundayModerateLikeTickets = 3;
+    private const int SundayDateArrivalChance = 70;
     private readonly Dictionary<int, int> _sundayReturnees = [];
-    private Func<int>? _arrivalDraw;
     private int _arrivalPlayerRoom = (int)CampusRoom.Station;
-    private CampusSocialState? _arrivalSocial;
 
     internal void MarkSundayDatePartyReturn(int companion)
     {
@@ -65,10 +71,7 @@ internal sealed partial class CampusWorld
             bool arrives = returning && _sundayReturnees.ContainsKey(seat);
 
             if (!arrives)
-            {
-                CampusPeriod arrivalPeriod = returning ? CampusPeriod.Evening : CampusPeriod.BeforeClass;
-                arrives = CampusSchedule.SundayWantsToArrive(seat, social, draw, new CampusSundayArrival(details, arrivalPeriod));
-            }
+                arrives = SundayWantsToArrive(seat, social, draw, null);
 
             if (arrives)
             {
@@ -83,6 +86,65 @@ internal sealed partial class CampusWorld
         }
 
         Place(present, playerRoomId, playerPosition, draw);
+    }
+
+    private bool SundayWantsToArrive(int actorSeat, CampusSocialState social, Func<int> draw, CampusPeriod? retryPeriod)
+    {
+        // 55DE30 reads native 6C4; the social actor maps serialized sociability at 69B.
+        RosterMember member = details.Roster[actorSeat];
+
+        if (member.NativeCard is null)
+            return false;
+
+        int sociability = social.Sociability(actorSeat);
+        ReadOnlySpan<int> rates = [10, 25, 40, 55, 70];
+
+        if ((uint)sociability >= rates.Length)
+            return false;
+
+        if (ArrivalLottery(rates[sociability], draw))
+            return true;
+
+        if (retryPeriod is null)
+            return false;
+
+        var hasCompany = false;
+        var arrivalTicketCount = 0;
+
+        foreach (int presentSeat in PresentSundaySeats())
+        {
+            hasCompany = true;
+
+            arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLoveAxis) switch
+            {
+                SundayHighRelationshipLevel => SundayStrongLoveTickets,
+                SundayMiddleRelationshipLevel => SundayModerateLoveTickets,
+                _ => 0
+            };
+
+            arrivalTicketCount += social.RelationshipLevel(actorSeat, presentSeat, SundayLikeAxis) switch
+            {
+                SundayHighRelationshipLevel => SundayStrongLikeTickets,
+                SundayMiddleRelationshipLevel => SundayModerateLikeTickets,
+                _ => 0
+            };
+        }
+
+        if (!hasCompany)
+            return false;
+
+        if (arrivalTicketCount >= ArrivalLotteryTickets || ArrivalLottery(arrivalTicketCount, draw))
+            return true;
+
+        // 5199A0 checks either date-promise vector; this third roll is morning-only.
+        if (retryPeriod == CampusPeriod.BeforeClass)
+            foreach (int datePartnerSeat in details.Roster.Keys)
+            {
+                if (social.HasDatePromise(actorSeat, datePartnerSeat))
+                    return ArrivalLottery(SundayDateArrivalChance, draw);
+            }
+
+        return false;
     }
 
     private IEnumerable<int> PresentSundaySeats()

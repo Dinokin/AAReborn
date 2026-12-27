@@ -1,5 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -242,19 +243,6 @@ internal sealed partial class CampusSocialState
         internal int OrdinarySavedRelationshipLevel(int other, int axis) => !_clearedContacts.Contains(other) && _ordinarySavedRelationshipSlots.TryGetValue(other, out CampusSocialRelation? relation) ? relation.Levels[axis] : 2;
 
         internal byte OrdinaryLoverFlag(int other) => ReadLoverProgress(other).Flag;
-
-        internal void SetModuleLoverFlag(int other, bool lover)
-        {
-            LoverProgress previous = ReadLoverProgress(other);
-
-            _lovers[other] = previous with
-            {
-                Flag = (byte)(lover ? 1 : 0)
-            };
-
-            if (previous.Flag != 0 != lover)
-                InvalidateActivityOpinion(other);
-        }
     }
 }
 

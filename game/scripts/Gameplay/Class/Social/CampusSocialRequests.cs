@@ -18,20 +18,6 @@ internal sealed partial class CampusSocialState
 
     internal static bool IsRequestConversation(int action) => action is >= (int)CampusAction.RequestMassage and <= (int)CampusAction.LewdReward;
 
-    internal static bool IsForcedConversation(int action) => action is (int)CampusAction.GoodMorningKiss
-        or (int)CampusAction.GoodbyeKiss
-        or (int)CampusAction.UnpromptedKiss
-        or (int)CampusAction.ForcedBreakUp
-        or (int)CampusAction.RevealPregnancy
-        or (int)CampusAction.AnnounceCheating
-        or (int)CampusAction.AskToKeepSecret
-        or (int)CampusAction.StopFollowing
-        or (int)CampusAction.MurderNotice
-        or (int)CampusAction.ReportSeeingDate
-        or (int)CampusAction.ReportSeeingSex
-        or (int)CampusAction.ReactToLoversQuarrel
-        or (int)CampusAction.UnpromptedEncounter;
-
     internal void CompleteNpcPromiseConversation(int action, int initiator, int recipient, int cycleDay, CampusPeriod period)
     {
         Actor initiatorActor = _actors[initiator];
@@ -52,6 +38,25 @@ internal sealed partial class CampusSocialState
             default:
                 throw new ArgumentOutOfRangeException(nameof(action));
         }
+    }
+
+    internal void ConsumeEncounterAgreements(int initiator, int recipient)
+    {
+        Actor asker = _actors[initiator];
+        Actor responder = _actors[recipient];
+        asker.Status.ConsumeEncounterAgreements(recipient);
+        responder.Status.ConsumeEncounterAgreements(initiator);
+        RefreshAgreementOpinion(asker, recipient);
+        RefreshAgreementOpinion(responder, initiator);
+    }
+
+    private static void RefreshAgreementOpinion(Actor actor, int counterpartSeat)
+    {
+        if (!actor.HasOpinion(counterpartSeat))
+            return;
+
+        bool hasAgreement = actor.Status.HasIncomingEncounterAgreement(counterpartSeat) || actor.Status.EncounterAgreement(1, counterpartSeat) is not null;
+        actor.SetOpinion(counterpartSeat, 0x3f, hasAgreement);
     }
 
     private static void RefreshAcceptedAgreementOpinions(Actor initiator, Actor recipient, int response)

@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -16,7 +15,7 @@ internal sealed partial class CampusSocialState
         _fightStopMoods ??= ReadActivityTable("jg2_01_01_03.lst", FightStopMoodRows, FightStopMoodColumns);
         _fightStopTraits ??= ReadActivityTable("jg2_00_00_04.lst", FightStopTraitRows, FightStopTraitColumns);
 
-        return observer != selected && observer != otherSeat && selected != otherSeat && _actors.ContainsKey(observer) && _actors.ContainsKey(selected) && _actors.ContainsKey(otherSeat) && GetRules() is not null && LoadActivityRelationships() is not null && _fightStopMoods is not null && _fightStopTraits is not null && !HasFightIgnoreHistory(selected, observer);
+        return observer != selected && observer != otherSeat && selected != otherSeat && _actors.ContainsKey(observer) && _actors.ContainsKey(selected) && _actors.ContainsKey(otherSeat) && GetRules() is not null && LoadActivityRelationships() is not null && _fightStopMoods is not null && _fightStopTraits is not null && !HasAcceptedIgnoreRequest(selected, observer);
     }
 
     internal CampusConversationInterruptionOutcome? ResolveFightInterruption(int observer, int selected, int otherSeat, Func<int> draw)
@@ -59,7 +58,7 @@ internal sealed partial class CampusSocialState
         void ApplyMood(int moodOwnerRole, int moodRow, int moodSourceRole)
         {
             Actor actor = roles[moodOwnerRole];
-            int[] mood = CampusEncounterInterruptionEffects.MoodPoints(_fightStopMoods![moodRow], _fightStopTraits!, actor.HasTrait);
+            int[] mood = ReactionMoodPoints(_fightStopMoods![moodRow], _fightStopTraits!, actor.HasTrait);
 
             if (mood.Sum() == 0)
                 return;

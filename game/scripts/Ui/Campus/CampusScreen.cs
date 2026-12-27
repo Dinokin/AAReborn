@@ -547,7 +547,7 @@ public partial class CampusScreen : Control
         bool manual = !AutoPlayer && !RoomProjectionPending && !forcedTravel;
         CampusControlLock locks = CampusControlLock.None;
 
-        if (_autonomy?.IsPlayerSlapRecovering == true || _terminalRequestPending || _encounterTerminalActive || (!ignorePeriodTransition && _periodTransition is not null) || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _groupArrivalPresentation || (_simulation.PlayerBusy && !forcedTravel))
+        if (_autonomy?.IsPlayerRecoveringFromFall == true || _terminalRequestPending || _encounterTerminalActive || (!ignorePeriodTransition && _periodTransition is not null) || HasActiveEncounter || _conversation is not null || _groupSubject is not null || _groupArrivalPresentation || (_simulation.PlayerBusy && !forcedTravel))
             locks |= CampusControlLock.Event;
 
         if (_map?.Visible == true)

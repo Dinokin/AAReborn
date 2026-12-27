@@ -1,5 +1,5 @@
 using AAReborn.Characters.Rendering.Shared;
-using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay;
 using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Characters.Rendering.HighDetail;

@@ -1,6 +1,4 @@
 using System.Numerics;
-using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.AI;
 
@@ -15,29 +13,10 @@ internal sealed partial class NpcPlanner
 
     private float RecipientWeightInWorld(RecipientEvaluation evaluation, PlanningInputs inputs, TargetedAttempt attempt)
     {
-        ((int actorSeat, int actorRoom), _, ClassData details, CampusSocialState social) = inputs;
-        NpcCandidate target = evaluation.Target;
-
-        if (!MaySelectOrdinaryCandidate(actorSeat, target.Seat, details) || social.AiActivity(target.Seat).IsLunchWithdrawn)
+        if (!MaySelectOrdinaryCandidate(inputs.Actor.Seat, evaluation.Target.Seat, inputs.Details) || inputs.Social.AiActivity(evaluation.Target.Seat).IsLunchWithdrawn)
             return 0;
 
-        var coefficientRows = new CoefficientRows();
-        EmitRecipientFlags(coefficientRows, evaluation, inputs, attempt.MoodAxis);
-        const int sameRoomLoveThreshold = 29;
-        bool aloneWithTargetAndHighLoveCount = actorRoom == target.Room && attempt.RoomPeers == 1 && social.RelationshipCount(actorSeat, target.Seat, 0) > sameRoomLoveThreshold;
-
-        AddCoefficientRowIf(coefficientRows, 230, aloneWithTargetAndHighLoveCount);
-
-        return CoefficientProduct(_targetFactors, evaluation.Column, coefficientRows, true);
-    }
-
-    // 57E960: NoContactPC keys off candidate identity; NoContactNPC excludes
-    // AutoPC actors, which have their own NoContactAutoPC switch.
-    private bool MaySelectOrdinaryCandidate(int actor, int candidate, ClassData details)
-    {
-        bool autoActor = actor == details.PlayerSeat && AutoPlayer;
-
-        return !(candidate == details.PlayerSeat && Setting("disable_npc_to_pc_action")) && !(!autoActor && candidate != details.PlayerSeat && Setting("disable_npc_to_npc_action")) && !(autoActor && Setting("disable_auto_pc_action"));
+        return CoefficientProduct(_targetFactors, evaluation.Column, RecipientCoefficientRows(evaluation, inputs, attempt), true);
     }
 
     private static void AddCoefficientRowIf(CoefficientRows coefficientRows, int row, bool enabled)
@@ -66,6 +45,10 @@ internal sealed partial class NpcPlanner
 
         return stopAtZero && !applied ? 0 : weight;
     }
+
+    private static float Apply(float currentWeight, float[][] table, int coefficientRow, int coefficientColumn, bool enabled) => enabled ? currentWeight * Factor(table, coefficientRow, coefficientColumn) : currentWeight;
+
+    private static float Factor(float[][] table, int coefficientRow, int coefficientColumn) => (uint)coefficientRow < table.Length && (uint)coefficientColumn < table[coefficientRow].Length ? table[coefficientRow][coefficientColumn] : 0;
 
     private sealed class CoefficientRows
     {

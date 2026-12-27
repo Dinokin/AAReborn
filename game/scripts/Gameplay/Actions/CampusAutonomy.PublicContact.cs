@@ -1,8 +1,8 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using Godot;
 
 namespace AAReborn.Gameplay.Actions;
@@ -12,10 +12,8 @@ internal sealed partial class CampusAutonomy
     private const double PublicContactWaitLimitMilliseconds = 5000;
     private const int PublicPursuitMinimumMilliseconds = 120000;
     private const int PublicPursuitDelayChoices = 60001;
-
     private readonly PublicContact?[] _contactsBySeat = new PublicContact?[GameSession.SeatCount];
     private readonly HashSet<int> _publicContactIdle = [];
-
     private readonly Dictionary<Routine, PublicContact> _publicContacts = [];
     private bool _contactsChanged;
     private double _publicContactFrameMilliseconds;
@@ -28,20 +26,26 @@ internal sealed partial class CampusAutonomy
         or (int)CampusAction.AskToIgnore
         or >= (int)CampusAction.AskToWear and <= (int)CampusAction.InviteToEncounter
         or (int)CampusAction.GoAway
-        or NeverMindConversationAction
-        or PromisedDateAction
-        or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction
+        or (int)CampusAction.NeverMind
+        or (int)CampusAction.PromisedDate
+        or >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter
         or (int)CampusAction.PublicSlap
-        or GoodMorningKissAction
-        or GoodbyeKissAction
-        or UnpromptedKissAction
-        or StopFollowingAction;
+        or (int)CampusAction.GoodMorningKiss
+        or (int)CampusAction.GoodbyeKiss
+        or (int)CampusAction.UnpromptedKiss
+        or (int)CampusAction.StopFollowing;
 
     private static bool UsesPublicContactPursuit(Routine routine) => IsPublicContactPursuitAction(routine.Plan.Action) && routine.Plan.TargetSeat.HasValue && !routine.FollowingPlayer && !routine.ObservingFight && routine.Gathering is null;
 
     private void InitializePublicContactPursuit(Routine routine)
     {
-        if (!UsesPublicContactPursuit(routine) || routine.PublicPursuitInitialized)
+        if (UsesPublicContactPursuit(routine))
+            StartPursuitTimer(routine);
+    }
+
+    private void StartPursuitTimer(Routine routine)
+    {
+        if (routine.PublicPursuitInitialized)
             return;
 
         //571F90 calls5754F0, initializes physical2, then draws this ONE clock.
@@ -60,7 +64,7 @@ internal sealed partial class CampusAutonomy
         if (routine.PublicPursuitElapsedMilliseconds < routine.PublicPursuitLimitMilliseconds)
         {
             // 575700 checks the target's current room using the pursuing actor's gender.
-            bool roomBlocksPursuit = routine.Plan.TargetSeat is { } targetSeat && TryTargetLocation(targetSeat, out CampusActorLocation target) && (target.Room is >= PublicActivityRoomLimit and <= LastFollowerTimeoutPausedRoom || (!IsManualPlayer(routine.Seat) && CampusIntrusionReactionRules.WrongGenderRoom(target.Room, _class.Roster[routine.Seat].Gender)));
+            bool roomBlocksPursuit = routine.Plan.TargetSeat is { } targetSeat && TryTargetLocation(targetSeat, out CampusActorLocation target) && (CampusRoomId.IsPrivateRoom(target.Room) || (!IsManualPlayer(routine.Seat) && CampusRoomRules.WrongGenderRoom(target.Room, _class.Roster[routine.Seat].Gender)));
 
             if (!roomBlocksPursuit)
                 return false;
@@ -80,7 +84,7 @@ internal sealed partial class CampusAutonomy
         if (IsEncounterGroupApproach(routine))
             return BeginEncounterGroupPairContact(routine);
 
-        if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat || routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction)
+        if (!UsesPublicContactPursuit(routine) || routine.Plan.TargetSeat is not { } targetSeat || routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter)
             //572A40→572610 reuses an existing pair for a triple.
             return BeginActivity(routine);
 
@@ -183,6 +187,16 @@ internal sealed partial class CampusAutonomy
         }
 
         return true;
+    }
+
+    private CampusAiActivity ReadContactActivity(PublicContact contact, int seat, int action, bool group)
+    {
+        bool receiver = seat == contact.Recipient;
+        int partner = receiver ? contact.Initiator.Seat : contact.Recipient;
+        int state = contact.ControllerStarting ? (int)CampusAiState.Executing : receiver ? contact.RecipientInitialized ? (int)CampusAiState.ContactRecipient : contact.RecipientPreviousAiState : (int)CampusAiState.ContactInitiator;
+        int activeAction = receiver && !contact.ControllerStarting ? contact.RecipientPreviousActionId : action;
+
+        return new CampusAiActivity(state, activeAction, partner, partner, _world.NativeGesture(seat), CanBeContacted: false, HasGroupEncounterPairContext: group);
     }
 
     private PublicContact? ContactForSeat(int actorSeat)

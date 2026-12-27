@@ -7,7 +7,6 @@ namespace AAReborn.Gameplay.Class.Social;
 internal sealed partial class CampusSocialState
 {
     private const int GreetingRecentAge = 1;
-    private const int GreetingIgnoreMaximumAge = 2;
     private const int GreetingLoveAxis = 0;
     private const int GreetingLikeAxis = 1;
     private const int GreetingHateAxis = 3;
@@ -18,7 +17,6 @@ internal sealed partial class CampusSocialState
     private const int GreetingWitnessOpinion = 7;
     private const int GreetingSingleOtherActor = 1;
     private const int GreetingFirstContactValue = 1;
-    private const int GreetingIgnoreValue = 1;
     private const int GreetingMarkerValue = 0;
     private const int GreetingRawAmbience = 0;
     private const int GreetingDefaultAmbience = 6;
@@ -41,9 +39,7 @@ internal sealed partial class CampusSocialState
         if (speaker.Opinion(listenerSeat, GreetingGrievanceOpinion))
             return new CampusGreetingSelection(CampusGreetingRow.Grievance);
 
-        bool hasAcceptedIgnoreRequest = speaker.Status.Events((int)GreetingHistory.Ignore).Any(ignoreRequestEvent => ignoreRequestEvent.Class <= GreetingIgnoreMaximumAge && ignoreRequestEvent.Payload == GreetingIgnoreValue && ignoreRequestEvent.Matches(-1, speakerSeat, listenerSeat));
-
-        if (hasAcceptedIgnoreRequest)
+        if (speaker.HasAcceptedIgnoreRequest(listenerSeat))
         {
             listener.Status.RecordEvent((int)GreetingHistory.IgnoredContact, GreetingMarkerValue, speakerSeat);
 
@@ -99,7 +95,7 @@ internal sealed partial class CampusSocialState
         if (perceivedEncounter)
             candidates.Add(CampusGreetingRow.PerceivedEncounter);
 
-        if (CampusIntrusionReactionRules.WrongGenderRoom(greetingContext.Room, listener.Gender))
+        if (CampusRoomRules.WrongGenderRoom(greetingContext.Room, listener.Gender))
         {
             var hasNonDressedObserverIntrusion = false;
             var hasDressedObserverIntrusion = false;
@@ -289,7 +285,6 @@ internal sealed partial class CampusSocialState
         MissedDate = 22,
         ClassTogether = 32,
         Intrusion = 58,
-        Ignore = 65,
         EncounterPartners = 74,
         LoverEncounterComment = 75,
         AloneEncounterComment = 76,

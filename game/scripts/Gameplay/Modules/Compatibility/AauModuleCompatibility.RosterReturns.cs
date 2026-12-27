@@ -11,7 +11,7 @@ internal sealed record AauRosterReturnCard(Guid CharacterId, string FileName, bo
 internal sealed partial class AauModuleCompatibility
 {
     private const string ReturnCountKey = "UndyingCount";
-    internal const string RosterReturnsStorageKey = "\0AAReborn.RosterReturns";
+    private const string RosterReturnsStorageKey = "\0AAReborn.RosterReturns";
     private const string SourceFingerprintKey = "\0AAReborn.SourceCard";
 
     private IReadOnlyList<AauStoredValue> PendingRosterReturns => _classStorage.GetValueOrDefault(RosterReturnsStorageKey).List ?? [];

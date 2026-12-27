@@ -24,7 +24,7 @@ public partial class CampusScreen
 
     private void UpdatePublicSlapPose()
     {
-        if (!_playerSlapPose || _autonomy?.IsPlayerSlapRecovering == true)
+        if (!_playerSlapPose || _autonomy?.IsPlayerRecoveringFromFall == true)
             return;
 
         _avatar?.ClearGesture();

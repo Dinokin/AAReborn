@@ -4,13 +4,16 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    internal Func<bool>? EncounterTerminalAllowed { get; set; }
+    internal event Action<CampusSpecialRemoval>? SpecialNoticeRemovalRequested;
+
     internal void ForgetRemovedClassmate(int removedSeat)
     {
         ClearPlanning();
 
         foreach (Gathering gathering in _gatherings.Where(task => task.Includes(removedSeat)).ToArray())
         {
-            if (gathering.ManualPlayerFollowsInitiator || ((gathering.ActionId is EncounterGroupAction or (int)CampusAction.SpecialDoorEncounter or (int)CampusAction.FollowMe || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering)))
+            if (gathering.ManualPlayerFollowsInitiator || ((gathering.ActionId is (int)CampusAction.GroupEncounter or (int)CampusAction.SpecialDoorEncounter or (int)CampusAction.FollowMe || CampusGroupRules.IsOuting(gathering.ActionId)) && HasManualPlayer(gathering)))
             {
                 CancelPlayerActivity();
 

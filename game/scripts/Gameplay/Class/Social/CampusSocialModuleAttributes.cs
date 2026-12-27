@@ -24,6 +24,23 @@ internal enum CampusCardAttribute
 
 internal sealed partial class CampusSocialState
 {
+    internal int ModuleRelationshipPoints(int owner, int target, int axis) => _relationships.TryGetValue((owner, target), out CampusSocialRelation? relation) ? relation.Points(axis) : 0;
+
+    internal void ApplyModuleRelationship(CampusDirectedPair pair, ReadOnlySpan<int> points, bool replace, Func<int> draw)
+    {
+        if (!_relationships.TryGetValue((pair.Owner, pair.Target), out CampusSocialRelation? relation))
+            return;
+
+        Actor owner = _actors[pair.Owner];
+        Actor target = _actors[pair.Target];
+
+        if (replace)
+            relation.ResetPoints();
+
+        relation.Apply(points, draw);
+        RefreshRelationshipOpinions(owner, target);
+    }
+
     internal sealed partial class Actor
     {
         internal const int FirstOpinionFlag = 4;
@@ -180,6 +197,19 @@ internal sealed partial class CampusSocialState
             EncounterName = $"{updated.Family} {updated.Given}".Trim();
 
             return updated;
+        }
+
+        internal void SetModuleLoverFlag(int other, bool lover)
+        {
+            LoverProgress previous = ReadLoverProgress(other);
+
+            _lovers[other] = previous with
+            {
+                Flag = (byte)(lover ? 1 : 0)
+            };
+
+            if (previous.Flag != 0 != lover)
+                InvalidateActivityOpinion(other);
         }
 
         internal byte ModuleOpinion(int seat, int offset)

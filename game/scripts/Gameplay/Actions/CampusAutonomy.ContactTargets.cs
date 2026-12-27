@@ -1,5 +1,6 @@
+using AAReborn.Content.Original;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -40,7 +41,7 @@ internal sealed partial class CampusAutonomy
 
         return ordinary ? OrdinaryTargetAvailability.Ordinary : OrdinaryTargetAvailability.PursuitOnly;
 
-        bool ReservesTarget(Routine routine) => routine.Seat != seat && !routine.FollowingPlayer && !routine.ObservingFight && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == seat || (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == seat));
+        bool ReservesTarget(Routine routine) => routine.Seat != seat && !routine.FollowingPlayer && !routine.ObservingFight && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == seat || (routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Plan.AboutSeat == seat));
     }
 
     private bool CanReceiveOrdinaryContact(int seat, CampusAiActivity activity) =>
@@ -50,13 +51,13 @@ internal sealed partial class CampusAutonomy
             {
                 AiState: (int)CampusAiState.ContactPursuit,
                 CanBeContacted: null,
-                RoomId: >= 0 and < PublicActivityRoomLimit,
+                RoomId: >= 0 and < CampusRoomId.PublicRoomCount,
                 PreserveActivity: false,
                 InteractionLocked: false,
                 IsEncounterActive: false,
                 HasGroupEncounterPairContext: false,
                 IsLunchWithdrawn: false,
-                ActionId: not (PromisedDateAction or >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction)
+                ActionId: not ((int)CampusAction.PromisedDate or >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter)
             } &&
             _routines.GetValueOrDefault(seat) is
             {

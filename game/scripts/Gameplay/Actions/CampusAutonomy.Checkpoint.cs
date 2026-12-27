@@ -1,4 +1,4 @@
-using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.AI;
 using Godot;
 
 namespace AAReborn.Gameplay.Actions;
@@ -9,7 +9,7 @@ internal sealed partial class CampusAutonomy
 
     private bool BlocksRoutineCheckpoint(Routine routine) => routine.ModuleCancellation.HasValue || IsPairedControllerRoutine(routine) || (routine.Stage == RoutineStage.PlayerPrompt && !IsDeferredPlayerPrompt(routine)) || routine.ActiveModuleConversation is not null || routine.PendingVoice is not null || routine.Speech.Count != 0 || routine.TouchPoses.HasValue || routine.RefusalGesture;
 
-    private bool IsDeferredPlayerPrompt(Routine routine) => IsEncounterGroupApproach(routine) || (routine.Plan.Action == PromisedDateAction && _promisedDateActivity is { Returning: true, Companion: var companion } && routine.Seat == companion);
+    private bool IsDeferredPlayerPrompt(Routine routine) => IsEncounterGroupApproach(routine) || (routine.Plan.Action == (int)CampusAction.PromisedDate && _promisedDateActivity is { Returning: true, Companion: var companion } && routine.Seat == companion);
 
     private bool BlocksContactCheckpoint(PublicContact contact) => contact.ControllerStarting || (contact.PendingMover is { } pending && BlocksRoutineCheckpoint(pending));
 
@@ -108,7 +108,7 @@ internal sealed partial class CampusAutonomy
 
         CampusRoutineCheckpoint CaptureRoutine(Routine routine)
         {
-            (Routine Routine, double Until) recovery = _publicSlapRecovery.GetValueOrDefault(routine.Seat);
+            FallRecovery recovery = _fallRecovery.GetValueOrDefault(routine.Seat);
 
             return new CampusRoutineCheckpoint(routine.Seat, routine.Plan, routine.Running)
             {
@@ -218,7 +218,7 @@ internal sealed partial class CampusAutonomy
             : null;
 
         if (_promisedDateActivity is { Returning: true } returning)
-            SetManualConversationContext(_class.PlayerSeat, returning.Companion, PromisedDateAction, null);
+            SetManualConversationContext(_class.PlayerSeat, returning.Companion, (int)CampusAction.PromisedDate, null);
 
         _gatherings.Clear();
         _npcOutings.Clear();
@@ -228,7 +228,7 @@ internal sealed partial class CampusAutonomy
             _gatherings.Add(RestoreGathering(gathering));
 
         _routines.Clear();
-        _publicSlapRecovery.Clear();
+        _fallRecovery.Clear();
         _publicFightObservations.Clear();
         Routine[] routines = checkpoint.Routines.Select(RestoreRoutine).ToArray();
 
@@ -399,7 +399,7 @@ internal sealed partial class CampusAutonomy
             });
 
         if (checkpoint.RecoveryUntil is { } recoveryUntil)
-            _publicSlapRecovery.Add(routine.Seat, (routine, recoveryUntil));
+            _fallRecovery.Add(routine.Seat, new FallRecovery(routine, recoveryUntil));
 
         return routine;
     }

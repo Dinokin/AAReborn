@@ -4,9 +4,6 @@ namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
-    private const int FirstNativeInterruptionAction = (int)CampusAction.ContestConversation;
-    private const int LastNativeInterruptionAction = (int)CampusAction.JoinThreeCharacterEncounter;
-
     internal bool AutoPlayerActive { get; private set; }
 
     internal bool ManualPlayerFollowingActivity => _routines.TryGetValue(_class.PlayerSeat, out Routine? routine) && routine.Gathering is { ManualPlayerFollowsInitiator: true };
@@ -15,13 +12,13 @@ internal sealed partial class CampusAutonomy
     {
         get
         {
-            if (!AutoPlayerActive || _world.Location(_class.PlayerSeat) is not { } location || location.Room is not (AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom))
+            if (!AutoPlayerActive || _world.Location(_class.PlayerSeat) is not { } location || location.Room is not ((int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome))
                 return false;
 
             // 55EBE0 requires both the commanded destination and current room to
             // be home, with action -1 or27. Temporary home-study visits do not end school.
             if (_routines.TryGetValue(_class.PlayerSeat, out Routine? routine))
-                return routine.Plan.Room is AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom && routine.Plan.Action is (int)CampusAction.None or (int)CampusAction.GoHome;
+                return routine.Plan.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome && routine.Plan.Action is (int)CampusAction.None or (int)CampusAction.GoHome;
 
             return !_gatherings.Any(gathering => gathering.Includes(_class.PlayerSeat) && gathering.ActionId != (int)CampusAction.GoHome);
         }
@@ -55,11 +52,13 @@ internal sealed partial class CampusAutonomy
         }
     }
 
+    private static bool InvolvesAutoPlayer(Routine routine, int player) => routine.Seat == player || (!routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player || (routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Plan.AboutSeat == player)));
+
     private bool HasInFlightAutoPlayerAction(int player)
     {
         foreach (Routine routine in _routines.Values)
         {
-            if (routine.Seat == player || (!routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player || (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == player))))
+            if (InvolvesAutoPlayer(routine, player))
                 return true;
         }
 
@@ -93,7 +92,7 @@ internal sealed partial class CampusAutonomy
         // handing back a retained auto task must leave that order running.
         foreach (Routine routine in _routines.Values.ToArray())
         {
-            if (routine.Seat == player || (!routine.FollowingPlayer && !IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == player || (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat == player))))
+            if (InvolvesAutoPlayer(routine, player))
                 if (!TryCancelPublicConversationReaction(routine))
                     Finish(routine);
         }

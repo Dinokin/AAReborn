@@ -109,6 +109,8 @@ internal enum CampusAction
     PromisedDate = 103,
     ResumeMeeting = 104,
     ChangeClothes = 105,
+    Stalk = 106,
+    StalkFromAfar = 107,
     TrainIntelligence = 108,
     TrainStrength = 109,
     TrainClubAbility = 110,

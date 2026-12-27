@@ -14,7 +14,7 @@ public partial class CampusScreen
 
     private void WalkToSpecialDoor(int destination)
     {
-        if (!ReadControlAvailability().CanUseRoomControls || _autonomy?.PlayerFollower is not { } follower || !CampusPlayerActivities.IsSpecialDoor(destination))
+        if (!ReadControlAvailability().CanUseRoomControls || _autonomy?.PlayerFollower is not { } follower || !CampusRoomRules.IsSpecialDoor(destination))
             return;
 
         IReadOnlyList<Vector3> path = _room.PathToSpecialDoor(PlayerPosition, destination);
@@ -94,7 +94,7 @@ public partial class CampusScreen
 
         RestoreUnstartedDoorPlacement();
 
-        if (completed && CampusPlayerActivities.IsSpecialDoor(request.EncounterRoom))
+        if (completed && CampusRoomRules.IsSpecialDoor(request.EncounterRoom))
             PlaceSpecialDoorReturn(request);
 
         RefreshHud();
@@ -109,7 +109,7 @@ public partial class CampusScreen
     private void PlaceSpecialDoorReturn(CampusEncounterRequest request)
     {
         // 5AB8B0 returns the pair to the public room associated with the private room.
-        var publicRoom = (int)CampusSpecialDoorRules.PublicRoom((CampusRoom)request.EncounterRoom);
+        var publicRoom = (int)CampusRoomRules.PublicRoom((CampusRoom)request.EncounterRoom);
 
         if (_currentRoom != publicRoom && !ShowRoom(publicRoom))
             return;

@@ -17,7 +17,7 @@ internal sealed partial class CampusSocialState
                 return GetConflictRules() is not null && GetRules() is not null;
             case (int)CampusAction.ReportSeeingDate:
             case (int)CampusAction.ReportSeeingSex:
-                return !HasFightIgnoreHistory(listener, reporter) && GetRules() is not null;
+                return !HasAcceptedIgnoreRequest(listener, reporter) && GetRules() is not null;
             default:
                 return false;
         }

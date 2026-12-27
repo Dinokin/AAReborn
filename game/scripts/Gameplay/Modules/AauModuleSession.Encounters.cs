@@ -1,6 +1,7 @@
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 

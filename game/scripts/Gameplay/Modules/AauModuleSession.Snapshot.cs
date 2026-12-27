@@ -1,6 +1,7 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Rendering.Shared;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Class;
 
@@ -11,6 +12,83 @@ internal sealed partial class AauModuleSession
     private static readonly ModuleFacePart[] FaceParts = Enum.GetValues<ModuleFacePart>();
 
     private static readonly CharacterLiquidRegion[] DecalRegions = [CharacterLiquidRegion.UpperFront, CharacterLiquidRegion.UpperBack, CharacterLiquidRegion.LowerFront, CharacterLiquidRegion.LowerBack, CharacterLiquidRegion.Head];
+
+    internal AauModuleSave? Capture(ClassData details, bool includeWorld = false)
+    {
+        var members = new Dictionary<int, AauModuleMemberSave>();
+
+        foreach ((int seat, ModuleMember member) in _members)
+        {
+            if (details.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId || !member.HasState)
+                continue;
+
+            members.Add(seat, CaptureMemberState(member));
+        }
+
+        AauEncounterResume? encounter = CaptureScriptedEncounter();
+        AauModuleWorldSave? world = includeWorld ? CaptureWorld(details) : null;
+
+        if (members.Count == 0 && _classStorage.Count == 0 && encounter is null && world is null)
+            return null;
+
+        return new AauModuleSave(new Dictionary<string, AauStoredValue>(_classStorage, StringComparer.Ordinal), members)
+        {
+            Encounter = encounter,
+            World = world
+        };
+    }
+
+    private static AauModuleMemberSave CaptureMemberState(ModuleMember member) => new(new Dictionary<string, AauStoredValue>(member.Storage, StringComparer.Ordinal), new Dictionary<string, AauValue>(member.Globals, StringComparer.Ordinal), member.Style)
+    {
+        Modifiers = new Dictionary<string, AauValue>(member.Modifiers, StringComparer.Ordinal)
+    };
+
+    private AauDelayedEventSave[] CaptureWorldDelays(ClassData details)
+    {
+        var delayedEvents = new List<AauDelayedEventSave>();
+
+        foreach (DelayedWorldEvent scheduled in _delayedWorldEvents)
+        {
+            if (details.Roster.GetValueOrDefault(scheduled.Seat)?.CharacterId != scheduled.CharacterId)
+                continue;
+
+            delayedEvents.Add(new AauDelayedEventSave(scheduled.Seat, scheduled.CharacterId, scheduled.Deadline, scheduled.Context.Label)
+            {
+                Period = scheduled.Context.Period,
+                Required = scheduled.Context.Required
+            });
+        }
+
+        return delayedEvents.ToArray();
+    }
+
+    private void RestoreWorld(AauModuleWorldSave world)
+    {
+        _worldMilliseconds = world.ElapsedMilliseconds;
+        AutoPlayer = world.AutoPlayer;
+        GustEnabled = world.Gust;
+        _encounterAiRequested = world.EncounterAiRequested;
+        _encounterExitLocked = world.EncounterExitLocked;
+        _condomOverride = world.ProtectionOverride;
+        _condomValue = world.ProtectionValue;
+        _playerEncounterTarget = world.PlayerEncounterTarget;
+
+        foreach (AauDelayedEventSave delayed in world.DelayedEvents)
+            _delayedWorldEvents.AddLast(new DelayedWorldEvent(delayed.Seat, delayed.CharacterId, delayed.Deadline, new DelayContext(delayed.Label, delayed.Period, delayed.Required)));
+
+        _game.RestoreModuleRosterChanges(world.RosterChanges);
+    }
+
+    private AauModuleWorldSave CaptureWorld(ClassData details) => new(_worldMilliseconds, AutoPlayer, CaptureWorldDelays(details), _game.CaptureModuleRosterChanges())
+    {
+        Members = CaptureWorldMembers(details),
+        Gust = GustEnabled,
+        EncounterAiRequested = _encounterAiRequested,
+        EncounterExitLocked = _encounterExitLocked,
+        ProtectionOverride = _condomOverride,
+        ProtectionValue = _condomValue,
+        PlayerEncounterTarget = _playerEncounterTarget
+    };
 
     private AauModuleRuntimeMemberSave[] CaptureWorldMembers(ClassData details)
     {

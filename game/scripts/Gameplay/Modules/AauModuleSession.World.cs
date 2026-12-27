@@ -1,8 +1,5 @@
 using AAReborn.Formats.AA2U;
-using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Modules;
 
@@ -60,69 +57,7 @@ internal sealed partial class AauModuleSession
             Dispatch(new AauTriggerEvent(AauEventId.PeriodEnded, _game.ModulePlayerSeat, new PeriodChange(previous, current)));
     }
 
-    internal void RecordInvestigationRemoval(CampusSpecialRemoval removal, Guid departingId)
-    {
-        _compatibility.RecordInvestigationRemoval(removal, departingId);
-    }
-
-    internal void DispatchCardExpelled(int seat)
-    {
-        int previousReturnCount = _compatibility.LegacyReturnCount();
-        ModuleMember? departing = _members.GetValueOrDefault(seat);
-        Dispatch(new AauTriggerEvent(AauEventId.CardExpelled, seat));
-
-        if (!IsClosed && departing is not null && _members.GetValueOrDefault(seat) == departing)
-            _compatibility.CaptureRosterReturn(seat, departing, previousReturnCount);
-    }
-
     private uint WorldTick() => unchecked((uint)(ulong)_worldMilliseconds);
-
-    private AauDelayedEventSave[] CaptureWorldDelays(ClassData details)
-    {
-        var delayedEvents = new List<AauDelayedEventSave>();
-
-        foreach (DelayedWorldEvent scheduled in _delayedWorldEvents)
-        {
-            if (details.Roster.GetValueOrDefault(scheduled.Seat)?.CharacterId != scheduled.CharacterId)
-                continue;
-
-            delayedEvents.Add(new AauDelayedEventSave(scheduled.Seat, scheduled.CharacterId, scheduled.Deadline, scheduled.Context.Label)
-            {
-                Period = scheduled.Context.Period,
-                Required = scheduled.Context.Required
-            });
-        }
-
-        return delayedEvents.ToArray();
-    }
-
-    private void RestoreWorld(AauModuleWorldSave world)
-    {
-        _worldMilliseconds = world.ElapsedMilliseconds;
-        AutoPlayer = world.AutoPlayer;
-        GustEnabled = world.Gust;
-        _encounterAiRequested = world.EncounterAiRequested;
-        _encounterExitLocked = world.EncounterExitLocked;
-        _condomOverride = world.ProtectionOverride;
-        _condomValue = world.ProtectionValue;
-        _playerEncounterTarget = world.PlayerEncounterTarget;
-
-        foreach (AauDelayedEventSave delayed in world.DelayedEvents)
-            _delayedWorldEvents.AddLast(new DelayedWorldEvent(delayed.Seat, delayed.CharacterId, delayed.Deadline, new DelayContext(delayed.Label, delayed.Period, delayed.Required)));
-
-        _game.RestoreModuleRosterChanges(world.RosterChanges);
-    }
-
-    private AauModuleWorldSave CaptureWorld(ClassData details) => new(_worldMilliseconds, AutoPlayer, CaptureWorldDelays(details), _game.CaptureModuleRosterChanges())
-    {
-        Members = CaptureWorldMembers(details),
-        Gust = GustEnabled,
-        EncounterAiRequested = _encounterAiRequested,
-        EncounterExitLocked = _encounterExitLocked,
-        ProtectionOverride = _condomOverride,
-        ProtectionValue = _condomValue,
-        PlayerEncounterTarget = _playerEncounterTarget
-    };
 
     private void QueueDelay(Invocation invocation, AauValue[] operands, bool required)
     {
@@ -233,7 +168,7 @@ internal sealed partial class AauModuleSession
         operations.Expression(AauIntegerOpcode.GetMLocationTarget, static (invocation, operands) => new AauValue(invocation.Session.LocationTarget(operands[0].Integer)));
         operations.Expression(AauIntegerOpcode.GetEventPreviousRoom, static (_, _) => new AauValue(UnknownRoom));
         operations.Expression(AauIntegerOpcode.GetPCRoomTarget, static (invocation, _) => new AauValue(invocation.Session.PlayerRoomTarget(invocation.Signal.Id)));
-        operations.Expression(AauBooleanOpcode.IsPrivateRoom, static (_, operands) => new AauValue(operands[0].Integer is >= (int)CampusRoom.MaleHome and <= (int)CampusRoom.AthleticFieldPrivateRoom));
+        operations.Expression(AauBooleanOpcode.IsPrivateRoom, static (_, operands) => AauPrimitiveOperations.IsPrivateRoom(operands));
         operations.Expression(AauIntegerOpcode.GetDelayedEventPeriod, static (invocation, _) => new AauValue((invocation.Signal.Context as DelayContext)?.Period ?? UnknownPeriod));
         operations.Expression(AauBooleanOpcode.GetDelayedEventRequired, static (invocation, _) => new AauValue((invocation.Signal.Context as DelayContext)?.Required ?? false));
         operations.Expression(AauStringOpcode.GetDelayedEventLabel, static (invocation, _) => new AauValue((invocation.Signal.Context as DelayContext)?.Label ?? ""));

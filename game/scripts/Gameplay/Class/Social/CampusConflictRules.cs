@@ -2,7 +2,6 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters.Personalities;
 using AAReborn.Content.Original;
 using AAReborn.Formats.Original;
-using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
@@ -25,9 +24,6 @@ internal sealed class CampusConflictRules
     private const int MediumCompatibilityMaximum = 699;
     private const int HighCompatibilityMinimum = 700;
     private const int HighCompatibilityMaximum = 999;
-    private const int FightStyleCount = 3;
-    private const int CounterStyleOffset = 2;
-    private const int FightStyleAdvantage = 3;
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
     private readonly float[][] _affection;
     private readonly float[][] _conflict;
@@ -249,7 +245,7 @@ internal sealed class CampusConflictRules
             if (roomOccupants >= 3 && virtue > 2)
                 score *= Factor(53);
 
-            if (virtue == 4 && conversationRoom is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station)
+            if (virtue == 4 && conversationRoom is { } room && CampusRoomRules.IsOutdoor(room))
                 score *= Factor(54);
 
             int compatibility = recipient.CompatibilityWith(initiator.Seat);
@@ -620,29 +616,6 @@ internal sealed class CampusConflictRules
 
     private static bool IsNeutral(CampusSocialRelation relation) => relation.Levels[0] == 2 && relation.Levels[1] == 2;
 
-    internal static bool InitiatorWinsFight(Actor initiator, Actor recipient, Func<int> draw)
-    {
-        // 0x5881C0 gives three points for a winning fighting style, then compares Strength grades.
-        int firstStyle = FightStyle(initiator);
-        int secondStyle = FightStyle(recipient);
-        int difference = initiator.Grades[1] - recipient.Grades[1];
-
-        if ((firstStyle + CounterStyleOffset) % FightStyleCount == secondStyle)
-            difference += FightStyleAdvantage;
-
-        if ((secondStyle + CounterStyleOffset) % FightStyleCount == firstStyle)
-            difference -= FightStyleAdvantage;
-
-        return difference == 0 ? draw() % 2 == 0 : difference > 0;
-    }
-
-    internal static int FightStyle(Actor actor)
-    {
-        int style = RosterCard.ReadFightingStyle(actor.Card);
-
-        return style < FightStyleCount ? style : 0;
-    }
-
     // The original applies different private-room modifiers by recipient gender (0x445220).
-    private static bool PrivateRoomFor(int? room, int gender) => room is { } roomId && CampusIntrusionReactionRules.WrongGenderRoom(roomId, gender);
+    private static bool PrivateRoomFor(int? room, int gender) => room is { } roomId && CampusRoomRules.WrongGenderRoom(roomId, gender);
 }

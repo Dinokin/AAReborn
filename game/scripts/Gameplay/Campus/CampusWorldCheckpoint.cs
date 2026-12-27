@@ -15,7 +15,6 @@ internal sealed record CampusWorldCheckpoint(CampusSchoolDayCheckpoint SchoolDay
     internal CampusPairedGestureCheckpoint? PairedGesture { get; init; }
 }
 
-internal readonly record struct CampusRoomPointReservation(int Room, string Anchor);
 internal sealed record CampusPairedGestureCheckpoint(CampusPairedActorCheckpoint Player, CampusPairedActorCheckpoint Partner);
 internal sealed record CampusPairedActorCheckpoint(int Seat, CampusActorLocation Origin, bool MatchesRoster);
 internal sealed record CampusSchoolDayCheckpoint(CampusPeriod Period, IReadOnlyDictionary<int, CampusStudentCheckpoint> Students);

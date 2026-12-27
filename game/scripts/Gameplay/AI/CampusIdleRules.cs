@@ -1,5 +1,3 @@
-using AAReborn.Gameplay.Class.Social;
-
 namespace AAReborn.Gameplay.AI;
 
 internal readonly record struct CampusIdleChoice(int DurationMs, int SecondaryMs, int? TurnStep);

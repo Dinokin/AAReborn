@@ -5,8 +5,6 @@ namespace AAReborn.Gameplay.Actions.Dialogue;
 
 internal sealed partial class CampusConversationLines
 {
-    private const int PardonReplyRow = 0x1bb;
-    private const int FemaleDialogueGender = 1;
     private ILookup<(int Action, string Role), OriginalDialogueCondition>? _reactions;
 
     internal CampusConversationLine[] IncomingReply(int actionId, int speaker, int? subject, int responseCode, CampusSocialOutcome? outcome = null)
@@ -25,7 +23,7 @@ internal sealed partial class CampusConversationLines
     internal CampusConversationLine[] GustReply(int speaker, int responseCode)
     {
         if (responseCode == (int)CampusResponse.Pardon)
-            return ReadDialogueRow(speaker, 529, null);
+            return ReadDialogueRow(speaker, PardonResultRow, null);
 
         return SelectIncomingReaction((int)CampusAction.GustOfWind, speaker, null, responseCode);
     }
@@ -44,7 +42,7 @@ internal sealed partial class CampusConversationLines
 
         return [];
 
-        bool Matches(string condition) => CampusLowTalk.Matches(condition, speaker, listener, subject, details, social) == true;
+        bool Matches(string condition) => CampusDialogueConditions.Matches(condition, speaker, listener, subject, details, social) == true;
     }
 
     internal CampusConversationLine[] GustOpening(int speaker)

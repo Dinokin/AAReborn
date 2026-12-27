@@ -7,10 +7,6 @@ namespace AAReborn.Gameplay.Campus;
 // Transient world state, separate from the persistent card and wardrobe records.
 internal sealed class CampusSchoolDay(ClassData details)
 {
-    private const int FinalCycleDay = 42;
-    private const int MalePrivateShower = 45;
-    private const int FemalePrivateShower = 46;
-
     private readonly Dictionary<int, Student> _students = details.Roster.Keys.ToDictionary(seat => seat, _ => new Student());
 
     internal CampusPeriod Period { get; private set; } = CampusPeriod.BeforeClass;
@@ -300,7 +296,7 @@ internal sealed class CampusSchoolDay(ClassData details)
 
     internal int? ExpectedOutfit(int actorSeat)
     {
-        if (actorSeat == GameSession.TeacherSeat || details.Weekday == DayOfWeek.Sunday || (CampusSchedule.IsExamDay(details.Weekday, details.CycleDay) && (Period == CampusPeriod.Evening || (Period == CampusPeriod.BeforeClass && details.CycleDay == FinalCycleDay))))
+        if (actorSeat == GameSession.TeacherSeat || details.Weekday == DayOfWeek.Sunday || (CampusSchedule.IsExamDay(details.Weekday, details.CycleDay) && (Period == CampusPeriod.Evening || (Period == CampusPeriod.BeforeClass && details.CycleDay == ClassData.CycleDays))))
             return null;
 
         return Period switch
@@ -325,8 +321,8 @@ internal sealed class CampusSchoolDay(ClassData details)
                 return appearance.ReadOutfit(member).UnderwearFlag != 0 ? ClothingPreviewState.Underwear : ClothingPreviewState.Naked;
             case CampusRoom.MaleShower when member.Gender == 0:
             case CampusRoom.FemaleShower when member.Gender == 1:
-            case (CampusRoom)MalePrivateShower when member.Gender == 0:
-            case (CampusRoom)FemalePrivateShower when member.Gender == 1:
+            case CampusRoom.MaleShowerPrivateRoom when member.Gender == 0:
+            case CampusRoom.FemaleShowerPrivateRoom when member.Gender == 1:
                 return ClothingPreviewState.Naked;
             default:
                 return ClothingPreviewState.Dressed;

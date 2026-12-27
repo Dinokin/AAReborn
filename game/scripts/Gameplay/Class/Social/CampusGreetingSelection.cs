@@ -1,3 +1,5 @@
+using AAReborn.Gameplay.AI;
+
 namespace AAReborn.Gameplay.Class.Social;
 
 internal enum CampusGreetingRow

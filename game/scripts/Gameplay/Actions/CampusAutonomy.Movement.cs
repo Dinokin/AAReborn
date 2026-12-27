@@ -1,12 +1,29 @@
+using AAReborn.Characters;
+using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 using Godot;
 
 namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
+    private const float ConversationSpacing = CampusPlayerTravel.ConversationDistance;
+    private const int ApproachFollowMinimumMilliseconds = 15000;
+    private const int ApproachFollowDelayChoices = 5001;
+    private const int ApproachWaitMinimumMilliseconds = 20000;
+    private const int ApproachWaitDelayChoices = 10001;
+    private const int MovementMinimumLimitMilliseconds = 30000;
+    private const int MovementLimitChoices = 20001;
+    private const float FollowContactDistance = 5.51f;
+    private const float FollowPathClearance = 5.52f;
+    private const float FollowMaximumMatchingDistance = 13;
+    private const double LocalRouteMinimumSeconds = 25;
+    private const int LocalRouteDelayChoices = 5001;
+    private const float MovementFacingTolerance = .001f;
+
+    internal bool IsChangingRooms(int actorSeat) => _routines.TryGetValue(actorSeat, out Routine? routine) && routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry;
+
     internal bool IsApproachingPlayerConversation(int seat) => _routines.TryGetValue(seat, out Routine? routine) && routine is { Stage: RoutineStage.Approach, Plan.TargetSeat: { } partner } && IsManualPlayer(partner);
 
     private bool PrepareLeg(Routine routine)
@@ -19,7 +36,7 @@ internal sealed partial class CampusAutonomy
 
         NpcPlan plan = routine.Plan;
         int destination = plan.Room;
-        bool leaving = !plan.TargetSeat.HasValue && plan.Room is AutomaticMaleHomeRoom or AutomaticFemaleHomeRoom;
+        bool leaving = !plan.TargetSeat.HasValue && plan.Room is (int)CampusRoom.MaleHome or (int)CampusRoom.FemaleHome;
 
         if (leaving)
             destination = (int)CampusRoom.Station;
@@ -39,7 +56,7 @@ internal sealed partial class CampusAutonomy
 
         if (location.Room != destination)
         {
-            if (routine.FollowsActivityLeader && plan.Action is (int)CampusAction.GoHome or PromisedDateAction && location.Room == (int)CampusRoom.Station && destination == plan.Room)
+            if (routine.FollowsActivityLeader && plan.Action is (int)CampusAction.GoHome or (int)CampusAction.PromisedDate && location.Room == (int)CampusRoom.Station && destination == plan.Room)
                 return QueueLeg(routine, RoutineStage.Departing, _world.Routes.PathToStationExit(startPosition, destination, StationTransferVariant));
 
             IReadOnlyList<int> route = _world.Routes.GetRoute(location.Room, destination);
@@ -61,7 +78,7 @@ internal sealed partial class CampusAutonomy
 
             bool queued = QueueLeg(routine, RoutineStage.Approach, points);
 
-            if (queued && points.Length != 0 && plan.TargetSeat is { } partner && IsManualPlayer(partner) && !routine.TracksLeader && !routine.ObservingFight && routine.Gathering is null && !IsPairedActivity(plan.Action) && !CampusGroupRules.Supports(plan.Action) && plan.Action is not (TogetherForeverAction or MurderAction or PregnancyRevealAction))
+            if (queued && points.Length != 0 && plan.TargetSeat is { } partner && IsManualPlayer(partner) && !routine.TracksLeader && !routine.ObservingFight && routine.Gathering is null && !IsPairedActivity(plan.Action) && !CampusGroupRules.Supports(plan.Action) && plan.Action is not ((int)CampusAction.TogetherForever or (int)CampusAction.Murder or (int)CampusAction.RevealPregnancy))
                 PlayerConversationApproaching?.Invoke(routine.Seat);
 
             return queued;
@@ -86,7 +103,7 @@ internal sealed partial class CampusAutonomy
             if (gathering.ActionId == (int)CampusAction.SpecialDoorEncounter)
             {
                 // 4E1590 sends the initiator to the private exit after reaching the public staging room.
-                var privateRoom = (int)CampusSpecialDoorRules.PrivateRoom((CampusRoom)location.Room);
+                var privateRoom = (int)CampusRoomRules.PrivateRoom((CampusRoom)location.Room);
 
                 return QueueLeg(routine, RoutineStage.Departing, _world.Routes.PathToSpecialDoor(location.Room, startPosition, privateRoom));
             }
@@ -273,5 +290,292 @@ internal sealed partial class CampusAutonomy
         }
 
         ObservePublicReactions();
+    }
+
+    private void CompleteDeparture(Routine routine, Transform3D pose)
+    {
+        _world.Move(routine.Seat, routine.Plan.Room, pose);
+
+        if (FinishModuleCancellation(routine))
+            return;
+
+        if (routine.Gathering is not null)
+            WaitAtDestination(routine);
+        else
+            Finish(routine);
+    }
+
+    private bool ContinueDoorMovement(Routine routine, CampusActorLocation location)
+    {
+        if (_world.Routes.Crossing(location.Room, routine.NextRoom, routine.ExitFrame!) is { } spawn)
+        {
+            _world.Move(routine.Seat, routine.NextRoom, spawn);
+
+            if (FinishModuleCancellation(routine))
+                return true;
+
+            if (routine.NextRoom == routine.Plan.Room)
+            {
+                routine.PublicReactionEscape = false;
+
+                if (routine is { TravelOnly: true, Plan.Action: (int)CampusAction.GoAway })
+                {
+                    // 5A8670 releases GetOut on room entry, while 574B80 queues independent local movement.
+                    routine.TravelOnly = false;
+
+                    routine.Plan = routine.Plan with
+                    {
+                        Action = (int)CampusAction.None
+                    };
+
+                    routine.MotionActionId = (int)CampusAction.None;
+                }
+            }
+
+            // 574F83 leaves state 4 tracking its target after the doorway crossing.
+            if (routine.TracksLeader)
+            {
+                routine.Stage = RoutineStage.Following;
+
+                return true;
+            }
+
+            // 574B80 requests local1 immediately at the final room.
+            if (routine.NextRoom == routine.Plan.Room && routine.Plan.TargetSeat is null && !routine.TravelOnly && (UsesActivityRoomPlacement(routine.Gathering) || (routine.Gathering is null && routine.Plan.Action is (int)CampusAction.None or (int)CampusAction.ChangeClothes or >= (int)CampusAction.TrainIntelligence and <= (int)CampusAction.TrainClubAbility)))
+            {
+                if (PrepareLocalLeg(routine, routine.NextRoom, spawn.Origin))
+                    return true;
+
+                if (UsesActivityRoomPlacement(routine.Gathering))
+                    WaitAtDestination(routine);
+                else
+                    EndMovement(routine);
+
+                return true;
+            }
+
+            if (PrepareLeg(routine))
+            {
+                //574B80 returns to572A40 in the same task pass, after perception
+                //was sampled without the arriving actor in the destination room.
+                if (routine.Stage == RoutineStage.Approach && UsesPublicContactPursuit(routine) && routine.Plan.TargetSeat is { } targetSeat && _world.Location(routine.Seat) is { } entered && TryTargetLocation(targetSeat, out CampusActorLocation recipient) && HasReachedContactTarget(routine, entered, recipient))
+                    return BeginContactOrActivity(routine);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool ContinueApproachMovement(Routine routine)
+    {
+        if (routine.ObservingFight)
+        {
+            routine.Points.Clear();
+            int observerSeat = routine.Seat;
+            int observedPartnerSeat = routine.Plan.TargetSeat ?? NoActivitySeat;
+
+            _world.SetMotion(observerSeat, new CampusActorMotion(false)
+            {
+                Partner = observedPartnerSeat
+            });
+
+            return true;
+        }
+
+        if (routine.TracksLeader)
+        {
+            routine.Stage = RoutineStage.Following;
+
+            return true;
+        }
+
+        if (UsesPublicContactPursuit(routine))
+        {
+            if (!BeginContactOrActivity(routine))
+                EndMovement(routine);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private void AdvanceMotion(Routine routine, float delta)
+    {
+        if (FinishModuleCancellation(routine))
+            return;
+
+        if (routine.TracksLeader)
+        {
+            AdvanceFollowerMotion(routine);
+
+            return;
+        }
+
+        if (AdvanceOrdinaryLinkMotion(routine))
+            return;
+
+        if (routine.Stage is not (RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach or RoutineStage.Local or RoutineStage.Departing) || _world.Location(routine.Seat) is not { } location)
+            return;
+
+        // 559330 tests live target contact inside controller advancement.
+        // Stop geometry now; dialogue/effects still belong to the shuffled handler.
+        routine.ContactTarget = null;
+        float contactBudget = float.PositiveInfinity;
+
+        if (routine is { Stage: RoutineStage.Approach, Plan.TargetSeat: { } targetSeat } && TryTargetLocation(targetSeat, out CampusActorLocation partner) && partner.Room == location.Room)
+        {
+            float distance = FlatDistance(location.Pose.Origin, partner.Pose.Origin);
+            contactBudget = distance <= ConversationSpacing + PublicReactionSpacingTolerance ? 0 : distance - ConversationSpacing;
+
+            if (contactBudget <= 0)
+            {
+                routine.ContactTarget = targetSeat;
+            }
+            else if (!routine.ObservingFight)
+            {
+                Vector3[] points = ApproachPath(location.Room, location.Pose.Origin, partner.Pose.Origin, ConversationSpacing);
+                routine.Points.Clear();
+
+                foreach (Vector3 point in points)
+                    routine.EnqueueWaypoint(point);
+            }
+        }
+
+        if (contactBudget <= 0)
+        {
+            routine.MotionPending = false;
+            routine.MotionAdvanced = true;
+
+            return;
+        }
+
+        RosterMember member = _class.Roster[routine.Seat];
+        float speed = _world.MovementSpeed(member, routine.Running, routine.AnimationRate);
+        float movementDistance = Math.Min(delta * speed, contactBudget);
+        routine.MotionPending = Move(routine, location.Room, location.Pose, movementDistance);
+        CampusActorLocation moved = _world.Location(routine.Seat).GetValueOrDefault();
+
+        if (routine is { Stage: RoutineStage.Approach, Plan.TargetSeat: { } reached } && TryTargetLocation(reached, out CampusActorLocation recipient) && HasReachedContactTarget(routine, moved, recipient))
+        {
+            routine.ContactTarget = reached;
+            routine.MotionPending = false;
+        }
+
+        if (routine.MotionPending)
+        {
+            bool moving = movementDistance > 0;
+            SetMovementMotion(routine, moving);
+        }
+
+        routine.MotionAdvanced = true;
+    }
+
+    private void EndMovement(Routine routine)
+    {
+        if (routine.Gathering is { } gathering)
+        {
+            gathering.Failed = true;
+            WaitAtDestination(routine);
+        }
+        else
+        {
+            Finish(routine);
+        }
+    }
+
+    private bool Move(Routine routine, int room, Transform3D pose, float budget)
+    {
+        _world.Routes.UpdatePath(room, pose.Origin, routine.Points, routine.PathGoal);
+
+        while (routine.Points.TryPeek(out Vector3 point))
+        {
+            float segmentLength = FlatDistance(pose.Origin, point);
+
+            if (segmentLength > MovementFacingTolerance)
+                pose = Face(pose, point);
+
+            if (budget < segmentLength)
+            {
+                float progress = budget / segmentLength;
+                Vector3 position = pose.Origin.Lerp(point, progress);
+
+                if (_world.Routes.FloorHeight(room, position) is { } height)
+                    position.Y = height;
+
+                var nextPose = new Transform3D(pose.Basis, position);
+                _world.Move(routine.Seat, room, nextPose);
+
+                return true;
+            }
+
+            pose.Origin = point;
+            budget -= segmentLength;
+            routine.Points.Dequeue();
+        }
+
+        _world.Move(routine.Seat, room, pose);
+
+        return false;
+    }
+
+    private bool StartTravel(int travelerSeat, int travelActionId, int destination)
+    {
+        var plan = new NpcPlan(travelActionId, null, destination);
+
+        var routine = new Routine(travelerSeat, plan, false)
+        {
+            TravelOnly = true
+        };
+
+        if (!PrepareLeg(routine))
+            return false;
+
+        _routines[travelerSeat] = routine;
+
+        return true;
+    }
+
+    private static float FlatDistance(Vector3 from, Vector3 to)
+    {
+        float deltaX = to.X - from.X;
+        float deltaZ = to.Z - from.Z;
+        var horizontalOffset = new Vector2(deltaX, deltaZ);
+
+        return horizontalOffset.Length();
+    }
+
+    private static Transform3D Face(Transform3D pose, Vector3 targetPosition)
+    {
+        Vector3 targetOffset = targetPosition - pose.Origin;
+
+        if (targetOffset.X != 0 || targetOffset.Z != 0)
+        {
+            Vector3 axis = Vector3.Up;
+            float angle = Mathf.Atan2(targetOffset.X, targetOffset.Z);
+            var facing = new Basis(axis, angle);
+            Vector3 origin = pose.Origin;
+
+            return new Transform3D(facing, origin);
+        }
+
+        return pose;
+    }
+
+    private LookOnlyTurn BeginLookOnlyTurn(int seat, Transform3D actor, Vector3 targetOrigin) => new(actor.Basis.GetRotationQuaternion(), Face(actor, targetOrigin).Basis.GetRotationQuaternion(), _world.TurningRate(_class.Roster[seat], 1));
+
+    private void AdvanceLookOnlyTurn(LookOnlyTurn turn, int seat, CampusActorLocation actor)
+    {
+        var motion = new NativePlayback.Turn(turn.From, turn.To, turn.Progress, turn.Rate);
+        motion.Advance(_publicContactFrameMilliseconds);
+        turn.Progress = motion.Progress;
+        _world.Move(seat, actor.Room, new Transform3D(motion.Orientation, actor.Pose.Origin));
+    }
+
+    internal sealed record LookOnlyTurn(Quaternion From, Quaternion To, float Rate)
+    {
+        internal float Progress;
     }
 }

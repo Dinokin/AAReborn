@@ -1,5 +1,4 @@
 using AAReborn.Characters;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -12,7 +11,8 @@ internal sealed record CampusHomeroomSelection(int Row, int? AdditionalRow, Camp
 internal static class CampusScheduledMessages
 {
     private const int OrdinaryMessageRows = 73;
-    private const int HomeroomTeacherSeat = 24;
+
+    internal static bool AnnouncesTeacherDismissal(CampusHomeroomSelection selection) => selection.Row == (int)HomeroomMessageRow.DismissedTeacher || selection.AdditionalRow == (int)HomeroomMessageRow.DismissedTeacher;
 
     internal static CampusHomeroomSelection SelectPlayerEnding(CampusSocialState social, ClassData details, CampusEndingKind kind, int? subject)
     {
@@ -103,7 +103,7 @@ internal static class CampusScheduledMessages
 
     private static int InjuryRow(CampusHomeroomNotices notices) => notices.InjurySeatA == -1 ? (int)HomeroomMessageRow.OnlySecondInjured : notices.InjurySeatB == -1 ? (int)HomeroomMessageRow.OnlyFirstInjured : (int)HomeroomMessageRow.BothInjured;
 
-    private static int NewcomerRow(int newcomerSeat) => newcomerSeat == HomeroomTeacherSeat ? (int)HomeroomMessageRow.NewTeacher : (int)HomeroomMessageRow.Newcomer;
+    private static int NewcomerRow(int newcomerSeat) => newcomerSeat == ClassData.TeacherSeat ? (int)HomeroomMessageRow.NewTeacher : (int)HomeroomMessageRow.Newcomer;
 
     private enum HomeroomMessageRow
     {

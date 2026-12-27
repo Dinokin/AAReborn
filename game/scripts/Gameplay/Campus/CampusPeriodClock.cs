@@ -15,6 +15,11 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     internal const int SecondsPerMinute = 60;
     private const int MillisecondsPerSecond = 1000;
     private const float IdleStaminaFraction = 0.03f;
+    private const int FirstShiftedCostAction = 32;
+    private const int SpecialDoorCommandCostRow = 49;
+    private const int FirstGroupCostAction = 116;
+    private const int SecondGroupCostAction = (int)CampusAction.GroupEncounter;
+    private const int GroupCommandCostOffset = 48;
     private int[]? _commandCosts;
     private double _elapsed;
     private double _idleElapsed;
@@ -123,8 +128,22 @@ internal sealed class CampusPeriodClock(CampusSocialState social, ClassData deta
     {
         _commandCosts ??= readMember("jg2p00_00_00", "jg2_00_00_05.lst") is { } costs ? OriginalTableFormat.ReadCommandCosts(costs) : [];
 
-        if (CampusSchedule.CommandCost(action, _commandCosts) is { } cost)
+        if (CommandCost(action, _commandCosts) is { } cost)
             social.SpendPeriodStamina(seat, cost);
+    }
+
+    private static int? CommandCost(int action, IReadOnlyList<int> costs)
+    {
+        int costRow = action switch
+        {
+            >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHome or >= (int)CampusAction.GoAway and <= (int)CampusAction.GatherAround => action,
+            >= FirstShiftedCostAction and <= (int)CampusAction.FollowMe => action - 1,
+            (int)CampusAction.SpecialDoorEncounter => SpecialDoorCommandCostRow,
+            FirstGroupCostAction or SecondGroupCostAction => action - GroupCommandCostOffset,
+            _ => -1
+        };
+
+        return (uint)costRow < costs.Count ? costs[costRow] : null;
     }
 
     internal void ChargeEncounterStyle(EncounterStyle style, CampusEncounterSession session, bool timed)

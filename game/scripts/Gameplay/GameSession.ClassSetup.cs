@@ -1,4 +1,6 @@
 using AAReborn.Characters;
+using AAReborn.Characters.Appearance;
+using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Storage.Cards;
 using Godot;
@@ -94,5 +96,32 @@ public partial class GameSession
         return ReplaceRoster(roster) ? RosterRandomization.Changed : RosterRandomization.InvalidRoster;
 
         bool MatchesOccupiedSeat(CharacterCardSummary card) => occupiedNames.Contains(card.Entry.Name);
+    }
+
+    internal void ApplyWardrobe(int seat, RosterMember edited, bool all)
+    {
+        if (_phase != ClassPhase.Night || _active is null || !_active.Roster.TryGetValue(seat, out RosterMember? source) || source.CharacterId != edited.CharacterId)
+            return;
+
+        _active.Roster[seat] = edited;
+
+        if (edited.ActiveAauAppearance is { } active)
+        {
+            IReadOnlyList<AauCardStyle> styles = AauCardMetadata.ReadStyles(edited.NativeCard!);
+
+            if ((uint)active.Index < styles.Count)
+                edited.SetAauAppearance(new AauMemberAppearance(active.Index, styles[active.Index].ProjectNative(edited.NativeCard!)));
+        }
+
+        if (!all)
+            return;
+
+        WardrobeStyle[] defaults = [new(AauCardMetadata.DefaultStyleName, 0, edited.Wardrobe!)];
+
+        foreach ((int memberSeat, RosterMember member) in _active.Roster)
+        {
+            if (memberSeat != seat && member.Gender == source.Gender)
+                _active.Roster[memberSeat] = AauCardMetadata.ApplyWardrobes(member, defaults);
+        }
     }
 }

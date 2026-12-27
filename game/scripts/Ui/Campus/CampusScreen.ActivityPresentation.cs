@@ -1,4 +1,4 @@
-using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Actions;
 using Godot;
 
 namespace AAReborn.Ui.Campus;

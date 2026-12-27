@@ -1,5 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Settings;
 

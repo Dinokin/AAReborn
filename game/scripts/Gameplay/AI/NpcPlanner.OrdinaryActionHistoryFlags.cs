@@ -237,7 +237,7 @@ internal sealed partial class NpcPlanner
         bool hasPeriodEncounterInterruptionWithRosterMember = roster.Any(other => social.HasRecentAction(actorSeat, other, encounterInterruptionAction) || social.HasRecentAction(other, actorSeat, encounterInterruptionAction));
 
         AddCoefficientRowIf(coefficientRows, 232, hasPeriodEncounterInterruptionWithRosterMember);
-        bool tsundereActorHasNoStrongMatrixLove = social.HasTrait(actorSeat, 5) && !Enumerable.Range(0, GameSession.SeatCount).Any(other => social.OrdinaryMatrixLevel(actorSeat, other, 0) == 0);
+        bool tsundereActorHasNoStrongMatrixLove = social.HasTrait(actorSeat, 5) && !HasLoveLevel(actorSeat, social, 0);
 
         AddCoefficientRowIf(coefficientRows, 237, tsundereActorHasNoStrongMatrixLove);
         AddCoefficientRowIf(coefficientRows, 250, hasPeriodClassCompatibilityThresholdCrossing);
@@ -249,7 +249,7 @@ internal sealed partial class NpcPlanner
 
         bool LacksDailyKiss(int other)
         {
-            if (DailyAccepted(other, (int)CampusAction.Kiss) || DailyAccepted(other, OrdinaryRequestKissAction))
+            if (DailyAccepted(other, (int)CampusAction.Kiss) || DailyAccepted(other, (int)CampusAction.RequestKiss))
                 return false;
 
             foreach (int actionId in OrdinaryKissAliases)
@@ -263,7 +263,7 @@ internal sealed partial class NpcPlanner
 
         bool LacksPeriodAffection(int other)
         {
-            if (PeriodAccepted(other, (int)CampusAction.Hug) || PeriodAccepted(other, (int)CampusAction.Kiss) || PeriodAccepted(other, (int)CampusAction.Touch) || PeriodAccepted(other, OrdinaryRequestKissAction))
+            if (PeriodAccepted(other, (int)CampusAction.Hug) || PeriodAccepted(other, (int)CampusAction.Kiss) || PeriodAccepted(other, (int)CampusAction.Touch) || PeriodAccepted(other, (int)CampusAction.RequestKiss))
                 return false;
 
             foreach (int actionId in OrdinaryKissAliases)

@@ -1,13 +1,11 @@
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Gameplay.Class.Social;
 
 namespace AAReborn.Gameplay.Actions;
 
 internal sealed partial class CampusAutonomy
 {
     private const int CommandLastCheckExemptionTrait = 30;
-    private const int FollowRoomGenderExemptionTrait = 28;
     private readonly Dictionary<int, byte> _commandDeferrals = [];
 
     private void CheckOrdinaryContact(Routine routine, int room)
@@ -46,12 +44,5 @@ internal sealed partial class CampusAutonomy
             _commandDeferrals.Remove(routine.Seat);
         else
             _commandDeferrals[routine.Seat] = deferrals;
-    }
-
-    internal int? SelectFollowResponseRoom(int actor, int currentRoom)
-    {
-        bool allowPrivate = _social.HasTrait(actor, FollowRoomGenderExemptionTrait);
-
-        return _planner.SelectFollowResponseRoom(currentRoom, _class.Roster[actor].Gender, allowPrivate, RoomOccupants);
     }
 }

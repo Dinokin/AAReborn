@@ -1,13 +1,10 @@
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.AI;
 
 internal sealed partial class NpcPlanner
 {
-    private const int PlannerGroupEncounterAction = (int)CampusAction.GroupEncounter;
     private const int GroupTargetMinimumColumns = 3;
     private const int GroupTargetColumnCount = 109;
 
@@ -179,59 +176,4 @@ internal sealed partial class NpcPlanner
 
         bool Blocked(int coefficientRow, bool enabled) => enabled && Factor(_targetFactors, coefficientRow, targetFactorColumn) == 0;
     }
-
-    private static RelationshipRanks RankRelationshipAxes(CampusSocialState social, int ownerSeat, int targetSeat)
-    {
-        const int relationshipAxisCount = 4;
-        var maximum = 0;
-        var runnerUp = 0;
-        RelationshipAxes primary = RelationshipAxes.None;
-        RelationshipAxes secondary = RelationshipAxes.None;
-
-        for (var axis = 0; axis < relationshipAxisCount; axis++)
-        {
-            int count = social.RelationshipCount(ownerSeat, targetSeat, axis);
-
-            if (count <= 0)
-                continue;
-
-            var mark = (RelationshipAxes)(1 << axis);
-
-            if (count > maximum)
-            {
-                runnerUp = maximum;
-                secondary = primary;
-                maximum = count;
-                primary = mark;
-            }
-            else if (count == maximum)
-            {
-                primary |= mark;
-            }
-            else if (count > runnerUp)
-            {
-                runnerUp = count;
-                secondary = mark;
-            }
-            else if (count == runnerUp)
-            {
-                secondary |= mark;
-            }
-        }
-
-        // 57E960 leaves both rankings empty without a strictly lower positive count.
-        return runnerUp > 0 ? new RelationshipRanks(primary, secondary) : default;
-    }
-
-    [Flags]
-    private enum RelationshipAxes
-    {
-        None = 0,
-        Love = 1,
-        Like = 2,
-        Dislike = 4,
-        Hate = 8
-    }
-
-    private readonly record struct RelationshipRanks(RelationshipAxes Primary, RelationshipAxes Secondary);
 }

@@ -17,7 +17,7 @@ internal sealed partial class CampusSocialState
         _actors[recipient].Status.RecordEvent(KissHistory, 0, initiator);
     }
 
-    internal bool CanResolvePublicAffection(int action, int initiator, int recipient) => action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug && !CampusSocialRules.AdditionalFlag("disable_close_contact") && CanResolveConflict(action, initiator, recipient) && !HasFightIgnoreHistory(recipient, initiator);
+    internal bool CanResolvePublicAffection(int action, int initiator, int recipient) => action is >= (int)CampusAction.Caress and <= (int)CampusAction.Kiss or (int)CampusAction.RequestKiss or (int)CampusAction.RequestHug && !CampusSocialRules.AdditionalFlag("disable_close_contact") && CanResolveConflict(action, initiator, recipient) && !HasAcceptedIgnoreRequest(recipient, initiator);
 
     internal CampusSocialOutcome? ResolvePublicAffection(int action, int initiator, int recipient, Func<int> draw, int conversationRoom, int cycleDay, int roomOccupants, Action<CampusSocialOutcome> beforeOutcomeHistory, ClassData details, CampusPeriod period)
     {

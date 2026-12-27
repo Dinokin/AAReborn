@@ -10,8 +10,6 @@ namespace AAReborn.Gameplay.Modules;
 
 internal sealed partial class AauModuleSession
 {
-    private const int PreferenceCount = 13;
-    private const int MoodAxes = 9;
     private const int TraitCount = 39;
 
     static partial void AddCharacterOperations(Operations operations)

@@ -1,4 +1,5 @@
 using AAReborn.Characters;
+using AAReborn.Formats.Original.ClassSaves;
 
 namespace AAReborn.Gameplay.Class;
 
@@ -7,6 +8,8 @@ internal readonly record struct SelectedPlayerIdentity(int Seat, Guid CharacterI
 
 public sealed partial record ClassData(string University, int Year, int ClassNumber, IReadOnlyList<Club> Clubs)
 {
+    internal const int CycleDays = 42;
+    internal const int ClubCount = 8;
     public const int SeatCount = 25;
     public const int TeacherSeat = SeatCount - 1;
 
@@ -22,6 +25,8 @@ public sealed partial record ClassData(string University, int Year, int ClassNum
 
     internal SelectedPlayerIdentity? SelectedPlayer { get; set; }
 
+    internal NativeClassState? NativeState { get; init; }
+
     internal int PlayerSeat
     {
         get
@@ -34,4 +39,25 @@ public sealed partial record ClassData(string University, int Year, int ClassNum
     }
 
     internal MemberProgress? ProgressForSeat(int seat) => Roster.TryGetValue(seat, out RosterMember? member) ? Progress?.Members.GetValueOrDefault(member.CharacterId) : null;
+
+    internal RosterMember ChangeClub(int seat, int club)
+    {
+        RosterMember member = Roster[seat] with
+        {
+            Club = club
+        };
+
+        Roster[seat] = member;
+
+        return member;
+    }
 }
+
+internal sealed record RemovedMemberIdentity(Guid CharacterId, string Family, string Given)
+{
+    public int Personality { get; init; }
+
+    public string VoiceCode { get; init; } = "";
+}
+
+internal sealed record RemovedClassMember(RemovedMemberIdentity Identity, int Reason, int Club, string Portrait);

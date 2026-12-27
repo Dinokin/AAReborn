@@ -5,7 +5,6 @@ using AAReborn.Characters.Rendering;
 using AAReborn.Characters.Rendering.LowDetail;
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Settings;
@@ -247,7 +246,7 @@ public partial class CampusPopulation : Node3D
 
     private void RefreshWind()
     {
-        _wind = _highPoly && CampusConversationSession.IsOutdoorWindRoom(_visibleRoom) ? new CampusWind() : null;
+        _wind = _highPoly && CampusRoomRules.IsOutdoor(_visibleRoom) ? new CampusWind() : null;
         SetPhysicsProcess(_wind is not null);
     }
 

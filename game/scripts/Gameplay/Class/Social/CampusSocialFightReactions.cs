@@ -1,11 +1,9 @@
 using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
-    private const int FightReactionRows = 136;
     private const int FightReactionColumns = 7;
     private const int FightReactionTraitCount = 39;
     private const int FightReactionMoodAxisCount = 9;
@@ -16,13 +14,13 @@ internal sealed partial class CampusSocialState
         (int observer, int firstFighterSeat) firstKey = (observer, firstFighterSeat);
         (int observer, int secondFighterSeat) secondKey = (observer, secondFighterSeat);
 
-        if (!_intrusionReactionTables.TryGetValue((int)NpcReactionCategory.Fight, out float[][]? table))
-            _intrusionReactionTables[(int)NpcReactionCategory.Fight] = table = ReadActivityTable("jg2_01_06_04.lst", FightReactionRows, FightReactionColumns);
+        if (!_reactionTables.TryGetValue((int)NpcReactionCategory.Fight, out float[][]? table))
+            _reactionTables[(int)NpcReactionCategory.Fight] = table = ReadActivityTable("jg2_01_06_04.lst", ReactionCoefficientRows, FightReactionColumns);
 
         if (table is null || observer == firstFighterSeat || observer == secondFighterSeat || firstFighterSeat == secondFighterSeat || !_actors.TryGetValue(observer, out Actor? actor) || !_actors.TryGetValue(firstFighterSeat, out Actor? firstFighter) || !_actors.TryGetValue(secondFighterSeat, out Actor? secondFighter) || !_relationships.TryGetValue(firstKey, out CampusSocialRelation? observerTowardFirst) || !_relationships.TryGetValue(secondKey, out CampusSocialRelation? observerTowardSecond))
             return new int[FightReactionColumns];
 
-        Span<bool> rows = stackalloc bool[FightReactionRows];
+        Span<bool> rows = stackalloc bool[ReactionCoefficientRows];
         rows.Clear();
 
         for (var traitId = 0; traitId < FightReactionTraitCount; traitId++)
@@ -43,14 +41,9 @@ internal sealed partial class CampusSocialState
         rows[eligibleRoomTarget ? 126 : 127] = true;
         rows[129] = actor.HasTrait(2) && (firstFighter.Gender == 0 || secondFighter.Gender == 0);
         rows[130] = actor.HasTrait(3) && (firstFighter.Gender == 1 || secondFighter.Gender == 1);
-        rows[131] = HasFightIgnoreHistory(observer, firstFighterSeat) || HasFightIgnoreHistory(observer, secondFighterSeat);
+        rows[131] = actor.HasAcceptedIgnoreRequest(firstFighterSeat, secondFighterSeat);
 
         return CampusFightReactionRules.Evaluate(table, rows);
-    }
-
-    internal bool HasFightIgnoreHistory(int observer, int ignoredSubjectSeat)
-    {
-        return _actors.TryGetValue(observer, out Actor? actor) && actor.Status.Events(65).Any(ignoreRequestEvent => ignoreRequestEvent.Class < 3 && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, observer, ignoredSubjectSeat));
     }
 
     internal void RecordPublicFightWitness(int observer, int visible, int partner)
@@ -79,7 +72,7 @@ internal sealed partial class CampusSocialState
 
         Span<int> points = stackalloc int[ReactionRelationshipColumns];
 
-        if (ReadRelationshipPoints(_reactionRelationships[CampusFightReactionRules.RelationshipRow(reactionToken)], points))
+        if (ReadRelationshipPoints(_reactionRelationships[CampusFightReactionEffects.RelationshipRow(reactionToken)], points))
             foreach (int relationshipTargetSeat in new[]
             {
                 firstTargetSeat, otherTarget
@@ -90,8 +83,8 @@ internal sealed partial class CampusSocialState
                 actor.RefreshGrievance(relationshipTargetSeat);
             }
 
-        float[] moodRowValues = _reactionMoods[CampusFightReactionRules.MoodRow(reactionToken)];
-        int[] moods = CampusEncounterInterruptionEffects.MoodPoints(moodRowValues, _reactionMoodTraits, actor.HasTrait);
+        float[] moodRowValues = _reactionMoods[CampusFightReactionEffects.MoodRow(reactionToken)];
+        int[] moods = ReactionMoodPoints(moodRowValues, _reactionMoodTraits, actor.HasTrait);
 
         if (moods.Sum() == 0)
             return true;

@@ -1,5 +1,6 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using Godot;

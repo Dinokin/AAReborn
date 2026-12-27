@@ -1,5 +1,3 @@
-using AAReborn.Gameplay.AI;
-
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState

@@ -1,5 +1,6 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -71,16 +72,6 @@ internal static class CampusMusicRules
     private const int ForcedMood = 6;
     private const int EnergeticMood = 0;
     private const int EmbarrassedMood = 1;
-    private const int TeacherSeat = 24;
-    private const int KaraokeRoom = 0x28;
-    private const int ContestConversationAction = (int)CampusAction.ContestConversation;
-    private const int ContestEncounterAction = (int)CampusAction.ContestEncounter;
-    private const int TogetherForeverAction = 0x51;
-    private const int MurderAction = 0x52;
-    private const int MaleShowerStallRoom = 45;
-    private const int MaleToiletStallRoom = 47;
-    private const int FemaleShowerStallRoom = 46;
-    private const int FemaleToiletStallRoom = 48;
     private const int DislikeRelationshipAxis = 2;
 
     private const int HateRelationshipAxis = 3;
@@ -110,7 +101,7 @@ internal static class CampusMusicRules
             otherOccupantCount++;
             firstRelationship = occupant.FirstRelationshipKindToPlayer;
             fight |= occupant.AiState == ExecutingAiState && occupant.Action == (int)CampusAction.Fight;
-            roomHasActiveContest |= occupant.AiState == ExecutingAiState && occupant.Action is ContestConversationAction or ContestEncounterAction;
+            roomHasActiveContest |= occupant.AiState == ExecutingAiState && occupant.Action is (int)CampusAction.ContestConversation or (int)CampusAction.ContestEncounter;
             roomHasActiveEncounter |= occupant.IsEncounterActive;
             int effectiveMood = snapshot.ForceMoodSix ? ForcedMood : occupant.Mood;
 
@@ -118,7 +109,7 @@ internal static class CampusMusicRules
                 throw new ArgumentOutOfRangeException(nameof(snapshot), "Native mood must be in 0..8.");
 
             scores[effectiveMood] = unchecked(scores[effectiveMood] + occupant.PopularityTier + 1);
-            teacherMood |= occupant.Seat == TeacherSeat && effectiveMood is not (EnergeticMood or EmbarrassedMood or ForcedMood);
+            teacherMood |= occupant.Seat == ClassData.TeacherSeat && effectiveMood is not (EnergeticMood or EmbarrassedMood or ForcedMood);
         }
 
         // The native comparator uses only a strict signed score comparison; its nine-item
@@ -133,7 +124,7 @@ internal static class CampusMusicRules
 
         int category = CategoryForMood(winner);
         int? immediate = null;
-        bool suppressed = snapshot.PlayerRoom == KaraokeRoom || snapshot.PlayerAction is TogetherForeverAction or MurderAction;
+        bool suppressed = snapshot.PlayerRoom == (int)CampusRoom.Karaoke || snapshot.PlayerAction is (int)CampusAction.TogetherForever or (int)CampusAction.Murder;
         CampusMusicReason reason = suppressed ? CampusMusicReason.EvaluationSuppressed : CampusMusicReason.RoomMood;
 
         if (!suppressed)
@@ -150,7 +141,7 @@ internal static class CampusMusicRules
                 immediate = FightTrack;
                 reason = CampusMusicReason.PlayerFight;
             }
-            else if (snapshot.PlayerAiState == ExecutingAiState && snapshot.PlayerAction is ContestConversationAction or ContestEncounterAction)
+            else if (snapshot.PlayerAiState == ExecutingAiState && snapshot.PlayerAction is (int)CampusAction.ContestConversation or (int)CampusAction.ContestEncounter)
             {
                 category = ActionCategory;
                 immediate = ContestTrack;
@@ -186,7 +177,7 @@ internal static class CampusMusicRules
                 immediate = CategoryTracks[category];
                 reason = CampusMusicReason.SingleRelationship;
             }
-            else if (otherOccupantCount == 0 && IsOppositeGenderPrivateRoom(snapshot.PlayerRoom, snapshot.PlayerFemale))
+            else if (otherOccupantCount == 0 && CampusRoomRules.WrongGenderRoom(snapshot.PlayerRoom, snapshot.PlayerFemale ? 1 : 0))
             {
                 category = snapshot.ForceMoodSix ? EncounterCategory : ActionCategory;
                 immediate = CategoryTracks[category];
@@ -202,6 +193,4 @@ internal static class CampusMusicRules
 
         return new CampusMusicSelection(scores[winner], category, immediate ?? CategoryTracks[category], immediate, suppressed, reason);
     }
-
-    internal static bool IsOppositeGenderPrivateRoom(int room, bool female) => female ? room is (int)CampusRoom.MaleLockerRoom or (int)CampusRoom.MaleShower or (int)CampusRoom.MaleRestroom or MaleShowerStallRoom or MaleToiletStallRoom : room is (int)CampusRoom.FemaleLockerRoom or (int)CampusRoom.FemaleShower or (int)CampusRoom.FemaleRestroom or FemaleShowerStallRoom or FemaleToiletStallRoom;
 }

@@ -1,6 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Gameplay.AI;
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
 
@@ -20,10 +20,10 @@ internal sealed partial class CampusWorld
     private const int MorningSeriousTrait = 14;
     private const int MorningLoveAxis = 0;
     private const int MorningStrongLoveLevel = 0;
-    private const int PopulationPublicRoomCount = 40;
     private const int StationHomeAnchorCount = 2;
 
-    private readonly Dictionary<int, double> _morningArrivals = [];
+    private Func<int>? _arrivalDraw;
+    private CampusSocialState? _arrivalSocial;
 
     internal void PlaceMorningArrival(CampusSocialState social, Func<int> draw)
     {
@@ -52,7 +52,7 @@ internal sealed partial class CampusWorld
             var absent = false;
 
             if (social.HasTrait(seat, MorningAbsentmindedTrait))
-                absent = !CampusSchedule.SundayLottery(LastMorningPresentTicket + 1, draw);
+                absent = !ArrivalLottery(LastMorningPresentTicket + 1, draw);
             else
                 CampusRandom.ConsumeShuffleDraws(ArrivalLotteryTickets, draw);
 
@@ -74,7 +74,7 @@ internal sealed partial class CampusWorld
             if (arrivalKind == MorningArrivalKind.Late)
                 _morningArrivals[seat] = (LateArrivalMinimumMilliseconds + draw() % LateArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
 
-            if (arrivalRoomId >= PopulationPublicRoomCount)
+            if (arrivalRoomId >= CampusRoomId.PublicRoomCount)
                 Enter(seat, new CampusActorLocation(arrivalRoomId, Transform3D.Identity));
             else
                 placements.Add(new Placement(seat, arrivalRoomId));
@@ -105,7 +105,7 @@ internal sealed partial class CampusWorld
             if (_morningArrivals[pendingArrivalSeat] > 0)
                 continue;
 
-            if (sunday && _arrivalSocial is { } social && _arrivalDraw is { } draw && !CampusSchedule.SundayWantsToArrive(pendingArrivalSeat, social, draw, new CampusSundayArrival(details, period, PresentSundaySeats)))
+            if (sunday && _arrivalSocial is { } social && _arrivalDraw is { } draw && !SundayWantsToArrive(pendingArrivalSeat, social, draw, period))
             {
                 _morningArrivals[pendingArrivalSeat] = (ArrivalMinimumMilliseconds + draw() % ArrivalDelayChoices) / ArrivalMillisecondsPerSecond;
 
@@ -121,6 +121,20 @@ internal sealed partial class CampusWorld
             Move(pendingArrivalSeat, (int)CampusRoom.Station, pose);
             SetMotion(pendingArrivalSeat, new CampusActorMotion(false));
         }
+    }
+
+    private static bool ArrivalLottery(int chance, Func<int> draw)
+    {
+        Span<bool> tickets = stackalloc bool[ArrivalLotteryTickets];
+
+        for (var index = 0; index < tickets.Length; index++)
+            tickets[index] = index < chance;
+
+        CampusRandom.ShuffleSpan(tickets, draw);
+
+        int ticket = draw() % ArrivalLotteryTickets;
+
+        return tickets[ticket];
     }
 
     private Transform3D? MorningStationAnchor(int homeRoomId)

@@ -1,20 +1,14 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Modules;
-using AAReborn.Storage.Saves;
 
 namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
-    private CampusSimulation? _campus;
-    private Func<bool>? _canSaveCampus;
-    private Func<CampusPresentationCheckpoint>? _captureCampusPresentation;
-
     private bool _dispatchingModuleSleep;
-    private ClassSaveResume? _loadedCampusResume;
+
     private CampusPeriodClock? _campusClock => _campus?.Clock;
 
     internal CampusPeriodClock? ModuleCampusClock => _phase == ClassPhase.Campus ? _campusClock : null;
@@ -28,35 +22,6 @@ public partial class GameSession
             ClassPhase.Campus => (int)(_campusClock?.Period ?? CampusPeriod.BeforeClass),
             _ => throw new ArgumentOutOfRangeException(nameof(_phase))
         };
-
-    private void ResetCampusCheckpoint()
-    {
-        Modules?.DetachWorld();
-        _campus = null;
-        _canSaveCampus = null;
-        _captureCampusPresentation = null;
-        _loadedCampusResume = null;
-    }
-
-    internal void AttachCampus(CampusSimulation campus, Func<bool> canSave, Func<CampusPresentationCheckpoint> capture)
-    {
-        _campus = campus;
-        _canSaveCampus = canSave;
-        _captureCampusPresentation = capture;
-    }
-
-    internal void DetachCampus(CampusSimulation campus)
-    {
-        if (!ReferenceEquals(_campus, campus))
-            return;
-
-        Modules?.DetachWorld();
-        _campus = null;
-        _canSaveCampus = null;
-        _captureCampusPresentation = null;
-    }
-
-    internal static bool RequiresSundayStation(DayOfWeek weekday, CampusPeriod period) => weekday == DayOfWeek.Sunday && period == CampusPeriod.Evening;
 
     internal bool StartCampusPeriod(CampusPeriodClock clock, CampusPeriod period, CampusWorld world)
     {
@@ -105,13 +70,6 @@ public partial class GameSession
     {
         if (_campusClock is { Period: not CampusPeriod.Home } clock)
             Modules?.ChangeWorldPeriod((int)clock.Period, (int)CampusPeriod.Home);
-    }
-
-    internal int SelectTeacherDismissalTableSeat(ClassData details)
-    {
-        int selected = Social.SelectNewcomer(CampusRandom.Draw);
-
-        return details.Roster.ContainsKey(selected) ? selected : TeacherSeat;
     }
 
     internal int PrepareCampusPeriod(ClassData details, CampusPeriod period, CampusAutonomy? autonomy, bool retainAutomaticDate)

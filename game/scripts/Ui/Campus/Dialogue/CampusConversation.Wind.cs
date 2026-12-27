@@ -1,6 +1,7 @@
 using AAReborn.Characters.Rendering.Shared;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.Campus;
 using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
@@ -11,7 +12,7 @@ internal sealed partial class CampusConversation
 
     internal CampusWind? RoomWind { get; init; }
 
-    private bool AmbientWindActive => CampusConversationSession.IsOutdoorWindRoom(RoomId) && _session.Action != (int)CampusAction.GustOfWind;
+    private bool AmbientWindActive => CampusRoomRules.IsOutdoor(RoomId) && _session.Action != (int)CampusAction.GustOfWind;
 
     public override void _PhysicsProcess(double delta)
     {

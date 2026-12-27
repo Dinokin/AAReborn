@@ -1,5 +1,7 @@
 ﻿using AAReborn.Characters.Rendering.LowDetail;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Class.Social;
+using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Actions;
 
@@ -32,7 +34,6 @@ internal readonly record struct CampusManualReservations
 internal sealed partial class CampusAutonomy
 {
     private readonly HashSet<int> _manualInteractionSeats = [];
-
     private readonly HashSet<int> _reservedActors = [];
 
     internal HashSet<int> UpdateManualReservations(in CampusManualReservations reservations)
@@ -128,7 +129,7 @@ internal sealed partial class CampusAutonomy
         return _reservedActors;
     }
 
-    private bool IsApproachingManualIntervention(Routine routine) => routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Stage != RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } aboutSeat && (IsManualPlayer(selected) || IsManualPlayer(aboutSeat));
+    private bool IsApproachingManualIntervention(Routine routine) => routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Stage != RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } aboutSeat && (IsManualPlayer(selected) || IsManualPlayer(aboutSeat));
 
     private bool IsManualRoutineHeld(Routine routine)
     {
@@ -138,7 +139,7 @@ internal sealed partial class CampusAutonomy
         if (IsApproachingManualIntervention(routine) || IsOrdinaryLink(routine))
             return false;
 
-        if (routine.Plan.Action is >= FirstNativeInterruptionAction and <= LastNativeInterruptionAction && routine.Plan.AboutSeat is { } aboutSeat && _manualInteractionSeats.Contains(aboutSeat))
+        if (routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Plan.AboutSeat is { } aboutSeat && _manualInteractionSeats.Contains(aboutSeat))
             return true;
 
         if (routine.ObservingFight || routine.Plan.TargetSeat is not { } targetSeat || !_manualInteractionSeats.Contains(targetSeat))
@@ -149,5 +150,78 @@ internal sealed partial class CampusAutonomy
 
         // 55BF20 advances the pursuer using its own controller. 5745E0 checks the target at contact.
         return routine.Stage is not (RoutineStage.PendingRoute or RoutineStage.Door or RoutineStage.RoomEntry or RoutineStage.Approach) || !UsesPublicContactPursuit(routine) || IsEncounterGroupApproach(routine);
+    }
+
+    private void FillReservedSeats(HashSet<int> busy)
+    {
+        busy.Clear();
+
+        busy.UnionWith(_manualInteractionSeats);
+        busy.UnionWith(_encounterParticipants);
+
+        foreach (int seat in _class.Roster.Keys)
+        {
+            if (_social.ActorAt(seat)?.NpcStatusOverride is { } status && status != CampusAiState.Idle)
+                busy.Add(seat);
+        }
+
+        foreach (Routine routine in _routines.Values)
+        {
+            busy.Add(routine.Seat);
+
+            if (routine is { FollowingPlayer: false, ObservingFight: false } && !IsOrdinaryLink(routine) && routine.Plan.TargetSeat is { } targetSeat)
+                busy.Add(targetSeat);
+
+            if (routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Plan.AboutSeat is { } thirdSeat)
+                busy.Add(thirdSeat);
+        }
+
+        foreach (Gathering gathering in _gatherings)
+        {
+            if (gathering.Includes(_class.PlayerSeat))
+            {
+                busy.Add(_class.PlayerSeat);
+
+                break;
+            }
+        }
+    }
+
+    private void InterruptForPlayer(int interruptedSeat)
+    {
+        foreach (Routine routine in _routines.Values.ToArray())
+        {
+            if (routine.Seat == interruptedSeat || (!IsOrdinaryLink(routine) && (routine.Plan.TargetSeat == interruptedSeat || (routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Plan.AboutSeat == interruptedSeat))))
+                Finish(routine);
+        }
+    }
+
+    internal void RetireManualConversation(int partner)
+    {
+        _manualGreetingRoutines.Remove(partner, out ManualGreetingContact? greeting);
+
+        if (_routines.TryGetValue(partner, out Routine? routine) && (routine.Stage == RoutineStage.PlayerPrompt || (greeting is { RetainDeparture: false } && greeting.Routine == routine)))
+        {
+            RestoreNpcTouch(routine);
+            ForgetPublicAffection(routine);
+            _routines.Remove(partner);
+        }
+    }
+
+    internal void CloseConversationInterruption(CampusEncounterRequest? encounter, CampusEncounterInterruptionResult? result, int partner, int? secondParticipant)
+    {
+        if (encounter is not null && result is null)
+            CancelPlayerEncounterInterruption(encounter);
+
+        if (secondParticipant is { } seat)
+            CompleteInterruption(partner, seat);
+    }
+
+    internal void ReleaseConversationReservation(int partner, CampusSocialOutcome? outcome)
+    {
+        if (outcome is { Action: (int)CampusAction.Fight, Response: (int)CampusResponse.Accepted } && outcome.RecipientSeat == _class.PlayerSeat)
+            RetireManualConversation(partner);
+        else
+            ReleasePlayerPrompt(partner);
     }
 }

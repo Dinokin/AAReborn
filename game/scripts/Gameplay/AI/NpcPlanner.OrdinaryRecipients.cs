@@ -3,7 +3,6 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.AI;
 
@@ -13,7 +12,6 @@ internal sealed partial class NpcPlanner
     private const int OrdinaryRecipientGradeCount = 3;
     private const int OrdinaryRecipientHighGrade = 5;
     private const int OrdinaryRecipientGradeGap = 4;
-    private const int OrdinaryRecipientStalkFromAfarAction = 107;
     private static ReadOnlySpan<int> OrdinarySlapOrFightHistoryTypes => [28, 29, OrdinaryFightResultHistoryType];
 
     // These 57E960 flags are shared by every recipient/about column. Keep their
@@ -74,20 +72,17 @@ internal sealed partial class NpcPlanner
             AddCoefficientRowIf(coefficientRows, 28, candidateLacksExploitableTrait);
         }
 
-
         {
             bool actorOrientationRejectsCandidateGender = orientation < 0;
 
             AddCoefficientRowIf(coefficientRows, 29, actorOrientationRejectsCandidateGender);
         }
 
-
         {
             bool bothOrientationsRejectPairing = orientation < 0 && OrientationPair(recipient, sameGender, social) < 0;
 
             AddCoefficientRowIf(coefficientRows, 34, bothOrientationsRejectPairing);
         }
-
 
         {
             bool hasNoPositiveOutgoingEncounterAgreementToCandidate = history.AgreementTo == 0;
@@ -336,7 +331,6 @@ internal sealed partial class NpcPlanner
             AddCoefficientRowIf(coefficientRows, 312, candidateHasRefusedThisActionToday);
         }
 
-
         {
             for (var opinionCoefficientRow = 313; opinionCoefficientRow <= 315; opinionCoefficientRow++)
             {
@@ -442,7 +436,7 @@ internal sealed partial class NpcPlanner
         });
 
         AddCoefficientRowIf(coefficientRows, 358, anotherActorTracksCandidate);
-        bool candidateTracksSomeoneElse = (recipientActivity.AiState == (int)CampusAiState.TargetTracking && recipientActivity.ControllerTargetSeat is { } approaching && approaching != actorSeat) || (recipientActivity.ActionId == OrdinaryRecipientStalkFromAfarAction && recipientActivity.StalkFromAfarTargetSeat is { } operationTarget && operationTarget != actorSeat);
+        bool candidateTracksSomeoneElse = (recipientActivity.AiState == (int)CampusAiState.TargetTracking && recipientActivity.ControllerTargetSeat is { } approaching && approaching != actorSeat) || (recipientActivity.ActionId == (int)CampusAction.StalkFromAfar && recipientActivity.StalkFromAfarTargetSeat is { } operationTarget && operationTarget != actorSeat);
 
         AddCoefficientRowIf(coefficientRows, 359, candidateTracksSomeoneElse);
         AddCoefficientRowIf(coefficientRows, 360, apology.LacksSharedOrLateApologyCause);
@@ -466,6 +460,6 @@ internal sealed partial class NpcPlanner
             return firstHistory.Concat(secondHistory);
         }
 
-        static bool LinkedTo(CampusAiActivity activity, int targetSeat) => (activity.AiState == (int)CampusAiState.TargetTracking && activity.ControllerTargetSeat == targetSeat) || (activity.ActionId == OrdinaryRecipientStalkFromAfarAction && activity.StalkFromAfarTargetSeat == targetSeat);
+        static bool LinkedTo(CampusAiActivity activity, int targetSeat) => (activity.AiState == (int)CampusAiState.TargetTracking && activity.ControllerTargetSeat == targetSeat) || (activity.ActionId == (int)CampusAction.StalkFromAfar && activity.StalkFromAfarTargetSeat == targetSeat);
     }
 }

@@ -134,19 +134,25 @@ For Android, configure the JDK and SDK paths in Godot's editor settings. The sig
 
 ### Gameplay
 
-| Folder under `game/scripts`      | Responsibility                                                                                                 |
-|----------------------------------|----------------------------------------------------------------------------------------------------------------|
-| `Gameplay`                       | Active game session, player selection, transitions between phases of play and coordination of save and resume. |
-| `Gameplay/Campus`                | Campus time, schedules, actor placement, navigation and movement.                                              |
-| `Gameplay/Actions`               | Eligibility, participant coordination and execution of player and NPC actions.                                 |
-| `Gameplay/Actions/Dialogue`      | Selection and sequencing of dialogue for gameplay actions.                                                     |
-| `Gameplay/AI`                    | NPC decision-making, planning and reactions.                                                                   |
-| `Gameplay/Class`                 | Class composition, roster identity, club membership and class progress.                                        |
-| `Gameplay/Class/Social`          | Character statistics, relationships and rules for how interactions change them over time.                      |
-| `Gameplay/Encounters`            | Encounter state, participant behavior, progression and outcomes.                                               |
-| `Gameplay/Events`                | Scheduled events and their effects on the class and calendar.                                                  |
-| `Gameplay/Modules`               | AA2U module execution, event dispatch and runtime state.                                                       |
-| `Gameplay/Modules/Compatibility` | Adaptation of AA2U module operations to AAReborn's gameplay systems.                                           |
+| Folder under `game/scripts`        | Responsibility                                                                             |
+|------------------------------------|--------------------------------------------------------------------------------------------|
+| `Gameplay`                         | Active session, player selection, phase changes, saving, resuming and shared random draws. |
+| `Gameplay/Campus`                  | Campus time, schedules, room rules, actor placement, navigation and movement.              |
+| `Gameplay/Actions`                 | Eligibility, participant coordination and execution of player and NPC actions.             |
+| `Gameplay/Actions/Activities`      | Player and NPC activities, group invitations, outings, visits and promised dates.          |
+| `Gameplay/Actions/Conversations`   | Conversation state, player choices, NPC contact, responses and speech timing.              |
+| `Gameplay/Actions/Dialogue`        | Selection and sequencing of dialogue for gameplay actions.                                 |
+| `Gameplay/Actions/Encounters`      | NPC encounter execution, observation, approaches and interruptions.                        |
+| `Gameplay/Actions/Reactions`       | Reaction controllers, bystanders, interventions, fights and recovery.                      |
+| `Gameplay/AI`                      | NPC decision-making, planning and reactions.                                               |
+| `Gameplay/Class`                   | Class composition, roster identity, club membership and class progress.                    |
+| `Gameplay/Class/Social`            | Character statistics, relationships and rules for how interactions change them over time.  |
+| `Gameplay/Class/Social/Encounters` | Social history, relationship changes and other character effects of encounters.            |
+| `Gameplay/Encounters`              | Encounter state, participant behavior, progression and outcomes.                           |
+| `Gameplay/Events`                  | Scheduled events and their effects on the class and calendar.                              |
+| `Gameplay/Modules`                 | AA2U module execution, event dispatch and runtime state.                                   |
+| `Gameplay/Modules/Compatibility`   | Adaptation of AA2U module operations to AAReborn's gameplay systems.                       |
+| `Gameplay/Modules/Triggers`        | Trigger definitions, binding, lowering, primitive operations and execution.                |
 
 ### Characters
 

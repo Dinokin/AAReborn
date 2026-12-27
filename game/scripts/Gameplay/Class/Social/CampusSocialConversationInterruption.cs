@@ -1,7 +1,4 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Encounters;
-using AAReborn.Gameplay.Modules;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -12,45 +9,12 @@ internal sealed partial class CampusSocialState
     private float[][]? _conversationInterruptRelations, _conversationContestRelations, _conversationInterruptMoods, _conversationInterruptTraits;
     private float[][]? _conversationInterruptResponses, _conversationContestResponse, _conversationContestWeights;
     private float[][]? _conversationResponseMoods;
-    private LoadedInterruptionEffect? _interruptionContestRelationships;
-    private LoadedInterruptionEffect? _interruptionMoods;
-
-    private LoadedInterruptionEffect? _interruptionNoticeRelationships;
-    private LoadedInterruptionEffect? _interruptionTraits;
     private bool _loadedConversationInterruptions;
-
-    private float[][]? ReadInterruptionNoticeRelationships()
-    {
-        const int rows = 13;
-        const int columns = 16;
-
-        return (_interruptionNoticeRelationships ??= new LoadedInterruptionEffect(ReadActivityTable("jg2_01_02_05.lst", rows, columns))).Rows;
-    }
-
-    private float[][]? ReadInterruptionContestRelationships()
-    {
-        const int rows = 34;
-        const int columns = 24;
-
-        return (_interruptionContestRelationships ??= new LoadedInterruptionEffect(ReadActivityTable("jg2_01_02_04.lst", rows, columns))).Rows;
-    }
-
-    private float[][]? ReadInterruptionMoods()
-    {
-        const int rows = 34;
-        const int columns = 9;
-
-        return (_interruptionMoods ??= new LoadedInterruptionEffect(ReadActivityTable("jg2_01_01_04.lst", rows, columns))).Rows;
-    }
-
-    private float[][]? ReadInterruptionTraits() => (_interruptionTraits ??= new LoadedInterruptionEffect(ReadActivityTable("jg2_00_00_04.lst", ReactionMoodTraitRows, ReactionMoodTraitColumns))).Rows;
 
     internal bool CanResolveConversationInterruption(int actionId, int observer, int selected, int otherSeat)
     {
         const int responseMoodRows = 191;
         const int responseMoodColumns = 18;
-        const int ignoreRequestHistoryType = 65;
-        const int maximumHistoryClassExclusive = 3;
 
         if (actionId is not ((int)CampusAction.ContestConversation or (int)CampusAction.ConversationIntervention or (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter) || observer == selected || observer == otherSeat || selected == otherSeat || !_actors.ContainsKey(observer) || !_actors.TryGetValue(selected, out Actor? selectedActor) || !_actors.ContainsKey(otherSeat))
             return false;
@@ -73,7 +37,7 @@ internal sealed partial class CampusSocialState
             GetRules() is not null &&
             (actionId is (int)CampusAction.ConversationIntervention or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter ? _conversationInterruptResponses is not null && _conversationInterruptRelations is not null : _conversationContestResponse is not null && _conversationContestWeights is not null && _conversationContestRelations is not null && _conversationResponseMoods is not null) &&
             //43C610's provisional two-person Ignore888 continuation is separate.
-            (actionId is (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter || !selectedActor.Status.Events(ignoreRequestHistoryType).Any(ignoreRequestEvent => ignoreRequestEvent.Class < maximumHistoryClassExclusive && ignoreRequestEvent.Payload == 1 && ignoreRequestEvent.Matches(-1, selected, observer)));
+            (actionId is (int)CampusAction.ContestEncounter or StopEncounterAction or (int)CampusAction.JoinThreeCharacterEncounter || !selectedActor.HasAcceptedIgnoreRequest(observer));
     }
 
     internal CampusConversationInterruptionOutcome? ResolveConversationInterruption(int actionId, int observer, int selected, int otherSeat, Func<int> draw)
@@ -217,7 +181,7 @@ internal sealed partial class CampusSocialState
         void ApplyMood(int ownerRole, int moodRow)
         {
             Actor moodOwner = roles[ownerRole];
-            int[] points = CampusEncounterInterruptionEffects.MoodPoints(_conversationInterruptMoods![moodRow], _conversationInterruptTraits!, moodOwner.HasTrait);
+            int[] points = ReactionMoodPoints(_conversationInterruptMoods![moodRow], _conversationInterruptTraits!, moodOwner.HasTrait);
             IEnumerable<Actor> moodSourceActors = roles.Where(recipient => recipient != moodOwner);
             ApplyMoodValues(moodOwner, points, moodSourceActors);
         }
@@ -234,206 +198,10 @@ internal sealed partial class CampusSocialState
         }
     }
 
-    private int? ResolveConversationChallenge(int observer, int selected, int otherSeat, Func<int> draw, int actionId = (int)CampusAction.ContestConversation)
-    {
-        const int challengeRepeatThreshold = 3;
-        const int moodAxisCount = 9;
-        const int recipientImpulsiveMoodTrait = 16;
-        const int repeatedRefusalHistoryType = 69;
-        CampusSocialRules rules = _rules!;
-        Actor sender = _actors[observer];
-        Actor responder = _actors[otherSeat];
-        Actor subject = _actors[selected];
-        int score = ConversationChallengeScore(observer, selected, otherSeat);
-        int roll = draw() % ResponseLotterySize;
-        var challengeResponse = (int)CampusResponse.Refused;
-
-        if (score > 0 && (score >= GuaranteedResponseChance || roll <= score))
-        {
-            challengeResponse = (int)CampusResponse.Accepted;
-
-            if (score < GuaranteedResponseChance && responder.HasTrait(PardonTraitIndex))
-            {
-                int ignoreDraw = draw();
-
-                if (rules.Ignores((int)CampusAction.NeverMind, ignoreDraw))
-                    challengeResponse = (int)CampusResponse.Pardon;
-            }
-        }
-
-        AauNpcReplyContext? moduleReply = Modules is { WatchesNpcReply: true } modules ? modules.BeforeNpcReply(otherSeat, new AauNpcReplyContext(observer, actionId, challengeResponse, score), draw) : null;
-
-        if (moduleReply is not null)
-        {
-            if (!ModuleReplyParticipantsCurrent(sender, responder, subject))
-                return null;
-
-            challengeResponse = moduleReply.Response;
-        }
-
-        bool repeatedRefusal = challengeResponse == (int)CampusResponse.Refused && RecentAttempts(observer, otherSeat, actionId) >= challengeRepeatThreshold;
-        int relationshipEffectRow = challengeResponse == (int)CampusResponse.Pardon ? PardonRelationshipRow : repeatedRefusal ? RepeatedRelationshipRow : -1;
-
-        if (relationshipEffectRow >= 0)
-        {
-            CampusSocialRelation senderRelation = _relationships[(observer, otherSeat)];
-            rules.ApplyRelationship(relationshipEffectRow, InitiatorRelationshipBlock, sender, responder, senderRelation, draw);
-            CampusSocialRelation responderRelation = _relationships[(otherSeat, observer)];
-            rules.ApplyRelationship(relationshipEffectRow, RecipientRelationshipBlock, responder, sender, responderRelation, draw);
-            int moodEffectRow = challengeResponse == (int)CampusResponse.Pardon ? PardonMoodRow : RepeatedMoodRow;
-
-            foreach ((Actor moodOwner, int block, Actor recipient) in new[]
-            {
-                (sender, InitiatorMoodBlock, responder), (responder, RecipientMoodBlock, sender)
-            })
-            {
-                float[] moodBlock = _conversationResponseMoods![moodEffectRow].Skip(block).Take(moodAxisCount).ToArray();
-                int[] points = CampusEncounterInterruptionEffects.MoodPoints(moodBlock, _conversationInterruptTraits!, trait => (block == InitiatorMoodBlock || trait == recipientImpulsiveMoodTrait) && moodOwner.HasTrait(trait));
-
-                if (points.Sum() != 0)
-                {
-                    moodOwner.Mood.Apply(points, draw);
-                    moodOwner.RecordMoodSources(recipient, points);
-                }
-            }
-
-            if (repeatedRefusal)
-                responder.Status.RecordEvent(repeatedRefusalHistoryType, 0, observer);
-        }
-
-        if (moduleReply is not null)
-        {
-            CompleteModuleNpcReply(otherSeat, moduleReply, draw);
-
-            if (!ModuleReplyParticipantsCurrent(sender, responder, subject))
-                return null;
-        }
-
-        return challengeResponse;
-    }
-
-    private int ConversationChallengeScore(int observer, int selected, int otherSeat)
-    {
-        Actor responder = _actors[otherSeat];
-        int observerLoveLevel = RelationshipLevel(otherSeat, observer, 0);
-        int selectedLoveLevel = RelationshipLevel(otherSeat, selected, 0);
-        float[][] responseTable = _conversationContestResponse!;
-        int relationIndex = selectedLoveLevel * ContestResponseRelationStride + observerLoveLevel;
-        int relationRow = Math.Min(relationIndex, ContestResponseMaximumRelationRow);
-        float score = (int)responseTable[relationRow][0];
-
-        float ResponseFactor(int responseRow) => _conversationContestResponse![responseRow][0];
-
-        const int sociabilityFirstRow = 7;
-        int sociabilityRow = sociabilityFirstRow + responder.Sociability;
-        score *= ResponseFactor(sociabilityRow);
-        int selectedLoverRow = responder.HasLover(selected) ? ContestSelectedLoverRow : ContestSelectedNonLoverRow;
-        score *= ResponseFactor(selectedLoverRow);
-
-        if (responder.HasLover(observer))
-            score *= ResponseFactor(ContestPlayerLoverRow);
-
-        int observerLoverRow = _actors[selected].HasLover(observer) ? ContestPartnerPlayerLoverRow : ContestPartnerPlayerNonLoverRow;
-        score *= ResponseFactor(observerLoverRow);
-
-        if (otherSeat == GameSession.TeacherSeat)
-            score *= ResponseFactor(ContestTeacherRow);
-
-        foreach ((int trait, int traitResponseRow) in new[]
-        {
-            (11, 18), (26, 19), (17, 20), (27, 21)
-        })
-        {
-            if (responder.HasTrait(trait))
-                score *= ResponseFactor(traitResponseRow);
-        }
-
-        int responseScore = CampusAiMath.RoundWeight(score);
-
-        if (responseScore != 0 && _actors[observer].IsPlayer && CampusSocialRules.AdditionalFlag("always_accept_pc_action"))
-            responseScore = ForcedPlayerResponseChance;
-
-        return responseScore;
-    }
-
-    private int ConversationContestResult(int observer, int selected, int otherSeat, Func<int> draw)
-    {
-        const int ignoreRequestHistoryType = 65;
-        const int maximumHistoryClassExclusive = 3;
-        const int unresolvedLeaderColumn = 3;
-        Actor contestedActor = _actors[otherSeat];
-        bool neutralA = IsNeutral(otherSeat, observer), neutralB = IsNeutral(otherSeat, selected);
-        bool loverA = contestedActor.HasLover(observer), loverB = contestedActor.HasLover(selected);
-        int difference = RelationshipCount(otherSeat, observer, 0) - RelationshipCount(otherSeat, selected, 0);
-        var scores = new int[ContestOutcomeCount];
-        float[][] weights = _conversationContestWeights!;
-
-        if (neutralA && neutralB)
-        {
-            for (var column = 0; column < scores.Length; column++)
-                scores[column] = (int)weights[0][column];
-        }
-        else
-        {
-            int relationRow = ContestPreferenceRow(loverA, loverB, difference);
-            bool indecisive = contestedActor.HasTrait(ContestIndecisiveTrait);
-            bool chivalrous = contestedActor.HasTrait(ContestChivalrousTrait);
-            int pardonRow = contestedActor.HasTrait(PardonTraitIndex) ? IsNeutral(observer, selected) || IsNeutral(selected, observer) ? 4 : 3 : -1;
-            bool singleminded = loverA != loverB && contestedActor.HasTrait(ContestSinglemindedTrait);
-            bool hasIgnoreHistory = contestedActor.Status.Events(ignoreRequestHistoryType).Any(IsRecentIgnoreRequest);
-
-            for (var column = 0; column < scores.Length; column++)
-            {
-                var score = (int)weights[relationRow][column];
-
-                if (indecisive)
-                    score += (int)weights[1][column];
-
-                if (chivalrous)
-                    score += (int)weights[2][column];
-
-                if (pardonRow >= 0)
-                    score += (int)weights[pardonRow][column];
-
-                if (singleminded)
-                    score += (int)weights[12][column];
-
-                if (hasIgnoreHistory)
-                    score += (int)weights[13][column];
-
-                scores[column] = score;
-            }
-        }
-
-        int top = scores.Max();
-
-        if (top == 0)
-            return ContestFallbackResult;
-
-        if (scores[ContestPriorityScoreColumn] == top)
-            return (int)CampusConversationContestResult.Unresolved;
-
-        int leader = UniqueContestLeader(scores, top);
-
-        if (leader < 0 || leader == unresolvedLeaderColumn)
-            return ContestFallbackResult;
-
-        return leader switch
-        {
-            0 => difference == 0 ? draw() % ContestWinnerCount : difference > 0 ? 0 : 1,
-            1 => loverA ? 0 : 1,
-            _ => loverA ? 1 : 0
-        };
-
-        bool IsRecentIgnoreRequest(CampusSocialEvent entry) => entry.Class < maximumHistoryClassExclusive && entry.Payload == 1 && (entry.Matches(-1, otherSeat, observer) || entry.Matches(-1, otherSeat, selected));
-    }
-
     private void RecordInterruptionContacts(Actor[] roles)
     {
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Other]);
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Target], roles[(int)EncounterInterruptionRole.Other]);
     }
-
-    private readonly record struct LoadedInterruptionEffect(float[][]? Rows);
 }

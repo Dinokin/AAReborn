@@ -1,5 +1,4 @@
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;
 
@@ -174,7 +173,7 @@ internal sealed partial class CampusSocialState
             Actor moodOwner = roles[(int)role];
             float[] moodRowValues = task.ActionId == (int)CampusAction.ConversationIntervention ? _conversationInterruptMoods![moodRow] : _fightStopMoods![moodRow];
             float[][] moodTraitTable = task.ActionId == (int)CampusAction.ConversationIntervention ? _conversationInterruptTraits! : _fightStopTraits!;
-            int[] points = CampusEncounterInterruptionEffects.MoodPoints(moodRowValues, moodTraitTable, moodOwner.HasTrait);
+            int[] points = ReactionMoodPoints(moodRowValues, moodTraitTable, moodOwner.HasTrait);
 
             if (points.Sum() == 0)
                 return;

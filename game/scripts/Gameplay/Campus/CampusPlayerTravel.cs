@@ -1,3 +1,4 @@
+using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
@@ -17,8 +18,6 @@ internal readonly record struct CampusRoomCrossing(int Destination, string ExitF
 
 internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
 {
-    private const int PublicNavigationRoomCount = 40;
-
     private const int MinimumRoomRoutePoints = 2;
     private const double PursuitRefreshSeconds = 0.25;
     private const float ApproachTolerance = 0.01f;
@@ -95,7 +94,7 @@ internal sealed class CampusPlayerTravel(CampusRoomRoutes routes)
         // 5A85D0 assigns the MP_tousou destination to the dismissed participant.
         int destination = routes.DismissalRoom(currentRoom);
 
-        return destination is >= 0 and < PublicNavigationRoomCount && destination != currentRoom ? destination : null;
+        return destination is >= 0 and < CampusRoomId.PublicRoomCount && destination != currentRoom ? destination : null;
     }
 
     internal CampusPlayerTravelCheckpoint CaptureCheckpoint() => new(_rooms.ToArray(), _waypoints.ToArray(), ManualMotion)

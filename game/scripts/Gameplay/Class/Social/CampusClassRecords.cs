@@ -1,7 +1,6 @@
 using AAReborn.Characters;
 using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Encounters;
 
 namespace AAReborn.Gameplay.Class.Social;

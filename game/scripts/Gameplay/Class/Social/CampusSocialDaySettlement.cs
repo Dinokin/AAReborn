@@ -1,5 +1,3 @@
-using AAReborn.Gameplay.AI;
-
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
@@ -22,6 +20,31 @@ internal sealed partial class CampusSocialState
 
         if (classData?.Progress is { } saved)
             _newcomerSeats.AddRange(saved.NewcomerSeats);
+    }
+
+    internal void AdvanceDay(DayOfWeek weekday = DayOfWeek.Sunday, Func<int>? draw = null)
+    {
+        draw ??= CampusRandom.Draw;
+        BeginPeriod();
+        _daily.Clear();
+
+        foreach (Actor actor in _actors.Values)
+        {
+            ApplyDayEffects(actor, weekday, draw);
+
+            if (weekday == DayOfWeek.Monday)
+            {
+                bool exempt = actor.HasTrait(PregnancyAsexualTrait);
+                actor.Status.AdvancePregnancy(exempt, draw);
+            }
+
+            actor.Status.Age(DayHistoryClass);
+            ClearPeriodMoodSourcesForDay(actor);
+            actor.AdvanceLoverDays();
+            actor.GustOccurred = false;
+        }
+
+        InitialDay = false;
     }
 
     private void ApplyDayEffects(Actor owner, DayOfWeek weekday, Func<int> draw)

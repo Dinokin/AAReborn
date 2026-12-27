@@ -19,58 +19,6 @@ internal static class CampusSpecialDoorRules
     private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
     private static readonly int[] AmbienceCategoryRows = [6, 7, 8, 9, 12, 11, 13, 10];
 
-    internal static CampusRoom StagingRoom(CampusRoom room, int initiator, int gender)
-    {
-        // 5A0AF0 chooses a public staging room from the initiator's contact room.
-        if (initiator == GameSession.TeacherSeat)
-            return room is CampusRoom.CampusRoute or CampusRoom.Station ? CampusRoom.Station : CampusRoom.GuidanceRoomFront;
-
-        return room switch
-        {
-            CampusRoom.BackStreet or CampusRoom.CafeteriaFront or CampusRoom.AthleticField or CampusRoom.BallSportsFacility or CampusRoom.Cafeteria => CampusRoom.AthleticField,
-            CampusRoom.GymnasiumFront or CampusRoom.Pool or CampusRoom.MartialArtsHall or CampusRoom.Gymnasium or CampusRoom.MartialArtsHallBack or CampusRoom.MartialArtsHallFront => CampusRoom.Gymnasium,
-            CampusRoom.CampusRoute or CampusRoom.Station => CampusRoom.Station,
-            CampusRoom.MaleLockerRoom or CampusRoom.MaleShower => CampusRoom.MaleShower,
-            CampusRoom.FemaleLockerRoom or CampusRoom.FemaleShower => CampusRoom.FemaleShower,
-            CampusRoom.OldBuildingFirstFloor or CampusRoom.OldBuildingSecondFloor or CampusRoom.OldBuildingThirdFloor or CampusRoom.Courtyard or CampusRoom.ThirdFloorWalkway or CampusRoom.ArtRoom or CampusRoom.MultipurposeRoom or CampusRoom.JapaneseStyleRoom => gender == 0 ? CampusRoom.MaleShower : CampusRoom.FemaleShower,
-            CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom => room,
-            _ => gender == 0 ? CampusRoom.MaleRestroom : CampusRoom.FemaleRestroom
-        };
-    }
-
-    internal static CampusRoom PrivateRoom(CampusRoom stagingRoom)
-    {
-        return stagingRoom switch
-        {
-            CampusRoom.MaleShower => CampusRoom.MaleShowerPrivateRoom,
-            CampusRoom.FemaleShower => CampusRoom.FemaleShowerPrivateRoom,
-            CampusRoom.MaleRestroom => CampusRoom.MaleRestroomPrivateRoom,
-            CampusRoom.FemaleRestroom => CampusRoom.FemaleRestroomPrivateRoom,
-            CampusRoom.GuidanceRoomFront => CampusRoom.GuidanceRoomPrivateRoom,
-            CampusRoom.Gymnasium => CampusRoom.GymnasiumPrivateRoom,
-            CampusRoom.Station => CampusRoom.StationPrivateRoom,
-            CampusRoom.AthleticField => CampusRoom.AthleticFieldPrivateRoom,
-            _ => CampusRoom.Station
-        };
-    }
-
-    internal static CampusRoom PublicRoom(CampusRoom privateRoom)
-    {
-        // 5A0A90 looks up the public room by the private room ID.
-        return privateRoom switch
-        {
-            CampusRoom.MaleShowerPrivateRoom => CampusRoom.MaleShower,
-            CampusRoom.FemaleShowerPrivateRoom => CampusRoom.FemaleShower,
-            CampusRoom.MaleRestroomPrivateRoom => CampusRoom.MaleRestroom,
-            CampusRoom.FemaleRestroomPrivateRoom => CampusRoom.FemaleRestroom,
-            CampusRoom.GuidanceRoomPrivateRoom => CampusRoom.GuidanceRoomFront,
-            CampusRoom.GymnasiumPrivateRoom => CampusRoom.Gymnasium,
-            CampusRoom.StationPrivateRoom => CampusRoom.Station,
-            CampusRoom.AthleticFieldPrivateRoom => CampusRoom.AthleticField,
-            _ => throw new ArgumentOutOfRangeException(nameof(privateRoom))
-        };
-    }
-
     // 587680 loads 00_10 at +CC. 58CA60 uses its single column for action 102,
     // independently of the ordinary affection (00_07) response table.
     internal static int Score(IReadOnlyList<float> factors, DoorResponseContext context)
@@ -121,8 +69,7 @@ internal static class CampusSpecialDoorRules
 
         Apply(58, crowdedRoomWithVirtueAboveNormal);
 
-        bool highestVirtueInListedRooms = virtue == 4 &&
-            context.CurrentRoomId is (int)CampusRoom.MainGate or (int)CampusRoom.BackStreet or (int)CampusRoom.GymnasiumFront or (int)CampusRoom.CampusRoute or (int)CampusRoom.Rooftop or (int)CampusRoom.CafeteriaFront or (int)CampusRoom.Courtyard or (int)CampusRoom.ThirdFloorWalkway or (int)CampusRoom.Pool or (int)CampusRoom.AthleticField or (int)CampusRoom.BallSportsFacility or (int)CampusRoom.MartialArtsHallBack or (int)CampusRoom.MartialArtsHallFront or (int)CampusRoom.Station;
+        bool highestVirtueInListedRooms = virtue == 4 && CampusRoomRules.IsOutdoor(context.CurrentRoomId);
 
         Apply(59, highestVirtueInListedRooms);
         bool middleCompatibility = context.Compatibility is >= MediumCompatibilityMinimum and <= MediumCompatibilityMaximum;

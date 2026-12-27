@@ -1,3 +1,4 @@
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Events;
 
 namespace AAReborn.Gameplay.Class.Social;

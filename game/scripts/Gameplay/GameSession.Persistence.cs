@@ -3,6 +3,7 @@ using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.ClassSaves;
 using AAReborn.Formats.Reborn;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Storage.Cards;
@@ -13,7 +14,101 @@ namespace AAReborn.Gameplay;
 
 public partial class GameSession
 {
+    private CampusSimulation? _campus;
+    private Func<bool>? _canSaveCampus;
+    private Func<CampusPresentationCheckpoint>? _captureCampusPresentation;
+    private ClassSaveResume? _loadedCampusResume;
     private Task<ClassSaveStore.Publication>? _publishing;
+
+    public event Action? CatalogChanged;
+
+    public void ResumeClass(ClassSave record)
+    {
+        switch (record.Resume?.SnapshotStatus)
+        {
+            case CampusSnapshotStatus.Invalid:
+                throw new InvalidDataException("The campus snapshot is incomplete or damaged.");
+            case CampusSnapshotStatus.UnsupportedVersion:
+                throw new InvalidDataException("The campus snapshot was saved with an unsupported version.");
+            case CampusSnapshotStatus.Complete:
+            case CampusSnapshotStatus.Bedroom:
+            case null:
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(record));
+        }
+
+        if (record.Resume?.Snapshot?.Autonomy.Planning is { } planning)
+            NpcPlanner.ValidatePlanningReplay(planning, Assets.Instance.ReadMember);
+
+        Assets.ResetClassCaches(true);
+        ClassData loaded;
+
+        try
+        {
+            loaded = CharacterCardAssets.InstallClass(record.SavedClass, Assets.DataDirectory);
+        }
+        catch
+        {
+            Assets.ResetClassCaches(_active is not null);
+
+            throw;
+        }
+
+        CloseModules();
+        ResetCampusCheckpoint();
+
+        if (record.Resume is { Period: not null and not CampusPeriod.Home } campusResume)
+            _loadedCampusResume = campusResume;
+
+        _classGeneration++;
+        _active = loaded;
+        Social.Load(_active);
+
+        _phase = record.Resume is { Period: not CampusPeriod.Home } ? ClassPhase.Morning : ClassPhase.Night;
+        _savedId = record.Id;
+
+        if (record.Resume?.Snapshot is { } snapshot)
+        {
+            _elapsedMs = snapshot.Session.PlaytimeMs;
+            Social.RestoreCheckpoint(snapshot.Social);
+        }
+        else
+        {
+            _elapsedMs = record.PlaytimeMs;
+        }
+
+        OpenModules(record.ModuleState);
+    }
+
+    private void ResetCampusCheckpoint()
+    {
+        ClearCampusBinding();
+        _loadedCampusResume = null;
+    }
+
+    internal void AttachCampus(CampusSimulation campus, Func<bool> canSave, Func<CampusPresentationCheckpoint> capture)
+    {
+        _campus = campus;
+        _canSaveCampus = canSave;
+        _captureCampusPresentation = capture;
+    }
+
+    internal void DetachCampus(CampusSimulation campus)
+    {
+        if (!ReferenceEquals(_campus, campus))
+            return;
+
+        ClearCampusBinding();
+    }
+
+    private void ClearCampusBinding()
+    {
+        Modules?.DetachWorld();
+        _campus = null;
+        _canSaveCampus = null;
+        _captureCampusPresentation = null;
+    }
 
     internal async Task<Error> SaveActiveAsync(bool replace)
     {

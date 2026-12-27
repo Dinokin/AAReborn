@@ -6,7 +6,7 @@ internal sealed partial class CampusSocialState
 {
     internal CampusSocialOutcome? ResolvePublicConflict(int actionId, int initiator, int recipient, Func<int> draw, int conversationRoom, int cycleDay, int roomOccupants, Action<CampusSocialOutcome>? beforeEffects = null, int? subject = null)
     {
-        if (actionId is not ((int)CampusAction.Insult or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or (int)CampusAction.GoAway) || !CanResolveConflict(actionId, initiator, recipient, subject) || HasFightIgnoreHistory(recipient, initiator))
+        if (actionId is not ((int)CampusAction.Insult or (int)CampusAction.AskToIgnore or (int)CampusAction.AskToWear or (int)CampusAction.GoAway) || !CanResolveConflict(actionId, initiator, recipient, subject) || HasAcceptedIgnoreRequest(recipient, initiator))
             return null;
 
         RecordPublicPairContact(_actors[initiator], _actors[recipient]); //43C610→455610.
@@ -31,13 +31,5 @@ internal sealed partial class CampusSocialState
             RefreshEncounterOpinions(_actors[initiator], _actors[recipient]);
 
         return outcome;
-    }
-
-    private static void RecordPublicPairContact(Actor initiator, Actor recipient)
-    {
-        initiator.Status.RecordEvent(EncounterFirstContactHistoryType, 1, recipient.Seat);
-        recipient.Status.RecordEvent(EncounterFirstContactHistoryType, 1, initiator.Seat);
-        initiator.Status.RecordEvent(EncounterSecondContactHistoryType, 1, recipient.Seat);
-        recipient.Status.RecordEvent(EncounterSecondContactHistoryType, 1, initiator.Seat);
     }
 }

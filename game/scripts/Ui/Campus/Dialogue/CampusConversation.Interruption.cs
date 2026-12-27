@@ -1,7 +1,6 @@
 using AAReborn.Characters.Rendering.HighDetail;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
-using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
 using Godot;
 using Phase = AAReborn.Gameplay.Actions.CampusDialoguePhase;

@@ -1,6 +1,5 @@
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -32,7 +31,7 @@ internal sealed class CampusEvents
     internal const double AutomaticResultSeconds = 1;
     private const double ManualResultSeconds = 5;
     private const double AutomaticEffortSeconds = 1;
-    private const int TeacherRemovedAnnouncementRow = 81;
+    private const int TeacherDismissalSkipThreshold = 3;
     private const int OutingAbsenceResultRow = 213;
     private int? _effort;
 
@@ -68,7 +67,7 @@ internal sealed class CampusEvents
                 return new CampusCalendarEnding(CampusEndingKind.PregnancyExpulsion, subject);
         }
 
-        return social.TeacherAbsenceEnding(period) ? new CampusCalendarEnding(CampusEndingKind.TeacherAbsence) : null;
+        return social.PlayerIsTeacher && social.LiveClassesSkipped(ClassData.TeacherSeat) >= TeacherDismissalSkipThreshold && CampusSchedule.IsFreeTime(period) ? new CampusCalendarEnding(CampusEndingKind.TeacherAbsence) : null;
     }
 
     internal void BeginPeriod()
@@ -154,7 +153,7 @@ internal sealed class CampusEvents
             case CampusPeriod.Homeroom:
                 CampusHomeroomSelection selection = session.Social.SelectHomeroomAnnouncement(details.Weekday, details.CycleDay, CampusRandom.Draw, newcomerSeat);
 
-                if ((selection.Row == TeacherRemovedAnnouncementRow || selection.AdditionalRow == TeacherRemovedAnnouncementRow) && session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
+                if (CampusScheduledMessages.AnnouncesTeacherDismissal(selection) && session.RemovedMemberName(GameSession.TeacherSeat) is { } removedTeacher)
                     selection = selection with
                     {
                         ReplacementName = removedTeacher

@@ -7,6 +7,9 @@ namespace AAReborn.Gameplay.Modules;
 
 internal sealed partial class AauModuleSession
 {
+    private const int PreferenceCount = 13;
+    private const int MoodAxes = 9;
+
     private static void RegisterCharacterDetails(Operations operations)
     {
         operations.Action(AauActionOpcode.SetCardTrait, SetTrait);
@@ -124,66 +127,12 @@ internal sealed partial class AauModuleSession
         PublishCard(context, actor);
     }
 
-    private static AauValue Compatibility(Invocation context, AauValue[] p) => new(context.Session._game.Social.ActorAt(p[1].Integer) != null ? GetActor(context, p)?.CompatibilityWith(p[1].Integer) ?? 0 : 0);
-
-    private static void SetCompatibility(Invocation context, AauValue[] p)
-    {
-        // The setter reads the byte-sized Boolean member of the integer target's native union.
-        int target = unchecked((byte)p[1].Integer);
-
-        if (context.Session._game.Social.ActorAt(target) != null)
-            GetActor(context, p)?.SetCompatibility(target, p[2].Integer % 1000);
-    }
-
-    private static AauValue LoverDays(Invocation context, AauValue[] p) => new(context.Session._game.Social.ActorAt(p[1].Integer) != null ? GetActor(context, p)?.DaysLovers(p[1].Integer) ?? 0 : 0);
-
-    private static AauValue Orientation(Invocation context, AauValue[] p, bool like)
-    {
-        if (GetActor(context, p) is not { } owner || context.Session._game.Social.ActorAt(p[1].Integer) is not { } other)
-            return new AauValue(0);
-
-        bool same = owner.Gender == other.Gender;
-
-        float factor = (same != like) switch
-        {
-            true when owner.Orientation >= 2 => 1f,
-            true when owner.Orientation != 0 => 0.5f,
-            false when owner.Orientation <= 2 => 1f,
-            false when owner.Orientation != 4 => 0.5f,
-            _ => 0f
-        };
-
-        return new AauValue(factor);
-    }
-
     private static AauValue Cherry(Invocation context, AauValue[] p) => new((uint)p[1].Integer < GameSession.SeatCount ? GetActor(context, p)?.Status.EncounterCounter(EncounterCounterKind.VaginalRefusals, p[1].Integer) ?? -1 : -1);
 
     private static void SetCherry(Invocation context, AauValue[] p)
     {
         if ((uint)p[1].Integer < GameSession.SeatCount)
             GetActor(context, p)?.Status.SetEncounterCounter(EncounterCounterKind.VaginalRefusals, p[2].Integer, p[1].Integer);
-    }
-
-    private static bool HasOpinionField(Invocation context, AauValue[] p)
-    {
-        // DEVIATION: the original accepts arbitrary offsets into the opinion allocation; now restrict access to opinion state. Reason: an index must not address another actor's memory.
-        bool field = p[1].Integer is >= Actor.FirstOpinionFlag and <= Actor.LastOpinionFlag or >= Actor.OpinionTimerStart and < Actor.OpinionRecordSize;
-
-        return field && p[0].Integer != p[2].Integer && context.Session._game.Social.ActorAt(p[2].Integer) != null;
-    }
-
-    private static AauValue Opinion(Invocation context, AauValue[] p)
-    {
-        if (!HasOpinionField(context, p) || GetActor(context, p) is not { } actor)
-            return new AauValue(-1);
-
-        return new AauValue(actor.ModuleOpinion(p[2].Integer, p[1].Integer));
-    }
-
-    private static void SetOpinion(Invocation context, AauValue[] p)
-    {
-        if (HasOpinionField(context, p))
-            GetActor(context, p)?.SetModuleOpinion(p[2].Integer, p[1].Integer, (byte)p[3].Integer);
     }
 
     private static AauValue CardField(Invocation context, AauValue[] p, int offset) => new(GetActor(context, p) is { } actor ? RosterCard.NativeFields(actor.Card)[offset] : -1);

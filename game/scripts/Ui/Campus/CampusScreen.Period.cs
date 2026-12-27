@@ -146,7 +146,7 @@ public partial class CampusScreen
 
     private PeriodRoomEntry? PreparePeriodRoom(CampusPeriod period)
     {
-        if (!GameSession.RequiresSundayStation(_details.Weekday, period))
+        if (!CampusSchedule.RequiresSundayStation(_details.Weekday, period))
             return new PeriodRoomEntry(null);
 
         if (_room.PrepareRoomForEntry((int)CampusRoom.Station, true) is { } station)

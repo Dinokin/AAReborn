@@ -1,4 +1,3 @@
-using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 
 namespace AAReborn.Gameplay.Class.Social;
@@ -10,6 +9,14 @@ internal sealed partial class CampusSocialState
     private const int PeriodHistoryClass = 2;
     internal const int DayHistoryClass = 3;
     private int[]? _missedMeetingRelationshipPoints;
+
+    internal void BeginPeriod()
+    {
+        _recent.Clear();
+        _pendingFights.Clear();
+        _pendingEncounters.Clear();
+        ClearGroupState();
+    }
 
     internal void SettlePeriod(CampusPeriod incoming, DayOfWeek weekday, IEnumerable<int> loadedSeats, Func<int>? draw = null)
     {

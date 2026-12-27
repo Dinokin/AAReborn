@@ -1,7 +1,17 @@
+using AAReborn.Gameplay.Actions;
+using AAReborn.Gameplay.AI;
+
 namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialState
 {
+    internal CampusAutonomy? ActiveAutonomy { get; set; }
+
+    internal Func<int, CampusAiActivity>? AiActivitySource { get; set; }
+    internal bool HasNpcRoomReservation(int ownerSeat, int room) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasNpcRoomReservation(room);
+
+    internal CampusAiActivity AiActivity(int actorSeat) => AiActivitySource?.Invoke(actorSeat) ?? CampusAiActivity.Initial;
+
     // 51A500(room,1) checks the NPC reservation vectors at status1AC and1CC.
     internal bool HasRoomReservation(int ownerSeat, int room) => _actors.TryGetValue(ownerSeat, out Actor? actor) && actor.Status.HasRoomReservation(room);
 
@@ -21,25 +31,16 @@ internal sealed partial class CampusSocialState
 
     internal IEnumerable<int> OutgoingRoomReservationSeats(int ownerSeat, int room) => _actors.TryGetValue(ownerSeat, out Actor? actor) ? actor.Status.OutgoingRoomReservationSeats(room) : [];
 
-    internal int PeriodConversationAcceptances(int ownerSeat, int action, bool sent)
-    {
-        long acceptanceCount = 0;
-
-        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _recent)
-        {
-            if (entry.Key.Action == action && (sent ? entry.Key.Initiator == ownerSeat : entry.Key.Recipient == ownerSeat))
-                acceptanceCount = checked(acceptanceCount + entry.Value.Acceptances);
-        }
-
-        return (int)Math.Min(int.MaxValue, acceptanceCount);
-    }
+    internal int PeriodConversationAcceptances(int ownerSeat, int action, bool sent) => ConversationAcceptances(_recent, ownerSeat, action, sent);
 
     // 5852F0/5872A0 inspect status84/94, retained across periods and cleared by 519FD0.
-    internal int DailyConversationAcceptances(int ownerSeat, int action, bool sent)
+    internal int DailyConversationAcceptances(int ownerSeat, int action, bool sent) => ConversationAcceptances(_daily, ownerSeat, action, sent);
+
+    private static int ConversationAcceptances(Dictionary<(int Initiator, int Recipient, int Action), CampusActionRecord> history, int ownerSeat, int action, bool sent)
     {
         long acceptanceCount = 0;
 
-        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in _daily)
+        foreach (KeyValuePair<(int Initiator, int Recipient, int Action), CampusActionRecord> entry in history)
         {
             if (entry.Key.Action == action && (sent ? entry.Key.Initiator == ownerSeat : entry.Key.Recipient == ownerSeat))
                 acceptanceCount = checked(acceptanceCount + entry.Value.Acceptances);

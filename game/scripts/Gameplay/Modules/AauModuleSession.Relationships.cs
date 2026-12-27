@@ -2,6 +2,7 @@ using AAReborn.Formats.AA2U;
 using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
+using Actor = AAReborn.Gameplay.Class.Social.CampusSocialState.Actor;
 
 namespace AAReborn.Gameplay.Modules;
 
@@ -105,6 +106,60 @@ internal sealed partial class AauModuleSession
 
     internal static AauRelationshipPoints ReadDirectedRelationshipPoints(CampusSocialState social, CampusDirectedPair pair) => new(social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Love), social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Like), social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Dislike), social.ModuleRelationshipPoints(pair.Owner, pair.Target, (int)AauRelationshipAxis.Hate));
 
+    private static AauValue Compatibility(Invocation context, AauValue[] p) => new(context.Session._game.Social.ActorAt(p[1].Integer) != null ? GetActor(context, p)?.CompatibilityWith(p[1].Integer) ?? 0 : 0);
+
+    private static void SetCompatibility(Invocation context, AauValue[] p)
+    {
+        // The setter reads the byte-sized Boolean member of the integer target's native union.
+        int target = unchecked((byte)p[1].Integer);
+
+        if (context.Session._game.Social.ActorAt(target) != null)
+            GetActor(context, p)?.SetCompatibility(target, p[2].Integer % 1000);
+    }
+
+    private static AauValue LoverDays(Invocation context, AauValue[] p) => new(context.Session._game.Social.ActorAt(p[1].Integer) != null ? GetActor(context, p)?.DaysLovers(p[1].Integer) ?? 0 : 0);
+
+    private static AauValue Orientation(Invocation context, AauValue[] p, bool like)
+    {
+        if (GetActor(context, p) is not { } owner || context.Session._game.Social.ActorAt(p[1].Integer) is not { } other)
+            return new AauValue(0);
+
+        bool same = owner.Gender == other.Gender;
+
+        float factor = (same != like) switch
+        {
+            true when owner.Orientation >= 2 => 1f,
+            true when owner.Orientation != 0 => 0.5f,
+            false when owner.Orientation <= 2 => 1f,
+            false when owner.Orientation != 4 => 0.5f,
+            _ => 0f
+        };
+
+        return new AauValue(factor);
+    }
+
+    private static bool HasOpinionField(Invocation context, AauValue[] p)
+    {
+        // DEVIATION: the original accepts arbitrary offsets into the opinion allocation; now restrict access to opinion state. Reason: an index must not address another actor's memory.
+        bool field = p[1].Integer is >= Actor.FirstOpinionFlag and <= Actor.LastOpinionFlag or >= Actor.OpinionTimerStart and < Actor.OpinionRecordSize;
+
+        return field && p[0].Integer != p[2].Integer && context.Session._game.Social.ActorAt(p[2].Integer) != null;
+    }
+
+    private static AauValue Opinion(Invocation context, AauValue[] p)
+    {
+        if (!HasOpinionField(context, p) || GetActor(context, p) is not { } actor)
+            return new AauValue(-1);
+
+        return new AauValue(actor.ModuleOpinion(p[2].Integer, p[1].Integer));
+    }
+
+    private static void SetOpinion(Invocation context, AauValue[] p)
+    {
+        if (HasOpinionField(context, p))
+            GetActor(context, p)?.SetModuleOpinion(p[2].Integer, p[1].Integer, (byte)p[3].Integer);
+    }
+
     private static void SetLover(Invocation invocation, AauValue[] operands)
     {
         CampusSocialState social = invocation.Session._game.Social;
@@ -124,7 +179,7 @@ internal sealed partial class AauModuleSession
     private static AauValue HasLover(Invocation invocation, AauValue[] operands)
     {
         CampusSocialState social = invocation.Session._game.Social;
-        CampusSocialState.Actor? owner = social.ActorAt(operands[0].Integer);
+        Actor? owner = social.ActorAt(operands[0].Integer);
 
         if (owner is null)
             return new AauValue(false);
@@ -149,8 +204,8 @@ internal sealed partial class AauModuleSession
     private static AauValue HasDateWith(Invocation invocation, AauValue[] operands)
     {
         CampusSocialState social = invocation.Session._game.Social;
-        CampusSocialState.Actor? first = social.ActorAt(operands[0].Integer);
-        CampusSocialState.Actor? second = social.ActorAt(operands[1].Integer);
+        Actor? first = social.ActorAt(operands[0].Integer);
+        Actor? second = social.ActorAt(operands[1].Integer);
 
         return new AauValue(first is not null && second is not null && first != second && first.Status.DatePartners.Contains(second.Seat));
     }
@@ -170,8 +225,8 @@ internal sealed partial class AauModuleSession
     private static AauValue HasPromisedReward(Invocation invocation, AauValue[] operands)
     {
         CampusSocialState social = invocation.Session._game.Social;
-        CampusSocialState.Actor? first = social.ActorAt(operands[0].Integer);
-        CampusSocialState.Actor? second = social.ActorAt(operands[1].Integer);
+        Actor? first = social.ActorAt(operands[0].Integer);
+        Actor? second = social.ActorAt(operands[1].Integer);
 
         return new AauValue(first is not null && second is not null && first != second && first.Status.HasUnprocessedOutgoingEncounterAgreement(second.Seat));
     }

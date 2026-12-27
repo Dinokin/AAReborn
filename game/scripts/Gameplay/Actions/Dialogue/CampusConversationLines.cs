@@ -19,8 +19,6 @@ internal readonly record struct CampusConversationLine(string Caption, string Fi
     internal CharacterVoiceClip? Voice(int personality) => string.IsNullOrEmpty(File) ? null : new CharacterVoiceClip(personality, new CharacterVoiceAddress(File, CharacterVoiceSource.Member));
 }
 
-internal sealed record EncounterPhaseScript(CampusConversationLine[] Lines, List<string> Captions);
-
 internal sealed partial class CampusConversationLines(ClassData details, CampusSocialState social, CampusPeriod period)
 {
     private const int StudyIntentMaximumScore = 100;
@@ -30,11 +28,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private const int HeightVariantClipStride = 3;
     private const int MaximumHeightVariant = 2;
     private const int RepeatedRefusalReplyRow = 0x1bd;
-    private const int RepeatedRefusalMinimumPriorAttempts = 3;
+    private const int PardonReplyRow = 443;
+    internal const int PardonResultRow = 529;
     private const int PrivateDoorAcceptedRow = 0x148;
     private const int PrivateDoorRefusalRow = 0x1be;
-    private const int FemaleEncounterEndingRow = 449;
-    private const int MaleEncounterEndingRow = 499;
+
     private static readonly Dictionary<string, ConditionTable> ConditionTables = new(StringComparer.Ordinal);
     private readonly Dictionary<int, OriginalCampusDialogue> _personalities = [];
     private ILookup<(int Action, string Role), OriginalDialogueCondition>? _conditions;
@@ -81,22 +79,13 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     internal CampusConversationLine[] Interruption(int speakerSeat, int dialogueRowIndex) => ReadDialogueRow(speakerSeat, dialogueRowIndex, null);
 
-    internal CampusConversationLine[] EncounterEnding(int speakerSeat, int encounterResultCode)
-    {
-        // 462210 selects the partner's authored ending row from the saved encounter result.
-        int firstRow = details.Roster[speakerSeat].Gender == FemaleDialogueGender ? FemaleEncounterEndingRow : MaleEncounterEndingRow;
-        int endingRowIndex = firstRow + encounterResultCode;
-
-        return ReadDialogueRow(speakerSeat, endingRowIndex, null);
-    }
-
     internal CampusConversationLine[] Reply(int actionId, int partner, int player, int? subject, int responseCode, int score = 0, CampusSocialOutcome? outcome = null)
     {
         if (responseCode == (int)CampusResponse.Pardon)
             return ReadDialogueRow(partner, PardonReplyRow, subject);
 
         // 45B360 selects the reply before recording this attempt. 462D50 honors the 4E0EE0 exemptions.
-        if (responseCode == (int)CampusResponse.Refused && (CampusAction)actionId is not (CampusAction.Grumble or >= CampusAction.Insult and <= CampusAction.ForceEncounter or CampusAction.FollowMe or CampusAction.NeverMind or >= CampusAction.LewdReward and <= CampusAction.PublicSlap or CampusAction.UnpromptedKiss or >= CampusAction.AnnounceCheating and <= CampusAction.UnpromptedEncounter) && social.RecentAttempts(player, partner, actionId) >= RepeatedRefusalMinimumPriorAttempts)
+        if (responseCode == (int)CampusResponse.Refused && !CampusDialogueConditions.RetainsRepeatedRefusal(actionId) && social.RecentAttempts(player, partner, actionId) >= CampusDialogueConditions.RepeatedRefusalMinimumPriorAttempts)
             return ReadDialogueRow(partner, RepeatedRefusalReplyRow, subject);
 
         string replyRole = actionId == (int)CampusAction.NeverMind ? "受動" : responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
@@ -165,24 +154,6 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
     }
 
-    private static CampusEncounterReplyFlags EncounterFlags(int dialogueRowIndex)
-    {
-        // 460CF0 replaces global+9C with the exact selected TalkCondition row's flag.
-        return (EncounterReplyRow)dialogueRowIndex switch
-        {
-            EncounterReplyRow.ProtectionRequired => CampusEncounterReplyFlags.ProtectionRequired,
-            EncounterReplyRow.ProtectionRejected => CampusEncounterReplyFlags.ProtectionRejected,
-            EncounterReplyRow.SavedAgreement => CampusEncounterReplyFlags.SavedAgreement,
-            EncounterReplyRow.ProtectionRequested => CampusEncounterReplyFlags.ProtectionRequested,
-            EncounterReplyRow.UnprotectedRequested => CampusEncounterReplyFlags.UnprotectedRequested,
-            EncounterReplyRow.InternalAllowed => CampusEncounterReplyFlags.InternalAllowed,
-            EncounterReplyRow.WithdrawRequested => CampusEncounterReplyFlags.WithdrawRequested,
-            EncounterReplyRow.Lover => CampusEncounterReplyFlags.Lover,
-            EncounterReplyRow.RepeatedRefusal => CampusEncounterReplyFlags.RepeatedRefusal,
-            _ => CampusEncounterReplyFlags.None
-        };
-    }
-
     private bool Matches(int actionId, string conditionToken, int speaker, int listener, int? subject, bool studyIntent)
     {
         bool negated = conditionToken.StartsWith('!');
@@ -199,7 +170,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
             _ => null
         };
 
-        return knownConditionMatch.HasValue ? knownConditionMatch.Value != negated : CampusLowTalk.Matches(conditionToken, speaker, listener, subject, details, social, actionId: actionId) == true;
+        return knownConditionMatch.HasValue ? knownConditionMatch.Value != negated : CampusDialogueConditions.Matches(conditionToken, speaker, listener, subject, details, social, actionId: actionId) == true;
     }
 
     internal Task Prepare(int speakerSeat)
@@ -303,26 +274,6 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         byte[]? ReadPlayerCard() => details.Roster[details.PlayerSeat].NativeCard;
     }
 
-    internal static EncounterPhaseScript ReadEncounterPhaseScript(byte[]? table, int rowIndex, ClassData details)
-    {
-        OriginalDialogueRow script = OriginalEncounterDialogue.ReadScript(table, rowIndex);
-        var lines = new CampusConversationLine[script.Lines.Length];
-
-        for (var index = 0; index < lines.Length; index++)
-        {
-            OriginalDialogueLine line = script.Lines[index];
-
-            lines[index] = new CampusConversationLine(line.Caption ?? "", line.File, ResolveHeightClip(line.Clip, ReadPlayerCard), line.Face)
-            {
-                CameraMode = line.CameraMode
-            };
-        }
-
-        return new EncounterPhaseScript(lines, script.Captions);
-
-        byte[]? ReadPlayerCard() => details.Roster[details.PlayerSeat].NativeCard;
-    }
-
     private static int ResolveHeightClip(int clip, Func<byte[]?> readPlayerCard)
     {
         // 455490 chooses height variants for the ten three-clip groups at the start of the list.
@@ -334,28 +285,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
 
     internal CampusConversationLine[] GameEnding(int speaker, int action) => Interruption(speaker, action + ForcedOpeningRowOffset);
 
-    internal EncounterPhaseScript TeacherDismissal(GameSession session)
-    {
-        const int npcTeacherDismissalRow = 369;
-        int seat = session.SelectTeacherDismissalTableSeat(details);
-
-        return ReadEncounterPhaseScript(details.Roster[seat].Personality, npcTeacherDismissalRow);
-    }
-
     private sealed record ConditionTable(byte[] Source, ILookup<(int Action, string Role), OriginalDialogueCondition> Conditions);
-
-    private enum EncounterReplyRow
-    {
-        ProtectionRequired = 286,
-        ProtectionRejected = 292,
-        SavedAgreement = 295,
-        ProtectionRequested = 296,
-        UnprotectedRequested = 297,
-        InternalAllowed = 298,
-        WithdrawRequested = 299,
-        Lover = 302,
-        RepeatedRefusal = 303
-    }
 
     private readonly record struct ExchangeParticipants(int InitiatorSeat, int RecipientSeat);
 }

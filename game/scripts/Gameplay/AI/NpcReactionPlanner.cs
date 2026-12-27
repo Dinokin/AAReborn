@@ -114,14 +114,7 @@ internal sealed class NpcReactionPlanner
             throw new ArgumentOutOfRangeException(nameof(reactionCategory));
 
         // 593CE0/5948D0 accumulate only when their helper is reached in the priority chain.
-        (int actor, int reactionCategory) cooldownKey = (actor, reactionCategory);
-        double previousElapsed = _elapsed.GetValueOrDefault(cooldownKey);
-        double frameMilliseconds = Math.Max(0, milliseconds);
-        double totalMilliseconds = previousElapsed + frameMilliseconds;
-        double elapsed = Math.Min(SingleReactionDelayMilliseconds, totalMilliseconds);
-        _elapsed[cooldownKey] = elapsed;
-
-        if (elapsed < SingleReactionDelayMilliseconds || candidates.Count == 0)
+        if (AdvanceCooldown(actor, reactionCategory, milliseconds, SingleReactionDelayMilliseconds) < SingleReactionDelayMilliseconds || candidates.Count == 0)
             return null;
 
         ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Intrusion ? [(int)NpcReactionToken.GoAway, (int)NpcReactionToken.Insult, (int)NpcReactionToken.PublicSlap, (int)NpcReactionToken.Gather, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
@@ -156,7 +149,7 @@ internal sealed class NpcReactionPlanner
             int selectedOperationToken = ChooseReactionToken(operationTokens, filteredWeights, draw);
             // All category3/7 finalizers have a nonnull target here. Token0 is a
             // successful no-op, not the token18 fallback used by other categories.
-            _elapsed[cooldownKey] = 0;
+            _elapsed[(actor, reactionCategory)] = 0;
 
             if (selectedOperationToken == (int)NpcReactionToken.Remember)
                 Remember(new NpcReactionMemory(actor, targetSeat, (NpcReactionCategory)reactionCategory, null));
@@ -174,15 +167,9 @@ internal sealed class NpcReactionPlanner
         if (reactionCategory is not ((int)NpcReactionCategory.Fight or (int)NpcReactionCategory.Conversation or (int)NpcReactionCategory.Affection))
             throw new ArgumentOutOfRangeException(nameof(reactionCategory));
 
-        (int actor, int reactionCategory) cooldownKey = (actor, reactionCategory);
         double requiredDelayMilliseconds = reactionCategory == (int)NpcReactionCategory.Fight ? FightReactionDelayMilliseconds : PairReactionDelayMilliseconds;
-        double previousElapsed = _elapsed.GetValueOrDefault(cooldownKey);
-        double frameMilliseconds = Math.Max(0, milliseconds);
-        double totalMilliseconds = previousElapsed + frameMilliseconds;
-        double elapsed = Math.Min(requiredDelayMilliseconds, totalMilliseconds);
-        _elapsed[cooldownKey] = elapsed;
 
-        if (elapsed < requiredDelayMilliseconds || candidates.Count == 0)
+        if (AdvanceCooldown(actor, reactionCategory, milliseconds, requiredDelayMilliseconds) < requiredDelayMilliseconds || candidates.Count == 0)
             return null;
 
         ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Fight ? [(int)NpcReactionToken.Fight, (int)NpcReactionToken.FightIntervention, (int)NpcReactionToken.Observe, (int)NpcReactionToken.Gather, (int)NpcReactionToken.SummonTeacher, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.ContestConversation, (int)NpcReactionToken.ConversationIntervention, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
@@ -237,6 +224,15 @@ internal sealed class NpcReactionPlanner
         }
 
         return null;
+    }
+
+    private double AdvanceCooldown(int actor, int category, double milliseconds, double delay)
+    {
+        double previous = _elapsed.GetValueOrDefault((actor, category));
+        double elapsed = Math.Min(delay, previous + Math.Max(0, milliseconds));
+        _elapsed[(actor, category)] = elapsed;
+
+        return elapsed;
     }
 
     private static int ChooseReactionToken(ReadOnlySpan<int> tokens, ReadOnlySpan<int> weights, Func<int> draw)

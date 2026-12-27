@@ -38,45 +38,6 @@ internal sealed record MemoryProgress
     public Dictionary<int, HistoryProgress[]> History { get; init; } = [];
 }
 
-internal enum MemberStatusCounter
-{
-    FightVictories,
-    ClassesSkipped,
-    WinsOverOthers,
-    PartnerCount,
-    Rejections,
-    AcademicGrade,
-    SportsGrade,
-    ClubGrade,
-    EncounterPartnerCount
-}
-
-internal sealed record FixedStatusCounters
-{
-    public int FightVictories { get; init; }
-
-    public int ClassesSkipped { get; init; }
-
-    public int WinsOverOthers { get; init; }
-
-    public int PartnerCount { get; init; }
-
-    public int Rejections { get; init; }
-
-    internal int Counter(MemberStatusCounter counter)
-    {
-        return counter switch
-        {
-            MemberStatusCounter.FightVictories => FightVictories,
-            MemberStatusCounter.ClassesSkipped => ClassesSkipped,
-            MemberStatusCounter.WinsOverOthers => WinsOverOthers,
-            MemberStatusCounter.PartnerCount => PartnerCount,
-            MemberStatusCounter.Rejections => Rejections,
-            _ => throw new ArgumentOutOfRangeException(nameof(counter))
-        };
-    }
-}
-
 internal sealed record ActionProgress(int CounterpartSeat, CampusAction Action, CampusActionRecord Counts);
 internal sealed record AgreementProgress(int CounterpartSeat, int AssessmentKind, int EarnedFlag);
 
@@ -126,12 +87,3 @@ internal sealed record OpinionProgress(Dictionary<int, byte> Flags)
         ConcernDays = InitialConcernDays
     };
 }
-
-internal sealed record RemovedMemberIdentity(Guid CharacterId, string Family, string Given)
-{
-    public int Personality { get; init; }
-
-    public string VoiceCode { get; init; } = "";
-}
-
-internal sealed record RemovedClassMember(RemovedMemberIdentity Identity, int Reason, int Club, string Portrait);

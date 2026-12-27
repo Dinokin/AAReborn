@@ -3,12 +3,9 @@ using AAReborn.Characters;
 using AAReborn.Content.Original;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
-using AAReborn.Gameplay.Class.Social;
-using AAReborn.Gameplay.Encounters;
 using AAReborn.Gameplay.Events;
 using AAReborn.Settings;
 using AAReborn.Storage.Saves;
-using Godot;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -16,7 +13,6 @@ internal sealed partial class CampusSimulation
 {
     private readonly GameSession _session;
     private float _npcSpeed;
-    private CampusEncounterRequest? _skipClassEncounter;
 
     internal CampusSimulation(GameSession session, ClassData details, ClassSaveResume? resume)
     {
@@ -59,10 +55,6 @@ internal sealed partial class CampusSimulation
     internal CampusPeriodTiming PeriodTiming { get; private set; }
     internal bool OffersScheduledEffort => CampusEvents.OffersEffort(Clock.Period) && !World.SchoolDay.IsAbsentFromOuting(Details.PlayerSeat);
     internal bool HasNewcomerIntroduction => Clock.Period == CampusPeriod.Homeroom && Details.Roster.ContainsKey(PeriodNewcomerSeat);
-    internal bool CanSaveSnapshot => !PlayerBusy && !ForcedTravel && Activities.IncomingGroup is null && Activities.Outing is null && Fight is null && Autonomy is { IsPlayerSlapRecovering: false, CanCaptureCheckpoint: true } && _session.Modules?.HasActiveInteraction != true;
-    private Transform3D? ClothesArrival { get; set; }
-    private Transform3D? ClubDeskArrival { get; set; }
-    private Transform3D? StatueArrival { get; set; }
 
     internal void CreateWorld(OriginalCampusRooms rooms)
     {
@@ -120,25 +112,6 @@ internal sealed partial class CampusSimulation
         return Clock.Tick(delta, PeriodTiming, playerEncounterActive);
     }
 
-    internal ClassData? ApplyModuleRoster()
-    {
-        // DEVIATION: AA2U mutates seats immediately. Wait until the activity releases its participants so delayed callbacks cannot target a removed or replacement character.
-        if (PlayerBusy || World.PlayerTravel.InDoorway || Activities.Outing is not null || Activities.IncomingGroup is not null || Activities.Departure is not null || Fight is not null || GroupEncounterApproach is not null)
-            return null;
-
-        return _session.ApplyModuleCampusRoster();
-    }
-
-    internal bool ApplyModuleCharacter(int seat, RosterMember member)
-    {
-        if (Details.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
-            return false;
-
-        Details.Roster[seat] = member;
-
-        return true;
-    }
-
     internal void Detach()
     {
         _session.DetachCampus(this);
@@ -153,113 +126,5 @@ internal sealed partial class CampusSimulation
         World.PlayerTravel.SetRate(World.PlayerAnimationRate(_session.Social));
         World.TickMorning(delta, Clock.Period, Details.Weekday, playerRoom);
         Autonomy?.Update(delta, Clock.Period, _npcSpeed, playerRoom);
-    }
-
-    internal RosterMember? ReconcileRoster(ClassData roster, RosterMember currentPlayer, Action<int, CampusRosterRemoval> presentRemoval, Action stopWalking)
-    {
-        int previousSeat = Details.PlayerSeat;
-
-        foreach ((int seat, RosterMember member) in Details.Roster.ToArray())
-        {
-            if (roster.Roster.GetValueOrDefault(seat)?.CharacterId != member.CharacterId)
-                presentRemoval(seat, RemoveMember(seat));
-        }
-
-        foreach ((int seat, RosterMember member) in roster.Roster)
-        {
-            if (!Details.Roster.ContainsKey(seat))
-                World.AddModuleClassmate(seat, member, Clock.Period);
-        }
-
-        int playerSeat = roster.PlayerSeat;
-
-        if (!roster.Roster.TryGetValue(playerSeat, out RosterMember? player) || (playerSeat == previousSeat && player.CharacterId == currentPlayer.CharacterId))
-            return null;
-
-        stopWalking();
-        World.SelectModulePlayer(previousSeat, new SelectedPlayerIdentity(playerSeat, player.CharacterId));
-        Autonomy?.TakeManualPlayerControl();
-
-        return player;
-    }
-
-    internal CampusRosterRemoval? CompleteSpecialRemoval(CampusSpecialRemoval removal) => _session.CompleteSpecialRemoval(removal) ? RemoveMember(removal.Seat) : null;
-
-    private CampusRosterRemoval RemoveMember(int seat)
-    {
-        World.RemoveClassmate(seat, Autonomy);
-        StationDeparture? departure = Activities.CancelOutingDeparture(seat);
-        bool stopPursuit = World.PlayerTravel.PursuitSeat == seat;
-        World.PlayerTravel.ClearQueuedPursuit(seat);
-
-        return new CampusRosterRemoval(departure, stopPursuit);
-    }
-
-    internal void RecordSkipClass(CampusSocialOutcome outcome)
-    {
-        _session.Social.RecordSkipClass(outcome.InitiatorSeat, outcome.RecipientSeat, Clock.Period);
-    }
-
-    internal CampusEncounterRequest? CompleteSkipClass(CampusSocialOutcome outcome, int room)
-    {
-        SkipClassContinuation continuation = Autonomy!.CompleteSkipClass(outcome, room, Clock);
-        _skipClassEncounter = continuation.DeferredEncounter ?? _skipClassEncounter;
-
-        return continuation.ImmediateEncounter;
-    }
-
-    internal CampusEncounterRequest? TakeDeferredEncounter(int room)
-    {
-        if (_skipClassEncounter is not { } encounter)
-            return null;
-
-        _skipClassEncounter = null;
-
-        return encounter with
-        {
-            EncounterRoom = room
-        };
-    }
-
-    internal CampusSnapshot CaptureSnapshot(Func<CampusPresentationCheckpoint> capturePresentation)
-    {
-        var travel = new CampusPlayerTravelActionsCheckpoint
-        {
-            ClothesArrival = ClothesArrival,
-            ClubDeskArrival = ClubDeskArrival,
-            StatueArrival = StatueArrival,
-            SpecialDoorEncounter = SpecialDoorEncounter,
-            SkipClassEncounter = _skipClassEncounter,
-            GroupEncounterApproach = GroupEncounterApproach
-        };
-
-        var player = new CampusPlayerCheckpoint(Activities.CaptureCheckpoint(), travel, PeriodNewcomerSeat, Events.PregnancyExpulsionPending)
-        {
-            AutoPlayerControl = AutoPlayerControl
-        };
-
-        return new CampusSnapshot(Clock.CaptureCheckpoint(), World.CaptureCheckpoint(), Autonomy!.CaptureCheckpoint(), player)
-        {
-            Social = _session.Social.CaptureCheckpoint(),
-            Session = _session.CaptureCampusSession(),
-            VisibleState = capturePresentation()
-        };
-    }
-
-    internal void RestorePlayerCheckpoint()
-    {
-        if (Resume?.Player is not { } checkpoint)
-            return;
-
-        AutoPlayerControl = checkpoint.AutoPlayerControl;
-        Activities.RestoreCheckpoint(checkpoint.Activities);
-        ClothesArrival = checkpoint.Travel.ClothesArrival;
-        ClubDeskArrival = checkpoint.Travel.ClubDeskArrival;
-        StatueArrival = checkpoint.Travel.StatueArrival;
-        SpecialDoorEncounter = checkpoint.Travel.SpecialDoorEncounter;
-        _skipClassEncounter = checkpoint.Travel.SkipClassEncounter;
-        GroupEncounterApproach = checkpoint.Travel.GroupEncounterApproach;
-        PeriodNewcomerSeat = checkpoint.PeriodNewcomer;
-        Events.PregnancyExpulsionPending = checkpoint.PregnancyExpulsionPending;
     }
 }

@@ -1,0 +1,123 @@
+﻿using AAReborn.Gameplay.AI;
+using AAReborn.Gameplay.Class.Social;
+
+namespace AAReborn.Gameplay.Actions;
+
+internal sealed partial class CampusAutonomy
+{
+    private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _conversationReactionViews = [];
+
+    private void ObserveConversationReactions(int observer, IReadOnlyCollection<int> perceived, IReadOnlyCollection<int> pairedSeats)
+    {
+        CampusAiActivity observerActivity = ReadAiActivity(observer);
+
+        if (observerActivity.AiState == (int)CampusAiState.Executing || observerActivity.IsEncounterActive || _encounterParticipants.Contains(observer))
+            return;
+
+        Span<(int FirstSeat, int SecondSeat)> pairs = stackalloc (int, int)[GameSession.SeatCount];
+        Span<uint> partners = stackalloc uint[GameSession.SeatCount];
+        partners.Clear();
+        var count = 0;
+
+        foreach (int visible in pairedSeats)
+        {
+            //553220/553CF0 use controller state, including the screen-owned
+            //manual pair.45A6D0 explicitly leaves menu operation at−1.
+            CampusAiActivity visibleActivity = ReadAiActivity(visible);
+
+            if (visibleActivity is not { AiState: (int)CampusAiState.Executing, PartnerSeat: { } partner, PreserveActivity: false, InteractionLocked: false } || partner == observer || _encounterParticipants.Contains(visible) || _encounterParticipants.Contains(partner))
+                continue;
+
+            CampusAiActivity partnerActivity = ReadAiActivity(partner);
+
+            if (partnerActivity.AiState != (int)CampusAiState.Executing || partnerActivity.ActionId != visibleActivity.ActionId || partnerActivity.PartnerSeat != visible || partnerActivity.PreserveActivity || partnerActivity.InteractionLocked)
+                continue;
+
+            if (RememberPair(partners, visible, partner))
+                pairs[count++] = (visible, partner);
+        }
+
+        if (count != 0)
+            _conversationReactionViews[observer] = pairs[..count].ToArray();
+
+        ObserveSlapWitnesses(observer, perceived);
+
+        //5538E0 does not require553CF0's reciprocal-pointer check. The third
+        //participant retains its old pointer to the selected original partner.
+        foreach (CampusConversationInterruptionOutcome outcome in _publicConversationReactions.Values.Select(interruptionController => interruptionController.Outcome).Where(outcome => outcome.ActionId == (int)CampusAction.ContestConversation))
+            ObserveContest(outcome.Observer, outcome.Selected, outcome.OtherSeat);
+
+        foreach ((Routine routine, (int Selected, int OtherSeat) roles) in _manualInterventions)
+        {
+            if (routine.Plan.Action == (int)CampusAction.ContestConversation)
+                ObserveContest(routine.Seat, roles.Selected, roles.OtherSeat);
+        }
+
+        void ObserveContest(int challenger, int selected, int other)
+        {
+            if (observer == challenger || observer == selected || observer == other)
+                return;
+
+            foreach (int visible in perceived)
+            {
+                if (visible == challenger || visible == selected || visible == other)
+                    _social.RecordConversationContestWitness(observer, visible, visible == selected ? challenger : selected);
+            }
+        }
+    }
+
+    private NpcReactionChoice? PlanConversationReaction(int observerSeat, double delta)
+    {
+        (int FirstSeat, int SecondSeat)[] pairs = _conversationReactionViews.GetValueOrDefault(observerSeat) ?? [];
+        var category = (int)NpcReactionCategory.Conversation;
+        var observerClothingState = (int)_world.SchoolDay.ClothingState(observerSeat);
+        double milliseconds = delta * ReactionMillisecondsPerSecond;
+
+        return _publicReactions.PlanPair(observerSeat, category, milliseconds, pairs, pair => _social.ConversationReactionWeights(category, observerSeat, pair.FirstSeat, pair.SecondSeat, observerClothingState), (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
+    }
+
+    private bool ConversationReactionOperationEnabled(int actor, int operationToken, (int FirstSeat, int SecondSeat) pair)
+    {
+        if (operationToken is (int)NpcReactionToken.ContestConversation or (int)NpcReactionToken.ConversationIntervention)
+        {
+            // 5942C0 calls595BC0 with CL=2 (both contact and interruption). Pair membership determines
+            // PC versus NPC settings even before594D20 chooses one target.
+            bool playerPair = pair.FirstSeat == _class.PlayerSeat || pair.SecondSeat == _class.PlayerSeat;
+            bool automaticPlayer = actor == _class.PlayerSeat && GameSession.EffectiveAutoPlayer;
+
+            if (!CampusInteractionRules.InteractionEnabled(NativeContactAndInterruptionMode, playerPair, automaticPlayer, CampusSocialRules.AdditionalFlag))
+                return false;
+        }
+
+        switch ((NpcReactionToken)operationToken)
+        {
+            case NpcReactionToken.ContestConversation:
+                return !CampusSocialRules.AdditionalFlag("disable_fighting_over_someone");
+            case NpcReactionToken.Escape:
+                return !CampusSocialRules.AdditionalFlag("prevent_npc_escape");
+            case NpcReactionToken.None:
+            case NpcReactionToken.FightIntervention:
+            case NpcReactionToken.ConversationIntervention:
+            case NpcReactionToken.Observe:
+            case NpcReactionToken.ObserveAlternate:
+            case NpcReactionToken.Gather:
+            case NpcReactionToken.OutgoingSummons:
+            case NpcReactionToken.IncomingSummons:
+            case NpcReactionToken.SummonTeacher:
+            case NpcReactionToken.GoAway:
+            case NpcReactionToken.Insult:
+            case NpcReactionToken.Fight:
+            case NpcReactionToken.PublicSlap:
+            case NpcReactionToken.Remember:
+            case NpcReactionToken.NoneAlternate:
+            case NpcReactionToken.ContestEncounter:
+            case NpcReactionToken.StopEncounter:
+            case NpcReactionToken.JoinThreeCharacter:
+            case NpcReactionToken.AlternatePartner:
+            case NpcReactionToken.EncounterGroup:
+            default:
+
+                return true;
+        }
+    }
+}

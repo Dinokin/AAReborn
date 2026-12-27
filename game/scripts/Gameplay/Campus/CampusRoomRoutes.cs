@@ -1,8 +1,9 @@
-using AAReborn.Gameplay.AI;
 using Godot;
 
 namespace AAReborn.Gameplay.Campus;
 
+internal readonly record struct CampusAnchorPath(IReadOnlyList<Vector3> Points, Transform3D Pose);
+internal readonly record struct CampusDoorPath(IReadOnlyList<Vector3> Points, string? ExitFrame);
 internal sealed record CampusRoomDoor(int Destination, string[] Anchors, bool RequiresFollower);
 internal sealed record CampusRoomRouteData(string RouteTable, int[] Exits, IReadOnlyList<CampusRoomDoor> Doors);
 internal sealed record CampusRoomRouteRow(int Destination, int[] Path);

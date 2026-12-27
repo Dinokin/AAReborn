@@ -22,7 +22,7 @@ internal sealed partial class NpcPlanner
 
             bool privateRoom = (CampusRoom)room is >= CampusRoom.MaleLockerRoom and <= CampusRoom.FemaleShower or CampusRoom.MaleRestroom or CampusRoom.FemaleRestroom;
 
-            if (privateRoom && (!allowPrivate || CampusIntrusionReactionRules.WrongGenderRoom(room, gender)))
+            if (privateRoom && (!allowPrivate || CampusRoomRules.WrongGenderRoom(room, gender)))
                 continue;
 
             const int privateRoomWeight = 5;
@@ -167,6 +167,63 @@ internal sealed partial class NpcPlanner
                 weight *= Factor(_meetingRoomWeights, 40, room);
 
             return new ChoiceWeight(room, CampusAiMath.RoundWeight(weight));
+        }
+    }
+
+    private NpcPlan? RestoreMeetingCommand(NpcPlan meeting, TargetedAttempt attempt, PlanningInputs inputs)
+    {
+        ((int actorSeat, int actorRoom), _, ClassData details, CampusSocialState social) = inputs;
+        int recipient = meeting.TargetSeat!.Value;
+
+        if (social.ActiveMeetingCommand(actorSeat, recipient) is not { } saved)
+            return null;
+
+        // 57AAA0 rejects individual active factors, without another draw.
+        bool canResume = CanResume();
+
+        return meeting with
+        {
+            Action = canResume ? saved.Action : (int)CampusAction.NeverMind,
+            AboutSeat = canResume ? saved.AboutSeat : null,
+            OrdinaryGroup = saved.Group
+        };
+
+        bool CanResume()
+        {
+            if (!_restorationColumns.TryGetValue(saved.Action, out OriginalActionColumns columns))
+                return false;
+
+            CoefficientRows coefficientRows = ActionCoefficientRows(saved.Action, attempt, inputs, social.OrdinaryHasEligibleTriad(actorSeat, details.CycleDay));
+
+            if (!Allows(_actionFactors, columns.ActionFactorColumn, coefficientRows) || !AllowsTarget(new NpcCandidate(recipient, meeting.Room), columns.Recipient, null))
+                return false;
+
+            if (saved.AboutSeat is not { } about)
+                return true;
+
+            if (columns.About is not { } aboutColumn)
+                return false;
+
+            if (about == actorSeat)
+                return AllowsTarget(new NpcCandidate(actorSeat, actorRoom), aboutColumn, recipient);
+
+            foreach (NpcCandidate candidate in attempt.Subjects)
+            {
+                if (candidate.Seat == about && AllowsTarget(candidate, aboutColumn, recipient))
+                    return true;
+            }
+
+            return false;
+        }
+
+        bool AllowsTarget(NpcCandidate candidate, int column, int? conversationRecipient)
+        {
+            if (!MaySelectOrdinaryCandidate(actorSeat, candidate.Seat, details))
+                return false;
+
+            var evaluation = new RecipientEvaluation(saved.Action, candidate, conversationRecipient, column);
+
+            return Allows(_targetFactors, column, RecipientCoefficientRows(evaluation, inputs, attempt));
         }
     }
 
