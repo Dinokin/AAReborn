@@ -67,7 +67,15 @@ internal sealed partial class EncounterMotion
 
     internal bool ParticipantVisible(bool initiator) => (initiator ? _initiator : _recipient).DisplayVisible;
 
-    internal CharacterModel.PreparedEncounterModels? DialogueModels(bool initiator) => (initiator ? _initiator : _recipient).DialogueModels;
+    internal CharacterModel.PreparedEncounterModels? TakeDialogueModels(bool initiator)
+    {
+        Role role = initiator ? _initiator : _recipient;
+
+        if (role == BodyRole && _bodyRoleDisplayMode == BodyRoleDisplayMode.Translucent)
+            role.ApplyDisplay(true, null);
+
+        return role.DialogueModels;
+    }
 
     internal CharacterModel.ConversationLiquid ParticipantLiquid(bool initiator)
     {

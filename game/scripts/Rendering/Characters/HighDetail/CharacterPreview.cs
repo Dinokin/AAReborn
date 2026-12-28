@@ -2,7 +2,6 @@ using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -414,15 +413,29 @@ public partial class CharacterPreview : TextureRect
             SetConversationPartner(otherActor);
     }
 
-    private void ClearModel()
+    internal CharacterModel.PreparedEncounterModels? TakePartnerModels()
+    {
+        CharacterModel.PreparedEncounterModels? partner = PartnerModels;
+        SetProcess(false);
+        ClearModel(true);
+
+        return partner;
+    }
+
+    private void ClearModel(bool transfer = false)
     {
         PartnerModels = null;
 
         if (_model is not null)
         {
             SetGazeTargetModel(null);
-            _viewport.RemoveChild(_model);
-            _model.QueueFree();
+
+            if (!transfer)
+            {
+                _viewport.RemoveChild(_model);
+                _model.QueueFree();
+            }
+
             _model = null;
             _conversationPhysics = null;
         }

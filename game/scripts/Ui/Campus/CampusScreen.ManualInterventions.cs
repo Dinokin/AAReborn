@@ -1,5 +1,6 @@
-using AAReborn.Gameplay;
+﻿using AAReborn.Gameplay;
 using AAReborn.Gameplay.AI;
+using AAReborn.Rendering.Characters;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
@@ -11,12 +12,16 @@ public partial class CampusScreen
 
     private bool OpenManualIntervention(int observer, NpcPlan plan)
     {
+        CharacterModel.PreparedEncounterModels? partner = _conversation is { Visible: true } ? _conversation.PartnerModels : null;
+
         if (_map.Visible || HasActiveEncounter || _simulation.BeginManualIntervention(observer, plan, _conversation?.Reservation, StopInterventionPresentation) is not { } task)
             return false;
 
         _conversation = new CampusConversation
         {
             Name = "Conversation",
+            // The new preview moves the actor out before the old conversation's queued deletion.
+            PreparedPartner = partner,
             RoomId = _currentRoom,
             RoomWind = _population.WindForRoom(_currentRoom),
             Period = Period,

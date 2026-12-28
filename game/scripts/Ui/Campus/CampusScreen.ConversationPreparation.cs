@@ -4,6 +4,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using Godot;
 
@@ -15,7 +16,7 @@ public partial class CampusScreen
     private CharacterModel.PreparedEncounterModels? _lastConversationPartner;
     private Node? _parkedConversationPartner;
 
-    private void StoreConversationPartner(CharacterModel.PreparedEncounterModels? partner)
+    internal void StoreConversationPartner(CharacterModel.PreparedEncounterModels? partner)
     {
         ReleaseConversationPartner();
 
@@ -27,7 +28,18 @@ public partial class CampusScreen
         _lastConversationPartner = partner;
     }
 
-    private void ReleaseConversationPartner()
+    internal EncounterMotion.PreparedPair TakeRestartModels(int winner)
+    {
+        // The winner initiates the new scene. Both rigs move out of their parked parents during the covered swap.
+        EncounterMotion.PreparedPair models = winner == _details.PlayerSeat ? new EncounterMotion.PreparedPair(EncounterPlayer, _lastConversationPartner, null, null) : new EncounterMotion.PreparedPair(_lastConversationPartner, EncounterPlayer, null, null);
+
+        ReleaseConversationPartner();
+        ReleaseEncounterPlayer();
+
+        return models;
+    }
+
+    internal void ReleaseConversationPartner()
     {
         _parkedConversationPartner?.QueueFree();
         _parkedConversationPartner = null;

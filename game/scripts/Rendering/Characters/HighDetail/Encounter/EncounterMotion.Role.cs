@@ -350,6 +350,8 @@ internal sealed partial class EncounterMotion
                 }
 
                 _visual = prepared.Visual;
+                // Godot renames the second model in a shared dialogue viewport. Encounter effects look it up by name.
+                _visual.Model.Name = nameof(CharacterModel);
                 Model.AddChild(_visual.Model);
             }
             else if (prepared.Clothing is { } change)

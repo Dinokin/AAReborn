@@ -1,8 +1,8 @@
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
-using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using Godot;
 
@@ -35,7 +35,7 @@ public partial class EncounterScreen
         }
     }
 
-    internal bool PresentInterruption(CampusEncounterInterruption interruption, ClassData details, CampusPeriod period, Action<CampusEncounterInterruptionResult> finished)
+    internal bool PresentInterruption(CampusEncounterInterruption interruption, ClassData details, CampusScreen campus, Action<CampusEncounterInterruptionResult> finished)
     {
         if (_encounterInterruptionOverlay is not null || !Session.TryPresentInterruption())
             return false;
@@ -49,12 +49,15 @@ public partial class EncounterScreen
         _background.GetNode<CanvasItem>("BackgroundBottomBar").Hide();
         _background.GetNode<CanvasItem>("BackgroundDim").Hide();
 
+        StopForDialogue();
+
         var conversation = new CampusConversation
         {
             Name = "EncounterInterruption",
             RoomId = Session.Request.EncounterRoom,
-            Period = period,
-            PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null
+            Period = campus.Period,
+            PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null,
+            PreparedPartner = PartnerModelsForDialogue()
         };
 
         conversation.Configure(details, GameSession.Instance.Social, interruption.ObserverSeat);
@@ -67,6 +70,10 @@ public partial class EncounterScreen
             _encounterInterruptionOverlay = null;
             Session.CompleteInterruption();
             StopEncounterAudio();
+
+            if (interruptionResult.Restart)
+                campus.StoreConversationPartner(conversation.TakeRestartPartner(interruptionResult));
+
             conversation.Hide();
             conversation.QueueFree();
             finished(interruptionResult);

@@ -177,15 +177,21 @@ public partial class EncounterScreen : Control
         }
     }
 
+    internal void StopForDialogue()
+    {
+        SetProcess(false);
+        GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
+    }
+
     internal CharacterModel.PreparedEncounterModels? PlayerModels()
     {
         if (Session.Request.InitiatorSeat == _playerSeat)
-            return _motion.DialogueModels(true);
+            return _motion.TakeDialogueModels(true);
 
-        return Session.Request.RecipientSeat == _playerSeat ? _motion.DialogueModels(false) : null;
+        return Session.Request.RecipientSeat == _playerSeat ? _motion.TakeDialogueModels(false) : null;
     }
 
-    internal CharacterModel.PreparedEncounterModels? PartnerModelsForDialogue() => _motion.DialogueModels(Session.Request.InitiatorSeat != _playerSeat);
+    internal CharacterModel.PreparedEncounterModels? PartnerModelsForDialogue() => _motion.TakeDialogueModels(Session.Request.InitiatorSeat != _playerSeat);
 
     internal CampusConversation.ParticipantAppearance PartnerAppearanceForDialogue()
     {

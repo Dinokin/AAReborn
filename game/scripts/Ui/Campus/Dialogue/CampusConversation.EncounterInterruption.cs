@@ -2,6 +2,7 @@ using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters;
 using Godot;
 using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
@@ -19,6 +20,13 @@ internal sealed partial class CampusConversation
 
     internal CampusEncounterRequest? InterruptedEncounter => _session.InterruptedEncounter;
     internal event Action<CampusThreeCharacterEncounter>? ThreeCharacterEncounterStarted;
+
+    internal CharacterModel.PreparedEncounterModels? TakeRestartPartner(CampusEncounterInterruptionResult result)
+    {
+        int seat = result.WinnerSeat == _details.PlayerSeat ? result.Interruption.OtherSeat : result.WinnerSeat!.Value;
+
+        return (seat == _session.Partner ? _preview : _interruptionPreview!).TakePartnerModels();
+    }
 
     internal void ConfigureEncounterInterruption(CampusEncounterInterruption interruption, CampusEncounterRequest request, Action<CampusEncounterInterruptionResult> finished)
     {

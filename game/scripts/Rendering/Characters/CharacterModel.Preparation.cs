@@ -139,7 +139,9 @@ internal static partial class CharacterModel
         internal Dictionary<HairKey, HairPart?> Hair => _hair ??= [];
         internal PreparedTextures Textures { get; } = new();
 
-        internal bool Matches(RosterMember currentMember, AauMemberAppearance? currentStyle) => ReferenceEquals(request.Member, currentMember) && ReferenceEquals(request.Style, currentStyle) && (SharedTextures is null || SharedTextures.Matches(currentStyle?.NativeCard ?? currentMember.NativeCard, currentStyle));
+        internal bool IsFor(RosterMember member) => ReferenceEquals(request.Member, member);
+
+        internal bool Matches(RosterMember currentMember, AauMemberAppearance? currentStyle) => IsFor(currentMember) && ReferenceEquals(request.Style, currentStyle) && (SharedTextures is null || SharedTextures.Matches(currentStyle?.NativeCard ?? currentMember.NativeCard, currentStyle));
 
         internal PreparedEncounterModels SnapshotCampus(bool forWardrobe = false)
         {

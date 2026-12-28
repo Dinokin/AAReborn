@@ -81,7 +81,7 @@ public partial class GameRoot
         }
     }
 
-    private void ShowEncounter(CampusScreen campus, EncounterScreen.Presentation presentation, bool coveredByFade = false, CharacterModel.PreparedEncounterModels? partner = null)
+    private void ShowEncounter(CampusScreen campus, EncounterScreen.Presentation presentation, EncounterMotion.PreparedPair? restart = null, CharacterModel.PreparedEncounterModels? partner = null)
     {
         CampusEncounterSession session = presentation.Session;
         CampusEncounterRequest request = session.Request;
@@ -121,7 +121,7 @@ public partial class GameRoot
                 encounterBackdrop = campus.EncounterBackdrop(request, room);
 
                 // Let workers finish model and texture preparation during backdrop upload.
-                EncounterMotion.PreparedPair? preparedModels = prepared.Models?.ReadyModels();
+                EncounterMotion.PreparedPair? preparedModels = restart ?? prepared.Models?.ReadyModels();
                 preparation?.Cancel();
 
                 screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, presentation.Styles, campus.Period)
@@ -147,7 +147,7 @@ public partial class GameRoot
             AttachEncounter(campus, screen, encounterBackdrop, presentation);
         }
 
-        if (coveredByFade)
+        if (restart is not null)
         {
             LoadEncounter();
         }

@@ -1,5 +1,4 @@
 ﻿using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Conversations;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
@@ -152,6 +151,10 @@ public partial class CampusScreen
 
         conversation.DeferFightConversationEnd = release.DeferFightEnd;
         CharacterModel.PreparedEncounterModels? partner = conversation.PartnerModels;
+
+        if (conversation.EncounterResult is { Restart: true } restart)
+            StoreConversationPartner(conversation.TakeRestartPartner(restart));
+
         RemoveChild(conversation);
         conversation.QueueFree();
         PauseRoomActors(false);

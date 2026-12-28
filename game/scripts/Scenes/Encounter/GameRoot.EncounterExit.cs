@@ -1,6 +1,7 @@
 ﻿using AAReborn.Gameplay;
 using AAReborn.Gameplay.Class.Social;
 using AAReborn.Gameplay.Encounters;
+using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
 using AAReborn.Ui.Encounter;
@@ -52,7 +53,7 @@ public partial class GameRoot
                     return;
                 }
 
-                if (!screen.PresentInterruption(interruption, activeDetails, campus.Period, FinishInterruption))
+                if (!screen.PresentInterruption(interruption, activeDetails, campus, FinishInterruption))
                     campus.Autonomy?.CompleteEncounterInterruption();
             }
 
@@ -80,7 +81,7 @@ public partial class GameRoot
             void ReturnToCampus()
             {
                 saves.CommitRenderedEncounterExit(screen.Session, true);
-                screen.SetProcess(false);
+                screen.StopForDialogue();
                 campus.StoreEncounterPlayer(screen.PlayerModels());
                 CloseScreen(true);
                 campus.ShowEncounterEnding(screen.Session, appearance, screen.PartnerModelsForDialogue());
@@ -115,11 +116,17 @@ public partial class GameRoot
 
             if (!accepted)
             {
+                if (interruption.Result.Restart)
+                    campus.ReleaseConversationPartner();
+
                 campus.Show();
                 campus.RefreshMusic();
 
                 return;
             }
+
+            if (interruption.Result.Restart)
+                campus.StoreEncounterPlayer(oldScreen.PlayerModels());
 
             campus.Autonomy?.CompletePlayerEncounterInterruption(interruption.Result);
             ContinueEncounterInterruption(campus, interruption.Result, interruption.Styles, saves.PlanEncounterContinuation(oldRequest, interruption.Result));
@@ -139,6 +146,8 @@ public partial class GameRoot
 
     private void ContinueEncounterInterruption(CampusScreen campus, CampusEncounterInterruptionResult interruptionResult, IReadOnlyList<EncounterStyle>? styles, CampusEncounterContinuation? continuation)
     {
+        EncounterMotion.PreparedPair? models = interruptionResult.Restart ? campus.TakeRestartModels(interruptionResult.WinnerSeat!.Value) : null;
+
         if (campus.CompleteSpecialWitness(interruptionResult.Interruption))
             return;
 
@@ -159,7 +168,7 @@ public partial class GameRoot
 
             if (saves.ContinueCampusEncounter(continuation, styles, campus.Autonomy) is { } session)
             {
-                ShowEncounter(campus, new EncounterScreen.Presentation(session, continuation.Actors, styles), true);
+                ShowEncounter(campus, new EncounterScreen.Presentation(session, continuation.Actors, styles), models);
 
                 if (campus.HasActiveEncounter)
                     return;

@@ -506,12 +506,17 @@ internal sealed partial class CampusConversation : Control
         }
 
         var clothing = new CharacterModel.ConversationClothing(appearance.Clothing, footwear, previous?.HideSkirt, appearance.Skirt);
-        CharacterModel.PreparedEncounterModels? prepared = seat == _session.Partner ? PreparedPartner : null;
+        CharacterModel.PreparedEncounterModels? prepared = null;
 
-        if (seat == _session.Partner)
+        if (PreparedPartner is { } partner && partner.IsFor(member))
+        {
+            prepared = partner;
             PreparedPartner = null;
+        }
         else if (InterruptionPreparation is { } other && other.Seat == seat && other.Generation == Assets.Instance.ClassCacheGeneration)
+        {
             prepared = other.Preparation.ReadyModels;
+        }
 
         if (GetParent() is CampusScreen campus)
             prepared = campus.TakeConversationModel(seat, prepared);
