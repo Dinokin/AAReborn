@@ -29,11 +29,14 @@ public partial class CampusRoomView : Control
     private CharacterDrawOrder? _characterOrder;
     private Door? _clickedDoor;
     private TextureButton? _clothesButton;
+    private ColorRect? _dialogueDim;
     private bool _hasRoomGeometry;
+    private bool _hasSpeechBubbles;
     private Control? _layers;
     private bool _lightingEvening;
     private int _lightingRoom;
     private bool _priorDebanding;
+    private ShaderMaterial? _roomDimMaterial;
     private bool _roomDrawPending;
     private float _roomFov;
     private Node3D? _scenery;
@@ -310,22 +313,14 @@ public partial class CampusRoomView : Control
                 return null;
             }
 
-            RoomFrame frame = RoomFrame.Original;
-
-            foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
-            {
-                if (backdrop.Mode == BackdropMode.Foreground)
-                    continue;
-
-                frame = AddBackdrop(layers, backdrop, texture, frame);
-            }
+            RoomFrame frame = art.Frame;
 
             var hint = new CampusIndicator
             {
                 Name = "DoorHint"
             };
 
-            TextureRect image = AddViewportImage(layers, frame);
+            TextureRect image = AddRoomImage(layers, art, this);
             var scenery = new Node3D();
             image.AddChild(scenery);
             Camera3D camera = MakeCamera(room.Camera);
@@ -343,11 +338,7 @@ public partial class CampusRoomView : Control
                 return null;
             }
 
-            foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
-            {
-                if (backdrop.Mode == BackdropMode.Foreground)
-                    AddBackdrop(layers, backdrop, texture, frame);
-            }
+            bool hasForeground = AddForegrounds(layers, art);
 
             var hotspots = new Control
             {
@@ -403,6 +394,11 @@ public partial class CampusRoomView : Control
                 _scenery = scenery;
                 _hasRoomGeometry = art.Geometry is not null;
                 BindRoomImage(image);
+                _roomDimMaterial = hasForeground ? null : (ShaderMaterial)image.Material;
+
+                if (_dialogueDim is not null)
+                    RefreshDialogueDim();
+
                 layers.Resized += QueueRoomDraw;
                 AddChild(layers);
                 layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -410,8 +406,6 @@ public partial class CampusRoomView : Control
                 _camera = camera;
                 _roomFov = roomFov;
                 PresentedRoom = roomId;
-
-                Art.Remember(new RoomArtKey(roomId, evening), PresentedEvening != evening);
                 PresentedEvening = evening;
                 SpawnTransform = spawn;
                 ApplyCampusModels();
@@ -428,11 +422,11 @@ public partial class CampusRoomView : Control
         }
     }
 
-    internal Control CreateEncounterBackdrop(int roomId, bool evening) => Create(Art, new RoomArtKey(roomId, evening), roomId == PresentedRoom && _scenery is not null ? BindLiveRoom : null);
+    internal Control CreateEncounterBackdrop(int roomId, bool evening) => Create(Art, new RoomArtKey(roomId, evening), roomId == PresentedRoom && evening == PresentedEvening && _scenery is not null ? BindLiveRoom : null);
 
-    private void BindLiveRoom(Control layers)
+    private void BindLiveRoom(Control layers, RoomArt art)
     {
-        BindRoomImage(AddViewportImage(layers, _artworkFrame, "LiveRoomGeometry"));
+        BindRoomImage(AddRoomImage(layers, art, this));
     }
 
     private void PrepareActorViewport(RoomFrame frame)
@@ -469,6 +463,46 @@ public partial class CampusRoomView : Control
 
         ActorRoot!.Show();
         ActorRoot.ProcessMode = ProcessModeEnum.Inherit;
+    }
+
+    internal void BindDialogueDim(Control conversation, ColorRect dim)
+    {
+        conversation.VisibilityChanged += Refresh;
+        conversation.TreeExiting += Clear;
+        Refresh();
+
+        void Refresh()
+        {
+            _dialogueDim = conversation.IsVisibleInTree() ? dim : null;
+            RefreshDialogueDim();
+        }
+
+        void Clear()
+        {
+            conversation.VisibilityChanged -= Refresh;
+            _dialogueDim = null;
+            RefreshDialogueDim();
+        }
+    }
+
+    internal void SetSpeechBubblesVisible(bool visible)
+    {
+        if (_hasSpeechBubbles == visible)
+            return;
+
+        _hasSpeechBubbles = visible;
+
+        if (_dialogueDim is not null)
+            RefreshDialogueDim();
+    }
+
+    private void RefreshDialogueDim()
+    {
+        // Foregrounds and speech bubbles must be darkened after they are drawn.
+        if (_dialogueDim is not null)
+            _dialogueDim.Visible = _roomDimMaterial is null || _hasSpeechBubbles;
+
+        _roomDimMaterial?.SetShaderParameter("dim", !_hasSpeechBubbles && _dialogueDim is not null ? _dialogueDim.Color : default);
     }
 
     private void BindRoomImage(TextureRect image)
@@ -525,7 +559,7 @@ public partial class CampusRoomView : Control
 
         foreach (TextureRect image in _roomImages)
         {
-            image.Texture = texture;
+            ((ShaderMaterial)image.Material).SetShaderParameter("room_image", texture is null ? default(Variant) : texture);
             visible |= image.IsVisibleInTree();
 
             // Encounters composite these layers into a separate 2D background texture.

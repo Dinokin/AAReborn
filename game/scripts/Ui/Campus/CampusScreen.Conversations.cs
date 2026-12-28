@@ -73,6 +73,7 @@ public partial class CampusScreen
             MeetingWorld = _world,
             FightResult = presentation.Fight,
             InitialReply = presentation.Door,
+            DialogueRoom = entryBackdrop is null ? _room : null,
             EntryBackdrop = entryBackdrop,
             HomeContinuation = presentation.Home,
             EncounterEndingResult = presentation.Ending?.Result,

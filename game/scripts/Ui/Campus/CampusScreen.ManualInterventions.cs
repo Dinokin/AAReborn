@@ -22,6 +22,7 @@ public partial class CampusScreen
             Name = "Conversation",
             // The new preview moves the actor out before the old conversation's queued deletion.
             PreparedPartner = partner,
+            DialogueRoom = _room,
             RoomId = _currentRoom,
             RoomWind = _population.WindForRoom(_currentRoom),
             Period = Period,

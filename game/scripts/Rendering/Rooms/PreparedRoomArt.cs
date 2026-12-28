@@ -8,11 +8,12 @@ namespace AAReborn.Rendering.Rooms;
 
 internal readonly record struct RoomRead(Backdrop[] Layers, Room? Geometry, bool Navigation, bool PrepareCollisions = false);
 
-internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
+internal sealed class PreparedRoomArt(RoomArtKey key, Backdrop[] layers) : IDisposable
 {
     private Dictionary<int, CampusRoomNavigation>? _arrivalNavigation;
     private Dictionary<int, Room>? _roomDefinitions;
     internal RoomArtKey Key { get; } = key;
+    internal Backdrop[] Layers { get; } = layers;
     internal Dictionary<string, Resource?> Backdrops { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal RoomFrame Frame { get; private set; } = RoomFrame.Original;
     internal List<ShaderMaterial>? AdditiveMaterials { get; private set; }
@@ -72,7 +73,7 @@ internal sealed class PreparedRoomArt(RoomArtKey key) : IDisposable
 
     internal static PreparedRoomArt? Read(RoomArtKey key, RoomRead request, Dictionary<string, RoomFrame?> cachedBackdrops, CancellationToken cancellation = default)
     {
-        var prepared = new PreparedRoomArt(key);
+        var prepared = new PreparedRoomArt(key, request.Layers);
 
         try
         {

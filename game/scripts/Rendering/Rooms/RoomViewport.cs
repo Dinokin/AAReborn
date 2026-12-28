@@ -49,13 +49,13 @@ internal static class RoomViewport
         return viewport;
     }
 
-    internal static TextureRect AddViewportImage(Control parent, RoomFrame frame, string name = "RoomGeometry")
+    private static TextureRect AddViewportImage(Control parent, RoomFrame frame)
     {
         Vector2 margin = (Vector2.One - frame.ProjectionScale) / 2;
 
         var viewportImage = new TextureRect
         {
-            Name = name,
+            Name = "RoomGeometry",
             Material = RoomComposite,
             AnchorLeft = margin.X,
             AnchorRight = 1 - margin.X,

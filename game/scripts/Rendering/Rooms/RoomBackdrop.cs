@@ -41,7 +41,7 @@ internal static class RoomBackdrop
         }
     }
 
-    internal static Control Create(CampusRoomArt art, RoomArtKey key, Action<Control>? bindLive, bool snapshot = false)
+    internal static Control Create(CampusRoomArt art, RoomArtKey key, Action<Control, RoomArt>? bindLive, bool snapshot = false)
     {
         var layers = new Control
         {
@@ -53,10 +53,19 @@ internal static class RoomBackdrop
         {
             if (!art.CampusRooms.Rooms.TryGetValue(key.RoomId, out Room? room))
             {
-                RoomFrame home = AddPrivateBackdrop(art, layers, key.RoomId, key.Evening);
+                RoomFrame home = AddPrivateBackdrop(art, layers, key);
 
                 if (snapshot)
                     layers.Size = home.PhotoSize;
+
+                return layers;
+            }
+
+            // Keep the live ordinary-room pass behind the encounter so background actors keep moving.
+            if (bindLive is not null && art.LoadRoomArt(key, room) is { } current)
+            {
+                bindLive(layers, current);
+                AddForegrounds(layers, current);
 
                 return layers;
             }
@@ -74,14 +83,7 @@ internal static class RoomBackdrop
             if (snapshot)
                 layers.Size = frame.PhotoSize;
 
-            // 4F1850 retains the live ordinary-room pass behind the scene. Sharing
-            // its viewport texture keeps moving background actors live; duplicating
-            // their current meshes here freezes both movement and animation.
-            if (bindLive is not null)
-            {
-                bindLive(layers);
-            }
-            else if (snapshot && room.Model.Length > 0 && art.LoadRoomArt(key, room)?.Geometry is { } geometry)
+            if (snapshot && room.Model.Length > 0 && art.LoadRoomArt(key, room)?.Geometry is { } geometry)
             {
                 SubViewport viewport = AddViewport(layers, frame, frame.PhotoSize);
                 viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
@@ -107,17 +109,161 @@ internal static class RoomBackdrop
         }
     }
 
-    internal static RoomFrame AddPrivateBackdrop(CampusRoomArt art, Control backdropParent, int destination, bool evening)
+    internal static bool AddForegrounds(Control parent, RoomArt art)
+    {
+        var hasForeground = false;
+
+        foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
+        {
+            if (backdrop.Mode != BackdropMode.Foreground)
+                continue;
+
+            AddBackdrop(parent, backdrop, texture, art.Frame);
+            hasForeground = true;
+        }
+
+        return hasForeground;
+    }
+
+    internal static TextureRect AddRoomImage(Control parent, RoomArt art, Control owner)
+    {
+        Texture2D? single = art.Background is null ? SingleBackground(art) : null;
+
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>(single is null ? "res://game/shaders/ui/room_composite.gdshader" : "res://game/shaders/ui/room_artwork.gdshader")
+        };
+
+        material.SetShaderParameter("room_scale", art.Frame.ProjectionScale);
+
+        var image = new TextureRect
+        {
+            Name = "RoomGeometry",
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Material = material
+        };
+
+        if (single is not null)
+        {
+            image.Texture = single;
+            parent.AddChild(image);
+            RoomArtwork.ExtendArtwork(image);
+        }
+        else
+        {
+            art.Background ??= CreateBackground(art, owner);
+            BindBackground(image, art, owner);
+            parent.AddChild(image);
+            image.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+
+        return image;
+    }
+
+    private static Texture2D? SingleBackground(RoomArt art)
+    {
+        Texture2D? single = null;
+
+        foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
+        {
+            if (backdrop.Mode == BackdropMode.Foreground)
+                continue;
+
+            if (single is not null || backdrop.Mode != BackdropMode.Base || backdrop.Bounds != new Rect2(Vector2.Zero, FrameSize))
+                return null;
+
+            single = texture;
+        }
+
+        return single;
+    }
+
+    private static SubViewport CreateBackground(RoomArt art, Control owner)
+    {
+        var viewport = new SubViewport
+        {
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+
+        var layers = new Control();
+        viewport.AddChild(layers);
+        RoomFrame frame = RoomFrame.Original;
+
+        foreach ((Backdrop backdrop, Texture2D texture) in art.Backdrops)
+        {
+            if (backdrop.Mode != BackdropMode.Foreground)
+                frame = AddBackdrop(layers, backdrop, texture, frame);
+        }
+
+        owner.AddChild(viewport);
+
+        return viewport;
+    }
+
+    private static void BindBackground(TextureRect image, RoomArt art, Control owner)
+    {
+        SubViewport cached = art.Background!;
+        Window window = owner.GetWindow();
+        image.Texture = cached.GetTexture();
+        image.TreeEntered += Attach;
+        image.TreeExiting += Detach;
+
+        void Attach()
+        {
+            art.BackgroundViews++;
+
+            if (art.BackgroundViews != 1)
+                return;
+
+            art.ResizeBackground = Refresh;
+            owner.Resized += art.ResizeBackground;
+            window.SizeChanged += art.ResizeBackground;
+            Refresh();
+        }
+
+        void Detach()
+        {
+            art.BackgroundViews--;
+
+            if (art.BackgroundViews != 0)
+                return;
+
+            window.SizeChanged -= art.ResizeBackground;
+            owner.Resized -= art.ResizeBackground;
+            art.ResizeBackground = null;
+
+            if (art.Background is null)
+                cached.QueueFree();
+        }
+
+        void Refresh()
+        {
+            Vector2 canvas = owner.Size;
+
+            if (canvas.X <= 0 || canvas.Y <= 0)
+                return;
+
+            Vector2I pixels = ViewportResolution.WindowPixels(window, canvas);
+            Control layers = cached.GetChild<Control>(0);
+
+            if (cached.Size == pixels && layers.Size == canvas)
+                return;
+
+            layers.Size = canvas;
+            cached.Size = pixels;
+            cached.GlobalCanvasTransform = Transform2D.Identity.Scaled(pixels / canvas);
+            cached.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        }
+    }
+
+    internal static RoomFrame AddPrivateBackdrop(CampusRoomArt art, Control backdropParent, RoomArtKey key)
     {
         RoomFrame frame = RoomFrame.Original;
 
-        foreach (Backdrop backdrop in ReadPrivateBackdrops(destination))
-        {
-            if (art.LoadBackdrop(backdrop.File, evening) is not { } texture)
-                continue;
-
+        foreach ((Backdrop backdrop, Texture2D texture) in art.LoadPrivateBackdrops(key))
             frame = AddBackdrop(backdropParent, backdrop, texture, frame);
-        }
 
         return frame;
     }

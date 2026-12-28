@@ -47,7 +47,7 @@ public partial class CampusRoomView
             MouseFilter = MouseFilterEnum.Ignore
         };
 
-        RoomBackdrop.AddPrivateBackdrop(Art, layers, destination, evening);
+        RoomBackdrop.AddPrivateBackdrop(Art, layers, new CampusRoomArt.RoomArtKey(destination, evening));
 
         if (layers.GetChildCount() == 0)
         {
@@ -63,6 +63,8 @@ public partial class CampusRoomView
         AddChild(layers);
         layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _layers = layers;
+        _roomDimMaterial = null;
+        RefreshDialogueDim();
         _camera = null;
         _clothesButton = null;
         _clickedDoor = null;
@@ -70,8 +72,6 @@ public partial class CampusRoomView
         _specialDoorButtons.Clear();
         SetProcess(false);
         PresentedRoom = destination;
-
-        Art.Remember(null, PresentedEvening != evening);
         PresentedEvening = evening;
         ArrivalPath = [];
 

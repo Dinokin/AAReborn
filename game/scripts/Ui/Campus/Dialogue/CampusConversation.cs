@@ -154,6 +154,7 @@ internal sealed partial class CampusConversation : Control
 
     internal DoorReply? InitialReply { get; init; }
 
+    internal CampusRoomView? DialogueRoom { get; init; }
     internal Control? EntryBackdrop { get; init; }
 
     internal CampusSocialOutcome? HomeContinuation { get; init; }
@@ -221,6 +222,7 @@ internal sealed partial class CampusConversation : Control
 
         AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        DialogueRoom?.BindDialogueDim(this, backdrop);
 
         var header = new ColorRect
         {

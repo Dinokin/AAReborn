@@ -12,13 +12,15 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
-    private const int RoomArtBudget = 4;
+    private const int RoomArtBudget = 7;
+    private const int FirstAnticipatedRoom = 1;
     private static bool _planningWarmed;
     private readonly HashSet<RoomArtKey> _roomRequests = [];
     private readonly List<RoomArtKey> _warmRooms = new(RoomArtBudget);
     private int[]? _arrivalRooms;
     private CampusAssetWorker? _assetWorker;
     private bool _departureInitialized;
+    private int _nextWarmRoom;
     private PlayerAvatarPreparation? _playerPreparation;
     private bool _preparingDeparture;
     private RoomArtKey? _preparingRoom;
@@ -248,21 +250,21 @@ public partial class CampusScreen
         bool changed = UpdateRoomWindow();
         _room.Art.RetainRoomArt(_warmRooms, changed);
 
-        var firstRoom = 1;
-
         if (!_preparingDeparture && _roomWindow?.Destination is { } destination)
         {
             if (PreparingDestination(worker, destination.RoomId))
                 return true;
 
-            if (destination != _warmRooms[0])
-                firstRoom++;
+            if (_nextWarmRoom == FirstAnticipatedRoom && destination != _warmRooms[0])
+                _nextWarmRoom++;
         }
 
-        for (int index = firstRoom; index < _warmRooms.Count; index++)
+        while (_nextWarmRoom < _warmRooms.Count)
         {
-            if (PrepareRoom(worker, _warmRooms[index]))
+            if (PrepareRoom(worker, _warmRooms[_nextWarmRoom]))
                 return true;
+
+            _nextWarmRoom++;
         }
 
         return false;
@@ -272,10 +274,11 @@ public partial class CampusScreen
     {
         bool evening = _room.PresentedEvening;
         RoomArtKey? destination = Travel.NextRoom is { } travelRoom ? DestinationArt(travelRoom) : null;
+        RoomArtKey? encounter = (_worldEncounter ?? _conversation?.InitialReply?.Encounter) is { } active ? DestinationArt(active.EncounterRoom) : null;
         CampusPeriod nextPeriod = _simulation.NextRequestedPeriod();
         int? activity = nextPeriod == CampusPeriod.Evening ? _details.Weekday == DayOfWeek.Sunday ? (int)CampusRoom.Station : _currentRoom : CampusSchedule.ActivityRoomId(nextPeriod, _details, _player);
         RoomArtKey? next = activity is { } room ? new RoomArtKey(room, nextPeriod == CampusPeriod.Evening) : null;
-        var window = new RoomWindow(new RoomArtKey(_currentRoom, evening), destination, next);
+        var window = new RoomWindow(new RoomArtKey(_room.PresentedRoom, evening), destination, encounter, next);
 
         bool changed = _roomWindow != window;
 
@@ -287,14 +290,18 @@ public partial class CampusScreen
             _roomWindow = window;
             _warmRooms.Clear();
             _warmRooms.Add(window.Current);
+            _nextWarmRoom = FirstAnticipatedRoom;
 
             if (destination is { } target)
                 Include(target);
 
+            if (encounter is { } backdrop)
+                Include(backdrop);
+
             if (next is { } scheduled)
                 Include(scheduled);
 
-            foreach (int exit in _room.Routes.GetExits(_currentRoom))
+            foreach (int exit in _room.Routes.GetExits(window.Current.RoomId))
             {
                 if (_warmRooms.Count == RoomArtBudget)
                     break;
@@ -375,7 +382,7 @@ public partial class CampusScreen
         _warmRooms.Clear();
     }
 
-    private readonly record struct RoomWindow(RoomArtKey Current, RoomArtKey? Destination, RoomArtKey? Activity);
+    private readonly record struct RoomWindow(RoomArtKey Current, RoomArtKey? Destination, RoomArtKey? Encounter, RoomArtKey? Activity);
 
     private sealed class PlayerAvatarPreparation(RosterMember member, CharacterAppearanceState appearance)
     {

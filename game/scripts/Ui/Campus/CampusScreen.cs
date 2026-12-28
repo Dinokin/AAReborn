@@ -282,6 +282,7 @@ public partial class CampusScreen : Control
         {
             _preparingRoom = null;
             _roomRequests.Clear();
+            _nextWarmRoom = FirstAnticipatedRoom;
             _room.Art.ClearRoomArt();
             _room.ShowRoom(_room.PresentedRoom, _room.PresentedEvening);
         }
@@ -706,7 +707,12 @@ public partial class CampusScreen : Control
         bool isEvening = Period == CampusPeriod.Evening;
 
         if (prepared is not null && prepared.Key == new RoomArtKey(encounterRoom, isEvening))
+        {
             roomView.Art.CacheBackdropImages(prepared);
+
+            if (!roomView.Art.CampusRooms.Rooms.ContainsKey(encounterRoom))
+                roomView.Art.LoadPrivateBackdrops(prepared.Key, prepared.Layers);
+        }
 
         return roomView.CreateEncounterBackdrop(encounterRoom, isEvening);
     }

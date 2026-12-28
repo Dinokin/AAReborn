@@ -64,7 +64,8 @@ internal partial class CampusSpeechBubbles : Control
             Remaining = remaining
         });
 
-        SetProcess(true);
+        if (_bubbles.Count == 1)
+            SetProcess(true);
     }
 
     internal CampusStandaloneBubbleCheckpoint[] CaptureStandalone(IReadOnlySet<int> restoredVoiceSeats)
@@ -131,7 +132,8 @@ internal partial class CampusSpeechBubbles : Control
         _occupied.Clear();
         Vector2 size = Size;
         float width = size.X;
-        bool showHeads = IsVisibleInTree() && _canShowSpeakerHeads();
+        bool visible = IsVisibleInTree();
+        bool showHeads = visible && _canShowSpeakerHeads();
         CampusRoomView.ProjectionPass projection = showHeads ? _room.BeginProjection(size) : default;
 
         foreach ((int seat, Bubble bubble) in _bubbles)
@@ -192,6 +194,8 @@ internal partial class CampusSpeechBubbles : Control
 
             _occupied.Add(bounds);
         }
+
+        _room.SetSpeechBubblesVisible(visible && _occupied.Count != 0);
     }
 
     private Rect2 FitBubble(Rect2 preferred, float width)
@@ -256,7 +260,10 @@ internal partial class CampusSpeechBubbles : Control
         bubble.Plate.QueueFree();
 
         if (_bubbles.Count == 0)
+        {
             SetProcess(false);
+            _room.SetSpeechBubblesVisible(false);
+        }
     }
 
     private sealed record Bubble(AudioStreamPlayer? Player, string Text, SubtitlePlate Plate)

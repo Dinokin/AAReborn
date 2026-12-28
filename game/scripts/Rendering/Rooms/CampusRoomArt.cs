@@ -8,34 +8,13 @@ namespace AAReborn.Rendering.Rooms;
 
 internal sealed class CampusRoomArt
 {
-    private const int RecentRoomLimit = 16;
-
     private readonly Dictionary<string, Texture2D?> _backdropTextures = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<RoomArtKey> _recentRooms = new(RecentRoomLimit);
     private readonly HashSet<Texture2D> _retainedBackdrops = [];
     private readonly Dictionary<RoomArtKey, RoomArt> _roomArt = [];
     private bool _artChanged;
 
     internal CampusRoomState CampusRooms { get; } = new();
     private Dictionary<int, Room> Rooms => CampusRooms.Rooms;
-
-    internal void Remember(RoomArtKey? presented, bool eveningChanged)
-    {
-        if (eveningChanged)
-            _recentRooms.Clear();
-
-        _artChanged = true;
-
-        if (presented is not { } key)
-            return;
-
-        _recentRooms.Remove(key);
-
-        if (_recentRooms.Count == RecentRoomLimit)
-            _recentRooms.RemoveAt(0);
-
-        _recentRooms.Add(key);
-    }
 
     internal Func<PreparedRoomArt?>? PrepareRoomArt(int roomId, bool evening)
     {
@@ -44,16 +23,21 @@ internal sealed class CampusRoomArt
         if (_roomArt.ContainsKey(key) || !Rooms.TryGetValue(roomId, out Room? room))
             return null;
 
-        Dictionary<string, RoomFrame?> cachedBackdrops = CachedBackdrops(room.Backdrops, evening);
+        BackdropSnapshot cached = CachedBackdrops(room.Backdrops, evening);
         bool readNavigation = !CampusRooms.HasNavigation(roomId);
 
         var request = new RoomRead(room.Backdrops, room, readNavigation, GameSettings.Instance.HighPolyCampus);
 
-        return () => PreparedRoomArt.Read(key, request, cachedBackdrops);
+        return () => PreparedRoomArt.Read(key, request, cached.Frames);
     }
 
     internal Task<PreparedRoomArt?>? PrepareEncounterBackdrop(int roomId, bool evening, CancellationToken cancellation)
     {
+        var key = new RoomArtKey(roomId, evening);
+
+        if (_roomArt.ContainsKey(key))
+            return null;
+
         Backdrop[] layers;
 
         try
@@ -65,41 +49,39 @@ internal sealed class CampusRoomArt
             return null;
         }
 
-        Dictionary<string, RoomFrame?> cached = CachedBackdrops(layers, evening);
+        BackdropSnapshot cached = CachedBackdrops(layers, evening);
 
-        foreach (Backdrop layer in layers)
-        {
-            if (evening && cached.GetValueOrDefault("U_" + layer.File) is not null)
-                continue;
+        return cached.NeedsRead ? Assets.Instance.PrepareInBackground(ReadLayers, cancellation) : null;
 
-            if (!cached.ContainsKey(layer.File) || (evening && !cached.ContainsKey("U_" + layer.File)))
-                return Assets.Instance.PrepareInBackground(ReadLayers, cancellation);
-        }
-
-        return null;
-
-        PreparedRoomArt? ReadLayers(CancellationToken stop) => PreparedRoomArt.Read(new RoomArtKey(roomId, evening), new RoomRead(layers, null, false), cached, stop);
+        PreparedRoomArt? ReadLayers(CancellationToken stop) => PreparedRoomArt.Read(key, new RoomRead(layers, null, false), cached.Frames, stop);
     }
 
-    private Dictionary<string, RoomFrame?> CachedBackdrops(Backdrop[] layers, bool evening)
+    private BackdropSnapshot CachedBackdrops(Backdrop[] layers, bool evening)
     {
         // A worker can outlive the live texture cache. Snapshot only the projection and availability.
         var cachedBackdrops = new Dictionary<string, RoomFrame?>(StringComparer.OrdinalIgnoreCase);
+        var needsRead = false;
 
         foreach (Backdrop backdrop in layers)
         {
-            CaptureBackdrop(backdrop.File);
-
-            if (evening)
-                CaptureBackdrop("U_" + backdrop.File);
+            if (!evening || !CaptureBackdrop("U_" + backdrop.File))
+                CaptureBackdrop(backdrop.File);
         }
 
-        return cachedBackdrops;
+        return new BackdropSnapshot(cachedBackdrops, needsRead);
 
-        void CaptureBackdrop(string file)
+        bool CaptureBackdrop(string file)
         {
-            if (_backdropTextures.TryGetValue($"{Assets.RoomArtworkPack}/{file}", out Texture2D? texture))
-                cachedBackdrops[file] = texture is null ? null : RoomFrame.FromTexture(texture);
+            if (!_backdropTextures.TryGetValue($"{Assets.RoomArtworkPack}/{file}", out Texture2D? texture))
+            {
+                needsRead = true;
+
+                return false;
+            }
+
+            cachedBackdrops[file] = texture is null ? null : RoomFrame.FromTexture(texture);
+
+            return texture is not null;
         }
     }
 
@@ -163,10 +145,10 @@ internal sealed class CampusRoomArt
 
         foreach ((RoomArtKey key, RoomArt art) in _roomArt)
         {
-            if (rooms.Contains(key) || _recentRooms.Contains(key))
+            if (rooms.Contains(key))
                 continue;
 
-            art.Geometry?.Free();
+            art.Release();
             _roomArt.Remove(key);
             removed = true;
         }
@@ -196,15 +178,36 @@ internal sealed class CampusRoomArt
     internal void ClearRoomArt()
     {
         foreach (RoomArt art in _roomArt.Values)
-            art.Geometry?.Free();
+            art.Release();
 
         _roomArt.Clear();
-        _recentRooms.Clear();
 
         foreach (Texture2D? texture in _backdropTextures.Values)
             texture?.Dispose();
 
         _backdropTextures.Clear();
+    }
+
+    internal List<LoadedBackdrop> LoadPrivateBackdrops(RoomArtKey key, Backdrop[]? prepared = null)
+    {
+        if (_roomArt.TryGetValue(key, out RoomArt? art))
+            return art.Backdrops;
+
+        var backdrops = new List<LoadedBackdrop>(prepared?.Length ?? 1);
+
+        foreach (Backdrop backdrop in prepared ?? ReadPrivateBackdrops(key.RoomId))
+        {
+            if (LoadBackdrop(backdrop.File, key.Evening) is { } texture)
+                backdrops.Add(new LoadedBackdrop(backdrop, texture));
+        }
+
+        if (backdrops.Count != 0)
+        {
+            _roomArt.Add(key, new RoomArt(backdrops, null));
+            _artChanged = true;
+        }
+
+        return backdrops;
     }
 
     internal RoomArt? LoadRoomArt(RoomArtKey key, Room room, PreparedRoomArt? prepared = null)
@@ -261,7 +264,11 @@ internal sealed class CampusRoomArt
             geometry = CampusRoomGeometry.BuildRoom(modelBytes, frame, additive);
         }
 
-        art = new RoomArt(backdrops, geometry);
+        art = new RoomArt(backdrops, geometry)
+        {
+            Frame = frame
+        };
+
         _roomArt.Add(key, art);
         _artChanged = true;
 
@@ -280,7 +287,27 @@ internal sealed class CampusRoomArt
         return assets.Texture(Assets.RoomArtworkPack, file, _backdropTextures);
     }
 
+    private readonly record struct BackdropSnapshot(Dictionary<string, RoomFrame?> Frames, bool NeedsRead);
+
     internal readonly record struct RoomArtKey(int RoomId, bool Evening);
     internal readonly record struct LoadedBackdrop(Backdrop Definition, Texture2D Texture);
-    internal sealed record RoomArt(List<LoadedBackdrop> Backdrops, Node3D? Geometry);
+
+    internal sealed record RoomArt(List<LoadedBackdrop> Backdrops, Node3D? Geometry)
+    {
+        internal RoomFrame Frame { get; init; } = RoomFrame.Original;
+        internal SubViewport? Background { get; set; }
+        internal int BackgroundViews { get; set; }
+        internal Action? ResizeBackground { get; set; }
+
+        internal void Release()
+        {
+            Geometry?.Free();
+
+            // Switching artwork packs can invalidate the cache while an encounter still displays this texture.
+            if (BackgroundViews == 0)
+                Background?.QueueFree();
+
+            Background = null;
+        }
+    }
 }
