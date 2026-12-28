@@ -40,6 +40,9 @@ public partial class EncounterScreen
         AddChild(ring);
         ring.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop, LayoutPresetMode.KeepSize);
         ring.Position = new Vector2(ring.Position.X, _insets.Top);
+        float diameter = ring.Size.X;
+        ring.PivotOffset = new Vector2(diameter / 2, 0);
+        ring.Scale = Vector2.One * (IconSize / diameter);
 
         const int heartSize = 18;
 
