@@ -258,9 +258,17 @@ static_assert(sizeof(WeightBinding) == 24 && sizeof(WeightTrack) == 244 && sizeo
 
 void apply_weights(WeightState& state, const WeightRequest& request, const WeightBatch& batch)
 {
+    const WeightState previous = state;
     float pose[samples * 8];
     if (!update_weights(state, request, pose))
         return;
+
+    // Each channel occupies two sample spans. A mode or layout change invalidates the entire binding set.
+    constexpr int channel_size = samples * 2;
+    const bool reset = previous.mode != state.mode;
+    const bool eyes = reset || previous.last.eyes != state.last.eyes || previous.last.right_eye != state.last.right_eye;
+    const bool mouth = reset || previous.last.mouth != state.last.mouth;
+    const bool changed[] = {eyes || previous.last.eye_blend != state.last.eye_blend, mouth || previous.last.mouth_blend != state.last.mouth_blend, eyes || previous.last.brow_blend != state.last.brow_blend, eyes || mouth};
 
     uint64_t current = 0;
     MeshInstance3D* mesh = nullptr;
@@ -268,6 +276,21 @@ void apply_weights(WeightState& state, const WeightRequest& request, const Weigh
     for (auto index = 0; index < batch.count; ++index)
     {
         const auto& binding = batch.bindings[index];
+        if (binding.tracks < 0)
+        {
+            if (!changed[binding.source / channel_size])
+                continue;
+        }
+        else if (binding.tracks > 0)
+        {
+            // Mixed tracks accumulate into the same slots, so recompute all of them when any input changes.
+            auto track = 0;
+            while (track < binding.tracks && !changed[batch.tracks[binding.source + track].channel / channel_size])
+                ++track;
+            if (track == binding.tracks)
+                continue;
+        }
+
         if (current != binding.mesh)
         {
             current = binding.mesh;

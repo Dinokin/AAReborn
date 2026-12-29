@@ -1,4 +1,5 @@
 ﻿using System.Runtime.InteropServices;
+using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -7,6 +8,7 @@ namespace AAReborn.Rendering.Characters.Shared.Physics;
 internal sealed partial class JoltGarment
 {
     private int _boundHip;
+    private Joint[]? _jointRoles;
     private int _pendingHip = -1;
     private bool _raised;
     private IList<MeshInstance3D> _skirt = [];
@@ -20,6 +22,7 @@ internal sealed partial class JoltGarment
                 return;
 
             field = value;
+            _jointRoles = null;
             Refit();
         }
     }
@@ -33,13 +36,18 @@ internal sealed partial class JoltGarment
 
     private unsafe Joint[] InspectSkins(List<SkinGroup> skins)
     {
-        var joints = new Joint[_rig.GetBoneCount()];
-        var prefixes = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (_jointRoles is null)
+        {
+            var joints = new Joint[_rig.GetBoneCount()];
+            var prefixes = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        for (var i = 0; i < joints.Length; ++i)
-            joints[i] = Classify(_rig.GetBoneName(i), prefixes);
+            for (var i = 0; i < joints.Length; ++i)
+                joints[i] = Classify(_rig.GetBoneName(i), prefixes);
 
-        fixed (Joint* roles = joints)
+            _jointRoles = joints;
+        }
+
+        fixed (Joint* roles = _jointRoles)
         {
             fixed (SkinGroup* bindings = CollectionsMarshal.AsSpan(skins))
             {
@@ -48,14 +56,21 @@ internal sealed partial class JoltGarment
             }
         }
 
-        return joints;
+        return _jointRoles;
     }
 
     private unsafe void Bind()
     {
         Clear();
         _dirty = false;
-        _version = _rig.GetVersion();
+        ulong version = _rig.GetVersion();
+
+        if (_version != version)
+        {
+            _jointRoles = null;
+            _version = version;
+        }
+
         int hip = _rig.FindBone("a01_J_Kosi_010");
 
         if (hip < 0)
@@ -91,7 +106,7 @@ internal sealed partial class JoltGarment
                 }
 
                 // Ordered mesh children are draw copies and shadow casters.
-                if (child is not Materials.OrderedCharacterMesh && child.GetChildCount() != 0)
+                if (child is not OrderedCharacterMesh && child.GetChildCount() != 0)
                     Collect(child);
             }
         }
@@ -165,7 +180,7 @@ internal sealed partial class JoltGarment
                 Skin = skins[index].Skin,
                 Group = (int)SkinRole.Body,
                 // Fit both shoe choices once so a doorway does not rebuild and resettle the whole garment.
-                Visible = node is Materials.OrderedCharacterMesh { CampusFootwear: true } || SourceVisible(node, visibilityRoot) ? 1 : 0
+                Visible = node is OrderedCharacterMesh { CampusFootwear: true } || SourceVisible(node, visibilityRoot) ? 1 : 0
             });
         }
 
@@ -198,7 +213,7 @@ internal sealed partial class JoltGarment
 
             MeshInstance3D node = candidates[body[i]].Mesh;
 
-            if (node is Materials.OrderedCharacterMesh { CampusFootwear: true })
+            if (node is OrderedCharacterMesh { CampusFootwear: true })
                 continue;
 
             node.VisibilityChanged += SourceVisibilityChanged;
@@ -240,9 +255,9 @@ internal sealed partial class JoltGarment
         {
             var skin = (Skin)replacement.Skin.Duplicate();
             skin.AddBind(hip, Transform3D.Identity);
-            Materials.CharacterShadows.RebindGarment(replacement.Node, replacement.Dynamic, skin);
+            CharacterShadows.RebindGarment(replacement.Node, replacement.Dynamic, skin);
 
-            if (_campus && replacement.Node is Materials.OrderedCharacterMesh mesh)
+            if (_campus && replacement.Node is OrderedCharacterMesh mesh)
                 mesh.SubmitDraws(0, 0, false);
         }
     }

@@ -218,7 +218,11 @@ namespace aa
             {
                 auto* node = ObjectDB::get_instance<Node3D>(ObjectID(static_cast<uint64_t>(request.argument)));
                 if (node && static_cast<unsigned>(index) < static_cast<unsigned>(rig->get_bone_count()))
-                    node->set_transform(rig->get_bone_global_pose(index));
+                {
+                    const auto& pose = rig->get_bone_global_pose(index);
+                    if (node->get_transform() != pose)
+                        node->set_transform(pose);
+                }
 
                 break;
             }

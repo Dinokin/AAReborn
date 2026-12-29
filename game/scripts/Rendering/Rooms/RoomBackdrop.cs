@@ -8,6 +8,34 @@ namespace AAReborn.Rendering.Rooms;
 
 internal static class RoomBackdrop
 {
+    internal static Control AddBackdropClip(Control parent)
+    {
+        var clip = new Control
+        {
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        parent.AddChild(clip);
+        clip.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+        return clip;
+    }
+
+    internal static void ClipBackdrop(Control backdrop, float coveredHeight)
+    {
+        // Godot rounds the clip position and height separately. Extend through the bottom pixel
+        // even at fractional scales, and offset the child back to its original full rectangle.
+        const int guard = 1;
+        float top = Mathf.Max(0, Mathf.Floor(coveredHeight) - guard);
+        float bottom = top > 0 ? guard : 0;
+        Control clip = backdrop.GetParent<Control>();
+        clip.ClipContents = top > 0;
+        clip.OffsetTop = top;
+        clip.OffsetBottom = bottom;
+        backdrop.OffsetTop = -top;
+        backdrop.OffsetBottom = -bottom;
+    }
+
     internal static SubViewport CreateBackdropSnapshot(Node parent, int roomId)
     {
         var viewport = new SubViewport

@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Text;
 using AAReborn.AssetLoading.Cache;
 
@@ -59,6 +59,9 @@ internal sealed class PpAssetIndex
 
     internal byte[]? Read(string pack, string member, bool shareBytes = false)
     {
+        if (_packs.Count == 0)
+            return null;
+
         if (!pack.EndsWith(".pp", StringComparison.OrdinalIgnoreCase))
             pack += ".pp";
 
@@ -236,8 +239,29 @@ internal sealed class PpAssetIndex
     private static void DecodeRetailHeader(Span<byte> bytes, long position)
     {
         // Each of the eight byte lanes advances modulo 256 once per round.
-        ReadOnlySpan<byte> laneInitialValues = [0xfa, 0x49, 0x7b, 0x1c, 0xf9, 0x4d, 0x83, 0x0a];
-        ReadOnlySpan<byte> step = [0x3a, 0xe3, 0x87, 0xc2, 0xbd, 0x1e, 0xa6, 0xfe];
+        ReadOnlySpan<byte> laneInitialValues =
+        [
+            0xfa,
+            0x49,
+            0x7b,
+            0x1c,
+            0xf9,
+            0x4d,
+            0x83,
+            0x0a
+        ];
+
+        ReadOnlySpan<byte> step =
+        [
+            0x3a,
+            0xe3,
+            0x87,
+            0xc2,
+            0xbd,
+            0x1e,
+            0xa6,
+            0xfe
+        ];
 
         for (var i = 0; i < bytes.Length; i++, position++)
         {
@@ -250,7 +274,42 @@ internal sealed class PpAssetIndex
     private static void DecodeRetailPayload(Span<byte> bytes)
     {
         // AA2 restarts the payload key for each member and leaves an incomplete final word as-is.
-        ReadOnlySpan<byte> key = [0x4d, 0x2d, 0xbf, 0x6a, 0x5b, 0x4a, 0xce, 0x9d, 0xf4, 0xa5, 0x16, 0x87, 0x92, 0x9b, 0x13, 0x03, 0x8f, 0x92, 0x3c, 0xf0, 0x98, 0x81, 0xdb, 0x8e, 0x5f, 0xb4, 0x1d, 0x2b, 0x90, 0xc9, 0x65, 0x00];
+        ReadOnlySpan<byte> key =
+        [
+            0x4d,
+            0x2d,
+            0xbf,
+            0x6a,
+            0x5b,
+            0x4a,
+            0xce,
+            0x9d,
+            0xf4,
+            0xa5,
+            0x16,
+            0x87,
+            0x92,
+            0x9b,
+            0x13,
+            0x03,
+            0x8f,
+            0x92,
+            0x3c,
+            0xf0,
+            0x98,
+            0x81,
+            0xdb,
+            0x8e,
+            0x5f,
+            0xb4,
+            0x1d,
+            0x2b,
+            0x90,
+            0xc9,
+            0x65,
+            0x00
+        ];
+
         int encodedLength = bytes.Length - bytes.Length % sizeof(uint);
 
         for (var i = 0; i < encodedLength; i++)

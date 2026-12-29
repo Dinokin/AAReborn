@@ -67,7 +67,7 @@ public partial class GameRoot
             campus.ProcessMode = ProcessModeEnum.Disabled;
 
         FinishOpeningCampus(campus.Resuming);
-        Reveal(CreateTween(), CampusEvents.RevealSeconds);
+        Reveal(CreateTween(), campus.Resuming && !GameSettings.Instance.HighPolyCampus ? FadeSeconds : CampusEvents.RevealSeconds);
     }
 
     private void OpenCampus(ClassSaveResume resume)
@@ -81,7 +81,7 @@ public partial class GameRoot
             return;
         }
 
-        if (GameSettings.Instance.HighPolyCampus)
+        if (GameSettings.Instance.HighPolyCampus || resume.Snapshot is not null)
         {
             PrepareCampus(details, player, resume);
 
@@ -89,10 +89,6 @@ public partial class GameRoot
         }
 
         _campus = CreateCampus(details, player, resume);
-
-        if (resume.Snapshot is not null && _fade.Visible)
-            _campus.ProcessMode = ProcessModeEnum.Disabled;
-
         AddChild(_campus);
         FinishOpeningCampus(true);
     }

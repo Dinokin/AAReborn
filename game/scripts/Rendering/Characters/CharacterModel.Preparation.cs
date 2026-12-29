@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -116,6 +116,7 @@ internal static partial class CharacterModel
     {
         private readonly Dictionary<XxModel, Dictionary<XxFrame, PreparedFrame>> _meshes = new(ReferenceEqualityComparer.Instance);
         private readonly List<XxModel> _textureSources = [];
+        internal Assets.CharacterFiles? LooseFiles;
         private Dictionary<HairKey, HairPart?>? _hair;
         internal XxModel Skeleton { get; } = skeleton;
         internal XxModel Legs { get; } = legs;
@@ -138,6 +139,7 @@ internal static partial class CharacterModel
         internal PreparedFace? MorphedFace { get; set; }
         internal Dictionary<HairKey, HairPart?> Hair => _hair ??= [];
         internal PreparedTextures Textures { get; } = new();
+        internal HashSet<string>? ActiveSkinParts => request.ActiveSkinParts;
 
         internal bool IsFor(RosterMember member) => ReferenceEquals(request.Member, member);
 
@@ -220,24 +222,6 @@ internal static partial class CharacterModel
             }
 
             Assets.CharacterDependencies.Track(null);
-
-            // The opening fade can finish during outfit I/O. Only share completed base assets,
-            // since cancellation can clear the worker's texture buffers.
-            if (preparation is not null && previous is null && !request.Conversation && !request.BodyOnly)
-            {
-                var readyBase = new PreparedEncounterModels(request, skeleton, legs, face)
-                {
-                    _hair = cached?.Hair,
-                    Colliders = cached?.Colliders,
-                    ChestPreset = cached?.Chest,
-                    MorphedFace = cached?.Morph,
-                    Tongue = cached?.Tongue,
-                    Glasses = cached?.Glasses
-                };
-
-                readyBase.Restore(savedBase);
-                preparation.Publish(readyBase);
-            }
 
             PreparedBody? body = request.BodyOnly ? null : previous?.Body;
             CacheEntry? outfitEntry = null;
@@ -438,7 +422,7 @@ internal static partial class CharacterModel
             try
             {
                 // A cached base can lack skin parts exposed by a different outfit.
-                if (prepareGarments && previous is null && (savedBase is null || savedOutfit is null))
+                if (prepareGarments && (request.ActiveSkinParts is not null || (previous is null && (savedBase is null || savedOutfit is null))))
                 {
                     var source = new SkinSource(ReadAppearanceColor(fields, OriginalCardFields.SkinColor), fields[OriginalCardFields.TanType], fields[OriginalCardFields.TanOpacity] * PercentReciprocal, OriginalSkinTextures.Read(male, overrides), overrides);
                     result.Textures.PrepareSkin(result, source, fields[CardFaceSlotOffset], cancellation);
@@ -575,6 +559,7 @@ internal static partial class CharacterModel
 
         internal void ReleasePreparedBuffers()
         {
+            LooseFiles = null;
             _meshes.Clear();
             Textures.Clear();
         }
@@ -613,7 +598,20 @@ internal static partial class CharacterModel
 
         internal void Publish(PreparedEncounterModels models)
         {
+            models.LooseFiles = Assets.ShareCharacterFiles();
             _published = models;
+        }
+
+        internal void ReleaseUnclaimedBuffers()
+        {
+            if (ClaimedModels is not null)
+                return;
+
+            // Publication can precede the final texture reads. Let the producer finish before clearing its buffers.
+            if (Completion.IsCompleted)
+                ReleasePublishedBuffers();
+            else
+                _ = Completion.ContinueWith(static (_, state) => ((PreparingCharacter)state!).ReleasePublishedBuffers(), this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
 
         internal void ReleasePublishedBuffers()
@@ -634,15 +632,18 @@ internal static partial class CharacterModel
         internal bool Outdoor { get; init; }
         internal bool BodyOnly => Replacement.HasValue;
         internal PreparedEncounterModels? Partner { get; init; }
+        internal HashSet<string>? ActiveSkinParts { get; init; }
 
         internal EncounterModelRequest WithPartner(PreparedEncounterModels? partner)
         {
             if (partner is null || !partner.Matches(Member, Style))
                 return this;
 
+            // The live skin dictionary can change while the replacement is loading.
             return this with
             {
-                Partner = partner
+                Partner = partner,
+                ActiveSkinParts = BodyOnly && partner.SharedTextures?.Skin is { } skin ? new HashSet<string>(skin.Keys, skin.Comparer) : null
             };
         }
     }

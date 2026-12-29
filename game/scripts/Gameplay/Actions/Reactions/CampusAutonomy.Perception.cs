@@ -25,7 +25,18 @@ internal sealed partial class CampusAutonomy
 
     internal int RoomOccupants(int roomId)
     {
-        return _world.Locations.Keys.Append(_class.PlayerSeat).Distinct().Count(seat => TryTargetLocation(seat, out CampusActorLocation location) && location.Room == roomId);
+        var count = 0;
+
+        foreach (int seat in _world.Locations.Keys)
+        {
+            if (TryTargetLocation(seat, out CampusActorLocation location) && location.Room == roomId)
+                count++;
+        }
+
+        if (!_world.HasAutoPlayer && TryTargetLocation(_class.PlayerSeat, out CampusActorLocation player) && player.Room == roomId)
+            count++;
+
+        return count;
     }
 
     // 511240 combines the near and view-cone lists; private rooms (40..60)
@@ -111,6 +122,21 @@ internal sealed partial class CampusAutonomy
             CampusEncounterRequest request = encounter.Session.Request;
             _observationParticipants.Encounters[request.InitiatorSeat] ??= encounter;
             _observationParticipants.Encounters[request.RecipientSeat] ??= encounter;
+        }
+
+        // Match the first active controller in dictionary order, including the third participant of an interruption.
+        Array.Clear(_observationParticipants.Conversations);
+
+        foreach (Routine routine in _routines.Values)
+        {
+            if (routine.Stage != RoutineStage.Acting || routine.Plan.TargetSeat is not { } partner)
+                continue;
+
+            _observationParticipants.Conversations[routine.Seat] ??= routine;
+            _observationParticipants.Conversations[partner] ??= routine;
+
+            if (routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Plan.AboutSeat is { } thirdSeat)
+                _observationParticipants.Conversations[thirdSeat] ??= routine;
         }
 
         foreach (Gathering gathering in _gatherings)
@@ -205,6 +231,7 @@ internal sealed partial class CampusAutonomy
 
     private sealed class ObservationParticipants
     {
+        internal readonly Routine?[] Conversations = new Routine?[GameSession.SeatCount];
         internal readonly NpcEncounterState?[] Encounters = new NpcEncounterState?[GameSession.SeatCount];
         internal uint GatheringSeats;
     }

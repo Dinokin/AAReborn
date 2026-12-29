@@ -1,3 +1,4 @@
+﻿using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -36,7 +37,6 @@ internal static partial class CharacterModel
         RosterMember member, int useCase, bool outdoorShoes, WardrobePreviewMode wardrobeMode, int? conversationClip, EncounterBinding? encounter = null, Action<Action<float, float, double>>? bindFaceAnimation = null, Action<Action<Func<int, Vector3?>?>>? bindGazeTarget = null, CharacterLightingBinding? lighting = null, Action<Action<byte[], AauTanEdits>>? bindPalette = null, EncounterOutfit? previewOutfit = null, PreviewBinding? previewBinding = null, CardRenderPose? cardPose = null,
         ConversationPresentation conversation = default, PreparedEncounterModels? preparedModels = null)
     {
-        using var assetContext = new Assets.CharacterAssetContext(member);
         bool catalog = wardrobeMode == WardrobePreviewMode.Catalog;
         WardrobeActions? wardrobeActions = null;
         Action<int, CharacterFaceExpression?>? changeConversationPose = null;
@@ -51,6 +51,7 @@ internal static partial class CharacterModel
             resources.WardrobeSources.Remove(member, out preparedModels);
 
         PreparedEncounterModels? prepared = preparedModels is { } candidate && candidate.Matches(member, style) ? candidate : null;
+        using var assetContext = new Assets.CharacterAssetContext(member, prepared is null ? null : Interlocked.Exchange(ref prepared.LooseFiles, null));
         byte[] card = style?.NativeCard ?? member.NativeCard ?? throw new InvalidDataException("Character card data is missing.");
         bool conversationPartner = conversationClip.HasValue && conversation.Clothing.HasValue;
         EncounterTextures? sharedTextures = encounter?.Textures ?? (conversationPartner || campus ? prepared?.SharedTextures ?? new EncounterTextures() : null);
@@ -173,12 +174,17 @@ internal static partial class CharacterModel
         model.SetMeta("preview_clip", initialClip);
 
         if (sharedTextures is not null)
+        {
+            // A position change stages a separate body while the live actor still owns its meshes.
+            RenderedMeshes? previousMeshes = conversationPartner ? prepared?.Rendered : encounter?.PreviousMeshes;
+
             sharedTextures.Building = new RenderedMeshes
             {
                 Model = model,
-                Previous = conversationPartner ? prepared?.Rendered : null,
-                ShareGeometry = conversationPartner && prepared?.Rendered is not null
+                Previous = previousMeshes,
+                ShareGeometry = previousMeshes is not null
             };
+        }
 
         Dictionary<string, Transform3D> ReadPreviewRig(int clip)
         {
@@ -455,6 +461,7 @@ internal static partial class CharacterModel
                     model.AddChild(encounterClothing);
                     encounterClothing.Initialize(context.Target, encounter.Outfit, physics);
                     encounter.Replacing = null;
+                    encounter.PreviousMeshes = null;
 
                     bool IsReplaceableBodyNode(Node node) => node != bodyRig.Skeleton && node != physics;
 
@@ -582,7 +589,7 @@ internal static partial class CharacterModel
             if (cardPose != null)
                 faceController?.SelectCardEyes(cardPose.Face);
 
-            var creatorHairParts = new Dictionary<int, CreatorHairPart>();
+            Dictionary<int, CreatorHairPart>? creatorHairParts = liveSliders ? new Dictionary<int, CreatorHairPart>(HairPartCount) : null;
             CreatorHairLayer[][]? creatorHairLayers = liveSliders ? new CreatorHairLayer[HairPartCount][] : null;
 
             for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
@@ -950,7 +957,7 @@ internal static partial class CharacterModel
 
                     if (hairChanged)
                     {
-                        foreach ((int hairPartIndex, CreatorHairPart part) in creatorHairParts)
+                        foreach ((int hairPartIndex, CreatorHairPart part) in creatorHairParts!)
                             part.Update(updatedCardFields[OriginalCardFields.HairAdjust0 + hairPartIndex], creatorHeadDelta);
 
                         for (var hairPartIndex = 0; hairPartIndex < HairPartCount; hairPartIndex++)
@@ -1740,12 +1747,15 @@ internal static partial class CharacterModel
                 if (slot == 0 || !faceRig.TryGetValue(GlassesAnchorName, out Transform3D glassesAnchor))
                     return;
 
-                FormattableString glassesNameFormat = $"AS00_3{slot - 1}_00_00.xx";
-                string glassesName = FormattableString.Invariant(glassesNameFormat);
                 XxModel? glasses = prepared?.Glasses;
 
-                if (glasses is null && ReadModelAsset(Maker, glassesName, "jg2e01_", overrides) is { } glassesFile)
-                    glasses = ParseModelAsset(glassesName, glassesFile, overrides);
+                if (glasses is null)
+                {
+                    var glassesName = string.Create(CultureInfo.InvariantCulture, $"AS00_3{slot - 1}_00_00.xx");
+
+                    if (ReadModelAsset(Maker, glassesName, "jg2e01_", overrides) is { } glassesFile)
+                        glasses = ParseModelAsset(glassesName, glassesFile, overrides);
+                }
 
                 if (glasses is not null)
                 {
@@ -1791,17 +1801,39 @@ internal static partial class CharacterModel
                         resources?.Share(loaded.Model);
                 }
 
-                partner?.Hair.TryAdd(key, hairPart);
-
                 if (hairPart is not { } hair)
+                {
+                    partner?.Hair.TryAdd(key, null);
+
                     return null;
+                }
 
                 XxFrame hairRoot = Attachment(hair.Model, "AS00_N_kami");
-                CharacterAppearanceMotion.HairLength? length = CharacterAppearanceMotion.BindHair(Frames(hairRoot), hair.Motion);
-                Dictionary<string, Transform3D>? hairPose = length?.Sample(adjustment);
+                CharacterAppearanceMotion.HairLength? length = null;
+                IReadOnlyDictionary<string, Transform3D>? hairPose = null;
 
-                if (bindShape is null)
-                    length = null;
+                if (hair.Motion is not null)
+                {
+                    if (!liveSliders && hair.SampledLength == adjustment && hair.SampledPose is not null)
+                    {
+                        hairPose = hair.SampledPose;
+                    }
+                    else
+                    {
+                        length = CharacterAppearanceMotion.BindHair(Frames(hairRoot), hair.Motion);
+                        hairPose = length?.Sample(adjustment);
+
+                        // Creator resamples into a mutable dictionary. Only fixed poses can cross scenes.
+                        if (!liveSliders && partner is not null)
+                            hair = hair with
+                            {
+                                SampledLength = adjustment,
+                                SampledPose = hairPose
+                            };
+                    }
+                }
+
+                partner?.Hair.TryAdd(key, hair);
 
                 var hairRig = new CharacterRig(model, rigName);
                 var hairMeshes = new List<MeshInstance3D>();
@@ -1811,16 +1843,18 @@ internal static partial class CharacterModel
                 if (hair.Physics is { Bodies.Length: > 0 } hairPhysics)
                     physics.Hair.Attach(hairRig.Skeleton, hairPhysics, hairRoot);
 
-                var part = new CreatorHairPart(hairMeshes, hairRig, UpdateHairPose);
-
-                if (ruleTargets is not null)
-                {
-                    part.RuleTargets = CreatorModelTargets.Defer(hair.Model, hairRig, hairRoot);
-                    ruleTargets.Add(part.RuleTargets);
-                }
-
-                foreach (MeshInstance3D mesh in part.Meshes)
+                foreach (MeshInstance3D mesh in hairMeshes)
                     mesh.Show();
+
+                if (ruleTargets is null)
+                    return null;
+
+                var part = new CreatorHairPart(hairMeshes, hairRig, UpdateHairPose)
+                {
+                    RuleTargets = CreatorModelTargets.Defer(hair.Model, hairRig, hairRoot)
+                };
+
+                ruleTargets.Add(part.RuleTargets);
 
                 return part;
 
@@ -1845,7 +1879,7 @@ internal static partial class CharacterModel
 
             void SelectHair(int hairPartIndex, ReadOnlySpan<byte> cardFields)
             {
-                if (creatorHairParts.Remove(hairPartIndex, out CreatorHairPart? previousHairPart))
+                if (creatorHairParts is not null && creatorHairParts.Remove(hairPartIndex, out CreatorHairPart? previousHairPart))
                     RemoveHair(previousHairPart);
 
                 var key = HairKey.FromCard(cardFields, hairPartIndex);
@@ -1854,7 +1888,7 @@ internal static partial class CharacterModel
                 CreatorHairPart? part = BuildHair(key, adjustment, rigName);
 
                 if (part is not null)
-                    creatorHairParts[hairPartIndex] = part;
+                    creatorHairParts![hairPartIndex] = part;
             }
 
             void SelectHairLayers(int hairPartIndex)
@@ -2059,7 +2093,7 @@ internal static partial class CharacterModel
                     }
                     : null;
 
-                Func<string, bool> isFaceFrameVisible = FaceVisibility(faceModel, bindShape is not null);
+                Func<string, bool> isFaceFrameVisible = liveSliders ? FaceVisibility(faceModel, true) : faceVisibility;
 
                 if (previewBinding?.EmoteFrames is { } emotes)
                     foreach (XxFrame frame in Frames(root))

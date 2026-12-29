@@ -1,4 +1,5 @@
-﻿using AAReborn.Rendering.Characters.Shared.Native;
+﻿using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 using static AAReborn.Rendering.Characters.Shared.Native.NativeCharacter;
 
@@ -112,6 +113,7 @@ internal sealed partial class JoltGarment : Node
             _rig.VisibilityChanged -= SourceVisibilityChanged;
 
         Clear();
+        _jointRoles = null;
         RequestReady();
     }
 
@@ -181,7 +183,7 @@ internal sealed partial class JoltGarment : Node
             Bind();
     }
 
-    internal bool PendingMesh(Materials.OrderedCharacterMesh mesh)
+    internal bool PendingMesh(OrderedCharacterMesh mesh)
     {
         foreach (Replacement replacement in _replacements)
         {
@@ -279,7 +281,7 @@ internal sealed partial class JoltGarment : Node
             if (!IsInstanceValid(replacement.Node) || replacement.Node.Mesh != replacement.Dynamic)
                 continue;
 
-            Materials.CharacterShadows.RebindGarment(replacement.Node, replacement.Original, replacement.Skin);
+            CharacterShadows.RebindGarment(replacement.Node, replacement.Original, replacement.Skin);
         }
     }
 

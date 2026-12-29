@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Cards;
@@ -117,6 +117,7 @@ internal static partial class CharacterModel
 
         internal static byte[] PatternPixels(Image image, int hue, int lightness, bool ramp)
         {
+            image.ClearMipmaps();
             image.Convert(Image.Format.Rgba8);
             byte[] pixels = image.GetData();
             ApplyPattern(pixels, hue, lightness, ramp);
@@ -256,7 +257,17 @@ internal static partial class CharacterModel
                 mask.ClearMipmaps();
                 mask.Convert(Image.Format.Rgba8);
 
-                if (mask.GetWidth() != width || mask.GetHeight() != height)
+                Vector2I maskSize = mask.GetSize();
+
+                // AAU supplies a single black pixel for absent components of a custom tan.
+                if (maskSize == Vector2I.One && mask.GetPixel(0, 0).R == 0)
+                {
+                    ApplyLookup(image, skinLookup);
+
+                    return;
+                }
+
+                if (maskSize.X != width || maskSize.Y != height)
                     mask.Resize(width, height);
             }
 

@@ -1,11 +1,16 @@
-using AAReborn.AssetLoading.Cache;
+﻿using AAReborn.AssetLoading.Cache;
 using AAReborn.Storage.Installation;
 
 namespace AAReborn.AssetLoading;
 
 public partial class Assets
 {
-    [ThreadStatic] private static Dictionary<string, byte[]>? _characterFiles;
+    [ThreadStatic] private static CharacterFiles? _characterFiles;
+
+    internal static CharacterFiles ShareCharacterFiles()
+    {
+        return _characterFiles ??= new CharacterFiles();
+    }
 
     internal byte[]? ReadSharedFile(string path, int maximumBytes) => _installation?.ReadLoose(path, maximumBytes, true);
 
@@ -28,6 +33,11 @@ public partial class Assets
         {
             return null;
         }
+    }
+
+    internal sealed class CharacterFiles
+    {
+        internal readonly Dictionary<string, Lazy<byte[]?>> Reads = new(StringComparer.Ordinal);
     }
 
     private sealed partial class Installation
@@ -74,7 +84,7 @@ public partial class Assets
 
         private string[] EnabledSets()
         {
-            string? directory = ResolveLoosePath(DataPath, "sets");
+            string? directory = Files.ResolveLoosePath(DataPath, ["sets"]);
 
             if (directory is null)
             {
@@ -149,19 +159,42 @@ public partial class Assets
 
         internal byte[]? ReadLoose(string path, int? maximumBytes = null, bool shareBytes = false)
         {
-            if (!shareBytes || maximumBytes.HasValue || _assetCharacter is null || Files is not AndroidInstallationFiles)
+            if (!shareBytes || maximumBytes.HasValue || _assetCharacter is null)
                 return ReadLooseFile(path, maximumBytes ?? Array.MaxLength, shareBytes);
 
-            // Even a byte-cache hit opens the Android document to check its timestamp. Recheck on the next character build.
-            if (_characterFiles?.TryGetValue(path, out byte[]? bytes) == true)
-                return bytes;
+            // Preparation and assembly can overlap. Share each read only for the current character build.
+            Dictionary<string, Lazy<byte[]?>> reads = ShareCharacterFiles().Reads;
+            Lazy<byte[]?> read;
 
-            bytes = ReadLooseFile(path, Array.MaxLength, true);
+            lock (reads)
+            {
+                if (!reads.TryGetValue(path, out read!))
+                {
+                    read = PrepareLooseRead(path);
+                    reads.Add(path, read);
+                }
+            }
 
-            if (bytes is not null)
-                (_characterFiles ??= new Dictionary<string, byte[]>(StringComparer.Ordinal)).Add(path, bytes);
+            try
+            {
+                return read.Value;
+            }
+            finally
+            {
+                if (!read.IsValueCreated || read.Value is null)
+                    lock (reads)
+                    {
+                        if (reads.GetValueOrDefault(path) == read)
+                            reads.Remove(path);
+                    }
+            }
+        }
 
-            return bytes;
+        private Lazy<byte[]?> PrepareLooseRead(string path)
+        {
+            return new Lazy<byte[]?>(Read);
+
+            byte[]? Read() => ReadLooseFile(path, Array.MaxLength, true);
         }
 
         private byte[]? ReadLooseFile(string path, int maximumBytes, bool shareBytes)

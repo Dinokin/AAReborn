@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Encounters;
 using Godot;
 
@@ -167,13 +167,21 @@ public partial class EncounterScreen
         // Convert both endpoints so high-resolution canvas stretching does not
         // move the feedback away from the pointer or change its logical density.
         Transform2D inverse = GetGlobalTransformWithCanvas().AffineInverse();
-        Vector2 pathStart = inverse * (motion.Position - motion.Relative);
-        Vector2 pathEnd = inverse * motion.Position;
+        Vector2 position = motion.Position;
+        Vector2 pathStart = inverse * (position - motion.Relative);
+        Vector2 pathEnd = inverse * position;
         Vector2 delta = pathEnd - pathStart;
         float pathLength = delta.Length();
 
         if (pathLength <= 0)
             return;
+
+        if (_preferenceHeartDistance >= pathLength)
+        {
+            _preferenceHeartDistance -= pathLength;
+
+            return;
+        }
 
         Vector2 direction = delta / pathLength;
         float directionAngle = direction.Angle() + Mathf.Pi;
@@ -230,7 +238,7 @@ public partial class EncounterScreen
             float previousPhase = _beatPhase;
             _beatPhase = (_beatPhase + (float)delta * _beatsPerSecond) % 1;
 
-            if (previousPhase >= secondPulse + pulseDuration && _beatPhase >= secondPulse + pulseDuration)
+            if (AtRest(previousPhase) && AtRest(_beatPhase))
                 return;
 
             bool first = _beatPhase < secondPulse;
@@ -239,6 +247,8 @@ public partial class EncounterScreen
             _mobileHeart.Scale = Vector2.One * (1 + (first ? firstGrowth : secondGrowth) * pulse);
 
             return;
+
+            static bool AtRest(float phase) => phase >= pulseDuration && (phase < secondPulse || phase - secondPulse >= pulseDuration);
         }
 
         var seconds = (float)Math.Max(0, delta);

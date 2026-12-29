@@ -74,7 +74,7 @@ bool garment_step(handle actor, character_state& character, const simulation_fra
     if (displaced && !cloth::recreate(actor, state, pose))
         return false;
 
-    step_interval interval {elapsed, state.reset, state.redrape};
+    step_interval interval {elapsed, state.reset, state.redrape, frame.frame, character.warming};
     state.redrape.reset();
     for (auto& panel : state.panels)
     {

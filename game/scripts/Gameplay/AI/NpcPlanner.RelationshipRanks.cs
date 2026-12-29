@@ -10,10 +10,9 @@ internal sealed partial class NpcPlanner
 
     private static int Affinity(int actorSeat, int targetSeat, CampusSocialState social)
     {
-        int loveLevel = social.RelationshipLevel(actorSeat, targetSeat, 0);
-        int likeLevel = social.RelationshipLevel(actorSeat, targetSeat, 1);
+        ReadOnlySpan<int> levels = social.RelationshipLevels(actorSeat, targetSeat);
 
-        return Math.Min(loveLevel, likeLevel);
+        return Math.Min(levels[0], levels[1]);
     }
 
     private static int OrientationPair(int actorSeat, bool sameGender, CampusSocialState social)
@@ -60,15 +59,15 @@ internal sealed partial class NpcPlanner
 
     private static RelationshipRanks RankRelationshipAxes(CampusSocialState social, int ownerSeat, int targetSeat)
     {
-        const int relationshipAxisCount = 4;
+        ReadOnlySpan<int> counts = social.RelationshipCounts(ownerSeat, targetSeat);
         var maximum = 0;
         var runnerUp = 0;
         RelationshipAxes primary = RelationshipAxes.None;
         RelationshipAxes secondary = RelationshipAxes.None;
 
-        for (var axis = 0; axis < relationshipAxisCount; axis++)
+        for (var axis = 0; axis < counts.Length; axis++)
         {
-            int count = social.RelationshipCount(ownerSeat, targetSeat, axis);
+            int count = counts[axis];
 
             if (count <= 0)
                 continue;

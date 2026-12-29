@@ -146,6 +146,7 @@ namespace cloth
     {
         const hip_envelope& envelope;
         float pivot, units;
+        Transform3D hip_inverse;
         std::vector<Transform3D> transforms;
         std::vector<joint> bindings;
         std::vector<hip_envelope::gap> contacts;
@@ -257,14 +258,13 @@ namespace cloth
             transforms.assign(count, Transform3D());
             bindings.assign(count, {});
             auto skirt_chain = false;
-            auto inverse = rig.world<true>(input.hip).affine_inverse();
             for (auto i = 0; i < count; ++i)
             {
                 int bone = skin->get_bind_bone(i);
                 if (static_cast<unsigned>(bone) >= static_cast<unsigned>(input.bones))
                     continue;
 
-                transforms[i] = compose(compose(inverse, rig.world<true>(bone)), skin->get_bind_pose(i));
+                transforms[i] = compose(compose(hip_inverse, rig.world<true>(bone)), skin->get_bind_pose(i));
                 bindings[i] = input.joints[bone];
                 if (bindings[i].role == mesh_role::row)
                 {
@@ -286,8 +286,12 @@ namespace cloth
                 const auto primitive = mesh->surface_get_primitive_type(surface);
                 bool eligible = arrays.stride && primitive == Mesh::PRIMITIVE_TRIANGLES && arrays.indices.size() % 3 == 0;
                 std::vector<mesh_vertex> vertices(eligible ? arrays.vertices.size() : 0);
-                uint64_t flags = mesh->surface_get_format(surface) & Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
                 bool active = eligible && skin_vertices(arrays, vertices, skirt_chain);
+                // With no active stream the original mesh stays bound. Mixed meshes still need all surfaces.
+                if (!active && surface_count == 1)
+                    return true;
+
+                uint64_t flags = mesh->surface_get_format(surface) & Mesh::ARRAY_FLAG_USE_8_BONE_WEIGHTS;
                 if (active)
                 {
                     if (skirt_chain)

@@ -11,7 +11,7 @@ class AASkinSurfaces : public RefCounted
             Vector<uint8_t> attributes, indices;
             Vector<AABB> bounds;
             AABB rest;
-            uint32_t vertices, index_count;
+            uint32_t vertices, index_count, rigid_joint;
             uint64_t format;
         };
 
@@ -26,7 +26,8 @@ namespace aa
         ObjectID rig;
         Ref<Skin> skin;
         size_t binding_index;
-        int count;
+        int count, changed_begin, changed_end;
+        uint64_t changed_joints;
         uint64_t checked = 0, generation = 0, uploaded = 0;
         const Transform3D* transforms = nullptr;
 
@@ -61,6 +62,9 @@ namespace aa
 
             checked = submission;
             generation = binding->generation;
+            changed_begin = binding->changed_begin;
+            changed_end = binding->changed_end;
+            changed_joints = binding->changed_joints;
             transforms = binding->transforms.data();
             return true;
         }
@@ -69,7 +73,12 @@ namespace aa
         {
             if (uploaded == generation)
                 return true;
-            if (device.buffer_update(buffer, 0, count * sizeof(Transform3D), transforms) != OK)
+
+            // A palette skipped while offscreen may be more than one revision behind.
+            bool consecutive = uploaded && uploaded + 1 == generation;
+            int begin = consecutive ? changed_begin : 0;
+            int end = consecutive ? changed_end : count;
+            if (device.buffer_update(buffer, begin * sizeof(Transform3D), (end - begin) * sizeof(Transform3D), transforms + begin) != OK)
                 return false;
 
             uploaded = generation;
@@ -114,6 +123,28 @@ namespace
 {
     using Device = RenderingDevice;
 
+    uint32_t rigid_joint(const RenderingServerTypes::SurfaceData& surface)
+    {
+        // Check the exact packed weights. A single nonempty bone bound alone does not guarantee unit weights.
+        struct influence
+        {
+            uint16_t joints[4], weights[4];
+        };
+
+        const auto* skin = surface.skin_data.ptr();
+        auto joint = UINT32_MAX;
+        for (uint32_t vertex = 0; vertex < surface.vertex_count; ++vertex)
+        {
+            influence packed;
+            memcpy(&packed, skin + vertex * sizeof(influence), sizeof(influence));
+            if (packed.weights[0] != UINT16_MAX || packed.weights[1] || packed.weights[2] || packed.weights[3] || (vertex && joint != packed.joints[0]))
+                return UINT32_MAX;
+            joint = packed.joints[0];
+        }
+
+        return joint;
+    }
+
     void add_skin_surface(ArrayMesh& mesh, const RenderingServerTypes::SurfaceData& surface)
     {
         int index = mesh.get_surface_count();
@@ -133,7 +164,7 @@ namespace
 
         auto& surfaces = packed->surfaces;
         surfaces.resize(index + 1);
-        surfaces[index] = {surface.attribute_data, surface.index_data, surface.bone_aabbs, surface.aabb, surface.vertex_count, surface.index_count, surface.format};
+        surfaces[index] = {surface.attribute_data, surface.index_data, surface.bone_aabbs, surface.aabb, surface.vertex_count, surface.index_count, rigid_joint(surface), surface.format};
     }
 
     struct skin_pipeline
@@ -176,13 +207,19 @@ namespace
     struct skin_view
     {
         Plane planes[Projection::PLANE_BOTTOM + 1];
+        uint32_t layers;
 
-        explicit skin_view(const Camera3D& camera)
+        explicit skin_view(const Camera3D& camera) : layers(camera.get_cull_mask())
         {
             const auto projection = camera.get_camera_projection();
             const auto world = camera.get_camera_transform();
             for (int i = Projection::PLANE_NEAR; i <= Projection::PLANE_BOTTOM; ++i)
                 planes[i] = world.xform(projection.get_projection_plane(static_cast<Projection::Planes>(i)));
+        }
+
+        bool includes(const MeshInstance3D& instance) const
+        {
+            return instance.is_visible() && (instance.get_layer_mask() & layers);
         }
 
         bool visible(const AABB& box) const
@@ -205,11 +242,11 @@ namespace
         RID uniforms;
         Vector<AABB> bounds;
         AABB rest;
+        uint64_t joints;
 
         struct parameters
         {
-            uint32_t count, directions;
-            uint32_t padding[2];
+            uint32_t count, directions, rigid_joint, padding;
         } params;
 
         AABB posed {};
@@ -229,6 +266,18 @@ namespace
                 if (draw && draw->get_mesh() == output)
                     draw->set_mesh(original);
             }
+        }
+
+        bool needs_skinning(const aa::gpu_palette& palette)
+        {
+            if (dispatched == palette.generation)
+                return false;
+            if (!dispatched || dispatched + 1 != palette.generation || (joints & palette.changed_joints))
+                return true;
+
+            bounded = palette.generation;
+            dispatched = palette.generation;
+            return false;
         }
 
         void update_bounds(const aa::gpu_palette& palette)
@@ -338,7 +387,15 @@ namespace
             if (set.is_null())
                 continue;
 
-            group->draws.push_back({color->get_instance_id(), edge->get_instance_id(), geometry, output, set, source.bounds, source.rest, {source.vertices, directions, {}}});
+            // Godot leaves negative bounds for joints with no vertex influences on this surface.
+            uint64_t joints = 0;
+            for (auto joint = 0; joint < source.bounds.size(); ++joint)
+            {
+                if (source.bounds[joint].size.x >= 0)
+                    joints |= aa::joint_mask(joint);
+            }
+
+            group->draws.push_back({color->get_instance_id(), edge->get_instance_id(), geometry, output, set, source.bounds, source.rest, joints, {source.vertices, directions, source.rigid_joint, 0}});
             color->set_mesh(output);
             edge->set_mesh(output);
         }
@@ -370,12 +427,19 @@ namespace
 
             for (auto& draw : group.draws)
             {
-                if (draw.dispatched == palette.generation)
+                if (!draw.needs_skinning(palette))
                     continue;
+
+                auto* instance = ObjectDB::get_instance<MeshInstance3D>(draw.color);
+                if (!view.includes(*instance))
+                {
+                    instance = ObjectDB::get_instance<MeshInstance3D>(draw.outline);
+                    if (!view.includes(*instance))
+                        continue;
+                }
 
                 // Keep culling current even while a camera pan defers vertex work.
                 draw.update_bounds(palette);
-                auto* instance = ObjectDB::get_instance<MeshInstance3D>(draw.color);
                 if (!view.visible(instance->get_global_transform().xform(draw.posed)))
                     continue;
 

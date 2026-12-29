@@ -1,5 +1,4 @@
-using AAReborn.Characters;
-using AAReborn.Characters.Appearance;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Gameplay.Campus;
@@ -71,21 +70,20 @@ public partial class CampusAvatar
         }
     }
 
-    private void BindHair()
+    private void PrepareHairBindings()
     {
         if (_hairPhysics.Count == 0)
-        {
-            _bodyMotion = _motion.Request(_animationRate, _headBinding, []);
-
             return;
-        }
 
         _hairBindings = GC.AllocateArray<CampusHairPhysics.Hair>(_hairPhysics.Count, true);
 
         for (var index = 0; index < _hairBindings.Length; index++)
             _hairBindings[index] = _hairPhysics[index].Binding();
+    }
 
-        if (ActorVisible)
+    private void BindHair()
+    {
+        if (ActorVisible && _hairBindings.Length != 0)
             InitializeHair();
 
         _bodyMotion = _motion.Request(_animationRate, _headBinding, _hairBindings);
@@ -155,6 +153,9 @@ public partial class CampusAvatar
 
     internal void SetAnimationRate(float rate)
     {
+        if (_animationRate == rate)
+            return;
+
         _animationRate = rate;
 
         _bodyMotion = _bodyMotion with

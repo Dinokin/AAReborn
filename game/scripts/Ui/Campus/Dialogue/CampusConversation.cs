@@ -16,6 +16,7 @@ using AAReborn.Gameplay.Modules;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using AAReborn.Ui.Menus;
 using Godot;
@@ -295,6 +296,7 @@ internal sealed partial class CampusConversation : Control
 
     internal CampusRoomView? DialogueRoom { get; init; }
     internal Control? EntryBackdrop { get; init; }
+    internal Control? InterruptionBackdrop { get; init; }
 
     internal CampusSocialOutcome? HomeContinuation { get; init; }
 
@@ -331,7 +333,7 @@ internal sealed partial class CampusConversation : Control
 
     public override void _Ready()
     {
-        if (PartnerPreparation is not null)
+        if (PartnerPreparation is not null && !_session.PublicSlap)
             _openingLines = _dialogue.Prepare(_session.Partner, _session.InterruptedPartner, _session.Incoming ? _session.Action : null);
 
         GameSettings.Instance.ValueChanged += OnVoiceSettingsChanged;
@@ -349,7 +351,7 @@ internal sealed partial class CampusConversation : Control
 
         if (EntryBackdrop is not null)
         {
-            AddChild(EntryBackdrop);
+            RoomBackdrop.AddBackdropClip(this).AddChild(EntryBackdrop);
             EntryBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
 
@@ -385,6 +387,20 @@ internal sealed partial class CampusConversation : Control
 
         DialogueRoom?.BindDialogueDim(this, _backdrop, header, _preview);
 
+        if ((InterruptionBackdrop ?? EntryBackdrop) is { } room)
+        {
+            header.Resized += ClipRoom;
+            VisibilityChanged += ClipRoom;
+            ClipRoom();
+
+            void ClipRoom()
+            {
+                bool visible = IsVisibleInTree();
+                room.Visible = !visible || _backdrop.Color.A != 1;
+                RoomBackdrop.ClipBackdrop(room, visible && header.Color.A == 1 ? header.Size.Y : 0);
+            }
+        }
+
         bool ending = _gameEndingFinished is not null || _teacherDismissalFinished is not null || EncounterEndingResult.HasValue;
 
         if (ending)
@@ -419,6 +435,14 @@ internal sealed partial class CampusConversation : Control
         UiLayout.Anchor(_categories, LayoutPreset.CenterRight);
         UiLayout.Anchor(_actions, LayoutPreset.CenterRight);
 
+        // Commit the reaction on the contact tick even when the actor is still being built.
+        if (_session.PublicSlap && !_session.StartPublicSlap())
+        {
+            Closed?.Invoke();
+
+            return;
+        }
+
         if (PartnerPreparation is not null)
         {
             _contactFrame = Engine.GetProcessFrames();
@@ -445,7 +469,8 @@ internal sealed partial class CampusConversation : Control
                 if (waiting)
                     return;
 
-                PreparedPartner ??= pending.Preparation.ReadyModels;
+                if (pending.SlapDialogue is { } slap)
+                    _dialogue = slap;
             }
 
             if (_openingLines is { } opening)
@@ -456,6 +481,9 @@ internal sealed partial class CampusConversation : Control
                 opening.GetAwaiter().GetResult();
                 _openingLines = null;
             }
+
+            if (pending.Generation == Assets.Instance.ClassCacheGeneration)
+                PreparedPartner ??= pending.Preparation.TakeReadyModels();
 
             PartnerPreparation = null;
             pending.Dispose();
@@ -472,8 +500,21 @@ internal sealed partial class CampusConversation : Control
 
     private void PrepareOpeningPose()
     {
+        if (AwaitingOpeningFrame)
+            _preview.ShowOpeningActors();
+
+        if (AwaitingOpeningFrame && _interruptionPreview is { PreviewAvailable: true } other && _preview.PreviewAvailable && (_preview.PendingOpeningFit || other.PendingOpeningFit))
+        {
+            // Both models share a hidden viewport. Fit one garment per frame before the first draw.
+            _preview.SetOpeningSimulation(false);
+            other.SetOpeningSimulation(false);
+            _openingStage = OpeningStage.PairPose;
+
+            return;
+        }
+
         // Keep the worker fit detached until the first line supplies its pose and camera.
-        if (AwaitingOpeningFrame && _presentLineVoice is not null && _preview.PendingOpeningFit)
+        if (AwaitingOpeningFrame && _interruptionPreview is null && _presentLineVoice is not null && _preview.PendingOpeningFit)
         {
             _openingStage = OpeningStage.Pose;
             _preview.SetOpeningSimulation(false);
@@ -500,7 +541,7 @@ internal sealed partial class CampusConversation : Control
     {
         // A hidden preview is not sampled by its parent. Render the close-up before revealing the dialogue layer.
         _openingStage = OpeningStage.Frame;
-        _preview.RenderConversationOpening();
+        _preview.RenderOnce();
         RenderingServer.FramePostDraw += RevealOpeningFrame;
     }
 
@@ -512,7 +553,8 @@ internal sealed partial class CampusConversation : Control
         if (IsQueuedForDeletion())
             return;
 
-        if (!_preview.PreviewAvailable || _interruptionPreview is { PreviewAvailable: false })
+        // The slap was committed at contact and must finish even when its preview failed.
+        if (!_session.PublicSlap && (!_preview.PreviewAvailable || _interruptionPreview is { PreviewAvailable: false }))
         {
             Closed?.Invoke();
 
@@ -718,6 +760,22 @@ internal sealed partial class CampusConversation : Control
                 PrepareOpeningPose();
 
                 return;
+            case OpeningStage.PairPose:
+                SampleOpeningPoses();
+
+                if (_preview.PendingOpeningFit)
+                    _preview.SettleOpeningFit();
+
+                _openingStage = OpeningStage.SecondFit;
+
+                return;
+            case OpeningStage.SecondFit:
+                if (_interruptionPreview!.PendingOpeningFit)
+                    _interruptionPreview.SettleOpeningFit();
+
+                _openingStage = OpeningStage.Garment;
+
+                return;
             case OpeningStage.Pose:
                 TickPreparedLineVoice();
 
@@ -737,10 +795,11 @@ internal sealed partial class CampusConversation : Control
 
                 return;
             case OpeningStage.Garment:
-                if (_preview.SettlingOpeningFit)
+                if (_preview.SettlingOpeningFit || _interruptionPreview?.SettlingOpeningFit == true)
                     return;
 
                 _preview.SetOpeningSimulation(true);
+                _interruptionPreview?.SetOpeningSimulation(true);
                 RenderOpeningFrame();
 
                 return;
@@ -964,6 +1023,7 @@ internal sealed partial class CampusConversation : Control
             AddChild(meetingMap);
             meetingMap.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             meetingMap.Open(RoomId, MeetingWorld, new MeetingRoster(_details, _social), true);
+            _preview.ConversationCovered = true;
 
             meetingMap.RoomSelected += room =>
             {
@@ -986,6 +1046,7 @@ internal sealed partial class CampusConversation : Control
 
         _meetingMap = null;
         meetingMap.Close();
+        _preview.ConversationCovered = false;
         meetingMap.QueueFree();
     }
 
@@ -1360,6 +1421,8 @@ internal sealed partial class CampusConversation : Control
     {
         None,
         Participant,
+        PairPose,
+        SecondFit,
         Pose,
         Caption,
         Garment,

@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Personalities;
 using Godot;
 
@@ -27,10 +27,18 @@ internal sealed class QueuedDialogueVoice
         return _preparation.GetAwaiter().GetResult();
     }
 
-    internal PreparedDialogueVoice? TakeIfReady()
+    internal PreparedDialogueVoice? TakeForPlayback()
     {
-        if (_preparation.IsCompletedSuccessfully)
-            return Take();
+        // A queued read can sit behind unrelated speech. Reuse a decode already running instead of repeating it on the scene thread.
+        if (_preparation.Status is TaskStatus.Running or TaskStatus.RanToCompletion)
+            try
+            {
+                return Take();
+            }
+            catch (Exception error) when (error is OperationCanceledException || Assets.IsAssetError(error))
+            {
+                return null;
+            }
 
         Discard();
 
@@ -39,6 +47,14 @@ internal sealed class QueuedDialogueVoice
 
     internal void Discard()
     {
+        if (_preparation.IsCompleted)
+        {
+            _cancellation.Dispose();
+            Release(_preparation);
+
+            return;
+        }
+
         _cancellation.Cancel();
         _cancellation.Dispose();
         _ = _preparation.ContinueWith(Release, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

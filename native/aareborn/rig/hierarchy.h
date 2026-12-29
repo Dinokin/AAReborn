@@ -220,17 +220,19 @@ namespace aa
 
             bool link(int index, int parent)
             {
-                if (parent < -1 || parent >= get_bone_count())
+                if (parent < -1 || parent >= get_bone_count() || parent == index)
                     return false;
 
                 bone_joint& joint = joints_[index];
                 if (joint.parent == parent)
                     return true;
-                for (int ancestor = parent; ancestor >= 0; ancestor = joints_[ancestor].parent)
-                {
-                    if (ancestor == index)
-                        return false;
-                }
+                // Newly appended leaves cannot contain the proposed parent.
+                if (joint.child >= 0)
+                    for (int ancestor = parent; ancestor >= 0; ancestor = joints_[ancestor].parent)
+                    {
+                        if (ancestor == index)
+                            return false;
+                    }
 
                 if (joint.parent >= 0)
                 {

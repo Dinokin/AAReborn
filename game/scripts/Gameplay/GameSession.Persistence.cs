@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original.ClassSaves;
@@ -6,6 +6,7 @@ using AAReborn.Formats.Reborn;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
+using AAReborn.Gameplay.Modules;
 using AAReborn.Storage.Cards;
 using AAReborn.Storage.Saves;
 using Godot;
@@ -22,7 +23,7 @@ public partial class GameSession
 
     public event Action? CatalogChanged;
 
-    public void ResumeClass(ClassSave record)
+    internal async Task ResumeClassAsync(ClassSave record)
     {
         switch (record.Resume?.SnapshotStatus)
         {
@@ -43,10 +44,13 @@ public partial class GameSession
 
         Assets.ResetClassCaches(true);
         ClassData loaded;
+        AauModuleSession.PreparedRoster? prepared;
 
         try
         {
             loaded = CardAssetInstaller.InstallClass(record.SavedClass, Assets.DataDirectory);
+            // Embedded files must be installed before resolving loose module replacements.
+            prepared = await Assets.Instance.PrepareInBackground(stop => AauModuleSession.ReadRoster(loaded, stop), CancellationToken.None);
         }
         catch
         {
@@ -54,6 +58,9 @@ public partial class GameSession
 
             throw;
         }
+
+        if (prepared is null || Instance != this)
+            return;
 
         CloseModules();
         ResetCampusCheckpoint();
@@ -78,7 +85,7 @@ public partial class GameSession
             _elapsedMs = record.PlaytimeMs;
         }
 
-        OpenModules(record.ModuleState);
+        OpenModules(record.ModuleState, prepared);
     }
 
     private void ResetCampusCheckpoint()

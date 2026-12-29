@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
 using AAReborn.Formats.Original.Models;
@@ -214,16 +214,22 @@ public partial class CampusAvatar
     {
         var key = new StaticGeometry(Digest(MemoryMarshal.AsBytes(surface.Vertices.AsSpan())), Digest(MemoryMarshal.AsBytes(surface.Indices.AsSpan())));
 
-        if (SharedMeshes.TryGetValue(key, out WeakReference<ArrayMesh>? entry) && entry.TryGetTarget(out ArrayMesh? cached) && IsInstanceValid(cached))
-            return cached;
+        lock (SharedMeshes)
+        {
+            if (SharedMeshes.TryGetValue(key, out WeakReference<ArrayMesh>? entry) && entry.TryGetTarget(out ArrayMesh? cached) && IsInstanceValid(cached))
+                return cached;
+        }
 
         var mesh = new ArrayMesh();
         CharacterModel.AddSurface(mesh, surface, null, Transform3D.Identity, null, null, 0, null, null, Transform3D.Identity);
 
-        if (SharedMeshes.Count >= SharedMeshLimit)
-            SharedMeshes.Clear();
+        lock (SharedMeshes)
+        {
+            if (SharedMeshes.Count >= SharedMeshLimit)
+                SharedMeshes.Clear();
 
-        SharedMeshes[key] = new WeakReference<ArrayMesh>(mesh);
+            SharedMeshes[key] = new WeakReference<ArrayMesh>(mesh);
+        }
 
         return mesh;
 

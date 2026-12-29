@@ -38,19 +38,27 @@ public partial class Assets
     internal readonly struct CharacterAssetContext : IDisposable
     {
         private readonly RosterMember? _previous;
+        private readonly CharacterFiles? _previousFiles;
+        private readonly bool _switchedFiles;
 
-        internal CharacterAssetContext(RosterMember member)
+        internal CharacterAssetContext(RosterMember member, CharacterFiles? prepared = null)
         {
             _previous = _assetCharacter;
+            _previousFiles = _characterFiles;
             _assetCharacter = member;
+
+            _switchedFiles = prepared is not null || !ReferenceEquals(member, _previous);
+
+            if (_switchedFiles)
+                _characterFiles = prepared;
         }
 
         public void Dispose()
         {
             _assetCharacter = _previous;
 
-            if (_previous is null)
-                _characterFiles?.Clear();
+            if (_switchedFiles)
+                _characterFiles = _previousFiles;
         }
     }
 }

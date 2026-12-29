@@ -263,6 +263,7 @@ namespace cloth
         auto hips = (rig.world<true>(input.left.hip).origin + rig.world<true>(input.right.hip).origin) * .5f;
         float pivot = inverse.xform(hips).y;
         hip_envelope envelope(state.fit.back().shape.start.y * state.units);
+        surface_fit fit {envelope, pivot, state.units, inverse, {}, {}, {}};
         inverse.origin *= metres;
         float scale = state.units / metres;
         inverse = inverse.scaled(Vector3(scale, scale, scale));
@@ -272,7 +273,6 @@ namespace cloth
                 envelope.sample(xyz(inverse.xform(vector(vertex.position))));
         }
 
-        surface_fit fit {envelope, pivot, state.units, {}, {}, {}};
         for (auto& sources : groups)
         {
             draw_group group;

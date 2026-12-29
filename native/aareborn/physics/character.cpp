@@ -469,6 +469,9 @@ namespace aa
             if (body && actor->garment.submitted && !garment_flush(frame.actor, *actor))
                 return -1;
 
+            if (body)
+                actor->warming = input.preparing || (frame.seconds == 0 && rig->detail && !node->is_visible_in_tree());
+
             if (!simulate(*actor, frame, *rig, input))
             {
                 actor->sheets.for_each(finish_sheet);
@@ -480,7 +483,6 @@ namespace aa
                 if (!RenderingDevice::get_singleton())
                     return garment_flush(frame.actor, *actor) ? 0 : -1;
 
-                actor->warming = input.preparing || (frame.seconds == 0 && rig->detail && !node->is_visible_in_tree());
                 if (!actor->queued)
                 {
                     scene->pending.push_back(frame.actor);
@@ -530,19 +532,39 @@ namespace aa
         if (!scene)
             return;
 
-        size_t deferred = 0;
+        // Upload completed outfits while other characters' sheets are still solving.
+        size_t waiting = 0;
         for (auto id : scene->pending)
         {
             auto actor = scene->actors.find(id);
             if (!actor)
                 continue;
 
-            // A hidden campus outfit can settle across frames. The next visible step joins the job before reading it.
             auto& state = actor->garment;
-            if (actor->warming && state.submitted && std::any_of(state.panels.begin(), state.panels.end(), [actor](const auto& panel)
+            if ((actor->warming || scene->pending.size() > 1) && state.submitted && std::any_of(state.panels.begin(), state.panels.end(), [actor](const auto& panel)
             {
-                return jobs->busy(*actor->sheets.find(panel.sheet));
+                auto& sheet = *actor->sheets.find(panel.sheet);
+                if (sheet.pending)
+                    sheet.pending = jobs->busy(sheet);
+
+                return sheet.pending;
             }))
+            {
+                scene->pending[waiting++] = id;
+                continue;
+            }
+
+            actor->queued = false;
+            ERR_CONTINUE(!garment_flush(id, *actor));
+        }
+
+        size_t deferred = 0;
+        for (size_t i = 0; i < waiting; ++i)
+        {
+            auto id = scene->pending[i];
+            auto* actor = scene->actors.find(id);
+            // Only hidden preparation can cross the frame boundary.
+            if (actor->warming)
             {
                 scene->pending[deferred++] = id;
                 continue;

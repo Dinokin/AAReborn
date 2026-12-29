@@ -1,9 +1,10 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
+using Godot;
 
 namespace AAReborn.Rendering.Characters;
 
@@ -241,5 +242,7 @@ internal static partial class CharacterModel
     internal readonly record struct HairPart(XxModel Model, byte[]? Motion, BpsModel? Physics = null)
     {
         internal byte[]? Kys { get; init; }
+        internal byte SampledLength { get; init; }
+        internal IReadOnlyDictionary<string, Transform3D>? SampledPose { get; init; }
     }
 }

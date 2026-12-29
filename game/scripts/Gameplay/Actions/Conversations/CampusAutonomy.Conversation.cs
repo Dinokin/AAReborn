@@ -148,7 +148,7 @@ internal sealed partial class CampusAutonomy
                 DisplacedCommand = plan.DisplacedCommand
             };
 
-            CampusSocialOutcome? outcome = _conversations.ResolveNpc(conversation, context, _draw, QueueSpeech);
+            CampusSocialOutcome? outcome = ResolveNpcConversation(routine, conversation, context);
 
             if (CampusSocialState.IsEncounterConversation(plan.Action))
                 routine.EncounterOutcome = outcome;
@@ -195,6 +195,11 @@ internal sealed partial class CampusAutonomy
             PlayNextLine(routine);
 
         return true;
+    }
+
+    private CampusSocialOutcome? ResolveNpcConversation(Routine routine, CampusConversationRequest conversation, in CampusConversationContext context)
+    {
+        return _conversations.ResolveNpc(conversation, context, _draw, QueueSpeech);
 
         void QueueSpeech(CampusSocialOutcome outcome)
         {

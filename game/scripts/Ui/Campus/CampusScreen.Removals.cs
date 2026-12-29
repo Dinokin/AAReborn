@@ -1,5 +1,4 @@
-using AAReborn.Gameplay;
-using AAReborn.Gameplay.Actions;
+﻿using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
@@ -71,6 +70,12 @@ public partial class CampusScreen
 
         if (removal.StopPursuit)
             StopWalking();
+
+        if (_interruptionPartnerPreparation?.Seat == seat)
+        {
+            _interruptionPartnerPreparation.Dispose();
+            _interruptionPartnerPreparation = null;
+        }
 
         _hud.Configure(_details.Weekday, _details.Roster.Count);
         RefreshHud();

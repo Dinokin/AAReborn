@@ -75,6 +75,8 @@ internal static unsafe class NativeRendering
         internal delegate* unmanaged[Cdecl]<nint, void> ReleaseSkinning;
         internal delegate* unmanaged[Cdecl]<nint*, int, ulong, int> DispatchSkinning;
         internal delegate* unmanaged[Cdecl]<void> OrderGarmentUploads;
+        internal delegate* unmanaged[Cdecl]<int> SupportsPipelinePreparation;
+        internal delegate* unmanaged[Cdecl]<DrawSurface*, int, ulong, void> PreparePipelines;
     }
 
     [StructLayout(LayoutKind.Sequential)]

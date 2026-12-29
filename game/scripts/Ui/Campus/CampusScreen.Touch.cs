@@ -205,6 +205,7 @@ public partial class CampusScreen
         Rect2 bounds = TouchBounds();
         Control overlay = OpenTouchChoices();
         List<CampusRoomView.TouchDoor> doors = _room.TouchDoors!;
+        Vector2 overlayOrigin = overlay.GlobalPosition;
         Span<Rect2> placed = stackalloc Rect2[doors.Count];
         var count = 0;
 
@@ -213,19 +214,22 @@ public partial class CampusScreen
             if (door.Button.Disabled || !door.Button.IsVisibleInTree())
                 continue;
 
+            string caption = door.Button.AccessibilityName;
+
             var button = new TextureButton
             {
-                AccessibilityName = door.Button.AccessibilityName
+                AccessibilityName = caption
             };
 
             overlay.AddChild(button);
             var indicator = new CampusIndicator();
             button.AddChild(indicator);
-            Vector2 bubble = indicator.ShowCaption(button.AccessibilityName, door.Exit.Route.RequiresFollower);
-            button.Size = new Vector2(bubble.X, DoorTapHeight);
-            indicator.Position = (button.Size - bubble) / 2;
-            Vector2 center = door.Button.GetGlobalRect().GetCenter() - overlay.GlobalPosition;
-            button.Position = DoorPosition(center, button.Size, bounds, placed[..count]);
+            Vector2 bubble = indicator.ShowCaption(caption, door.Exit.Route.RequiresFollower);
+            var tapSize = new Vector2(bubble.X, DoorTapHeight);
+            button.Size = tapSize;
+            indicator.Position = (tapSize - bubble) / 2;
+            Vector2 center = door.Button.GetGlobalRect().GetCenter() - overlayOrigin;
+            button.Position = DoorPosition(center, tapSize, bounds, placed[..count]);
             placed[count++] = button.GetRect();
             button.Pressed += () => ChooseDoor(door);
         }

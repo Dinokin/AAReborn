@@ -1,4 +1,5 @@
-﻿using AAReborn.Formats.Original.Models;
+﻿using System.Runtime.InteropServices;
+using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using AAReborn.Rendering.Characters.Shared.Materials;
@@ -44,7 +45,9 @@ internal static partial class CharacterModel
         if (positionedFrames is null)
             skinRig?.AddFrames(rootFrame, frames, origin);
 
-        var materials = new System.Collections.Generic.Dictionary<(int, bool, bool, byte, XxOutline?, bool, XxHairGloss?, byte, XxMeshStencil, bool, SurfaceShadowMaterialKey, CharacterDrawPass), Material>();
+        var materials = new System.Collections.Generic.Dictionary<SurfaceMaterialKey, Material>();
+        bool? initialOutlines = null;
+        var shadowMaterials = new OrderedCharacterMesh.ShadowMaterials();
         HashSet<XxFrame>? genitalAccessoryFrames = null;
         SurfaceArrays scratch = default;
 
@@ -180,7 +183,7 @@ internal static partial class CharacterModel
                 mesh.AddBlendShape("Blink");
             }
 
-            if (skin is not null && preparedMeshes?.TryGetValue(frame, out PreparedFrame? preparedFrame) == true && bindIndex == preparedFrame.Slots.Count && SameSkinSlots(slots, preparedFrame.Slots))
+            if (skin is not null && sharedMesh is null && match is null && preparedMeshes?.TryGetValue(frame, out PreparedFrame? preparedFrame) == true && bindIndex == preparedFrame.Slots.Count && SameSkinSlots(slots, preparedFrame.Slots))
                 preparedSurfaces = preparedFrame.Surfaces;
 
             CharacterDrawPass drawPass = frame.SortedDraw switch
@@ -194,6 +197,7 @@ internal static partial class CharacterModel
             {
                 Name = frame.Name,
                 Mesh = mesh,
+                SharedShadows = shadowMaterials,
                 SortingUseAabbCenter = false,
                 SortedDraw = frame.SortedDraw,
                 CreatorRuleModel = appearance.KeepHiddenMeshes ? sourceModel.Name : null,
@@ -238,16 +242,21 @@ internal static partial class CharacterModel
                         ShadowReceiver = false
                     };
 
-                var shadow = new SurfaceShadowMaterialKey(surface.ShadowColor, surface.ShadowFacing, surface.ShadowBlur, surface.ShadowReceiver);
-                (int MaterialIndex, bool Toon, bool TwoSided, byte AlphaCutoff, XxOutline? outline, bool Gloss, XxHairGloss? SphericalGloss, byte Flags, XxMeshStencil Stencil, bool HasShadowOverride, SurfaceShadowMaterialKey shadow, CharacterDrawPass drawPass) materialKey = (surface.MaterialIndex, frame.Toon, surface.TwoSided, surface.AlphaCutoff, outline, surface.Gloss, surface.SphericalGloss, surface.Flags, surface.Stencil, surface.HasShadowOverride, shadow, drawPass);
+                var materialKey = new SurfaceMaterialKey(surface.MaterialIndex, surface.AlphaCutoff, surface.HasShadowOverride, new SurfacePassKey(surface.Flags, surface.TwoSided, surface.Stencil, drawPass))
+                {
+                    Shading = new SurfaceShadingKey(frame.Toon, surface.Gloss, surface.SphericalGloss, outline),
+                    Shadow = new SurfaceShadowMaterialKey(surface.ShadowColor, surface.ShadowFacing, surface.ShadowBlur, surface.ShadowReceiver)
+                };
 
                 // Poser edits highlight intensity independently even when both eyes share one source material.
                 bool independentHighlight = faceAnimation?.PoserEditing == true && frame.Name.Contains("_O_mehiL", StringComparison.Ordinal);
 
-                if (independentHighlight || !materials.TryGetValue(materialKey, out Material? material))
-                {
-                    Transform3D glossFrame = surface.SphericalGloss is { } gloss ? frames.GetValueOrDefault(gloss.ReferenceFrame, origin) : Transform3D.Identity;
+                Material? isolatedHighlight = null;
+                var found = false;
+                ref Material? material = ref independentHighlight ? ref isolatedHighlight : ref CollectionsMarshal.GetValueRefOrAddDefault(materials, materialKey, out found);
 
+                if (!found)
+                {
                     if (reused is not null && native.Name.EndsWith("_M_kami", StringComparison.Ordinal) && surface.SphericalGloss is null)
                     {
                         material = mesh.SurfaceGetMaterial(materialIndex);
@@ -259,11 +268,12 @@ internal static partial class CharacterModel
                     }
                     else
                     {
-                        material = appearance.Material(native, new MaterialSource(sourceModel.Textures, surface), new MaterialOptions(frame.Toon, outline, glossFrame, drawPass));
-                    }
+                        if (outline.HasValue)
+                            initialOutlines ??= ShowOutlines;
 
-                    if (!independentHighlight)
-                        materials.Add(materialKey, material);
+                        Transform3D glossFrame = surface.SphericalGloss is { } gloss ? frames.GetValueOrDefault(gloss.ReferenceFrame, origin) : Transform3D.Identity;
+                        material = appearance.Material(native, new MaterialSource(sourceModel.Textures, surface), new MaterialOptions(frame.Toon, outline, glossFrame, drawPass), initialOutlines);
+                    }
 
                     if (skinRig is not null && surface.SphericalGloss is { } spherical)
                         appearance.BindHairGlossProjection(material, skinRig, spherical);
@@ -278,7 +288,9 @@ internal static partial class CharacterModel
 
                 if (reused is not null)
                 {
-                    reused.SetSurfaceOverrideMaterial(materialIndex, null);
+                    if (reused.GetSurfaceOverrideMaterial(materialIndex) is not null)
+                        reused.SetSurfaceOverrideMaterial(materialIndex, null);
+
                     mesh.SurfaceSetMaterial(materialIndex, material);
                     materialIndex++;
 
@@ -676,5 +688,14 @@ internal static partial class CharacterModel
     internal readonly record struct SurfacePose(System.Collections.Generic.Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);
     internal readonly record struct SkinPalette(System.Collections.Generic.Dictionary<int, int>? Slots, int Fallback);
 
+    // Long ValueTuple hashes omit the leading fields, including the material index.
+    private readonly record struct SurfaceMaterialKey(int MaterialIndex, byte AlphaCutoff, bool HasShadowOverride, SurfacePassKey Pass)
+    {
+        internal required SurfaceShadingKey Shading { get; init; }
+        internal required SurfaceShadowMaterialKey Shadow { get; init; }
+    }
+
+    private readonly record struct SurfacePassKey(byte Flags, bool TwoSided, XxMeshStencil Stencil, CharacterDrawPass DrawPass);
+    private readonly record struct SurfaceShadingKey(bool Toon, bool Gloss, XxHairGloss? SphericalGloss, XxOutline? Outline);
     private readonly record struct SurfaceShadowMaterialKey(Color Color, float Facing, float Blur, bool Receiver);
 }

@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -82,17 +82,17 @@ internal sealed partial class PpxAssetIndex
         var key = new MemberKey(NormalizePack(pack), NormalizeName(member));
 
         // The standalone pack replaces stock PPeX artwork only. Redirects and later archives belong to mods.
-        return _directory.Aliases.ContainsKey(key) || (_directory.Members.TryGetValue(key, out Member? entry) && !entry.Chunk.ArchiveName.Equals(stockArchive, StringComparison.OrdinalIgnoreCase));
+        return _directory.Members.TryGetValue(key, out Member? entry) ? !entry.Chunk.ArchiveName.Equals(stockArchive, StringComparison.OrdinalIgnoreCase) : _directory.Aliases.ContainsKey(key);
     }
 
     private Member? ResolveMember(string pack, string member)
     {
         var key = new MemberKey(NormalizePack(pack), NormalizeName(member));
 
-        if (_directory.Aliases.TryGetValue(key, out MemberKey canonical))
-            key = canonical;
+        if (_directory.Members.TryGetValue(key, out Member? entry))
+            return entry;
 
-        return _directory.Members.GetValueOrDefault(key);
+        return _directory.Aliases.TryGetValue(key, out MemberKey canonical) ? _directory.Members[canonical] : null;
     }
 
     internal UInt128? MemberDigest(string pack, string member) => ResolveMember(pack, member)?.Md5;

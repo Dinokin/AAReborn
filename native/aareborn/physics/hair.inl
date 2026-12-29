@@ -262,11 +262,15 @@ namespace hair
             auto translation_count = 0;
             segments.reserve(input.count);
             filters.reserve(input.count);
+            AACharacterRig* rig = nullptr;
+            auto multiple_rigs = false;
             for (auto i = 0; i < input.count; ++i)
             {
                 auto& spec = input.bodies[i];
                 const auto& bone = input.bones[i];
-                auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(bone.rig));
+                if (!i || input.bones[i - 1].rig != bone.rig)
+                    rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(bone.rig));
+
                 if (!rig || bone.bone < 0 || bone.bone >= rig->get_bone_count() || (i >= input.hair_count && rig != &skeleton))
                     return false;
 
@@ -307,7 +311,12 @@ namespace hair
                 if (bone.flags & hip)
                     pelvis = i;
                 if (bone.flags & write)
+                {
+                    if (!output.empty() && bone.rig != segments[output.front().index].binding.rig)
+                        multiple_rigs = true;
+
                     output.push_back({i, (bone.flags & translate) ? translation_count++ : -1});
+                }
             }
 
             if (pelvis >= 0)
@@ -318,10 +327,11 @@ namespace hair
                 return segments[a.index].binding.bone < segments[b.index].binding.bone;
             });
             // Keep the original sort's tie order within each rig.
-            std::stable_sort(output.begin(), output.end(), [this](writeback a, writeback b)
-            {
-                return segments[a.index].binding.rig < segments[b.index].binding.rig;
-            });
+            if (multiple_rigs)
+                std::stable_sort(output.begin(), output.end(), [this](writeback a, writeback b)
+                {
+                    return segments[a.index].binding.rig < segments[b.index].binding.rig;
+                });
             targets.resize(driven.size() - force_count);
             forces.resize(force_count);
             rotations.resize(output.size());
@@ -473,6 +483,8 @@ namespace hair
                 capture(head.current, true);
 
             constexpr auto duration = fixed_step::seconds;
+            const bool apply_gust = ticks.count && wind_enabled && !frame.wind.is_zero_approx();
+            const float strength = apply_gust ? frame.wind.length() : 0.f;
             for (auto tick = 0; tick < ticks.count; ++tick)
             {
                 float weight = ticks.sample(tick);
@@ -492,8 +504,8 @@ namespace hair
                     }
                 }
 
-                if (wind_enabled && !frame.wind.is_zero_approx())
-                    apply_wind(frame.wind, frame.wind.length());
+                if (apply_gust)
+                    apply_wind(frame.wind, strength);
 
                 // One collision pass per tick left visible strand reversals at foot contact.
                 constexpr auto collision_steps = 2;
@@ -562,7 +574,7 @@ namespace hair
                 const bool revision = (bone.flags & revise) && part.body->IsActive();
                 if (revision)
                 {
-                    auto angles = (part.rest.transposed() * orientation).get_euler(EulerOrder::ZYX);
+                    auto angles = part.rest.transpose_xform(orientation).get_euler(EulerOrder::ZYX);
                     orientation = part.rest * Basis::from_euler(limited(angles, bone.angle_min, bone.angle_max), EulerOrder::ZYX);
                 }
 

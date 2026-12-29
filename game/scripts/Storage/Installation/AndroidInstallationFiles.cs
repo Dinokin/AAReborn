@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using Godot;
 using Environment = System.Environment;
@@ -8,7 +8,13 @@ namespace AAReborn.Storage.Installation;
 internal sealed class AndroidInstallationFiles : IInstallationFiles
 {
     private const long MenuDirectoryCacheMilliseconds = 1000;
-    private static readonly char[] PathSeparators = ['/', '\\'];
+
+    private static readonly char[] PathSeparators =
+    [
+        '/',
+        '\\'
+    ];
+
     private readonly Dictionary<string, DirectorySnapshot> _directories = new(StringComparer.Ordinal);
 
     private readonly AndroidDocuments _documents;
@@ -252,7 +258,12 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
                 return null;
 
             if (Find(parent, parts) is not null)
-                return Path.Combine(root, Path.Combine(parts));
+                return parts.Length switch
+                {
+                    1 => Path.Combine(root, parts[0]),
+                    2 => Path.Combine(root, parts[0], parts[1]),
+                    _ => Path.Combine(root, Path.Combine(parts))
+                };
 
             string path = root;
 
@@ -331,7 +342,13 @@ internal sealed class AndroidInstallationFiles : IInstallationFiles
 
     private AndroidDocument GetParent(string path) => Find(Path.GetDirectoryName(path) ?? "") is { IsDirectory: true } parent ? parent : throw new DirectoryNotFoundException($"The parent folder is unavailable: {path}");
 
-    private AndroidDocument? Find(string path) => Find(_root, PathParts(path));
+    private AndroidDocument? Find(string path)
+    {
+        if (path == DataDirectory)
+            return Children(_root).ByName.GetValueOrDefault(DataDirectory);
+
+        return Find(_root, PathParts(path));
+    }
 
     private AndroidDocument? Find(AndroidDocument document, ReadOnlySpan<string> parts)
     {

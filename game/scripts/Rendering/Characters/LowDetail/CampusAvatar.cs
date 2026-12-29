@@ -1,4 +1,4 @@
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering.Characters.Shared;
@@ -133,7 +133,8 @@ public partial class CampusAvatar : Node3D
 
         Array<Node> highlights = faceNode.FindChildren("*_O_mehi*", "MeshInstance3D", owned: false);
         CharacterModuleVisuals visuals = _member.ModuleVisuals;
-        visuals.Observe(ModuleFacePart.Highlights, highlights.Count > 0);
+        // Detached roster builds must not update live module state until accepted into the tree.
+        faceNode.Ready += () => visuals.Observe(ModuleFacePart.Highlights, highlights.Count > 0);
         visuals.Bind(faceNode, ApplyVisibleFaceParts);
         _head.AddChild(faceNode);
 
@@ -150,6 +151,8 @@ public partial class CampusAvatar : Node3D
             if (_gender != 0 && hair.Kys is { } descriptor && CampusHairPhysics.Bind(part, descriptor, GetInstanceId()) is { } physics)
                 _hairPhysics.Add(physics);
         }
+
+        PrepareHairBindings();
 
         void ApplyVisibleFaceParts()
         {

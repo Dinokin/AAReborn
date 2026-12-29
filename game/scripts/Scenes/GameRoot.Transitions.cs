@@ -16,10 +16,17 @@ public partial class GameRoot
             return;
 
         PlayClick(cue);
-        Tween tween = BeginFade(tint ?? Colors.Black, 0);
-        tween.TweenProperty(_fade, "color:a", 1.0, timing?.Cover ?? FadeSeconds);
-        tween.TweenCallback(Callable.From(swap));
+        Tween tween = CoverScene(swap, tint ?? Colors.Black, timing?.Cover ?? FadeSeconds);
         Reveal(tween, timing?.Reveal ?? FadeSeconds);
+    }
+
+    private Tween CoverScene(Action swap, Color tint, double duration)
+    {
+        Tween tween = BeginFade(tint, 0);
+        tween.TweenProperty(_fade, "color:a", 1.0, duration);
+        tween.TweenCallback(Callable.From(swap));
+
+        return tween;
     }
 
     private void FadeWhenReady(Action swap, AudioStream? cue, Color tint, FadeTiming timing)

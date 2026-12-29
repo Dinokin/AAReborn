@@ -41,8 +41,8 @@ public partial class CampusScreen
             return false;
         }
 
-        PendingConversationPartner? preparation = presentation.Kind is CampusContactKind.Greeting or CampusContactKind.Incoming ? TakeConversationPartner(partnerSeat) : null;
-        using PendingConversationPartner? slap = presentation.Kind == CampusContactKind.PublicSlap ? TakeReadyPublicSlap(partnerSeat) : null;
+        PendingConversationPartner? preparation = presentation.Kind is CampusContactKind.Greeting or CampusContactKind.Incoming or CampusContactKind.PublicSlap ? TakeConversationPartner(partnerSeat, presentation.Kind == CampusContactKind.PublicSlap) : null;
+        PendingConversationPartner? interruption = opening.InterruptedPartner is { } otherSeat ? TakeInterruptionPartner(otherSeat) : null;
         _population.MarkClassmate(null);
         StopWalking();
         _simulation.FaceContact(request, opening);
@@ -85,14 +85,14 @@ public partial class CampusScreen
             GreetingContext = opening.Greeting,
             PreparedPartner = presentation.Ending?.Models,
             PartnerPreparation = preparation,
-            InterruptionPreparation = opening.InterruptedPartner is { } otherSeat ? TakeConversationPartner(otherSeat) : null
+            InterruptionPreparation = interruption
         };
 
         _conversation.Configure(_details, social, partnerSeat);
 
         if (presentation.Kind == CampusContactKind.PublicSlap)
         {
-            _conversation.ConfigurePublicSlap(slap);
+            _conversation.ConfigurePublicSlap();
         }
         else if (!opening.DateInitiator.HasValue && presentation.Incoming is { } proposal)
         {

@@ -97,16 +97,56 @@ public partial class GameRoot
         }
 
         EncounterScreen.Preparation? preparation = null;
+        ProcessModeEnum? coveredMode = null;
+        bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == actors.PlayerSeat;
 
-        void LoadEncounter()
+        async void LoadEncounter()
+        {
+            try
+            {
+                if (preparation is not null)
+                {
+                    // The formerly synchronous install ran between simulation ticks. Keep that boundary
+                    // while the fade is fully opaque and the scene tree services the detached worker.
+                    coveredMode = campus.ProcessMode;
+                    campus.ProcessMode = ProcessModeEnum.Disabled;
+                    await preparation.FinishColdModels();
+                }
+
+                await InstallEncounter();
+            }
+            catch (OperationCanceledException) when (preparation is not null)
+            {
+                // The campus owns the pending actor worker and cancels it on exit.
+            }
+            finally
+            {
+                preparation?.Cancel();
+                RestoreCampus();
+
+                if (preparation is not null && IsInstanceValid(campus) && campus.IsInsideTree() && IsInstanceValid(this) && IsInsideTree())
+                    Reveal(CreateTween(), incomingSpecialDoor ? IncomingSpecialDoorFade.Reveal : FadeSeconds);
+            }
+        }
+
+        void RestoreCampus()
+        {
+            if (coveredMode is not { } mode || !IsInstanceValid(campus))
+                return;
+
+            campus.ProcessMode = mode;
+            coveredMode = null;
+        }
+
+        async ValueTask InstallEncounter()
         {
             EncounterScreen.PreparedAssets prepared = preparation?.TakeReady() ?? default;
             using PreparedRoomArt? room = prepared.Room;
 
             if (!saves.Social.IsCurrentEncounter(session))
             {
-                preparation?.Cancel();
-                prepared.Viewport?.Free();
+                RestoreCampus();
+                prepared.Viewport?.DiscardViewport();
                 saves.Modules?.EndRenderedEncounter(session);
                 campus.EndEncounterWorld(request);
                 campus.EncounterFinished(request);
@@ -124,16 +164,31 @@ public partial class GameRoot
                 // Let workers finish model and texture preparation during backdrop upload.
                 EncounterMotion.PreparedPair? preparedModels = restart ?? preparation?.TakeModels();
 
-                screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, presentation.Styles, campus.Period)
+                screen = await EncounterScreen.BuildAsync(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, presentation.Styles, campus.Period)
                 {
                     PreparedModels = preparedModels,
                     PreparedViewport = prepared.Viewport
                 });
             }
+            catch (OperationCanceledException)
+            {
+                prepared.Viewport?.DiscardViewport();
+
+                if (IsInstanceValid(campus) && campus.IsInsideTree() && !saves.Social.IsCurrentEncounter(session))
+                {
+                    RestoreCampus();
+                    saves.Modules?.EndRenderedEncounter(session);
+                    campus.EndEncounterWorld(request);
+                    campus.EncounterFinished(request);
+                }
+
+                throw;
+            }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
+                RestoreCampus();
                 saves.Modules?.EndRenderedEncounter(session);
-                prepared.Viewport?.Free();
+                prepared.Viewport?.DiscardViewport();
                 var encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
                 Assets.Log?.Warn(encounterLoadWarning);
                 campus.EndEncounterWorld(request);
@@ -142,11 +197,8 @@ public partial class GameRoot
 
                 return;
             }
-            finally
-            {
-                preparation?.Cancel();
-            }
 
+            RestoreCampus();
             AttachEncounter(campus, screen, encounterBackdrop, presentation);
         }
 
@@ -154,17 +206,13 @@ public partial class GameRoot
         {
             LoadEncounter();
         }
-        else
+        else if (!_fade.Visible)
         {
-            if (!_fade.Visible)
-            {
-                preparation = new EncounterScreen.Preparation(campus, presentation, appearances, partner);
-                MusicPlayer.PrepareTrack(EncounterTrack(request, actors.PlayerSeat));
-            }
+            preparation = new EncounterScreen.Preparation(campus, presentation, appearances, partner);
+            MusicPlayer.PrepareTrack(EncounterTrack(request, actors.PlayerSeat));
 
             // DEVIATION: original 5ABE90 reveals the transferred pair in the private campus room before the encounter; now the same fade reveals the private backdrop in the encounter view. Reason: the private rooms are loaded by the shared encounter controller.
-            bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == actors.PlayerSeat;
-            FadeTo(LoadEncounter, null, timing: incomingSpecialDoor ? IncomingSpecialDoorFade : null);
+            CoverScene(LoadEncounter, Colors.Black, incomingSpecialDoor ? IncomingSpecialDoorFade.Cover : FadeSeconds);
         }
     }
 

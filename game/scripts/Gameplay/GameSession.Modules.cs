@@ -25,12 +25,12 @@ public partial class GameSession
         return GameSettings.Instance.SetValue("additional", GameSettings.AutoPlayerKey, enabled) || clearedModuleOverride;
     }
 
-    private void OpenModules(AauModuleSave? saved)
+    private void OpenModules(AauModuleSave? saved, AauModuleSession.PreparedRoster? prepared = null)
     {
         var runtime = new AauModuleSession(this, Assets.DataDirectory, saved);
         Modules = runtime;
         Social.Modules = runtime;
-        runtime.OpenRoster(_active!);
+        runtime.OpenRoster(_active!, prepared);
     }
 
     private void CloseModules()

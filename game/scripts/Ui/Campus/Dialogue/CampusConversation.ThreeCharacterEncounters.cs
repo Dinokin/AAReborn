@@ -1,4 +1,4 @@
-using AAReborn.Gameplay.Actions.Dialogue;
+﻿using AAReborn.Gameplay.Actions.Dialogue;
 using Godot;
 using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
@@ -12,6 +12,7 @@ internal sealed partial class CampusConversation
     {
         _backdrop.Color = Colors.Black;
         _backdrop.Show();
+        (InterruptionBackdrop ?? EntryBackdrop)?.Hide();
         _preview.Hide();
         _interruptionPreview?.Hide();
     }

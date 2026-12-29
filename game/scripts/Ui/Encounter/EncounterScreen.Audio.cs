@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Audio.Encounter;
 using AAReborn.Characters;
@@ -36,18 +36,45 @@ public partial class EncounterScreen
         _subtitles.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
-    private void InitializeEncounterAudio(RosterMember initiator, RosterMember recipient)
+    private static OpeningAudio LoadEncounterVoices()
     {
-        if (OriginalEncounterVoiceCatalog.Load() is not { } voices)
+        if (OriginalEncounterVoiceCatalog.Load() is not { } entries)
+            return new OpeningAudio(null, null);
+
+        return new OpeningAudio(new EncounterVoiceTable(entries), OriginalPreferenceVoiceCatalog.Load() is { } linked ? new EncounterPreferenceVoices(linked) : null);
+    }
+
+    private void SetEncounterVoices(CampusEncounterActors actors, OpeningAudio audio)
+    {
+        _playerSeat = actors.PlayerSeat;
+        _encounterVoices = audio.Voices;
+        _preferenceVoices = audio.Preferences;
+
+        if (_encounterVoices is not null)
+            AddEncounterSpeakers(actors.Initiator, actors.Recipient);
+    }
+
+    private void PrepareOpeningVoices()
+    {
+        if (_encounterVoices is not { } voices || !Assets.Instance.CanPrepareVoices)
             return;
 
-        _encounterVoices = new EncounterVoiceTable(voices);
+        // The opening draw still uses the live playback context when the screen enters the tree.
+        var candidates = new List<string>();
 
-        if (OriginalPreferenceVoiceCatalog.Load() is { } linked)
-            _preferenceVoices = new EncounterPreferenceVoices(linked);
+        foreach (EncounterSpeaker speaker in _encounterSpeakers)
+        {
+            candidates.Clear();
+            EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, (int)EncounterVoiceKind.Breathing, EncounterVoiceCondition.None);
+            voices.AddCandidateStems((int)EncounterVoiceKind.Breathing, context, speaker.Played, candidates);
+            QueueCandidates(speaker, candidates, candidates.Count, 0);
+        }
+    }
 
-        Add(initiator, true);
-        Add(recipient, false);
+    private void InitializeEncounterAudio()
+    {
+        if (_encounterVoices is null)
+            return;
 
         if (IsNodeReady())
             StartBreathingVoices();
@@ -57,8 +84,17 @@ public partial class EncounterScreen
         void StartBreathingVoices()
         {
             foreach (EncounterSpeaker speaker in _encounterSpeakers)
+            {
                 PlayEncounterVoice(speaker, (int)EncounterVoiceKind.Breathing, true);
+                DiscardPreparedEncounterVoices(speaker);
+            }
         }
+    }
+
+    private void AddEncounterSpeakers(RosterMember initiator, RosterMember recipient)
+    {
+        Add(initiator, true);
+        Add(recipient, false);
 
         void Add(RosterMember member, bool isInitiator)
         {
@@ -118,7 +154,7 @@ public partial class EncounterScreen
                 continue;
 
             QueuedEncounterVoice queued = speaker.Queued.Dequeue();
-            PlayEncounterEntry(speaker, queued.Entry, queued.Preparation?.TakeIfReady());
+            PlayEncounterEntry(speaker, queued.Entry, queued.Preparation?.TakeForPlayback());
 
             // The last queued line ends a preference pair, so the next refresh skips preference selection.
             if (speaker.Queued.Count == 0 && !speaker.Stopped && EncounterVoicePlayback.CanRefreshAction(_style, _clock.Speed))
@@ -327,7 +363,7 @@ public partial class EncounterScreen
         bool replay = prepared is null && speaker.Mouth is not null && speaker.Current is { } previous && previous.Stem == voiceEntry.Stem && previous.Loop == voiceEntry.Loop;
 
         if (!replay && prepared is null && speaker.Actions.Remove(voiceEntry.Stem, out QueuedDialogueVoice? pending))
-            prepared = pending.TakeIfReady();
+            prepared = pending.TakeForPlayback();
 
         // 49B260 keeps the selection even when the audio resource is unavailable.
         speaker.Current = voiceEntry;
@@ -431,8 +467,11 @@ public partial class EncounterScreen
         }
 
         // Keep eligible action clips between paired lines, but only load new ones if playback can fall back.
-        int loadCount = leaders.AllPaired ? leaderCount : candidates.Count;
+        QueueCandidates(speaker, candidates, leaders.AllPaired ? leaderCount : candidates.Count, leaderCount);
+    }
 
+    private static void QueueCandidates(EncounterSpeaker speaker, List<string> candidates, int loadCount, int leaderCount)
+    {
         for (var index = 0; index < loadCount && speaker.Actions.Count < EncounterVoicePlayback.MaxPreparedActions; index++)
         {
             string stem = candidates[index];
@@ -502,6 +541,8 @@ public partial class EncounterScreen
         GameSettings settings = GameSettings.Instance;
         speaker.Player.VolumeDb = settings.ChannelVolumeDb("voice", settings.PersonalityVoiceGain(speaker.Member.Personality));
     }
+
+    private sealed record OpeningAudio(EncounterVoiceTable? Voices, EncounterPreferenceVoices? Preferences);
 
     private sealed class EncounterSpeaker(RosterMember member, bool initiator, AudioStreamPlayer player)
     {

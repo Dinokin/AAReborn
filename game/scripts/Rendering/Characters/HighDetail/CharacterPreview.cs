@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
@@ -212,8 +212,6 @@ public partial class CharacterPreview : TextureRect
 
     public override void _ExitTree()
     {
-        _openingWorker?.Dispose();
-        _openingWorker = null;
         _opening?.Dispose();
         _opening = null;
 

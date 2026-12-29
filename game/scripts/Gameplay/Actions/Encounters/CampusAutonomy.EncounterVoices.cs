@@ -22,10 +22,13 @@ internal sealed partial class CampusAutonomy
         if (changed)
             encounter.PendingVoices.Clear();
 
-        foreach (int speakerSeat in new[]
-        {
-            originalFirstSeat, originalSecondSeat
-        })
+        ReadOnlySpan<int> speakers =
+        [
+            originalFirstSeat,
+            originalSecondSeat
+        ];
+
+        foreach (int speakerSeat in speakers)
         {
             RosterMember member = _class.Roster[speakerSeat];
 
@@ -47,11 +50,8 @@ internal sealed partial class CampusAutonomy
             if (_world.Location(speakerSeat) is not { } actor || _callbacks.PrepareSpeech?.Invoke(new CampusSpeechCue(speakerSeat, actor.Room, voice)) is not { } playback)
                 continue;
 
-            encounter.PendingVoices[speakerSeat] = playback;
-            playback.IsPendingForOwner = IsPending;
+            TrackNpcEncounterVoice(encounter, speakerSeat, playback);
             StartVoice(speakerSeat, playback);
-
-            bool IsPending() => _npcEncounters.ContainsValue(encounter) && encounter.PendingVoices.GetValueOrDefault(speakerSeat) == playback;
         }
 
         void StartVoice(int speakerSeat, CampusVoicePlayback playback)
@@ -62,6 +62,14 @@ internal sealed partial class CampusAutonomy
             encounter.PendingVoices.Remove(speakerSeat);
             encounter.VoiceUntil[speakerSeat] = Clock + duration;
         }
+    }
+
+    private void TrackNpcEncounterVoice(NpcEncounterState encounter, int speakerSeat, CampusVoicePlayback playback)
+    {
+        encounter.PendingVoices[speakerSeat] = playback;
+        playback.IsPendingForOwner = IsPending;
+
+        bool IsPending() => _npcEncounters.ContainsValue(encounter) && encounter.PendingVoices.GetValueOrDefault(speakerSeat) == playback;
     }
 
     private void PlayNpcEncounterEndingLine(Routine routine)

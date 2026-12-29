@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.Original;
 using AAReborn.Gameplay.Campus;
@@ -88,6 +88,28 @@ internal sealed partial class CampusSocialState
 
     internal bool HasTrait(int seat, int nativeIndex) => _actors.TryGetValue(seat, out Actor? actor) && actor.HasTrait(nativeIndex);
 
+    internal ReadOnlySpan<int> RelationshipLevels(int ownerSeat, int otherSeat)
+    {
+        if (_relationships.TryGetValue((ownerSeat, otherSeat), out CampusSocialRelation? relationship))
+            return relationship.Levels;
+
+        return
+        [
+            OrdinaryNeutralLevel,
+            OrdinaryNeutralLevel,
+            OrdinaryNeutralLevel,
+            OrdinaryNeutralLevel
+        ];
+    }
+
+    internal ReadOnlySpan<int> RelationshipCounts(int ownerSeat, int otherSeat)
+    {
+        if (_relationships.TryGetValue((ownerSeat, otherSeat), out CampusSocialRelation? relationship))
+            return relationship.Counts;
+
+        return [];
+    }
+
     internal int RelationshipLevel(int ownerSeat, int otherSeat, int axis)
     {
         (int ownerSeat, int otherSeat) relationshipKey = (ownerSeat, otherSeat);
@@ -97,7 +119,12 @@ internal sealed partial class CampusSocialState
 
     internal bool HasStrongLove(int ownerSeat, int targetSeat) => RelationshipLevel(ownerSeat, targetSeat, 0) == 0;
 
-    private bool IsNeutral(int ownerSeat, int targetSeat) => RelationshipLevel(ownerSeat, targetSeat, 0) == 2 && RelationshipLevel(ownerSeat, targetSeat, 1) == 2;
+    private bool IsNeutral(int ownerSeat, int targetSeat)
+    {
+        ReadOnlySpan<int> levels = RelationshipLevels(ownerSeat, targetSeat);
+
+        return levels[0] == OrdinaryNeutralLevel && levels[1] == OrdinaryNeutralLevel;
+    }
 
     internal int RelationshipCount(int ownerSeat, int otherSeat, int axis)
     {

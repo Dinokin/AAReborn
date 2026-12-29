@@ -5,15 +5,14 @@ struct fabric_contacts
     using particles = JPH::Array<cloth_solver::particle>;
     static constexpr auto thickness = .004f;
     static constexpr auto search = .01f;
-    static constexpr uint lanes = 4;
-    static constexpr uint partition_size = 2 * lanes;
+    // Partition order determines contact order and must be independent of SIMD width.
+    static constexpr uint partition_size = 8;
     static constexpr uint leaf_size = 2 * partition_size;
 
     struct point_batch
     {
-        Vec4 x {}, y {}, z {};
-
-        JPH_INLINE UVec4 contained(const AABox& bounds) const
+        #if defined(JPH_USE_NEON)
+        Vec4 x {}, y {}, z {}; JPH_INLINE UVec4 contained(const AABox& bounds) const
         {
             auto in_x = UVec4::sAnd(Vec4::sGreaterOrEqual(x, bounds.mMin.SplatX()), Vec4::sLessOrEqual(x, bounds.mMax.SplatX()));
             auto in_y = UVec4::sAnd(Vec4::sGreaterOrEqual(y, bounds.mMin.SplatY()), Vec4::sLessOrEqual(y, bounds.mMax.SplatY()));
@@ -21,9 +20,26 @@ struct fabric_contacts
 
             return UVec4::sAnd(UVec4::sAnd(in_x, in_y), in_z);
         }
+        #else
+        alignas(simd::lane) float x[simd::width] {}, y[simd::width] {}, z[simd::width] {};
+
+        static JPH_INLINE simd::lane inside(simd::lane points, float low, float high)
+        {
+            return _mm256_and_ps(simd::greater_equal(points, simd::splat(low)), simd::less_equal(points, simd::splat(high)));
+        }
+
+        JPH_INLINE uint contained(const AABox& bounds) const
+        {
+            auto in_x = inside(simd::load_values(x), bounds.mMin.GetX(), bounds.mMax.GetX());
+            auto in_y = inside(simd::load_values(y), bounds.mMin.GetY(), bounds.mMax.GetY());
+            auto in_z = inside(simd::load_values(z), bounds.mMin.GetZ(), bounds.mMax.GetZ());
+
+            return _mm256_movemask_ps(_mm256_and_ps(_mm256_and_ps(in_x, in_y), in_z));
+        }
+        #endif
     };
 
-    using point_leaf = std::array<point_batch, leaf_size / lanes>;
+    using point_leaf = std::array<point_batch, leaf_size / simd::width>;
 
     static JPH_INLINE uint contained_points(const point_leaf& leaf, const AABox& bounds)
     {
@@ -31,11 +47,9 @@ struct fabric_contacts
         // Assign each point its own bit before reducing the whole leaf once.
         static_assert(leaf_size == 16); auto lower = vuzp1q_u16(vreinterpretq_u16_u32(leaf[0].contained(bounds).mValue), vreinterpretq_u16_u32(leaf[1].contained(bounds).mValue)); auto upper = vuzp1q_u16(vreinterpretq_u16_u32(leaf[2].contained(bounds).mValue), vreinterpretq_u16_u32(leaf[3].contained(bounds).mValue)); const uint16x8_t bits = {1, 2, 4, 8, 16, 32, 64, 128}; return vaddvq_u16(vorrq_u16(vandq_u16(lower, bits), vandq_u16(upper, vshlq_n_u16(bits, 8))));
         #else
-        uint hits = 0;
-        for (uint batch = 0; batch < leaf.size(); ++batch)
-            hits |= leaf[batch].contained(bounds).GetTrues() << (batch * lanes);
+        static_assert(leaf_size == 2 * simd::width);
 
-        return hits;
+        return leaf[0].contained(bounds) | (leaf[1].contained(bounds) << simd::width);
         #endif
     }
 
@@ -43,6 +57,16 @@ struct fabric_contacts
     {
         AABox bounds;
         uint begin, count, end, leaf;
+
+        JPH_INLINE bool overlaps(const AABox& query) const
+        {
+            #if defined(JPH_USE_NEON)
+            // Traversal only needs a yes/no result, so discard W and reduce without packing a mask.
+            auto separated = UVec4::sOr(Vec3::sGreater(bounds.mMin, query.mMax), Vec3::sLess(bounds.mMax, query.mMin)); return vmaxvq_u32(vsetq_lane_u32(0, separated.mValue, 3)) == 0;
+            #else
+            return bounds.Overlaps(query);
+            #endif
+        }
     };
 
     struct fold
@@ -164,10 +188,10 @@ struct fabric_contacts
                 {
                     Vec3 point = vertices[order[node.begin + j]].mPosition;
                     node.bounds.Encapsulate(point);
-                    auto& batch = leaf[j / lanes];
-                    batch.x[j % lanes] = point.GetX();
-                    batch.y[j % lanes] = point.GetY();
-                    batch.z[j % lanes] = point.GetZ();
+                    auto& batch = leaf[j / simd::width];
+                    batch.x[j % simd::width] = point.GetX();
+                    batch.y[j % simd::width] = point.GetY();
+                    batch.z[j % simd::width] = point.GetZ();
                 }
             }
         }
@@ -197,7 +221,7 @@ struct fabric_contacts
         for (uint i = face_vertices && count > 1 ? 1 : 0; i < count;)
         {
             const auto& node = nodes[i];
-            if (!node.bounds.Overlaps(bounds))
+            if (!node.overlaps(bounds))
             {
                 i = node.end;
                 continue;

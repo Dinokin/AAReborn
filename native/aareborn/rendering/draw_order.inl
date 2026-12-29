@@ -167,23 +167,22 @@ struct shape_targets
             return;
         }
 
-        int limits[capacity];
-        auto maximum = 0;
+        const auto slots = source.get_blend_shape_count();
         for (auto target = 0; target < count; ++target)
         {
-            limits[target] = meshes[target]->get_blend_shape_count();
-            maximum = std::max(maximum, limits[target]);
+            if (meshes[target]->get_blend_shape_count() >= slots)
+                continue;
+
+            for (auto index = 0; index < count; ++index)
+                copy_shapes(source, *meshes[index]);
+            return;
         }
 
-        maximum = std::min(maximum, source.get_blend_shape_count());
-        for (auto slot = 0; slot < maximum; ++slot)
+        for (auto slot = 0; slot < slots; ++slot)
         {
             const auto weight = source.get_blend_shape_value(slot);
             for (auto target = 0; target < count; ++target)
-            {
-                if (slot < limits[target])
-                    set_weight(*meshes[target], slot, weight);
-            }
+                set_weight(*meshes[target], slot, weight);
         }
     }
 };

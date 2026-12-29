@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
@@ -116,16 +116,18 @@ internal sealed partial class CharacterSkinLiquidTextures : Node
 
         try
         {
-            original.ClearMipmaps();
-            original.Convert(Image.Format.Rgba8);
             ImageTexture composedTexture;
 
-            if (source.Pixels is { } prepared && part != "tikubi_00" && !_state.HasDecals && prepared.HasMipmaps() && prepared.GetFormat() == Image.Format.Rgba8)
+            if (part != "tikubi_00" && !_state.HasDecals && original.HasMipmaps() && original.GetFormat() == Image.Format.Rgba8)
             {
-                composedTexture = ImageTexture.CreateFromImage(prepared);
+                using Image? readback = source.Pixels is null ? (Image)original.Duplicate() : null;
+                composedTexture = ImageTexture.CreateFromImage(source.Pixels ?? readback!);
+                original.ClearMipmaps();
             }
             else
             {
+                original.ClearMipmaps();
+                original.Convert(Image.Format.Rgba8);
                 using Image composed = Compose(original, part, treatment);
                 composedTexture = ImageTexture.CreateFromImage(composed);
             }

@@ -48,7 +48,10 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     internal bool CastsNativeShadow { get; init; }
 
+    internal ShadowMaterials SharedShadows { get; init; } = null!;
+
     internal bool NeedsDirectionalLight { get; private set; }
+    internal ReadOnlySpan<NativeRendering.DrawSurface> DrawSurfaces => _drawSurfaces;
 
     internal static ViewportMeshes InViewport(Viewport viewport)
     {
@@ -268,7 +271,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         bool newCaster = !hadCaster && _shadowCaster is not null;
         long revision = Volatile.Read(ref _materialRevision);
         bool refreshMaterials = meshChanged || newCaster || _drawSource.Instance == 0 || _submittedRevision != revision;
-        var shadowChanged = false;
+        var castsShadow = false;
         _submittedRevision = revision;
         _directionalShadows = directionalShadows;
 
@@ -314,13 +317,13 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
                 }
 
                 if (_shadowCaster is not null)
-                {
                     SubmitShadow(surface, material);
-                    shadowChanged = true;
-                }
 
                 _drawSurfaces[surface] = new NativeRendering.DrawSurface(draws.Color.GetInstanceId(), draws.VisibleOutline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
             }
+
+            if (_shadowCaster is not null && _shadowMaterials[surface] != SharedShadows.Skipped)
+                castsShadow = true;
 
             NeedsDirectionalLight |= draws.NeedsDirectionalLight;
 
@@ -340,15 +343,13 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         SyncDeformation(skin, meshChanged, newCaster);
         _drawSource = new NativeRendering.DrawSource(GetInstanceId(), mesh.GetInstanceId(), _submittedSkin?.GetInstanceId() ?? 0, _hasShapes && _shadowCaster is not null ? _shadowCaster.GetInstanceId() : 0);
 
-        if (shadowChanged)
-            _shadowCaster!.Visible = System.Array.Exists(_shadowMaterials, CastsShadow);
+        if (_shadowCaster is not null && _shadowCaster.Visible != castsShadow)
+            _shadowCaster.Visible = castsShadow;
 
         if (useFragmentCulling)
             _hasHardwareCullMaterials = false;
 
         return drawIndex;
-
-        static bool CastsShadow(ShaderMaterial? depth) => depth is not null && !depth.GetShaderParameter(CharacterModel.Uniforms.SkipSurface).AsBool();
     }
 
     private void SplitSurfaces(ArrayMesh source, Skin? skin)
@@ -458,32 +459,36 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     private void SubmitShadow(int surface, Material? material)
     {
-        ShaderMaterial depth = _shadowMaterials[surface] ??= new ShaderMaterial
-        {
-            Shader = CharacterModel.Shaders.ShadowDepth
-        };
-
-        MeshInstance3D caster = _shadowCaster!;
-
-        if (caster.GetSurfaceOverrideMaterial(surface) != depth)
-            caster.SetSurfaceOverrideMaterial(surface, depth);
+        ShaderMaterial depth;
 
         if (material is not ShaderMaterial shader || CharacterMaterialPasses.SourceShaderPath(shader.Shader) is not (CharacterLighting.ToonShader or CharacterModel.OrderedUnlitShader) || shader.GetShaderParameter(CharacterModel.Uniforms.AlphaBlend).AsBool())
         {
-            SetShadowFlag(depth, CharacterModel.Uniforms.SkipSurface, true);
-
-            return;
+            depth = SharedShadows.Skipped ??= ShadowMaterials.Create(CharacterModel.Uniforms.SkipSurface);
+        }
+        else
+        {
+            bool twoSided = shader.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool();
+            float cutoff = shader.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle();
+            depth = cutoff <= 0f ? SharedShadows.Opaque(twoSided) : CutoutShadow(_shadowMaterials[surface], shader, twoSided, cutoff);
         }
 
-        SetShadowFlag(depth, CharacterModel.Uniforms.SkipSurface, false);
-        SetShadowFlag(depth, CharacterModel.Uniforms.TwoSided, shader.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool());
-        float cutoff = shader.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle();
+        if (_shadowMaterials[surface] == depth)
+            return;
+
+        _shadowMaterials[surface] = depth;
+        _shadowCaster!.SetSurfaceOverrideMaterial(surface, depth);
+    }
+
+    private ShaderMaterial CutoutShadow(ShaderMaterial? depth, ShaderMaterial shader, bool twoSided, float cutoff)
+    {
+        // Only cutout casters have mutable per-surface texture bindings.
+        if (depth is null || SharedShadows.Contains(depth))
+            depth = ShadowMaterials.Create();
+
+        SetShadowFlag(depth, CharacterModel.Uniforms.TwoSided, twoSided);
 
         if (depth.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle() != cutoff)
             depth.SetShaderParameter(CharacterModel.Uniforms.AlphaCutoff, cutoff);
-
-        if (cutoff <= 0f)
-            return;
 
         bool sharp = shader.GetShaderParameter(CharacterModel.Uniforms.UseSharpDecal).AsBool();
         SetShadowFlag(depth, CharacterModel.Uniforms.UseSharpDecal, sharp);
@@ -493,6 +498,8 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         if (texture.AsGodotObject() != casterTexture.AsGodotObject())
             depth.SetShaderParameter(decal, texture);
+
+        return depth;
     }
 
     private static void SetShadowFlag(ShaderMaterial material, StringName parameter, bool enabled)
@@ -555,6 +562,36 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         if (_shadowCaster is { } shadow)
             NativeRendering.CopyWeights(this, shadow);
+    }
+
+    internal sealed class ShadowMaterials
+    {
+        internal ShaderMaterial? Skipped;
+        private ShaderMaterial? _singleSided;
+        private ShaderMaterial? _twoSided;
+
+        internal ShaderMaterial Opaque(bool twoSided)
+        {
+            if (twoSided)
+                return _twoSided ??= Create(CharacterModel.Uniforms.TwoSided);
+
+            return _singleSided ??= Create();
+        }
+
+        internal bool Contains(ShaderMaterial material) => material == _singleSided || material == _twoSided || material == Skipped;
+
+        internal static ShaderMaterial Create(StringName? enabled = null)
+        {
+            var material = new ShaderMaterial
+            {
+                Shader = CharacterModel.Shaders.ShadowDepth
+            };
+
+            if (enabled is not null)
+                material.SetShaderParameter(enabled, true);
+
+            return material;
+        }
     }
 
     internal sealed class ViewportMeshes(Viewport viewport)

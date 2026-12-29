@@ -1,4 +1,4 @@
-using AAReborn.Gameplay.Actions.Dialogue;
+﻿using AAReborn.Gameplay.Actions.Dialogue;
 using Phase = AAReborn.Gameplay.Actions.Conversations.CampusDialoguePhase;
 
 namespace AAReborn.Ui.Campus.Dialogue;
@@ -7,29 +7,25 @@ internal sealed partial class CampusConversation
 {
     internal bool PublicSlapCompleted => _session.PublicSlapCompleted;
 
-    internal void ConfigurePublicSlap(CampusScreen.PendingConversationPartner? prepared)
+    internal void ConfigurePublicSlap()
     {
         _session.ConfigurePublicSlap();
+        CampusScreen.PendingConversationPartner prepared = PartnerPreparation!;
 
-        if (prepared is null)
+        if (!prepared.ReadyForContact())
             return;
 
         _dialogue = prepared.SlapDialogue!;
-        PreparedPartner = prepared.Preparation.ReadyModels;
+        PreparedPartner = prepared.Preparation.TakeReadyModels();
         prepared.TransferOpening(_preview);
+        PartnerPreparation = null;
+        prepared.Dispose();
     }
 
     private bool StartPublicSlap()
     {
         if (!_session.PublicSlap)
             return false;
-
-        if (!_session.StartPublicSlap())
-        {
-            Closed?.Invoke();
-
-            return true;
-        }
 
         CampusConversationLine[] lines = _dialogue.PublicSlap(_session.Partner);
         DisplayParticipant(_preview, _session.Partner, lines.FirstOrDefault().Clip);

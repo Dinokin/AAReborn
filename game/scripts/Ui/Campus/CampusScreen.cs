@@ -168,6 +168,18 @@ public partial class CampusScreen : Control
         AddChild(_map);
         _map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _map.RoomSelected += WalkTo;
+        uint roomLayer = _room.VisibilityLayer;
+        uint hudLayer = _hud.VisibilityLayer;
+        _map.VisibilityChanged += UpdateMapCover;
+
+        void UpdateMapCover()
+        {
+            // The opaque map covers both canvases. Keep visibility and focus intact for input and checkpoints.
+            bool covered = _map.IsVisibleInTree();
+            _room.VisibilityLayer = covered ? 0 : roomLayer;
+            _hud.VisibilityLayer = covered ? 0 : hudLayer;
+            _room.QueueRoomDraw();
+        }
 
         _map.Closed += hideFocus =>
         {

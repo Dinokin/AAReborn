@@ -1,4 +1,5 @@
-using AAReborn.Gameplay.Campus;
+﻿using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -13,7 +14,7 @@ public partial class CampusScreen
 
     private bool HandleRoomSelectionInput(InputEvent input)
     {
-        if (input is not InputEventMouseButton { Pressed: true } mouse || !CanSelectRoomClassmate)
+        if (input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Middle or MouseButton.WheelUp or MouseButton.WheelDown } mouse || !CanSelectRoomClassmate)
             return false;
 
         switch (mouse.ButtonIndex)
@@ -37,15 +38,6 @@ public partial class CampusScreen
             default:
                 return false;
         }
-    }
-
-    private int[] RoomClassmates()
-    {
-        if (CampusRoomId.IsPrivateRoom(_currentRoom))
-            return [];
-
-        // 4EB0C0 keeps the roster order and skips classmates asleep at their desks.
-        return _details.Roster.Keys.Where(IsRoomClassmate).ToArray();
     }
 
     private bool IsRoomClassmate(int seat) => seat != _details.PlayerSeat && _autonomy?.IsLunchWithdrawn(seat) != true && _world.Location(seat) is { } location && location.Room == _currentRoom && _population.IsVisibleClassmate(seat);
@@ -73,17 +65,28 @@ public partial class CampusScreen
 
     private void CycleRoomClassmate(int direction)
     {
-        int[] candidates = RoomClassmates();
+        if (CampusRoomId.IsPrivateRoom(_currentRoom))
+            return;
 
-        if (candidates.Length == 0)
+        // 4EB0C0 keeps the roster order and skips classmates asleep at their desks.
+        Span<int> candidates = stackalloc int[ClassData.SeatCount];
+        var count = 0;
+
+        foreach (int seat in _details.Roster.Keys)
+        {
+            if (IsRoomClassmate(seat))
+                candidates[count++] = seat;
+        }
+
+        if (count == 0)
             return;
 
         // 4EB220 advances its independent index from -1 and wraps either way.
         _roomSelectionIndex += direction;
 
         if (_roomSelectionIndex < 0)
-            _roomSelectionIndex = candidates.Length - 1;
-        else if (_roomSelectionIndex >= candidates.Length)
+            _roomSelectionIndex = count - 1;
+        else if (_roomSelectionIndex >= count)
             _roomSelectionIndex = 0;
 
         SelectRoomClassmate(candidates[_roomSelectionIndex]);

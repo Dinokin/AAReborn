@@ -326,14 +326,7 @@ public partial class CampusRoomView : Control
                 Name = "DoorHint"
             };
 
-            var clip = new Control
-            {
-                MouseFilter = MouseFilterEnum.Ignore
-            };
-
-            layers.AddChild(clip);
-            clip.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            TextureRect image = AddRoomImage(clip, art, this);
+            TextureRect image = AddRoomImage(AddBackdropClip(layers), art, this);
             var scenery = new Node3D();
             image.AddChild(scenery);
             Camera3D camera = MakeCamera(room.Camera);
@@ -522,6 +515,9 @@ public partial class CampusRoomView : Control
 
         void RefreshComposite()
         {
+            if (_roomImage is not null)
+                _roomImage.Visible = _dialogueDim is null || (!preview.ConversationCovered && _dialogueDim.Color.A != 1);
+
             bool direct = _conversationComposite is not null && _dialogueDim is not null && !dim.Visible && header.Color.A == 1 && preview.IsVisibleInTree() && preview.Texture is not null && preview.Size == Size && CanCombineDialogue(conversation);
 
             if (combined is not null && (!direct || combined != _roomDimMaterial))
@@ -575,19 +571,6 @@ public partial class CampusRoomView : Control
             RefreshDialogueDim();
     }
 
-    private void ClipRoomImage()
-    {
-        if (_roomImage is null)
-            return;
-
-        // The room and header share a full-width origin. Leave one row for rounding and preserve the artwork's original UVs.
-        float top = _dialogueHeader is { Visible: true, Color.A: 1 } header ? Mathf.Max(0, Mathf.Floor(header.Size.Y) - 1) : 0;
-        Control clip = _roomImage.GetParent<Control>();
-        clip.ClipContents = top > 0;
-        clip.OffsetTop = top;
-        _roomImage.OffsetTop = -top;
-    }
-
     internal void SetSpeechBubblesVisible(bool visible)
     {
         if (_hasSpeechBubbles == visible)
@@ -617,7 +600,9 @@ public partial class CampusRoomView : Control
 
         _roomDimMaterial?.SetShaderParameter("dim", !_hasSpeechBubbles && _dialogueDim is not null ? _dialogueDim.Color : default);
         _refreshComposite?.Invoke();
-        ClipRoomImage();
+
+        if (_roomImage is not null)
+            ClipBackdrop(_roomImage, _dialogueHeader is { Visible: true, Color.A: 1 } header ? header.Size.Y : 0);
     }
 
     private void BindRoomImage(TextureRect image)
@@ -683,7 +668,8 @@ public partial class CampusRoomView : Control
                 backdrop.RenderTargetUpdateMode = mode;
 
             ((ShaderMaterial)image.Material).SetShaderParameter("room_image", direct || texture is null ? default(Variant) : texture);
-            visible |= image.IsVisibleInTree();
+            // The map masks the campus canvas, but a reparented encounter can still use this viewport.
+            visible |= image.IsVisibleInTree() && (image != _roomImage || VisibilityLayer != 0);
         }
 
         if (texture is null || !visible)

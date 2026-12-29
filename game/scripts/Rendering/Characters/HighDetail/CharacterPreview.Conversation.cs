@@ -31,6 +31,16 @@ public partial class CharacterPreview
 
     internal NativeCharacter.WindTarget ConversationWindTarget => _conversationPhysics is not null && IsVisibleInTree() ? _conversationPhysics.WindTarget : default;
 
+    internal bool ConversationCovered
+    {
+        get;
+        set
+        {
+            field = value;
+            UpdateConversationViewport();
+        }
+    }
+
     internal event Action? ConversationSurfaceChanged;
 
     private void UpdateConversationViewport()
@@ -42,7 +52,12 @@ public partial class CharacterPreview
             return;
         }
 
-        if (_secondParticipant is { } second)
+        // The meeting map covers this viewport. Leave the actor visible so its animation still advances.
+        if (ConversationCovered)
+        {
+            _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        }
+        else if (_secondParticipant is { } second)
         {
             bool showFirst = ShowsActor;
             bool showSecond = second.ShowsActor;

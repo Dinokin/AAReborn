@@ -1,5 +1,4 @@
-﻿using AAReborn.AssetLoading;
-using AAReborn.Characters;
+﻿using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Rendering.Characters.Shared;
@@ -17,7 +16,6 @@ public partial class CharacterPreview
 {
     private const int RestingConversationClip = -1;
     private OpeningModel? _opening;
-    private CampusAssetWorker? _openingWorker;
 
     internal bool PendingOpeningFit => _conversationPhysics?.Cloth is { AwaitingPose: true };
 
@@ -37,7 +35,7 @@ public partial class CharacterPreview
         cloth.Runtime?.Simulate(physics.Hair.Body, 0, true);
     }
 
-    internal void RenderConversationOpening()
+    internal void ShowOpeningActors()
     {
         // Shared previews normally hide both models when their dialogue layer is hidden.
         if (_secondParticipant is { } second)
@@ -45,42 +43,11 @@ public partial class CharacterPreview
             _model?.Show();
             second._model?.Show();
         }
-
-        RenderOnce();
     }
 
     internal void AcceptOpening(OpeningModel? opening)
     {
         _opening = opening;
-    }
-
-    internal bool PreparingOpening(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, CharacterModel.PreparedEncounterModels sources)
-    {
-        if (_opening is not null)
-            return false;
-
-        if (_openingWorker is null)
-        {
-            if (!sources.Matches(member, appearance.ResolveStyle(member)))
-                return false;
-
-            var request = new OpeningModel(member, appearance, footwear, LightingProfile!.Value);
-
-            // Only campus residents share their source buffers with a live actor.
-            CharacterModel.PreparedEncounterModels snapshot = sources.Rendered is null ? sources : sources.SnapshotCampus();
-            _openingWorker = new CampusAssetWorker(Assets.Instance);
-            _openingWorker.TryPrepare(() => request.Build(snapshot), AcceptOpening);
-        }
-
-        _openingWorker.InstallPrepared();
-
-        if (_openingWorker.Busy)
-            return true;
-
-        _openingWorker.Dispose();
-        _openingWorker = null;
-
-        return false;
     }
 
     internal void SampleConversationOpeningPose()

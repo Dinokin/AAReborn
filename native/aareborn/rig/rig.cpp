@@ -52,7 +52,9 @@ bool AACharacterRig::upload(skin_binding& binding)
         binding.published = 0;
     }
 
-    auto submitted = false;
+    int changed_begin = count;
+    auto changed_end = 0;
+    uint64_t changed_joints = 0;
     for (auto index = 0; index < count; ++index)
     {
         int joint = skin->get_bind_bone(index);
@@ -67,11 +69,17 @@ bool AACharacterRig::upload(skin_binding& binding)
 
         binding.transforms[index] = palette_entry;
         server->skeleton_bone_set_transform(binding.palette, index, binding.transforms[index]);
-        submitted = true;
+        if (!changed_end)
+            changed_begin = index;
+        changed_end = index + 1;
+        changed_joints |= aa::joint_mask(index);
     }
     binding.published = pose_revision();
-    if (submitted)
+    if (changed_end)
     {
+        binding.changed_begin = changed_begin;
+        binding.changed_end = changed_end;
+        binding.changed_joints = changed_joints;
         ++binding.generation;
         binding.submitted_frame = Engine::get_singleton()->get_frames_drawn();
     }

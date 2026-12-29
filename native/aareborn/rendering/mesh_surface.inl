@@ -146,6 +146,14 @@ struct MeshTarget
     skinning skin;
 };
 
+void reorder_vertex_stream(Vector<uint8_t>& stream, size_t stride, size_t count, const unsigned int* order)
+{
+    Vector<uint8_t> result;
+    result.resize_uninitialized(stream.size());
+    meshopt_remapVertexBuffer(result.ptrw(), stream.ptr(), count, stride, order);
+    stream = std::move(result);
+}
+
 void order_hair_vertices(RenderingServerTypes::SurfaceData& surface, const MeshTarget& target)
 {
     // Reorder only packed streams so AA2 vertex IDs, triangle order and Godot's original bounds are preserved.
@@ -155,23 +163,30 @@ void order_hair_vertices(RenderingServerTypes::SurfaceData& surface, const MeshT
 
     Vector<unsigned int> remap;
     remap.resize_uninitialized(count);
-    if (meshopt_optimizeVertexFetchRemap(remap.ptrw(), target.indices, target.count, count) != count)
-        return;
+    auto* order = remap.ptrw();
+    auto next = meshopt_optimizeVertexFetchRemap(order, target.indices, target.count, count);
+    if (next != count)
+        // Preserve unused vertices at the end so the skin and bounds still cover the full source.
+        for (auto i = 0u; i < count; ++i)
+        {
+            if (order[i] == ~0u)
+                order[i] = static_cast<unsigned int>(next++);
+        }
 
-    const auto* order = remap.ptr();
     if (std::is_sorted(order, order + count))
         return;
 
-    auto* positions = surface.vertex_data.ptrw();
-    auto* directions = positions + count * sizeof(Vector3);
-    auto* attributes = surface.attribute_data.ptrw();
-    auto* skin = surface.skin_data.ptrw();
-    meshopt_remapVertexBuffer(positions, positions, count, sizeof(Vector3), order);
-    meshopt_remapVertexBuffer(directions, directions, count, sizeof(uint32_t) * 2, order);
-    meshopt_remapVertexBuffer(attributes, attributes, count, sizeof(Vector2), order);
-    meshopt_remapVertexBuffer(skin, skin, count, sizeof(uint16_t) * influences * 2, order);
+    // In-place meshoptimizer remaps copy every input stream to a temporary buffer.
+    Vector<uint8_t> vertices;
+    vertices.resize_uninitialized(surface.vertex_data.size());
+    const auto directions = count * sizeof(Vector3);
+    meshopt_remapVertexBuffer(vertices.ptrw(), surface.vertex_data.ptr(), count, sizeof(Vector3), order);
+    meshopt_remapVertexBuffer(vertices.ptrw() + directions, surface.vertex_data.ptr() + directions, count, sizeof(uint32_t) * 2, order);
+    surface.vertex_data = std::move(vertices);
 
-    // XX indices are 16-bit and all vertices are referenced.
+    reorder_vertex_stream(surface.attribute_data, sizeof(Vector2), count, order);
+    reorder_vertex_stream(surface.skin_data, sizeof(uint16_t) * influences * 2, count, order);
+
     auto* indices = reinterpret_cast<uint16_t*>(surface.index_data.ptrw());
     for (auto index = 0; index < target.count; ++index)
         indices[index] = static_cast<uint16_t>(order[target.indices[index]]);
@@ -187,8 +202,16 @@ void add_surface(const SurfaceInput& source, const MeshTarget& target)
     PackedVector2Array uvs;
     PackedInt32Array joints, indices;
     PackedFloat32Array weights;
-    positions.resize(input.count);
-    normals.resize(input.count);
+    if (target.skin == skinning::none)
+    {
+        positions.resize(input.count);
+        normals.resize(input.count);
+    }
+    else
+    {
+        positions.resize_uninitialized(input.count);
+        normals.resize_uninitialized(input.count);
+    }
     uvs.resize_uninitialized(input.count);
     input.open.positions = positions.ptrw();
     input.open.normals = normals.ptrw();

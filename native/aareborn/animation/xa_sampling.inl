@@ -270,44 +270,36 @@ namespace
     void sample(const Sampling* request, const Scatter* output)
     {
         auto index = 0;
-        while (index < request->count)
+        constexpr int width = simd::width;
+        // bind_motion puts all quaternion tracks first whenever a full packet fits.
+        for (; index + width <= request->count && request->tracks[index + width - 1].encoding == Encoding::Quaternion; index += width)
         {
-            int end = index;
-            while (end < request->count && request->tracks[end].encoding == Encoding::Quaternion)
-                ++end;
+            Track* tracks = request->tracks + index;
+            Transform3D poses[width];
+            sample_quaternions(*request, tracks, false, poses);
 
-            for (; end - index >= static_cast<int>(simd::width); index += simd::width)
+            if (request->incoming >= 0)
             {
-                Track* tracks = request->tracks + index;
-                Transform3D poses[simd::width];
-                sample_quaternions(*request, tracks, false, poses);
+                Transform3D incoming[width];
+                sample_quaternions(*request, tracks, true, incoming);
 
-                if (request->incoming >= 0)
-                {
-                    Transform3D incoming[simd::width];
-                    sample_quaternions(*request, tracks, true, incoming);
-
-                    simd::pose_packet::crossfade(poses, incoming, request->weight);
-                }
-
-                for (unsigned slot = 0; slot < simd::width; ++slot)
-                    request->poses[tracks[slot].destination] = poses[slot];
+                simd::pose_packet::crossfade(poses, incoming, request->weight);
             }
 
-            if (end < request->count)
-                ++end;
+            for (auto slot = 0; slot < width; ++slot)
+                request->poses[tracks[slot].destination] = poses[slot];
+        }
 
-            for (; index < end; ++index)
-            {
-                Track& track = request->tracks[index];
-                const uint8_t* keys = request->bytes + track.offset;
-                Transform3D pose = evaluate(keys, track, request->frame, track.current);
+        for (; index < request->count; ++index)
+        {
+            Track& track = request->tracks[index];
+            const uint8_t* keys = request->bytes + track.offset;
+            Transform3D pose = evaluate(keys, track, request->frame, track.current);
 
-                if (request->incoming >= 0)
-                    pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
+            if (request->incoming >= 0)
+                pose = pose.interpolate_with(evaluate(keys, track, request->incoming, track.incoming), request->weight);
 
-                request->poses[track.destination] = pose;
-            }
+            request->poses[track.destination] = pose;
         }
 
         if (output)

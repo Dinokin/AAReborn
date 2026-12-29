@@ -21,7 +21,20 @@ public partial class CampusHud : Control
     private const int TileRadius = 10;
     private static readonly Color Ink = new("102652");
 
-    private static readonly string[] CommandLabels = ["Let's study", "Let's do sports", "Let's do club stuff", "Let's have lunch", "Let's rest", "Let's have fun", "Let's go eat", "Let's go to karaoke", "Be friends with…", "Gather around", "Let's have sex"];
+    private static readonly string[] CommandLabels =
+    [
+        "Let's study",
+        "Let's do sports",
+        "Let's do club stuff",
+        "Let's have lunch",
+        "Let's rest",
+        "Let's have fun",
+        "Let's go eat",
+        "Let's go to karaoke",
+        "Be friends with…",
+        "Gather around",
+        "Let's have sex"
+    ];
 
     private readonly List<Button> _commandChoices = [];
     private Button _advance = null!;
@@ -33,6 +46,7 @@ public partial class CampusHud : Control
     private Button _commands = null!;
 
     private DayOfWeek _day;
+    private string _displayedTargetName = "";
     private UiLayout.ControlInsets _insets;
     private Button _mapButton = null!;
     private CampusPeriod _period;
@@ -299,7 +313,7 @@ public partial class CampusHud : Control
         bool autoPlayer = GameSession.EffectiveAutoPlayer;
         bool showName = autoPlayer || !forcedTravel;
         _targetName.Visible = showName;
-        _targetName.Text = autoPlayer ? _autoLabel : _selectedTargetName;
+        DisplayTarget(autoPlayer ? _autoLabel : _selectedTargetName);
         _commands.Visible = navigation;
         _mapButton.Visible = navigation;
         _roster.Visible = navigation;
@@ -317,7 +331,16 @@ public partial class CampusHud : Control
         _selectedTargetName = name;
 
         if (!GameSession.EffectiveAutoPlayer)
-            _targetName.Text = name;
+            DisplayTarget(name);
+    }
+
+    private void DisplayTarget(string name)
+    {
+        if (_displayedTargetName == name)
+            return;
+
+        _displayedTargetName = name;
+        _targetName.Text = name;
     }
 
     internal CampusHudCheckpoint CaptureCheckpoint()

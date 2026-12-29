@@ -1,4 +1,4 @@
-using AAReborn.Gameplay;
+﻿using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Encounters;
@@ -54,6 +54,7 @@ public partial class EncounterScreen
         var conversation = new CampusConversation
         {
             Name = "EncounterInterruption",
+            InterruptionBackdrop = _roomBackdrop,
             RoomId = Session.Request.EncounterRoom,
             Period = campus.Period,
             PreviousEncounterAppearance = interruption.ActionId == (int)CampusAction.ContestEncounter ? PartnerAppearanceForDialogue() : null,

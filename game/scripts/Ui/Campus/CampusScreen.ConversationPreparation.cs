@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay;
@@ -16,7 +16,9 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
+    private CampusAssetWorker? _additionalOpeningWorker;
     private PendingConversationPartner? _conversationPartnerPreparation;
+    private PendingConversationPartner? _interruptionPartnerPreparation;
     private CharacterModel.PreparedEncounterModels? _lastConversationPartner;
     private Node? _parkedConversationPartner;
 
@@ -85,7 +87,18 @@ public partial class CampusScreen
             return;
 
         CancelConversationPartner();
+        _conversationPartnerPreparation = StartPreparingPartner(seat, incoming, publicSlap);
+
+        // Contact is resolved again on arrival. The pair can part before the player reaches them.
+        if (!incoming && _autonomy?.ResolvePlayerContact(seat, _currentRoom).PartnerSeat is { } other)
+            _interruptionPartnerPreparation = StartPreparingPartner(other);
+    }
+
+    private PendingConversationPartner StartPreparingPartner(int seat, bool incoming = false, bool publicSlap = false)
+    {
+        Assets assets = Assets.Instance;
         RosterMember member = _details.Roster[seat];
+        CharacterAppearanceState appearance = _world.SchoolDay.Appearance(seat);
         CancellationTokenSource? stop = null;
         CharacterModel.PreparingCharacter preparation;
 
@@ -95,8 +108,6 @@ public partial class CampusScreen
         }
         else
         {
-            CharacterAppearanceState appearance = _world.SchoolDay.Appearance(seat);
-
             var request = new CharacterModel.EncounterModelRequest(member, member.ActiveAauAppearance, appearance.Outfit, (int)appearance.Clothing)
             {
                 Conversation = true
@@ -106,8 +117,11 @@ public partial class CampusScreen
             preparation = new CharacterModel.PreparingCharacter(assets, request, stop.Token, true);
         }
 
-        _conversationPartnerPreparation = new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, preparation)
+        return new PendingConversationPartner(seat, assets.ClassCacheGeneration, stop, preparation)
         {
+            Campus = this,
+            Member = member,
+            Appearance = appearance,
             Incoming = incoming,
             SlapDialogue = publicSlap ? new CampusConversationLines(_details, GameSession.Instance.Social, Period) : null,
             // Promised dates open with the greeting's clip instead of the resting pose.
@@ -115,9 +129,9 @@ public partial class CampusScreen
         };
     }
 
-    private bool PrepareApproachingPartner(CampusAssetWorker worker)
+    private bool PrepareApproachingPartner(CampusAssetWorker worker, PendingConversationPartner? pending)
     {
-        if (_conversationPartnerPreparation is not { PrebuildOpening: true, OpeningStarted: false } pending || !pending.Preparation.Completion.IsCompletedSuccessfully || pending.Preparation.ReadyModels is not { } sources)
+        if (pending is not { PrebuildOpening: true, OpeningStarted: false } || !pending.Preparation.Completion.IsCompletedSuccessfully || pending.Preparation.ReadyModels is not { } sources)
             return false;
 
         if (pending.Generation != Assets.Instance.ClassCacheGeneration || _world.SchoolDay.Room(pending.Seat) != _currentRoom)
@@ -139,15 +153,6 @@ public partial class CampusScreen
 
         var opening = new CharacterPreview.OpeningModel(member, _world.SchoolDay.Appearance(pending.Seat), OriginalCampusFootwear.ForRoom(_currentRoom), CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening));
 
-        if (pending.SlapDialogue is not null)
-        {
-            CampusConversationLines dialogue = pending.SlapDialogue;
-            int personality = member.Personality;
-            byte[]? playerCard = _details.Roster[_details.PlayerSeat].NativeCard;
-
-            return pending.StartOpening(worker, opening, sources, () => dialogue.PublicSlapClip(personality, playerCard));
-        }
-
         return pending.StartOpening(worker, opening, sources);
     }
 
@@ -157,42 +162,48 @@ public partial class CampusScreen
             CancelConversationPartner();
     }
 
-    private PendingConversationPartner TakeConversationPartner(int seat)
+    private PendingConversationPartner TakeConversationPartner(int seat, bool publicSlap = false)
     {
-        if (_conversationPartnerPreparation is not { } pending || pending.Seat != seat || pending.Generation != Assets.Instance.ClassCacheGeneration)
-            PrepareConversationPartner(seat);
+        if (_conversationPartnerPreparation is not { } pending || pending.SlapDialogue is not null != publicSlap || !pending.MatchesContact(seat))
+        {
+            CancelConversationPartner();
 
-        PendingConversationPartner partner = _conversationPartnerPreparation!;
-        _conversationPartnerPreparation = null;
-
-        return partner;
-    }
-
-    private PendingConversationPartner? TakeReadyPublicSlap(int seat)
-    {
-        if (_conversationPartnerPreparation is not { SlapDialogue: not null } pending || pending.Seat != seat || pending.Generation != Assets.Instance.ClassCacheGeneration || !pending.ReadyForContact())
-            return null;
+            return StartPreparingPartner(seat, publicSlap: publicSlap);
+        }
 
         _conversationPartnerPreparation = null;
 
         return pending;
     }
 
+    private PendingConversationPartner TakeInterruptionPartner(int seat)
+    {
+        if (_interruptionPartnerPreparation is not { } pending || !pending.MatchesContact(seat))
+            return StartPreparingPartner(seat);
+
+        _interruptionPartnerPreparation = null;
+
+        return pending;
+    }
+
     private void CancelConversationPartner()
     {
-        if (_conversationPartnerPreparation is not { } pending)
-            return;
-
+        _interruptionPartnerPreparation?.Dispose();
+        _interruptionPartnerPreparation = null;
+        _conversationPartnerPreparation?.Dispose();
         _conversationPartnerPreparation = null;
-        pending.Dispose();
     }
 
     internal sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource? Cancellation, CharacterModel.PreparingCharacter Preparation) : IDisposable
     {
         private bool _disposed;
         private CharacterPreview.OpeningModel? _opening;
+        private CharacterModel.PreparedEncounterModels? _queuedSources;
         private CampusAssetWorker? _worker;
 
+        internal required CampusScreen Campus { get; init; }
+        internal required RosterMember Member { get; init; }
+        internal required CharacterAppearanceState Appearance { get; init; }
         internal bool Incoming { get; init; }
         internal CampusConversationLines? SlapDialogue { get; init; }
         internal bool PrebuildOpening { get; init; }
@@ -204,24 +215,55 @@ public partial class CampusScreen
             _opening?.Dispose();
             Cancellation?.Cancel();
             Cancellation?.Dispose();
+
+            // Either cancel the queued build or leave its buffers with the worker that already took them.
+            if (_worker is null || Interlocked.Exchange(ref _queuedSources, null) is not null)
+                Preparation.ReleaseUnclaimedBuffers();
         }
 
-        internal bool StartOpening(CampusAssetWorker worker, CharacterPreview.OpeningModel opening, CharacterModel.PreparedEncounterModels sources, Func<int>? readClip = null)
+        internal bool MatchesContact(int seat)
         {
-            if (!worker.TryPrepare(Build, ReceiveOpening))
+            if (seat != Seat || Generation != Assets.Instance.ClassCacheGeneration || !ReferenceEquals(Member, Campus._details.Roster[seat]) || Appearance != Campus._world.SchoolDay.Appearance(seat))
                 return false;
+
+            // A borrowed campus rig may have been replaced during the approach.
+            return Cancellation is not null || ReferenceEquals(Preparation.ReadyModels, Campus.ConversationModel(seat, Member));
+        }
+
+        internal bool StartOpening(CampusAssetWorker worker, CharacterPreview.OpeningModel opening, CharacterModel.PreparedEncounterModels sources)
+        {
+            _queuedSources = sources;
+            int personality = Member.Personality;
+            byte[]? playerCard = SlapDialogue is null ? null : Campus._details.Roster[Campus._details.PlayerSeat].NativeCard;
+
+            if (!worker.TryPrepare(Build, ReceiveOpening))
+            {
+                _queuedSources = null;
+
+                return false;
+            }
 
             OpeningStarted = true;
             _worker = worker;
 
             return true;
 
-            CharacterPreview.OpeningModel Build()
+            CharacterPreview.OpeningModel? Build()
             {
-                if (readClip is not null)
-                    opening.Clip = readClip();
+                if (Interlocked.Exchange(ref _queuedSources, null) is not { } snapshot)
+                    return null;
 
-                return opening.Build(sources);
+                try
+                {
+                    if (SlapDialogue is not null)
+                        opening.Clip = SlapDialogue.PublicSlapClip(personality, playerCard);
+
+                    return opening.Build(snapshot);
+                }
+                finally
+                {
+                    Preparation.ReleaseUnclaimedBuffers();
+                }
             }
         }
 
@@ -230,7 +272,7 @@ public partial class CampusScreen
             // A detached build owns the source buffers until it publishes its result.
             _worker?.InstallPrepared();
 
-            return Preparation.Completion.IsCompletedSuccessfully && (!OpeningStarted || _opening is not null);
+            return _opening is not null || (!OpeningStarted && Preparation.Completion.IsCompletedSuccessfully && Preparation.ReadyModels?.Resume is not null);
         }
 
         private void ReceiveOpening(CharacterPreview.OpeningModel? opening)
@@ -253,9 +295,22 @@ public partial class CampusScreen
                 if (!prebuild || Preparation.ReadyModels is not { Resume: null } sources)
                     return false;
 
-                CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(schoolDay.Room(Seat));
+                // Reuse the campus worker before starting another. Both stay alive across conversations.
+                CampusAssetWorker worker = Campus._assetWorker is { Busy: false } available ? available : Campus._additionalOpeningWorker ??= new CampusAssetWorker(Assets.Instance);
 
-                if (preview.PreparingOpening(details.Roster[Seat], schoolDay.Appearance(Seat), footwear, sources))
+                if (worker.Busy)
+                    return true;
+
+                RosterMember member = details.Roster[Seat];
+                CharacterAppearanceState appearance = schoolDay.Appearance(Seat);
+
+                if (!sources.Matches(member, appearance.ResolveStyle(member)))
+                    return false;
+
+                CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(schoolDay.Room(Seat));
+                var opening = new CharacterPreview.OpeningModel(member, appearance, footwear, preview.LightingProfile!.Value);
+
+                if (StartOpening(worker, opening, sources.Rendered is null ? sources : sources.SnapshotCampus()))
                     return true;
 
                 OpeningStarted = true;

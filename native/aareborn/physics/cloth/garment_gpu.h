@@ -97,6 +97,7 @@ namespace
         uint32_t particle_count = 0;
         float max_offset = 0;
         bool uploaded = false;
+        bool palette_dirty = true;
         Transform3D hip_pose;
         AABB fixed_bounds;
         AABB published_bounds;
@@ -249,7 +250,6 @@ namespace
             if constexpr (!detect_changes)
                 uploaded = false;
 
-            auto changed = false;
             hip_pose = rig.get_bone_global_pose(joints.back().index);
             auto* matrices = reinterpret_cast<uint8_t*>(positions.data() + particle_count);
             const auto bone_count = static_cast<unsigned>(rig.get_bone_count());
@@ -262,20 +262,15 @@ namespace
                 int index = static_cast<unsigned>(joint.index) < bone_count ? joint.index : 0;
                 auto pose = aa::compose(rig.get_bone_global_pose(index), joint.pose);
                 auto* palette = matrices + i * sizeof(pose);
-                if constexpr (detect_changes)
-                {
-                    if (!changed && memcmp(palette, &pose, sizeof(pose)) == 0)
-                        continue;
+                if (!palette_dirty && memcmp(palette, &pose, sizeof(pose)) == 0)
+                    continue;
 
-                    changed = true;
-                }
-
+                palette_dirty = true;
                 memcpy(palette, &pose, sizeof(pose));
             }
 
-            if constexpr (detect_changes)
-                if (!changed)
-                    return false;
+            if (!palette_dirty)
+                return false;
 
             // Shared matrices still contribute each surface's bounds in the original order.
             fixed_bounds = AABB(hip_pose.origin, Vector3());
@@ -286,7 +281,7 @@ namespace
                 fixed_bounds.merge_with(pose.xform(part.bounds));
             }
 
-            return changed;
+            return true;
         }
 
         void update_bounds(Vec3Arg lower, Vec3Arg upper)
@@ -318,11 +313,13 @@ namespace
             // Every interpolated position lies within the two enclosing tick bounds.
             update_bounds(Vec3::sMin(simulation.previous_lower, simulation.lower), Vec3::sMax(simulation.previous_upper, simulation.upper));
             const uint32_t first = palette_only && uploaded ? particle_count : 0;
+            const auto end = palette_dirty ? positions.size() : particle_count;
             uploaded = false;
-            if (device->buffer_update(particles, first * sizeof(Float3), static_cast<uint32_t>((positions.size() - first) * sizeof(Float3)), positions.data() + first) != OK)
+            if (device->buffer_update(particles, first * sizeof(Float3), static_cast<uint32_t>((end - first) * sizeof(Float3)), positions.data() + first) != OK)
                 return false;
 
             uploaded = true;
+            palette_dirty = false;
 
             auto commands = device->compute_list_begin();
             device->compute_list_bind_compute_pipeline(commands, garment_compute.pipeline);

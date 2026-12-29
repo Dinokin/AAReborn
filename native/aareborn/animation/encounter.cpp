@@ -210,8 +210,10 @@ namespace
         packet.evaluate(poses, arcs);
     }
 
+    void publish_packet(AACharacterRig& rig, const binding* tracks, const Transform3D* poses);
+
     template <class Publish>
-    void sample_layer(const layer& source, float frame, Publish publish)
+    void sample_layer(const layer& source, float frame, Publish publish, AACharacterRig* direct = nullptr)
     {
         auto index = 0;
         for (; source.count - index >= static_cast<int>(simd::width); index += simd::width)
@@ -223,10 +225,20 @@ namespace
             };
             sample_packet(source.keys, frame, track_at, poses);
 
-            for (unsigned i = 0; i < simd::width; ++i)
+            if (direct)
             {
-                const binding& bound = track_at(i);
-                publish(bound, bound.corrected(poses[i], source.fits));
+                for (unsigned i = 0; i < simd::width; ++i)
+                    poses[i] = track_at(i).corrected(poses[i], source.fits);
+
+                publish_packet(*direct, source.tracks + index, poses);
+            }
+            else
+            {
+                for (unsigned i = 0; i < simd::width; ++i)
+                {
+                    const binding& bound = track_at(i);
+                    publish(bound, bound.corrected(poses[i], source.fits));
+                }
             }
         }
 
@@ -345,6 +357,49 @@ namespace
         return true;
     }
 
+    void publish_packet(AACharacterRig& rig, const binding* tracks, const Transform3D* poses)
+    {
+        // Decompose the final matrices, including any fit correction, just as set_bone_pose does.
+        simd::endpoints components;
+        bool translated[simd::width];
+        auto rotations = false;
+        for (unsigned i = 0; i < simd::width; ++i)
+        {
+            translated[i] = poses[i].basis == Basis();
+            rotations |= !translated[i];
+        }
+
+        if (rotations && !decompose(poses, components))
+        {
+            for (unsigned i = 0; i < simd::width; ++i)
+                rig.set_bone_pose(tracks[i].bone, poses[i]);
+
+            return;
+        }
+
+        for (unsigned i = 0; i < simd::width; ++i)
+        {
+            if (translated[i])
+                rig.set_components(tracks[i].bone, {Quaternion(), Vector3(1, 1, 1), poses[i].origin});
+            else
+                rig.set_components(tracks[i].bone, {components.get(i), Vector3(components.scale[0].values[i], components.scale[1].values[i], components.scale[2].values[i]), poses[i].origin});
+        }
+    }
+
+    void blend_packet(Transform3D* current, const Transform3D* incoming, float weight)
+    {
+        simd::pose_packet packet;
+        if (decompose(current, packet.first) && decompose(incoming, packet.last))
+        {
+            packet.weights.write(simd::splat(weight));
+            packet.evaluate(current);
+        }
+        else
+        {
+            simd::pose_packet::crossfade(current, incoming, weight);
+        }
+    }
+
     void blend(AACharacterRig& rig, const layer& variation, float frame, float weight)
     {
         if (weight <= 0)
@@ -365,7 +420,7 @@ namespace
         };
         if (weight == 1)
         {
-            sample_layer(variation, frame, apply_variation);
+            sample_layer(variation, frame, apply_variation, &rig);
             return;
         }
 
@@ -407,19 +462,8 @@ namespace
                 continue;
             }
 
-            simd::pose_packet packet;
-            if (decompose(current, packet.first) && decompose(incoming, packet.last))
-            {
-                packet.weights.write(simd::splat(weight));
-                packet.evaluate(current);
-            }
-            else
-            {
-                simd::pose_packet::crossfade(current, incoming, weight);
-            }
-
-            for (auto i = 0; i < width; ++i)
-                rig.set_bone_pose(track_at(i).bone, current[i]);
+            blend_packet(current, incoming, weight);
+            publish_packet(rig, variation.tracks + index, current);
         }
 
         for (; index < variation.count; ++index)
@@ -480,7 +524,7 @@ namespace
                     for (auto i = 0; i < count; ++i)
                         poses[i] = outgoing[i]->corrected(poses[i], input.outgoing.fits);
 
-                    simd::pose_packet::crossfade(poses, incoming, fade_weight);
+                    blend_packet(poses, incoming, fade_weight);
                     for (auto i = 0; i < count; ++i)
                         pending[slots[i]] = poses[i];
                 }
@@ -493,7 +537,10 @@ namespace
                     }
                 }
 
-                for (auto i = 0; i < length; ++i)
+                auto i = 0;
+                for (; i + width <= length; i += width)
+                    publish_packet(*rig, input.main.tracks + first + i, pending + i);
+                for (; i < length; ++i)
                     rig->set_bone_pose(input.main.tracks[first + i].bone, pending[i]);
 
                 first += length;
@@ -536,7 +583,7 @@ namespace
 
                 rig->set_bone_pose(bound.bone, pose);
             };
-            sample_layer(input.main, frame, publish);
+            sample_layer(input.main, frame, publish, fade_weight < 1 ? nullptr : rig);
         }
 
         if (input.anatomy >= 0)

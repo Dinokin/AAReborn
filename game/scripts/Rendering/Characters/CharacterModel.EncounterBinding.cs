@@ -1,4 +1,4 @@
-using AAReborn.Formats.Original.Models;
+﻿using AAReborn.Formats.Original.Models;
 using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
@@ -45,6 +45,7 @@ internal static partial class CharacterModel
         internal bool BodyOnly { get; init; }
         internal bool Refit { get; init; }
         internal EncounterClothing? Replacing { get; set; }
+        internal RenderedMeshes? PreviousMeshes { get; set; }
         internal BloodOverlay? Blood { get; set; }
         internal Dictionary<int, AppliedPattern>? Patterns { get; set; }
         internal bool IncludeStrapOn { get; init; }

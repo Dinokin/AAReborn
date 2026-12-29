@@ -400,15 +400,7 @@ internal sealed partial class CharacterShadows : Node
 
         _usedDepth.Clear();
 
-        if (_skipSurface is null)
-        {
-            _skipSurface = new ShaderMaterial
-            {
-                Shader = CharacterModel.Shaders.ShadowDepth
-            };
-
-            _skipSurface.SetShaderParameter(CharacterModel.Uniforms.SkipSurface, true);
-        }
+        _skipSurface ??= OrderedCharacterMesh.ShadowMaterials.Create(CharacterModel.Uniforms.SkipSurface);
 
         foreach (MeshInstance3D sourceMesh in meshes)
         {

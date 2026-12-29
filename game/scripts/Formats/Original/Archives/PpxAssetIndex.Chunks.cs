@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.InteropServices;
 using AAReborn.AssetLoading.Cache;
 using AAReborn.Rendering.Characters.Shared.Native;
@@ -107,7 +107,7 @@ internal sealed partial class PpxAssetIndex
         }
     }
 
-    private DecodeBuffer TakeBuffer(Chunk chunk)
+    private DecodeBuffer TakeBuffer(Chunk chunk, int required)
     {
         // Concurrent readers need separate storage. Prefer a buffer that still has this chunk decoded.
         lock (_scratch)
@@ -118,13 +118,37 @@ internal sealed partial class PpxAssetIndex
                     Generation = _scratchGeneration
                 };
 
-            int index = _scratch.Count - 1;
+            var index = 0;
 
-            while (index > 0 && !_scratch[index].Contains(chunk))
-                index--;
+            for (int candidate = _scratch.Count - 1; candidate >= 0; candidate--)
+            {
+                DecodeBuffer available = _scratch[candidate];
+
+                if (available.Contains(chunk))
+                {
+                    _scratch.RemoveAt(candidate);
+
+                    return available;
+                }
+
+                if (available.Managed!.Length >= required)
+                    index = candidate;
+            }
 
             DecodeBuffer buffer = _scratch[index];
-            _scratch.RemoveAt(index);
+
+            // If alternating blocks cannot share the gap, keep both within one scratch buffer's byte budget.
+            if (_scratch.Count == 1 && !buffer.Idle && !buffer.FitsBesideCurrent(required) && BitOperations.RoundUpToPowerOf2((uint)required) <= MaxScratchBytes - buffer.Managed!.Length)
+                return new DecodeBuffer
+                {
+                    Generation = _scratchGeneration
+                };
+
+            // Growth to the largest size class consumes the entire alternating-block budget.
+            if (required > MaxScratchBytes / 2 && buffer.Managed!.Length < required)
+                _scratch.Clear();
+            else
+                _scratch.RemoveAt(index);
 
             return buffer;
         }
@@ -145,7 +169,7 @@ internal sealed partial class PpxAssetIndex
         }
         else
         {
-            buffer = TakeBuffer(chunk);
+            buffer = TakeBuffer(chunk, required);
 
             if (buffer.Select(chunk, required))
                 return buffer;
@@ -189,6 +213,8 @@ internal sealed partial class PpxAssetIndex
 
         internal bool Contains(Chunk chunk) => ReferenceEquals(_current, chunk) || ReferenceEquals(_previous, chunk);
 
+        internal bool FitsBesideCurrent(int required) => _current is not null && (int)_current.DecodedBytes <= Managed!.Length - required;
+
         internal bool Select(Chunk chunk, int required)
         {
             if (ReferenceEquals(_current, chunk))
@@ -211,7 +237,7 @@ internal sealed partial class PpxAssetIndex
                 _current = null;
             }
 
-            _previous = _current is not null && (int)_current.DecodedBytes <= Managed.Length - required ? _current : null;
+            _previous = FitsBesideCurrent(required) ? _current : null;
             AtEnd = _previous is not null && !AtEnd;
             _current = chunk;
 

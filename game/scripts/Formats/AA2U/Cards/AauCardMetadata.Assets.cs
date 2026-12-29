@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.IO.Hashing;
 using System.Text;
 using AAReborn.Characters.Appearance.Overrides;
@@ -143,12 +143,26 @@ internal sealed partial class AauCardMetadata
     internal static string NormalizeAssetPath(string path)
     {
         string normalized = path.Replace('\\', '/');
-        string[] parts = normalized.Split('/');
+        ReadOnlySpan<char> relative = normalized;
+        var count = 0;
 
-        if (parts.Any(part => part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ') || part.Any(char.IsControl) || part.AsSpan().IndexOfAny("\0:*?\"<>|") >= 0))
-            throw new InvalidDataException("Invalid character asset path.");
+        foreach (Range component in relative.Split('/'))
+        {
+            ReadOnlySpan<char> part = relative[component];
 
-        bool allowed = (parts[0].Equals("override", StringComparison.OrdinalIgnoreCase) && parts.Length >= 2) || (parts.Length == 3 && parts[0].Equals("texture", StringComparison.OrdinalIgnoreCase) && (parts[1].Equals("eye", StringComparison.OrdinalIgnoreCase) || parts[1].Equals("hilight", StringComparison.OrdinalIgnoreCase)));
+            if (part.IsEmpty || part[^1] is '.' or ' ' || part.ContainsAny(":*?\"<>|"))
+                throw new InvalidDataException("Invalid character asset path.");
+
+            foreach (char character in part)
+            {
+                if (char.IsControl(character))
+                    throw new InvalidDataException("Invalid character asset path.");
+            }
+
+            count++;
+        }
+
+        bool allowed = normalized.StartsWith("override/", StringComparison.OrdinalIgnoreCase) || (count == 3 && (normalized.StartsWith("texture/eye/", StringComparison.OrdinalIgnoreCase) || normalized.StartsWith("texture/hilight/", StringComparison.OrdinalIgnoreCase)));
 
         if (!allowed)
             throw new InvalidDataException("Character assets must be inside the original override or eye texture folders.");

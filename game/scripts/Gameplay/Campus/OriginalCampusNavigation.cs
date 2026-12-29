@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original.Models;
 using Godot;
@@ -103,6 +103,7 @@ internal static class OriginalCampusNavigation
             return [];
 
         var routes = new int[rows.Length][];
+        int[] path = [];
 
         for (var routeRowIndex = 0; routeRowIndex < rows.Length; routeRowIndex++)
         {
@@ -114,26 +115,28 @@ internal static class OriginalCampusNavigation
             if (sourceAnchorIndex == destination || ReadIndex(routeTableRow[0], anchorCount) != destination)
                 continue;
 
-            int pathCapacity = routeTableRow.Length - 1;
-            var path = new List<int>(pathCapacity);
+            if (path.Length < routeTableRow.Length - 1)
+                path = new int[routeTableRow.Length - 1];
 
-            foreach (string cell in routeTableRow.Skip(1))
+            var count = 0;
+
+            foreach (string cell in routeTableRow.AsSpan(1))
             {
                 if (cell.Length == 0 || cell == RouteTerminator)
                     break;
 
                 if (ReadIndex(cell, anchorCount) is not { } pathAnchorIndex)
                 {
-                    path.Clear();
+                    count = 0;
 
                     break;
                 }
 
-                path.Add(pathAnchorIndex);
+                path[count++] = pathAnchorIndex;
             }
 
-            if (path.Count >= 2 && path[0] == sourceAnchorIndex && path[^1] == destination)
-                routes[routeRowIndex] = path.ToArray();
+            if (count >= 2 && path[0] == sourceAnchorIndex && path[count - 1] == destination)
+                routes[routeRowIndex] = path[..count];
         }
 
         return routes;

@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 using Timer = Godot.Timer;
 
 namespace AAReborn.Ui.Encounter;
@@ -43,23 +43,13 @@ internal partial class EncounterSubtitles : Control
             return;
         }
 
-        int previous = _captions.FindIndex(caption => caption.Player == player);
+        int index = CaptionIndex(player);
+        Caption? previous = index < 0 ? null : TakeCaption(index);
+        Label label = previous?.Label ?? AddLabel();
 
-        if (previous >= 0)
-            RemoveCaption(previous);
+        if (previous is not null && index != _captions.Count)
+            _rows.MoveChild(label, _captions.Count);
 
-        var label = new Label
-        {
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        label.AddThemeFontSizeOverride("font_size", FontSize);
-        label.AddThemeColorOverride("font_color", new Color("fff8ed"));
-        label.AddThemeColorOverride("font_outline_color", Colors.Black);
-        label.AddThemeConstantOverride("outline_size", OutlineSize);
-        _rows.AddChild(label);
         Timer? loopTimer = null;
 
         if (loop)
@@ -80,13 +70,51 @@ internal partial class EncounterSubtitles : Control
             LoopTimer = loopTimer
         });
 
-        RefreshText();
-        SetProcess(true);
+        if (previous is null)
+        {
+            RefreshText();
+
+            if (_captions.Count == 1)
+                SetProcess(true);
+        }
+        else if (previous.Text != text || previous.SpeakerName != speakerName)
+        {
+            RefreshText(_captions.Count - 1);
+        }
+    }
+
+    private Label AddLabel()
+    {
+        var label = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+
+        label.AddThemeFontSizeOverride("font_size", FontSize);
+        label.AddThemeColorOverride("font_color", new Color("fff8ed"));
+        label.AddThemeColorOverride("font_outline_color", Colors.Black);
+        label.AddThemeConstantOverride("outline_size", OutlineSize);
+        _rows.AddChild(label);
+
+        return label;
+    }
+
+    private int CaptionIndex(AudioStreamPlayer player)
+    {
+        for (var index = 0; index < _captions.Count; index++)
+        {
+            if (_captions[index].Player == player)
+                return index;
+        }
+
+        return -1;
     }
 
     internal void Clear(AudioStreamPlayer player)
     {
-        int index = _captions.FindIndex(caption => caption.Player == player);
+        int index = CaptionIndex(player);
 
         if (index < 0)
             return;
@@ -124,18 +152,25 @@ internal partial class EncounterSubtitles : Control
             RefreshText();
     }
 
-    private void RemoveCaption(int index)
+    private Caption TakeCaption(int index)
     {
         Caption caption = _captions[index];
         _captions.RemoveAt(index);
-        _rows.RemoveChild(caption.Label);
-        caption.Label.QueueFree();
 
         if (caption.LoopTimer is { } timer)
         {
             timer.Stop();
             timer.QueueFree();
         }
+
+        return caption;
+    }
+
+    private void RemoveCaption(int index)
+    {
+        Label label = TakeCaption(index).Label;
+        _rows.RemoveChild(label);
+        label.QueueFree();
 
         if (_captions.Count == 0)
             SetProcess(false);
@@ -148,10 +183,13 @@ internal partial class EncounterSubtitles : Control
         _rows.OffsetRight = -sideInset;
     }
 
-    private void RefreshText()
+    private void RefreshText(int start = 0)
     {
-        foreach (Caption caption in _captions)
+        for (int index = start; index < _captions.Count; index++)
+        {
+            Caption caption = _captions[index];
             caption.Label.Text = _captions.Count > 1 ? $"{caption.SpeakerName}: {caption.Text}" : caption.Text;
+        }
     }
 
     private sealed record Caption(AudioStreamPlayer Player, string Text, string SpeakerName, Label Label)

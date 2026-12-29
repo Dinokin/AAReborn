@@ -1,3 +1,4 @@
+﻿using System.Buffers.Binary;
 using AAReborn.Formats.Images;
 using Godot;
 
@@ -5,7 +6,17 @@ namespace AAReborn.Formats.Original.Textures;
 
 internal static class TextureFormat
 {
-    private static readonly string[] SupportedExtensions = [".bmp", ".png", ".tga", ".dds", ".jpg", ".jpeg", ".webp"];
+    private static readonly string[] SupportedExtensions =
+    [
+        ".bmp",
+        ".png",
+        ".tga",
+        ".dds",
+        ".jpg",
+        ".jpeg",
+        ".webp"
+    ];
+
     internal static ReadOnlySpan<string> Extensions => SupportedExtensions;
 
     internal static bool IsSupported(string path) => ExtensionPriority(Path.GetExtension(path.AsSpan())) < Extensions.Length;
@@ -21,7 +32,9 @@ internal static class TextureFormat
         return Extensions.Length;
     }
 
-    internal static string Extension(string name, ReadOnlySpan<byte> imageBytes)
+    internal static string Extension(string name, ReadOnlySpan<byte> imageBytes) => SignatureExtension(imageBytes) ?? Path.GetExtension(name).ToLowerInvariant();
+
+    private static string? SignatureExtension(ReadOnlySpan<byte> imageBytes)
     {
         if (imageBytes.StartsWith(PngFormat.Signature))
             return ".png";
@@ -38,7 +51,19 @@ internal static class TextureFormat
         if (imageBytes.StartsWith("RIFF"u8) && imageBytes.Length >= 12 && imageBytes.Slice(8, 4).SequenceEqual("WEBP"u8))
             return ".webp";
 
-        return Path.GetExtension(name).ToLowerInvariant();
+        return null;
+    }
+
+    internal static Vector2I? TgaSize(string name, ReadOnlySpan<byte> bytes)
+    {
+        const int headerBytes = 18;
+        const int widthOffset = 12;
+        const int heightOffset = 14;
+
+        if (bytes.Length < headerBytes || !name.EndsWith(".tga", StringComparison.OrdinalIgnoreCase) || SignatureExtension(bytes) is not null)
+            return null;
+
+        return new Vector2I(BinaryPrimitives.ReadUInt16LittleEndian(bytes[widthOffset..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes[heightOffset..]));
     }
 
     internal static Error Load(Image image, string extension, byte[] imageBytes, bool normalizeDds = false)

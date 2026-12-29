@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Audio;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
@@ -8,6 +8,8 @@ namespace AAReborn.Ui.Campus;
 
 public partial class CampusScreen
 {
+    private CampusStandaloneBubbleCheckpoint[] _restoredCaptions = [];
+    private CampusHudCheckpoint? _restoredHud;
     private CampusVoiceCueCheckpoint[] _restoredVoices = [];
 
     internal CampusPresentationCheckpoint CaptureVisibleState()
@@ -51,16 +53,19 @@ public partial class CampusScreen
         if (selection.Hud.TargetShown && selection.Seat is { } selected && _details.Roster.ContainsKey(selected))
             ShowTarget(selected);
 
-        _hud.RestoreCheckpoint(selection.Hud);
-        UpdateClassmateRing();
+        _restoredHud = selection.Hud;
         _restoredVoices = checkpoint.Voices;
-
-        if (GameSettings.Instance.SubtitlesEnabled)
-            _speechBubbles?.RestoreStandalone(checkpoint.Captions);
+        _restoredCaptions = checkpoint.Captions;
     }
 
     internal void ResumeRestoredPresentation()
     {
+        // Timed captions must not expire while the roster is still loading.
+        if (GameSettings.Instance.SubtitlesEnabled)
+            _speechBubbles?.RestoreStandalone(_restoredCaptions);
+
+        _restoredCaptions = [];
+
         foreach (CampusVoiceCueCheckpoint voice in _restoredVoices)
         {
             CampusSpeechCue cue = voice.Cue;

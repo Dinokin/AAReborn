@@ -4,6 +4,7 @@ using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay.Encounters;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
+using Godot;
 
 namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
@@ -39,9 +40,7 @@ internal sealed partial class EncounterMotion
                 BodyVariant = secondary.BodyVariant + 1
             };
 
-        // Only a cold build owns all its sources. A transfer can share nodes and textures with the live actor.
-        CancellationTokenSource? secondaryStop = secondary.Partner is null ? new CancellationTokenSource() : null;
-        var secondaryPreparation = new CharacterModel.PreparingCharacter(assets, secondary, secondaryStop?.Token ?? cancellation, secondary.Partner is null);
+        var secondaryPreparation = new CharacterModel.PreparingCharacter(assets, secondary, cancellation, secondary.Partner is null);
         Task<IntroPlayback?>? playback = null;
 
         if (request is { } intro)
@@ -59,13 +58,10 @@ internal sealed partial class EncounterMotion
             }
         }
 
-        return new PreparingPair(initiatorPrimary ? primaryPreparation : secondaryPreparation, initiatorPrimary ? secondaryPreparation : primaryPreparation, request, playback)
-        {
-            SecondaryStop = secondaryStop
-        };
+        return new PreparingPair(initiatorPrimary ? primaryPreparation : secondaryPreparation, initiatorPrimary ? secondaryPreparation : primaryPreparation, request, playback);
     }
 
-    internal static EncounterMotion Build(ParticipantModel initiator, ParticipantModel recipient, IntroSetup setup)
+    internal static async ValueTask<EncounterMotion> BuildAsync(ParticipantModel initiator, ParticipantModel recipient, IntroSetup setup)
     {
         if (initiator.Member.Gender is not (0 or 1) || recipient.Member.Gender is not (0 or 1))
             throw new InvalidDataException("The detailed encounter requires supported character rigs.");
@@ -75,11 +71,12 @@ internal sealed partial class EncounterMotion
         ParticipantModel primary = initiatorPrimary ? initiator : recipient;
         ParticipantModel secondary = initiatorPrimary ? recipient : initiator;
         IntroPlayback intro = setup.Models?.Playback ?? ReadIntro(setup.Models?.Intro ?? SelectIntroRequest(primary.Member, secondary.Member, initiator.Member.Gender, setup.Forced));
-        Role primaryRole = BuildRole(primary, intro.PrimaryMotion, false);
+        Role primaryRole = await BuildRole(primary, intro.PrimaryMotion, false);
+        Role? secondaryRole = null;
 
         try
         {
-            Role secondaryRole = BuildRole(secondary, intro.SecondaryMotion, true);
+            secondaryRole = await BuildRole(secondary, intro.SecondaryMotion, true);
             var encounter = new EncounterMotion(primaryRole, secondaryRole, initiatorPrimary);
             encounter.ApplyDisplaySettings();
 
@@ -87,20 +84,15 @@ internal sealed partial class EncounterMotion
         }
         catch
         {
-            primaryRole.Model.Free();
+            secondaryRole?.Dispose();
+            primaryRole.Dispose();
 
             throw;
         }
 
-        Role BuildRole(ParticipantModel participant, Motion motion, bool secondary)
+        async ValueTask<Role> BuildRole(ParticipantModel participant, Motion motion, bool secondary)
         {
             CharacterModel.PreparedEncounterModels? prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
-
-            if (secondary && setup.Models?.Pending is { } pending)
-            {
-                prepared = pending.Generation == Assets.Instance.ClassCacheGeneration ? (initiatorPrimary ? pending.Recipient : pending.Initiator).TakeReadyModels() : null;
-                pending.CancelSecondary();
-            }
 
             CharacterAppearanceState? appearance = participant.InitializeAppearance?.Invoke(participant.Appearance);
 
@@ -111,16 +103,51 @@ internal sealed partial class EncounterMotion
                     IncludeStrapOn = femalePair
                 };
 
+            if (setup.Models?.Pending is { Current: false })
+                prepared = null;
+
             if (prepared?.SharedTextures is { } textures && prepared.Matches(participant.Member, participant.Appearance.ResolveStyle(participant.Member)))
                 participant = participant with
                 {
                     Textures = textures
                 };
 
-            var role = new Role(participant, motion, InitialOutfit(participant, intro.Selection, secondary), prepared);
-            participant.AppearanceLoaded?.Invoke();
+            CharacterModel.EncounterOutfit outfit = InitialOutfit(participant, intro.Selection, secondary);
+            Role? role = null;
 
-            return role;
+            try
+            {
+                // Only cold models own all their nodes and textures. Transfers touch the existing actor.
+                if (setup.Models?.Pending is { Current: true } pending && prepared?.Rendered is null && prepared?.SharedTextures is null && prepared?.Resume is null)
+                {
+                    role = await pending.BuildDetached(Build);
+
+                    if (role is not null && (!pending.Current || !role.MatchesAppearance))
+                    {
+                        role.Dispose();
+                        role = null;
+                        prepared = null;
+                    }
+
+                    role?.AttachLiquid();
+                }
+
+                role ??= new Role(participant, motion, outfit, prepared);
+                participant.AppearanceLoaded?.Invoke();
+
+                return role;
+            }
+            catch
+            {
+                role?.Dispose();
+
+                throw;
+            }
+
+            Role Build() => new(participant with
+            {
+                Detached = true
+            }, motion, outfit, prepared);
         }
     }
 
@@ -212,6 +239,7 @@ internal sealed partial class EncounterMotion
         internal Func<CharacterAppearanceState, CharacterAppearanceState>? InitializeAppearance { get; init; }
         internal Action? AppearanceLoaded { get; init; }
         internal bool IncludeStrapOn { get; init; }
+        internal bool Detached { get; init; }
     }
 
     internal readonly record struct IntroSetup(EncounterPlaybackRoles Roles, bool Forced)
@@ -226,24 +254,62 @@ internal sealed partial class EncounterMotion
 
     internal sealed record PreparingPair(CharacterModel.PreparingCharacter Initiator, CharacterModel.PreparingCharacter Recipient, IntroRequest? Intro, Task<IntroPlayback?>? Playback)
     {
-        internal int Generation { get; } = Assets.Instance.ClassCacheGeneration;
-        internal CancellationTokenSource? SecondaryStop { get; set; }
+        private readonly int _generation = Assets.Instance.ClassCacheGeneration;
+        private Action? _abort;
+        private SceneTree _tree = null!;
+        private CampusAssetWorker? _worker;
 
-        internal void CancelSecondary()
+        internal bool Current => _generation == Assets.Instance.ClassCacheGeneration;
+
+        internal void CancelOpening()
         {
-            SecondaryStop?.Cancel();
-            SecondaryStop?.Dispose();
-            SecondaryStop = null;
+            _worker?.Dispose();
+            _worker = null;
+            _abort?.Invoke();
+            _abort = null;
         }
 
-        internal PreparedPair ReadyModels()
+        internal Task<T?> BuildDetached<T>(Func<T> build) where T : class, IDisposable
         {
+            _worker ??= new CampusAssetWorker(Assets.Instance);
+            var opening = new TaskCompletionSource<T?>();
+            _abort = Abort;
+            _tree.ProcessFrame += PollOpening;
+
+            if (!_worker.TryPrepare(build, Install))
+                Install(null);
+
+            return opening.Task;
+
+            void PollOpening()
+            {
+                if (!_worker!.InstallPrepared() && !_worker.Busy)
+                    Install(null);
+            }
+
+            void Abort()
+            {
+                _tree.ProcessFrame -= PollOpening;
+                opening.TrySetCanceled();
+            }
+
+            void Install(T? role)
+            {
+                _tree.ProcessFrame -= PollOpening;
+                _abort = null;
+                opening.SetResult(role);
+            }
+        }
+
+        internal PreparedPair ReadyModels(SceneTree tree)
+        {
+            _tree = tree;
             CharacterModel.PreparedEncounterModels? first = Initiator.TakeReadyModels();
             CharacterModel.PreparedEncounterModels? second = Recipient.TakeReadyModels();
 
             return new PreparedPair(first, second, Intro, Playback is { IsCompletedSuccessfully: true } ? Playback.Result : null)
             {
-                Pending = SecondaryStop is null ? null : this
+                Pending = this
             };
         }
     }

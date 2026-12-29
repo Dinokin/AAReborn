@@ -128,23 +128,34 @@ public partial class GameRoot
             return;
         }
 
-        FadeTo(() => LoadBedroom(saveRecord), _confirmSound, Colors.White);
+        if (_fade.Visible)
+            return;
+
+        PlayClick(_confirmSound);
+        CoverScene(() => LoadBedroom(saveRecord), Colors.White, FadeSeconds);
     }
 
-    private void LoadBedroom(ClassSave saveRecord)
+    private async void LoadBedroom(ClassSave saveRecord)
     {
         ClearPendingSaves();
 
         try
         {
-            GameSession.Instance.ResumeClass(saveRecord);
+            await GameSession.Instance.ResumeClassAsync(saveRecord);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
+            if (!IsInstanceValid(this) || !IsInsideTree())
+                return;
+
             ShowSaveError(error.Message);
+            Reveal(CreateTween(), FadeSeconds);
 
             return;
         }
+
+        if (!IsInstanceValid(this) || !IsInsideTree())
+            return;
 
         _classScreen?.Hide();
         _classScreen?.QueueFree();
@@ -162,6 +173,8 @@ public partial class GameRoot
 
         if (GameSession.Instance.IsMorning && saveRecord.Resume is { Period: not null } resume)
             OpenCampus(resume);
+
+        Reveal(CreateTween(), FadeSeconds);
     }
 
     private void RequestDelete()

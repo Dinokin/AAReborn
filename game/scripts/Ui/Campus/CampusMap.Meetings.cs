@@ -91,6 +91,10 @@ public partial class CampusMap
                 AccessibilityName = tile.Caption.Text
             };
 
+            // The portrait strip can overlap a multiline room caption.
+            if (tile.Caption.GetParent() != tile.Button)
+                tile.Caption.Reparent(tile.Button);
+
             tile.Button.AddChild(badge);
             tile.Badge = badge;
 
@@ -356,7 +360,12 @@ public partial class CampusMap
             Position = new Vector2(onRight ? 0 : PopupWidth, pointerY),
             Scale = new Vector2(onRight ? -1 : 1, 1),
             Color = edge,
-            Polygon = [new Vector2(0, -PointerSize), new Vector2(PointerSize, 0), new Vector2(0, PointerSize)]
+            Polygon =
+            [
+                new Vector2(0, -PointerSize),
+                new Vector2(PointerSize, 0),
+                new Vector2(0, PointerSize)
+            ]
         };
 
         panel.AddChild(pointer);
@@ -365,7 +374,12 @@ public partial class CampusMap
         {
             Color = pointerY < TitleHeight ? header : body,
             Position = new Vector2(-2, 0),
-            Polygon = [new Vector2(0, -11), new Vector2(11, 0), new Vector2(0, 11)]
+            Polygon =
+            [
+                new Vector2(0, -11),
+                new Vector2(11, 0),
+                new Vector2(0, 11)
+            ]
         });
 
         return panel;

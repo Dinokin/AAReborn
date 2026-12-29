@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -22,7 +22,7 @@ internal sealed class CampusRoomNavigation
     private const float ForbiddenHeightTolerance = 0.005f;
     private const float BarycentricMinimum = -1e-5f;
     private const float BarycentricMaximumSum = 1.00001f;
-    private readonly Dictionary<string, int> _anchorNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _anchorNames;
     private readonly CampusRoomAnchor[] _anchors;
 
     private readonly HeightTriangle[] _floorHeights;
@@ -38,9 +38,16 @@ internal sealed class CampusRoomNavigation
         _framePoses = layout.FramePoses;
         _floorHeights = Array.ConvertAll(layout.Floor, HeightTriangle.From);
         _forbidden = Array.ConvertAll(layout.Forbidden, HeightTriangle.From);
-        _walls = layout.Walls.SelectMany(WallEdges).ToArray();
+        _walls = ReadWalls(layout.Walls);
         _wanderCount = layout.Wander.Length;
-        _anchors = layout.Wander.Concat(layout.Exits).ToArray();
+
+        _anchors =
+        [
+            .. layout.Wander,
+            .. layout.Exits
+        ];
+
+        _anchorNames = new Dictionary<string, int>(_anchors.Length, StringComparer.OrdinalIgnoreCase);
 
         for (var index = 0; index < _anchors.Length; index++)
             _anchorNames.TryAdd(_anchors[index].Name, index);
@@ -148,18 +155,7 @@ internal sealed class CampusRoomNavigation
 
     internal Vector3[] PathTo(Vector3 startRoomPosition, Vector3 goal, string? anchorName = null, bool actorGoal = false)
     {
-        int destination = anchorName is null ? -1 : _anchorNames.GetValueOrDefault(anchorName, -1);
-
-        if (anchorName is null)
-            for (var index = 0; index < _anchors.Length; index++)
-            {
-                if (!_anchors[index].Pose.Origin.IsEqualApprox(goal))
-                    continue;
-
-                destination = index;
-
-                break;
-            }
+        int destination = anchorName is null && !actorGoal ? FindAnchor(goal) : -1;
 
         if (destination < 0 && anchorName is null && !actorGoal)
         {
@@ -177,6 +173,11 @@ internal sealed class CampusRoomNavigation
 
         if (_routes.Length == 0)
             return [];
+
+        if (anchorName is not null)
+            destination = _anchorNames.GetValueOrDefault(anchorName, -1);
+        else if (actorGoal)
+            destination = FindAnchor(goal);
 
         if (destination < 0)
         {
@@ -270,6 +271,17 @@ internal sealed class CampusRoomNavigation
         return points;
     }
 
+    private int FindAnchor(Vector3 goal)
+    {
+        for (var index = 0; index < _anchors.Length; index++)
+        {
+            if (_anchors[index].Pose.Origin.IsEqualApprox(goal))
+                return index;
+        }
+
+        return -1;
+    }
+
     internal bool CrossesWall(Vector3 startRoomPosition, Vector3 finish)
     {
         Vector2 origin = Plane(startRoomPosition);
@@ -338,29 +350,29 @@ internal sealed class CampusRoomNavigation
 
     private static Vector2 Plane(Vector3 point) => new(point.X, point.Z);
 
-    private static IEnumerable<Edge> WallEdges(CampusRoomTriangle triangle)
+    private static Edge[] ReadWalls(ReadOnlySpan<CampusRoomTriangle> triangles)
     {
-        // Native 0x506940 picks the first horizontal edge in AB, AC, BC order.
-        if (HasFlatHeight(triangle.A, triangle.B))
-        {
-            Vector2 firstEndpointXZ = Plane(triangle.A);
-            Vector2 finish = Plane(triangle.B);
+        var edges = new Edge[triangles.Length];
+        var count = 0;
 
-            yield return new Edge(firstEndpointXZ, finish - firstEndpointXZ);
+        foreach (ref readonly CampusRoomTriangle triangle in triangles)
+        {
+            // Native 0x506940 picks the first horizontal edge in AB, AC, BC order.
+            if (HasFlatHeight(triangle.A, triangle.B))
+                edges[count++] = WallEdge(triangle.A, triangle.B);
+            else if (HasFlatHeight(triangle.A, triangle.C))
+                edges[count++] = WallEdge(triangle.A, triangle.C);
+            else if (HasFlatHeight(triangle.B, triangle.C))
+                edges[count++] = WallEdge(triangle.B, triangle.C);
         }
-        else if (HasFlatHeight(triangle.A, triangle.C))
-        {
-            Vector2 firstEndpointXZ = Plane(triangle.A);
-            Vector2 finish = Plane(triangle.C);
 
-            yield return new Edge(firstEndpointXZ, finish - firstEndpointXZ);
-        }
-        else if (HasFlatHeight(triangle.B, triangle.C))
-        {
-            Vector2 firstEndpointXZ = Plane(triangle.B);
-            Vector2 finish = Plane(triangle.C);
+        return count == edges.Length ? edges : edges[..count];
 
-            yield return new Edge(firstEndpointXZ, finish - firstEndpointXZ);
+        static Edge WallEdge(Vector3 first, Vector3 second)
+        {
+            Vector2 origin = Plane(first);
+
+            return new Edge(origin, Plane(second) - origin);
         }
     }
 

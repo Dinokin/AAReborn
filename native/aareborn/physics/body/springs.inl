@@ -195,8 +195,9 @@ namespace body_springs
 
             constexpr float response_rate = 24;
             constexpr auto dt = static_cast<float>(fixed_step::seconds);
+            static const float response_weight = 1 - std::exp(-dt * response_rate);
             previous = displacement;
-            pressure += (target - pressure) * (1 - std::exp(-dt * response_rate));
+            pressure += (target - pressure) * response_weight;
             Vector3 motion = delay(anchor.origin) - anchor.origin;
             Vector3 force = Vector3(0, p.gravity, 0) + motion.limit_length(std::sqrt(std::max(0.f, p.motion_limit_squared))) * (p.gain / mass);
             Vector3 acceleration = anchor.basis.inverse().xform(force);

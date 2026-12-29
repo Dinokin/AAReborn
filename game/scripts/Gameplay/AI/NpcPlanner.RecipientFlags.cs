@@ -33,12 +33,12 @@ internal sealed partial class NpcPlanner
         int recipient = recipientCandidate.Seat;
         RosterMember actor = details.Roster[actorSeat];
         RosterMember member = details.Roster[recipient];
-        int love = social.RelationshipLevel(actorSeat, recipient, 0);
-        int like = social.RelationshipLevel(actorSeat, recipient, 1);
-        int dislike = social.RelationshipLevel(actorSeat, recipient, 2);
-        int hate = social.RelationshipLevel(actorSeat, recipient, 3);
+        ReadOnlySpan<int> levels = social.RelationshipLevels(actorSeat, recipient);
+        int love = levels[0];
+        int like = levels[1];
+        int hate = levels[3];
         int recipientMoodAxis = EffectiveMoodAxis(recipient, social);
-        int basis = love == 0 ? 2 : like == 0 ? 3 : love == 1 ? 4 : like == 1 ? 5 : hate < 2 ? 6 : dislike <= 1 ? 7 : 8;
+        int basis = love == 0 ? 2 : like == 0 ? 3 : love == 1 ? 4 : like == 1 ? 5 : hate < 2 ? 6 : levels[2] <= 1 ? 7 : 8;
         coefficientRows.Add(0);
         coefficientRows.Add(basis);
         bool lover = social.HasLover(actorSeat, recipient);

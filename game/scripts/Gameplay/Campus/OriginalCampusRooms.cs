@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AAReborn.AssetLoading;
 using AAReborn.Formats.Original;
 using Godot;
@@ -238,15 +238,19 @@ internal static class OriginalCampusRooms
 
     internal static IEnumerable<CampusRoomRouteRow> ReadRoomRoutes(string file)
     {
+        var steps = new List<int>();
+
         foreach (string[] row in ReadRows(file))
         {
             if (!CampusRoomId.TryRead(row[0], out int destination))
                 continue;
 
-            var steps = new List<int>();
+            steps.Clear();
 
-            foreach (string cell in row.Skip(1))
+            for (var column = 1; column < row.Length; column++)
             {
+                string cell = row[column];
+
                 if (cell.Length == 0)
                     continue;
 

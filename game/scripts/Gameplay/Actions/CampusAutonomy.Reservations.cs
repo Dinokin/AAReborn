@@ -78,57 +78,56 @@ internal sealed partial class CampusAutonomy
         }
 
         _reservedActors.Clear();
+        _manualInteractionSeats.Clear();
 
         if (reservations.Conversation is { } talk)
         {
-            _reservedActors.Add(player);
-            _reservedActors.Add(talk.Partner);
+            Reserve(player);
+            Reserve(talk.Partner);
 
             if (talk.AdditionalParticipant is { } participant)
-                _reservedActors.Add(participant);
+                Reserve(participant);
         }
 
         if (reservations.IncomingGroup is { } group)
         {
-            _reservedActors.Add(player);
-            _reservedActors.Add(group.Initiator);
+            Reserve(player);
+            Reserve(group.Initiator);
 
             foreach (int seat in group.Participants)
-                _reservedActors.Add(seat);
+                Reserve(seat);
         }
 
         if (reservations.Fight is { InProgress: true } activeFight)
         {
-            _reservedActors.Add(activeFight.Outcome.InitiatorSeat);
-            _reservedActors.Add(activeFight.Outcome.RecipientSeat);
+            Reserve(activeFight.Outcome.InitiatorSeat);
+            Reserve(activeFight.Outcome.RecipientSeat);
         }
 
         if (reservations.GesturePartner is { } partner)
         {
-            _reservedActors.Add(player);
-            _reservedActors.Add(partner);
+            Reserve(player);
+            Reserve(partner);
         }
 
         if (reservations.Outing is { } outing)
         {
-            _reservedActors.Add(outing.Initiator);
+            Reserve(outing.Initiator);
 
             foreach (int seat in outing.Participants)
-                _reservedActors.Add(seat);
+                Reserve(seat);
         }
 
         if ((reservations.PlayerBusy && !ManualPlayerFollowingActivity) || reservations.Dismissing)
-            _reservedActors.Add(player);
-
-        _manualInteractionSeats.Clear();
-
-        foreach (int seat in _reservedActors)
-        {
-            if (_class.Roster.ContainsKey(seat))
-                _manualInteractionSeats.Add(seat);
-        }
+            Reserve(player);
 
         return _reservedActors;
+
+        void Reserve(int seat)
+        {
+            if (_reservedActors.Add(seat) && _class.Roster.ContainsKey(seat))
+                _manualInteractionSeats.Add(seat);
+        }
     }
 
     private bool IsApproachingManualIntervention(Routine routine) => routine.Plan.Action is >= (int)CampusAction.ContestConversation and <= (int)CampusAction.JoinThreeCharacterEncounter && routine.Stage != RoutineStage.PlayerPrompt && routine.Plan.TargetSeat is { } selected && routine.Plan.AboutSeat is { } aboutSeat && (IsManualPlayer(selected) || IsManualPlayer(aboutSeat));
@@ -158,8 +157,11 @@ internal sealed partial class CampusAutonomy
     {
         busy.Clear();
 
-        busy.UnionWith(_manualInteractionSeats);
-        busy.UnionWith(_encounterParticipants);
+        foreach (int seat in _manualInteractionSeats)
+            busy.Add(seat);
+
+        foreach (int seat in _encounterParticipants)
+            busy.Add(seat);
 
         foreach (int seat in _class.Roster.Keys)
         {

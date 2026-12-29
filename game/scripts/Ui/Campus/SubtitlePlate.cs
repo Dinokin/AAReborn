@@ -10,6 +10,8 @@ internal partial class SubtitlePlate : Control
     private const float CornerRadius = 10;
     private const float QuarterTurn = Mathf.Pi / 2;
     private const int CornerSegments = 4;
+    private const int CornerPoints = CornerSegments + 1;
+    private const int PointerPoints = 3;
     private const float MinimumTextWidth = 1;
     private const float PointerHalfWidth = 7;
     private const float PointerCornerGap = 1;
@@ -62,9 +64,10 @@ internal partial class SubtitlePlate : Control
     public override void _Draw()
     {
         Vector2 size = Size;
-        var outline = new List<Vector2>();
-        AddCorner(new Vector2(size.X - CornerRadius, CornerRadius), -QuarterTurn);
-        AddCorner(size - new Vector2(CornerRadius, CornerRadius), 0);
+        Span<Vector2> outline = stackalloc Vector2[4 * CornerPoints + PointerPoints];
+        var count = 0;
+        AddCorner(outline, new Vector2(size.X - CornerRadius, CornerRadius), -QuarterTurn);
+        AddCorner(outline, size - new Vector2(CornerRadius, CornerRadius), 0);
 
         if (_pointerTarget.Y > size.Y)
         {
@@ -73,20 +76,20 @@ internal partial class SubtitlePlate : Control
             float center = Mathf.Clamp(_pointerTarget.X, inset, size.X - inset);
             float tipX = Mathf.Clamp(_pointerTarget.X, center - PointerHeight, center + PointerHeight);
             float tipY = Mathf.Min(_pointerTarget.Y, size.Y + PointerHeight);
-            outline.Add(new Vector2(center + halfWidth, size.Y));
-            outline.Add(new Vector2(tipX, tipY));
-            outline.Add(new Vector2(center - halfWidth, size.Y));
+            outline[count++] = new Vector2(center + halfWidth, size.Y);
+            outline[count++] = new Vector2(tipX, tipY);
+            outline[count++] = new Vector2(center - halfWidth, size.Y);
         }
 
-        AddCorner(new Vector2(CornerRadius, size.Y - CornerRadius), QuarterTurn);
-        AddCorner(new Vector2(CornerRadius, CornerRadius), Mathf.Pi);
+        AddCorner(outline, new Vector2(CornerRadius, size.Y - CornerRadius), QuarterTurn);
+        AddCorner(outline, new Vector2(CornerRadius, CornerRadius), Mathf.Pi);
         // One outline keeps the pointer and backing joined through fractional canvas movement.
-        DrawColoredPolygon([.. outline], BackingColor);
+        DrawColoredPolygon(outline[..count], BackingColor, [], null);
 
-        void AddCorner(Vector2 center, float startAngle)
+        void AddCorner(Span<Vector2> points, Vector2 center, float startAngle)
         {
             for (var segment = 0; segment <= CornerSegments; segment++)
-                outline.Add(center + Vector2.FromAngle(startAngle + QuarterTurn * segment / CornerSegments) * CornerRadius);
+                points[count++] = center + Vector2.FromAngle(startAngle + QuarterTurn * segment / CornerSegments) * CornerRadius;
         }
     }
 }

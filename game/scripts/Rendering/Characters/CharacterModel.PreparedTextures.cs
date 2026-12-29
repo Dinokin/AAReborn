@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Cards;
@@ -29,9 +29,14 @@ internal static partial class CharacterModel
         {
             PreparedBody body = models.Body!;
             int height = body.Key.Male ? body.Key.Height : 0;
+            HashSet<string>? unavailable = null;
             Prepare(body.Model);
-            Prepare(models.Face);
-            Prepare(models.Legs);
+
+            if (models.ActiveSkinParts is null)
+            {
+                Prepare(models.Face);
+                Prepare(models.Legs);
+            }
 
             void Prepare(XxModel model)
             {
@@ -44,14 +49,18 @@ internal static partial class CharacterModel
                     int separator = material.Name.IndexOf("_M_", StringComparison.Ordinal);
                     string part = separator >= 0 ? material.Name[(separator + 3)..] : material.Name;
 
-                    if (part is "tikubi_00" or "Kmoza_00" || _skin?.ContainsKey(part) == true)
+                    if (part is "tikubi_00" or "Kmoza_00" || models.ActiveSkinParts?.Contains(part) == true || _skin?.ContainsKey(part) == true || unavailable?.Contains(part) == true)
                         continue;
 
                     if (source.Table.Texture(part, part == "kao" ? faceSlot : height, 0, 0) is not { } name)
                         continue;
 
                     if (Appearance.ComposeSkinTexture(name, part, source, MaximumBytes - _bytes) is not { } image)
+                    {
+                        (unavailable ??= new HashSet<string>(StringComparer.Ordinal)).Add(part);
+
                         continue;
+                    }
 
                     long size = image.GetDataSize();
 
@@ -141,6 +150,9 @@ internal static partial class CharacterModel
                     if (Appearance.ReadTextureFile(key.Pack, key.Name, overrides) is not { } file)
                         continue;
 
+                    if (TextureFormat.TgaSize(file.Name, file.Bytes) is { } size && !Appearance.FitsRgbaMipmaps(size, MaximumBytes - _bytes))
+                        continue;
+
                     using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
                     if (image is null || image.IsEmpty() || image.GetDataSize() > MaximumBytes - _bytes)
@@ -175,7 +187,7 @@ internal static partial class CharacterModel
 
             using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
 
-            if (image is null || image.HasMipmaps() || (long)image.GetWidth() * image.GetHeight() * RgbaBytes > MaximumBytes - _bytes)
+            if (image is null || (long)image.GetWidth() * image.GetHeight() * RgbaBytes > MaximumBytes - _bytes)
                 return false;
 
             byte[] pixels = Appearance.PatternPixels(image, style.Hue, style.Lightness, false);
@@ -395,6 +407,18 @@ internal static partial class CharacterModel
                 PrepareIdentity();
 
                 return new CampusResources.TextureSource(Name, Identity, palette, tint);
+            }
+
+            internal EmbeddedTexture? UploadKey(string resourceName)
+            {
+                // An uncached garment has no digest. Avoid hashing the full image on the upload path.
+                if (Identity.Name is null)
+                    return null;
+
+                return Identity with
+                {
+                    ResourceName = resourceName
+                };
             }
 
             internal Image Open() => Image.CreateFromData(Size.X, Size.Y, Mipmaps, Format, Pixels);

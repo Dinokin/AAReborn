@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using AAReborn.AssetLoading;
@@ -18,6 +18,7 @@ internal sealed class CampusMotion
     private const int StackTrackLimit = 128;
     private const float StaticPosePeriod = 0.001f;
     private static readonly ConditionalWeakTable<byte[], MotionFile> SharedMotions = new();
+    private static readonly Lock MotionBindingGate = new();
 
     private readonly XaAnimation.ClipFields[] _clips;
 
@@ -161,8 +162,12 @@ internal sealed class CampusMotion
                 {
                     var binding = new Binding((nint)bytes, (nint)blocks, (nint)bones, (nint)digest, source.KeyCount, rig.FindBone(rigPrefix + "_N_spin"));
 
-                    if (NativeCampus.Runtime->BindMotion(_rig, in binding, indices.Length) < 0)
-                        throw new InvalidOperationException("Invalid campus motion binding.");
+                    // Native bind_campus compacts a shared weak motion table during each rig bind.
+                    lock (MotionBindingGate)
+                    {
+                        if (NativeCampus.Runtime->BindMotion(_rig, in binding, indices.Length) < 0)
+                            throw new InvalidOperationException("Invalid campus motion binding.");
+                    }
                 }
             }
         }

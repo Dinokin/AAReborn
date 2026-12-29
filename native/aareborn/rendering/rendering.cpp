@@ -29,6 +29,7 @@ namespace
 }
 
 #include "skinning.inl"
+#include "pipelines.inl"
 
 namespace
 {
@@ -56,6 +57,8 @@ const void* aa::rendering_api()
         decltype(&release_skinning) release_skinning_fn = release_skinning;
         decltype(&dispatch_skinning) dispatch_skinning_fn = dispatch_skinning;
         decltype(&order_garment_uploads) order_garment_uploads_fn = order_garment_uploads;
+        decltype(&supports_pipeline_preparation) supports_pipeline_preparation_fn = supports_pipeline_preparation;
+        decltype(&prepare_pipelines) prepare_pipelines_fn = prepare_pipelines;
     } api {};
 
     return &api;

@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original.Cards;
@@ -170,12 +170,16 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
         using Image? image = prepared.TextureImage;
         SharedMaterialKey? shared = prepared.Shared is { } identity && (image is not null || prepared.Cached is not null) ? new SharedMaterialKey(materialKey, identity) : null;
 
-        if (shared is { } key && SharedMaterials.TryGetValue(key, out WeakReference<Material>? entry) && entry.TryGetTarget(out Material? existing) && GodotObject.IsInstanceValid(existing))
-        {
-            _materials.Add(materialKey, existing);
+        if (shared is { } key)
+            lock (SharedMaterials)
+            {
+                if (SharedMaterials.TryGetValue(key, out WeakReference<Material>? entry) && entry.TryGetTarget(out Material? existing) && GodotObject.IsInstanceValid(existing))
+                {
+                    _materials.Add(materialKey, existing);
 
-            return existing;
-        }
+                    return existing;
+                }
+            }
 
         bool alphaBlend = prepared.EyeHighlight || ((surface.Flags >> BlendModeShift) & BlendModeMask) == AlphaBlendMode;
         bool alphaTest = (surface.Flags & AlphaTestFlag) != 0;
@@ -206,10 +210,17 @@ internal sealed class CampusAvatarMaterials(CampusAvatarMaterials.CardPalette co
 
         if (shared is { } sharedKey)
         {
-            if (SharedMaterials.Count >= SharedMaterialLimit)
-                SharedMaterials.Clear();
+            // BaseMaterial3D initializes its shader on first use, before locking its RID.
+            if (material is BaseMaterial3D)
+                _ = material.GetRid();
 
-            SharedMaterials[sharedKey] = new WeakReference<Material>(material);
+            lock (SharedMaterials)
+            {
+                if (SharedMaterials.Count >= SharedMaterialLimit)
+                    SharedMaterials.Clear();
+
+                SharedMaterials[sharedKey] = new WeakReference<Material>(material);
+            }
         }
 
         return material;

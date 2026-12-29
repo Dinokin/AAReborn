@@ -22,6 +22,16 @@ internal sealed partial class EncounterMotion
     private const char VaginalPart = '膣';
     private const int MaximumHeight = 2;
 
+    internal bool PreparePositionBodies(EncounterStyle style, EncounterPlaybackRoles roles)
+    {
+        Role primary = roles.InitiatorPrimary ? _initiator : _recipient;
+        Role secondary = Opposite(primary);
+        bool primaryReady = primary.PrepareBody(PositionOutfit(primary, PrimaryRoleFlag, style));
+        bool secondaryReady = secondary.PrepareBody(PositionOutfit(secondary, SecondaryRoleFlag, style));
+
+        return primaryReady && secondaryReady;
+    }
+
     internal void StartPosition(EncounterStyle style, int? slot, PositionPlayback playback)
     {
         Role primary = playback.Roles.InitiatorPrimary ? _initiator : _recipient;
@@ -38,7 +48,7 @@ internal sealed partial class EncounterMotion
         string secondaryMotionMember = "U" + suffix;
         MotionSet? secondaryMotion = ReadPosition(secondaryMotionMember, secondary, primaryMotion);
         // 0x4818F0 continues the switch after an XA miss, leaving that role without animation.
-        SetPairMotion(new RoleMotion(primary, primaryMotion ?? WithoutPositionTracks(primaryMotionMember, secondaryMotion), Outfit(primary, PrimaryRoleFlag, style), style.ReadBodyAnimation(true)), new RoleMotion(secondary, secondaryMotion ?? WithoutPositionTracks(secondaryMotionMember, primaryMotion), Outfit(secondary, SecondaryRoleFlag, style), style.ReadBodyAnimation(false)), playback);
+        SetPairMotion(new RoleMotion(primary, primaryMotion ?? WithoutPositionTracks(primaryMotionMember, secondaryMotion), PositionOutfit(primary, PrimaryRoleFlag, style), style.ReadBodyAnimation(true)), new RoleMotion(secondary, secondaryMotion ?? WithoutPositionTracks(secondaryMotionMember, primaryMotion), PositionOutfit(secondary, SecondaryRoleFlag, style), style.ReadBodyAnimation(false)), playback);
 
         if (style.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.VaginalClimax)
         {
@@ -172,18 +182,18 @@ internal sealed partial class EncounterMotion
 
             return sequence.Clips[motionSlot];
         }
+    }
 
-        static CharacterModel.EncounterOutfit Outfit(Role role, int roleBit, EncounterStyle style)
+    private static CharacterModel.EncounterOutfit PositionOutfit(Role role, int roleBit, EncounterStyle style)
+    {
+        bool female = role.Member.Gender == 1;
+
+        // 0x4818F0 promotes a female role from 1/3 to 2/4 once and keeps the new body for later positions.
+        return role.Outfit with
         {
-            bool female = role.Member.Gender == 1;
-
-            // 0x4818F0 promotes a female role from 1/3 to 2/4 once and keeps the new body for later positions.
-            return role.Outfit with
-            {
-                BodyVariant = female && (style.HalfDressRoleMask & roleBit) != 0 ? role.HalfDressVariant : role.Outfit.BodyVariant,
-                LiftSkirt = female && (style.SkirtLiftRoleMask & roleBit) != 0
-            };
-        }
+            BodyVariant = female && (style.HalfDressRoleMask & roleBit) != 0 ? role.HalfDressVariant : role.Outfit.BodyVariant,
+            LiftSkirt = female && (style.SkirtLiftRoleMask & roleBit) != 0
+        };
     }
 
     internal void StartOutsideFinish(int slot, EncounterPlaybackRoles roles)

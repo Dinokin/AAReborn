@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
@@ -27,13 +27,16 @@ internal static partial class CharacterModel
     {
         private const int Limit = 4096;
 
+        private static readonly ConditionalWeakTable<byte[], byte[]> Digests = new();
         private static readonly Lock TextureGate = new();
         private static readonly Dictionary<EmbeddedTexture, WeakReference<ImageTexture>> Textures = [];
 
+        internal string? ResourceName { get; init; }
+
         internal static EmbeddedTexture Identify(string name, byte[] bytes, bool normalizeDds)
         {
-            Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
-            SHA256.HashData(bytes, digest);
+            // Source arrays are immutable, but a redirected texture can have several names and decode modes.
+            byte[] digest = Digests.GetValue(bytes, static source => SHA256.HashData(source));
 
             return new EmbeddedTexture(name.Replace('\\', '/').ToUpperInvariant(), MemoryMarshal.Read<Vector256<byte>>(digest), normalizeDds);
         }
@@ -42,9 +45,14 @@ internal static partial class CharacterModel
         {
             lock (TextureGate)
             {
-                if (Textures.TryGetValue(this, out WeakReference<ImageTexture>? entry) && entry.TryGetTarget(out ImageTexture? texture) && GodotObject.IsInstanceValid(texture))
-                    return texture;
+                return FindLocked();
             }
+        }
+
+        private ImageTexture? FindLocked()
+        {
+            if (Textures.TryGetValue(this, out WeakReference<ImageTexture>? entry) && entry.TryGetTarget(out ImageTexture? texture) && GodotObject.IsInstanceValid(texture))
+                return texture;
 
             return null;
         }
@@ -53,6 +61,13 @@ internal static partial class CharacterModel
         {
             lock (TextureGate)
             {
+                if (FindLocked() is { } shared)
+                {
+                    texture.Dispose();
+
+                    return shared;
+                }
+
                 if (Textures.Count >= Limit)
                     Textures.Clear();
 
@@ -64,7 +79,8 @@ internal static partial class CharacterModel
     }
 
     internal readonly record struct ArchiveTextureKey(string Pack, string Name, Palette Palette, Color Tint);
-    internal readonly record struct GeneratedSkin(string Name, Color Tint, ImageTexture Texture);
+    internal readonly record struct GeneratedSkin(string Name, SkinPaletteKey Palette, ImageTexture Texture);
+    internal readonly record struct SkinPaletteKey(Color Tint, byte TanSlot, float TanOpacity, uint TanColor);
 
     internal sealed class EncounterTextures
     {
@@ -361,6 +377,7 @@ internal static partial class CharacterModel
             if (prepared is not null)
             {
                 CampusResources.TextureSource key = default;
+                EmbeddedTexture? upload = null;
 
                 if (Campus is not null)
                 {
@@ -369,12 +386,19 @@ internal static partial class CharacterModel
                     if (Campus.Find(key) is { } shared)
                         return shared;
                 }
+                else
+                {
+                    upload = prepared.UploadKey(name);
+
+                    if (upload?.Find() is { } shared)
+                        return shared;
+                }
 
                 using Image pixels = prepared.Open();
                 var texture = ImageTexture.CreateFromImage(pixels);
                 texture.ResourceName = name;
 
-                return Campus?.Store(key, texture) ?? texture;
+                return Campus?.Store(key, texture) ?? upload?.Store(texture) ?? texture;
             }
 
             AssetFile? file = ReadTextureFile(pack, name, _overrides);
@@ -439,15 +463,16 @@ internal static partial class CharacterModel
         private CharacterSkinLiquidTextures.Source? SkinTexture(string name, string part)
         {
             _generatedSkin ??= EncounterTextures?.Skin ?? new Dictionary<string, GeneratedSkin>(StringComparer.OrdinalIgnoreCase);
+            var palette = new SkinPaletteKey(_skin, _tanSlot, _tanOpacity, _overrides?.CustomTanColor ?? CardModelOverrides.DefaultTanColor);
 
-            if (_generatedSkin.TryGetValue(part, out GeneratedSkin cached) && cached.Tint == _skin && name.Equals(cached.Name, StringComparison.OrdinalIgnoreCase))
+            if (_generatedSkin.TryGetValue(part, out GeneratedSkin cached) && cached.Palette == palette && name == cached.Name)
                 return new CharacterSkinLiquidTextures.Source(cached.Texture);
 
             var source = new SkinSource(_skin, _tanSlot, _tanOpacity, SkinTextures, _overrides);
             CharacterSkinLiquidTextures.Source? generated = BuildSkinTexture(name, part, source);
 
             if (generated is { } skin)
-                _generatedSkin[part] = new GeneratedSkin(name, _skin, skin.Texture);
+                _generatedSkin[part] = new GeneratedSkin(name, palette, skin.Texture);
 
             return generated;
         }
@@ -455,19 +480,32 @@ internal static partial class CharacterModel
         private CharacterSkinLiquidTextures.Source? BuildSkinTexture(string name, string part, SkinSource source)
         {
             CampusResources.TextureSource key = default;
+            EmbeddedTexture? upload = null;
 
             if (PredecodedTextures?.FindSkin(part, name) is { } prepared)
             {
-                if (Campus is not null && prepared.Cached is { } cached)
+                if (prepared.Cached is { } cached && SkinLiquid is not { Poser: true })
                 {
-                    key = cached.CampusKey(Palette.Skin, source.Tint);
+                    ImageTexture? shared;
 
-                    if (Campus.Find(key) is { } shared)
-                        return new CharacterSkinLiquidTextures.Source(shared);
+                    if (Campus is not null)
+                    {
+                        key = cached.CampusKey(Palette.Skin, source.Tint);
+                        shared = Campus.Find(key);
+                    }
+                    else
+                    {
+                        // Only the pristine upload is immutable. Poser edits its source texture in place.
+                        upload = cached.UploadKey(name);
+                        shared = upload?.Find();
+                    }
+
+                    if (shared is not null)
+                        return new CharacterSkinLiquidTextures.Source(shared, SkinLiquid is null ? null : PredecodedTextures.OpenSkin(prepared));
                 }
 
                 if (PredecodedTextures.OpenSkin(prepared) is { } pixels)
-                    return Upload(pixels, prepared.Cached is null ? null : Campus);
+                    return Upload(pixels, prepared.Cached is null || SkinLiquid is { Poser: true } ? null : Campus);
             }
 
             SkinLayers layers = ReadSkinLayers(name, part, source);
@@ -497,7 +535,7 @@ internal static partial class CharacterModel
                 {
                     var texture = ImageTexture.CreateFromImage(pixels);
                     texture.ResourceName = name;
-                    ImageTexture stored = campus?.Store(key, texture) ?? texture;
+                    ImageTexture stored = campus?.Store(key, texture) ?? upload?.Store(texture) ?? texture;
 
                     if (stored == texture)
                         return new CharacterSkinLiquidTextures.Source(texture, pixels);
@@ -515,11 +553,15 @@ internal static partial class CharacterModel
             }
         }
 
-        private static SkinLayers ReadSkinLayers(string name, string part, SkinSource source)
+        private static SkinLayers ReadSkinLayers(string name, string part, SkinSource source, int? remainingBytes = null)
         {
             AssetFile? file = ReadArchiveTextureFile(MakerTextures, name, source.Overrides);
 
             if (file is null)
+                return default;
+
+            // Skip both the large TGA decode and mask read if preparation cannot keep the result.
+            if (remainingBytes is { } budget && TextureFormat.TgaSize(file.Name, file.Bytes) is { } size && !FitsRgbaMipmaps(size, budget))
                 return default;
 
             string? tanName = source.Table.Tan(part, source.TanSlot);
@@ -527,7 +569,7 @@ internal static partial class CharacterModel
             return new SkinLayers(file, tanName is null ? null : ReadArchiveTextureFile(MakerTextures, tanName, source.Overrides));
         }
 
-        internal static Image? ComposeSkinTexture(string name, string part, SkinSource source, int remainingBytes) => ComposeSkinTexture(name, ReadSkinLayers(name, part, source), source, remainingBytes);
+        internal static Image? ComposeSkinTexture(string name, string part, SkinSource source, int remainingBytes) => ComposeSkinTexture(name, ReadSkinLayers(name, part, source, remainingBytes), source, remainingBytes);
 
         private static Image? ComposeSkinTexture(string name, SkinLayers layers, SkinSource source, int? remainingBytes = null)
         {
@@ -539,7 +581,7 @@ internal static partial class CharacterModel
             try
             {
                 // Every skin path produces RGBA8 with mipmaps. Avoid blending a full atlas only to discard it.
-                if (remainingBytes is { } budget && !FitsSkinBudget(image.GetSize(), budget))
+                if (remainingBytes is { } budget && !FitsRgbaMipmaps(image.GetSize(), budget))
                 {
                     image.Dispose();
 
@@ -547,23 +589,23 @@ internal static partial class CharacterModel
                 }
 
                 // AA2Unlimited hirestex.lua uses the source dimensions for the generated skin.
-                image.ClearMipmaps();
-
-                using Image? mask = layers.Tan is null ? null : TextureFormat.DecodeImage(layers.Tan.Name, layers.Tan.Bytes, true);
-
-                if (mask is null)
+                using (Image? mask = layers.Tan is null ? null : TextureFormat.DecodeImage(layers.Tan.Name, layers.Tan.Bytes, true))
                 {
-                    ComposeUnmaskedSkin(image, source.Tint);
-                }
-                else if (source.TanOpacity == 0)
-                {
-                    Compose(image, Palette.Skin, source.Tint);
-                }
-                else
-                {
-                    uint tanColor = source.Overrides?.CustomTanColor ?? CardModelOverrides.DefaultTanColor;
-                    Color tan = ReadAppearanceColor(tanColor);
-                    ComposeTan(image, mask, tan, source);
+                    if (mask is null)
+                    {
+                        image.ClearMipmaps();
+                        ComposeUnmaskedSkin(image, source.Tint);
+                    }
+                    else if (source.TanOpacity == 0)
+                    {
+                        Compose(image, Palette.Skin, source.Tint);
+                    }
+                    else
+                    {
+                        uint tanColor = source.Overrides?.CustomTanColor ?? CardModelOverrides.DefaultTanColor;
+                        Color tan = ReadAppearanceColor(tanColor);
+                        ComposeTan(image, mask, tan, source);
+                    }
                 }
 
                 if (name.Equals("s00_10_00_00_00.tga", StringComparison.OrdinalIgnoreCase) && Convert.ToHexString(MD5.HashData(layers.Base!.Bytes)) == "35DFF3399BA3995947206931D1D76053")
@@ -581,7 +623,7 @@ internal static partial class CharacterModel
             }
         }
 
-        private static bool FitsSkinBudget(Vector2I size, int remainingBytes)
+        internal static bool FitsRgbaMipmaps(Vector2I size, int remainingBytes)
         {
             long pixels = remainingBytes / RgbaBytes;
 
@@ -620,7 +662,7 @@ internal static partial class CharacterModel
                 if (variant.ResourceName is not null)
                     texture.ResourceName = variant.ResourceName;
 
-                key?.Store(texture);
+                texture = key?.Store(texture) ?? texture;
             }
 
             CompletedTextures.AddOrUpdate(textureBytes, new CompletedTexture(variant, new WeakReference<ImageTexture>(texture)));

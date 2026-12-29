@@ -93,7 +93,11 @@ internal sealed partial class EncounterMotion
                 Textures = participant.Textures
             };
 
-            CharacterModel.BuildResult built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared);
+            CharacterModel.BuildResult built = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, _binding, lighting: participant.Lighting, bindFaceAnimation: BindFace, preparedModels: prepared, conversation: new CharacterModel.ConversationPresentation
+            {
+                Detached = participant.Detached
+            });
+
             Model = built.Model;
             DialogueModels = built.Partner;
             _clothing = built.Clothing!;
@@ -165,7 +169,8 @@ internal sealed partial class EncounterMotion
                 Pose = refit ? fit.Motion.PreparePose() : _binding.Pose,
                 BodyOnly = true,
                 Refit = refit,
-                Replacing = _clothing
+                Replacing = _clothing,
+                PreviousMeshes = DialogueModels?.Rendered
             };
 
             CharacterModel.BuildResult body = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, binding, preparedModels: prepared ?? DialogueModels);

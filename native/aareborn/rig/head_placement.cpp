@@ -37,7 +37,9 @@ namespace aa
             {
                 auto* node = ObjectDB::get_instance<Node3D>(ObjectID(piece.instance));
                 ERR_FAIL_NULL(node);
-                node->set_transform(piece.kind == HeadPieceKind::Glasses ? compose(delta, piece.rest) : delta);
+                const Transform3D pose = piece.kind == HeadPieceKind::Glasses ? compose(delta, piece.rest) : delta;
+                if (node->get_transform() != pose)
+                    node->set_transform(pose);
             }
         }
     }

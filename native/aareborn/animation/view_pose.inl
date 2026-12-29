@@ -73,7 +73,7 @@ namespace
         if (neck->base)
         {
             const auto anchor = neck->anchor >= 0 && neck->anchor == neck->parent ? poses[1] : frame(neck->anchor);
-            target = aa::compose(aa::compose(anchor, *neck->base), *neck->offset).origin;
+            target = aa::compose(anchor, *neck->base).xform(neck->offset->origin);
         }
         else if (neck->camera)
         {

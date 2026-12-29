@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Gameplay;
@@ -61,6 +61,13 @@ public partial class CampusScreen
         SetProcessInput(true);
         SetProcessUnhandledKeyInput(true);
         Show();
+
+        if (_restoredHud is { } hud)
+        {
+            _restoredHud = null;
+            _hud.RestoreCheckpoint(hud);
+            UpdateClassmateRing();
+        }
     }
 
     private void WarmDeparture()
@@ -97,6 +104,9 @@ public partial class CampusScreen
             bool highPoly = GameSettings.Instance.HighPolyCampus;
 
             if (worker is not null && _population.PrepareNextAvatar(worker, highPoly ? null : _currentRoom))
+                return;
+
+            if (!highPoly && worker is not null && _population.PreparingCheckpointAvatars(worker))
                 return;
 
             if (highPoly && _population.PreparingModels(_avatar))
@@ -217,15 +227,14 @@ public partial class CampusScreen
 
     private void WarmCampusAssets()
     {
+        _additionalOpeningWorker?.InstallPrepared();
+
         if (_assetWorker is not { } worker || !RoomAvailable || _goingHome || _initialPregnancyExpulsion is not null)
             return;
 
         worker.InstallPrepared();
 
         if (worker.Busy)
-            return;
-
-        if (PrepareApproachingPartner(worker))
             return;
 
         // Distant avatars can stay unloaded throughout an encounter.
@@ -256,6 +265,13 @@ public partial class CampusScreen
         }
 
         if (!_preparingDeparture && !GameSettings.Instance.HighPolyCampus && _autonomy is { } autonomy && _population.PrepareArrivingAvatar(worker, autonomy.ApproachingRoomSeats(_currentRoom)))
+            return true;
+
+        if (PrepareApproachingPartner(worker, _conversationPartnerPreparation) || PrepareApproachingPartner(worker, _interruptionPartnerPreparation))
+            return true;
+
+        // Keep the worker available for the approached actors as their source buffers become ready.
+        if (_conversation?.PartnerPreparation is not null || _conversationPartnerPreparation is { PrebuildOpening: true, OpeningStarted: false } || _interruptionPartnerPreparation is { PrebuildOpening: true, OpeningStarted: false })
             return true;
 
         if (!_preparingDeparture && _room.CampusRooms.PrepareNextNavigation(worker))
@@ -374,6 +390,8 @@ public partial class CampusScreen
 
     private void ClearAssetPreparation()
     {
+        _additionalOpeningWorker?.Dispose();
+        _additionalOpeningWorker = null;
         _assetWorker?.Dispose();
         _assetWorker = null;
         _playerPreparation?.Prepared?.Dispose();

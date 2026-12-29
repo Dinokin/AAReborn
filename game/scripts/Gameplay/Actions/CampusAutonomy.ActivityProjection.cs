@@ -163,7 +163,7 @@ internal sealed partial class CampusAutonomy
             return new CampusAiActivity((int)CampusAiState.TargetTracking, (int)CampusAction.None, observationPartnerSeat, observationPartnerSeat, observationMotion, CanBeContacted: false, InteractionLocked: true, ObservationMode: observationMode);
         }
 
-        if (ActiveConversation(actorSeat) is { } conversation && conversation.Plan.TargetSeat is { } partner)
+        if ((participants is null ? ActiveConversation(actorSeat) : participants.Conversations[actorSeat]) is { } conversation && conversation.Plan.TargetSeat is { } partner)
         {
             // Triple role3 keeps the original selected-partner pointer.
             int linked = actorSeat == partner ? conversation.Seat : partner;

@@ -175,9 +175,9 @@ public partial class CampusPopulation : Node3D
         _manualIdleActors.Clear();
         _manualIdleActors.UnionWith(checkpoint.ManualIdleSeats);
 
-        if (_highPoly && DeferVisibleAvatarAssembly && HasAssetWorker)
+        if (DeferVisibleAvatarAssembly && HasAssetWorker)
         {
-            // The roster worker restores each clock after attaching its source rig, before the first detailed pose.
+            // Restore each clock after attaching its rig, before the first simulation tick.
             _pendingAnimations = checkpoint.Animations;
 
             return;
@@ -197,6 +197,26 @@ public partial class CampusPopulation : Node3D
 
             avatar?.RestoreCheckpoint(animation);
         }
+    }
+
+    internal bool PreparingCheckpointAvatars(CampusAssetWorker worker)
+    {
+        if (_pendingAnimations is null)
+            return false;
+
+        // Resume the exact set of saved clocks before simulation starts, including hidden actors.
+        foreach (int seat in _pendingAnimations.Keys)
+        {
+            if (seat == _details.PlayerSeat || !_world.Locations.ContainsKey(seat) || !NeedsAvatar(seat) || _avatarRequests.ContainsKey(seat))
+                continue;
+
+            if (RequestAvatar(worker, seat, new AvatarRequest(_details.Roster[seat], SchoolDay.Appearance(seat))))
+                return true;
+        }
+
+        _pendingAnimations = null;
+
+        return false;
     }
 
     internal void Configure(ClassData details, CampusWorld world, Func<CampusAnimationPresentation>? readAnimationPresentation = null)
@@ -321,7 +341,7 @@ public partial class CampusPopulation : Node3D
             CampusAssetWorker? worker = _modelWorkers[index];
 
             // Scene attachment and GPU binding still run on the render thread.
-            if ((!installed || paused) && worker is { Busy: true })
+            if ((!installed || DeferVisibleAvatarAssembly) && worker is { Busy: true })
                 installed = worker.InstallPrepared();
 
             if (worker?.Busy == true)
@@ -373,13 +393,13 @@ public partial class CampusPopulation : Node3D
                     requestModel = false;
                 }
                 // Concurrent offscreen outfit changes can saturate the renderer with mesh uploads.
-                else if (standbySeat < 0 && (paused || !loading || !highPoly || _destinationRoom == SchoolDay.Room(seat)))
+                else if (standbySeat < 0 && (DeferVisibleAvatarAssembly || !loading || !highPoly || _destinationRoom == SchoolDay.Room(seat)))
                 {
                     standbySeat = seat;
                 }
             }
 
-            bool detailed = avatar.UpdateCampusModel(lighting, paused, seat == _details.PlayerSeat ? [] : frustum);
+            bool detailed = (highPoly || !avatar.UsesOriginal) && avatar.UpdateCampusModel(lighting, paused, seat == _details.PlayerSeat ? [] : frustum);
 
             if (!advance)
                 continue;
@@ -557,7 +577,7 @@ public partial class CampusPopulation : Node3D
 
         foreach ((int seat, CampusAvatar? avatar) in _avatars)
         {
-            if (avatar is null || avatar.GetParent() != _visibleActors || !avatar.IsVisibleInTree())
+            if (avatar is not { ActorVisible: true } || avatar.GetParent() != _visibleActors || !avatar.IsVisibleInTree())
                 continue;
 
             Vector3 feet = avatar.GlobalPosition;
@@ -638,7 +658,7 @@ public partial class CampusPopulation : Node3D
     {
         CampusAvatar? avatar = _avatars.GetValueOrDefault(actorSeat);
 
-        return avatar is not null && avatar.GetParent() == _visibleActors && avatar.IsVisibleInTree() ? avatar : null;
+        return avatar is { ActorVisible: true } && avatar.GetParent() == _visibleActors && avatar.IsVisibleInTree() ? avatar : null;
     }
 
     internal void MarkClassmate(int? markedSeat, CampusRing ring = CampusRing.None)
@@ -777,7 +797,7 @@ public partial class CampusPopulation : Node3D
 
         return true;
 
-        void Receive(CampusAvatar.Prepared? prepared)
+        void Receive(DetachedAvatar? prepared)
         {
             request.Worker = null;
 
@@ -808,7 +828,7 @@ public partial class CampusPopulation : Node3D
         }
     }
 
-    private CampusAvatar.Prepared? TakeArrival(int seat)
+    private DetachedAvatar? TakeArrival(int seat)
     {
         if (_arrivalRequests[seat] is not { } request || !request.Matches(_details.Roster[seat], SchoolDay.Appearance(seat)))
             return null;
@@ -888,7 +908,7 @@ public partial class CampusPopulation : Node3D
         return false;
     }
 
-    private void CachePreparedAvatar(int seat, AvatarRequest request, CampusAvatar.Prepared? prepared)
+    private void CachePreparedAvatar(int seat, AvatarRequest request, DetachedAvatar? prepared)
     {
         request.Worker = null;
 
@@ -959,7 +979,7 @@ public partial class CampusPopulation : Node3D
         if (actorSeat == _details.PlayerSeat && _autoPlayerAvatar is { } playerAvatar)
             ApplyPlayerMotion(playerAvatar, selectGesture);
 
-        if (_avatars.GetValueOrDefault(actorSeat) is { } avatar && avatar.GetParent() is not null)
+        if (_animationSeats[actorSeat] is { InTree: true } avatar)
             avatar.ApplyMotion(_world.Motion(actorSeat), selectGesture);
     }
 
@@ -1039,11 +1059,11 @@ public partial class CampusPopulation : Node3D
         }
     }
 
-    private CampusAvatar? BuildAvatar(int actorSeat, CampusAvatar.Prepared? prepared = null)
+    private CampusAvatar? BuildAvatar(int actorSeat, DetachedAvatar? prepared = null)
     {
         try
         {
-            CampusAvatar avatar = prepared is null ? CampusAvatar.Build(_details.Roster[actorSeat], SchoolDay.Appearance(actorSeat), controlled: false) : CampusAvatar.Build(prepared, controlled: false);
+            CampusAvatar avatar = prepared?.Actor ?? CampusAvatar.Build(_details.Roster[actorSeat], SchoolDay.Appearance(actorSeat), controlled: false);
             avatar.UsesRosterClock = true;
 
             if (_standingPhases.Remove(actorSeat, out float previousPhase))
@@ -1090,16 +1110,29 @@ public partial class CampusPopulation : Node3D
     internal readonly record struct TouchPose(int Seat, Vector3 Feet, Vector3 Head);
     internal readonly record struct TouchTarget(int Seat, float X, float Distance);
 
+    private sealed record DetachedAvatar(CampusAvatar Actor) : IDisposable
+    {
+        public void Dispose()
+        {
+            Actor.Free();
+        }
+    }
+
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance)
     {
         private readonly int _generation = Assets.Instance.ClassCacheGeneration;
         private readonly CampusAvatar.Preparation _mode = CampusAvatar.CurrentPreparation;
 
         internal CampusAssetWorker? Worker { get; set; }
-        internal CampusAvatar.Prepared? PreparedArrival { get; set; }
+        internal DetachedAvatar? PreparedArrival { get; set; }
         internal bool Finished => Worker is null;
 
-        internal CampusAvatar.Prepared Prepare() => CampusAvatar.Prepare(Member, Appearance, Appearance.Style, _mode);
+        internal DetachedAvatar Prepare()
+        {
+            CampusAvatar.Prepared parts = CampusAvatar.Prepare(Member, Appearance, Appearance.Style, _mode);
+
+            return new DetachedAvatar(CampusAvatar.Build(parts, controlled: false));
+        }
 
         internal bool Matches(RosterMember member, CharacterAppearanceState appearance) => ReferenceEquals(Member, member) && Appearance == appearance && _mode == CampusAvatar.CurrentPreparation && _generation == Assets.Instance.ClassCacheGeneration;
     }

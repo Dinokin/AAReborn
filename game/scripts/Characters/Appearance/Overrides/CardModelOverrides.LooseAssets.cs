@@ -1,10 +1,12 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Formats.AA2U.Cards;
 
 namespace AAReborn.Characters.Appearance.Overrides;
 
 internal sealed partial class CardModelOverrides
 {
+    private Dictionary<string, WeakReference<byte[]>>? _packedSlices;
+
     internal byte[]? ReadLooseAsset(string dataRelative, bool optional = false)
     {
         string path = AauCardMetadata.NormalizeAssetPath(dataRelative);
@@ -27,10 +29,31 @@ internal sealed partial class CardModelOverrides
 
     private byte[]? ReadPackedAsset(string path)
     {
-        if (_metadata.Blobs.TryGetValue(path, out AauCardMetadata.Blob blob) && blob.DecodedOffset + blob.Length <= _metadata.DecodedAssets.Length)
-            return _metadata.DecodedAssets.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
+        if (!_metadata.Blobs.TryGetValue(path, out AauCardMetadata.Blob blob))
+            return null;
 
-        return null;
+        byte[] decoded = _metadata.DecodedAssets;
+
+        if (blob.DecodedOffset + blob.Length > decoded.Length)
+            return null;
+
+        // Only share an embedded slice while a reader still owns it. Loose replacements are checked first on every read.
+        lock (_attachedAssets)
+        {
+            _packedSlices ??= new Dictionary<string, WeakReference<byte[]>>(StringComparer.Ordinal);
+
+            if (_packedSlices.TryGetValue(blob.Path, out WeakReference<byte[]>? slice) && slice.TryGetTarget(out byte[]? cached))
+                return cached;
+
+            byte[] bytes = decoded.AsSpan(blob.DecodedOffset, blob.Length).ToArray();
+
+            if (slice is null)
+                _packedSlices.Add(blob.Path, new WeakReference<byte[]>(bytes));
+            else
+                slice.SetTarget(bytes);
+
+            return bytes;
+        }
     }
 
     private byte[]? ReadOverride(string name, bool optional = false) => ReadLooseAsset($"override/{name}", optional);

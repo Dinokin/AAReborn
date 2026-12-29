@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using Godot;
 using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 
@@ -6,9 +6,11 @@ namespace AAReborn.Gameplay.Campus;
 
 internal sealed class CampusRoomState
 {
+    // Keep simultaneous door requests without letting speculative navigation monopolize the asset worker.
+    private const int NavigationLookaheadLimit = 2;
+    private readonly Queue<int> _anticipatedRooms = new(NavigationLookaheadLimit);
     private readonly Dictionary<int, CampusRoomNavigation?> _navigation = [];
 
-    private int? _anticipatedRoom;
     private NavigationRead? _preparingNavigation;
     private Dictionary<int, Room>? _rooms;
     private CampusRoomRoutes? _routes;
@@ -59,7 +61,24 @@ internal sealed class CampusRoomState
             return CampusRoomRoutes.Upright(stationArrival);
 
         var camera = new RoomCameraFrame(Rooms[room].Camera);
-        Transform3D spawn = navigation.WanderPoints.OrderBy(camera.SpawnDistance).FirstOrDefault(Transform3D.Identity);
+        ReadOnlySpan<CampusRoomAnchor> anchors = navigation.WanderAnchors;
+
+        if (anchors.IsEmpty)
+            return CampusRoomRoutes.Upright(Transform3D.Identity);
+
+        Transform3D spawn = anchors[0].Pose;
+        float closest = camera.SpawnDistance(spawn);
+
+        foreach (ref readonly CampusRoomAnchor anchor in anchors[1..])
+        {
+            float distance = camera.SpawnDistance(anchor.Pose);
+
+            if (distance.CompareTo(closest) >= 0)
+                continue;
+
+            spawn = anchor.Pose;
+            closest = distance;
+        }
 
         return CampusRoomRoutes.Upright(spawn);
     }
@@ -84,28 +103,31 @@ internal sealed class CampusRoomState
 
     private void AnticipateNavigation(int roomId)
     {
-        if (_anticipatedRoom is null && _preparingNavigation?.RoomId != roomId && !HasNavigation(roomId))
-            _anticipatedRoom = roomId;
+        if (_anticipatedRooms.Count < NavigationLookaheadLimit && _preparingNavigation?.RoomId != roomId && !HasNavigation(roomId) && !_anticipatedRooms.Contains(roomId))
+            _anticipatedRooms.Enqueue(roomId);
     }
 
     internal bool PrepareNextNavigation(CampusAssetWorker worker)
     {
-        if (_anticipatedRoom is not { } roomId)
+        if (worker.Busy)
             return false;
 
-        _anticipatedRoom = null;
+        while (_anticipatedRooms.TryDequeue(out int roomId))
+        {
+            if (HasNavigation(roomId) || !Rooms.TryGetValue(roomId, out Room? room))
+                continue;
 
-        if (HasNavigation(roomId) || !Rooms.TryGetValue(roomId, out Room? room))
-            return false;
+            var request = new NavigationRead(roomId, room);
 
-        var request = new NavigationRead(roomId, room);
+            if (!worker.TryPrepare(request.Read, InstallPreparedNavigation))
+                return false;
 
-        if (!worker.TryPrepare(request.Read, InstallPreparedNavigation))
-            return false;
+            _preparingNavigation = request;
 
-        _preparingNavigation = request;
+            return true;
+        }
 
-        return true;
+        return false;
     }
 
     private void InstallPreparedNavigation(CampusRoomNavigation? navigation)
@@ -118,7 +140,7 @@ internal sealed class CampusRoomState
 
     internal void ClearNavigation()
     {
-        _anticipatedRoom = null;
+        _anticipatedRooms.Clear();
         _preparingNavigation = null;
         _navigation.Clear();
     }

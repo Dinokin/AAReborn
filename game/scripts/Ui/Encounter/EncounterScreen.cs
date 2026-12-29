@@ -1,4 +1,4 @@
-using AAReborn.AssetLoading;
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original;
@@ -10,6 +10,7 @@ using AAReborn.Rendering;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
 using AAReborn.Rendering.Characters.Shared.Materials;
+using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
 using AAReborn.Ui.Campus;
 using AAReborn.Ui.Campus.Dialogue;
@@ -44,6 +45,7 @@ public partial class EncounterScreen : Control
     private GameSession.HighDetailPreview _recipientAppearance = null!;
     private Action? _refreshWardrobe;
     private GameCameraPose _resetCamera;
+    private Control _roomBackdrop = null!;
     private Node3D _stage = null!;
     private EncounterStyle? _style;
     private IReadOnlyList<EncounterStyle> _styles = [];
@@ -75,7 +77,7 @@ public partial class EncounterScreen : Control
         return screen;
     }
 
-    internal static EncounterScreen Build(CampusEncounterActors actors, CampusScreen.EncounterAppearances appearances, Control backdrop, BuildContext context)
+    internal static async ValueTask<EncounterScreen> BuildAsync(CampusEncounterActors actors, CampusScreen.EncounterAppearances appearances, Control backdrop, BuildContext context)
     {
         RosterMember initiator = actors.Initiator;
         RosterMember recipient = actors.Recipient;
@@ -98,7 +100,7 @@ public partial class EncounterScreen : Control
             lightingState = new EncounterLighting(context.Period, initiatorFirst);
             CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(request.EncounterRoom);
 
-            motion = EncounterMotion.Build(new EncounterMotion.ParticipantModel(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding)
+            motion = await EncounterMotion.BuildAsync(new EncounterMotion.ParticipantModel(initiator, appearances.Initiator, footwear, lightingState.InitiatorBinding)
             {
                 InitializeAppearance = initiatorAppearance.Initialize,
                 AppearanceLoaded = initiatorAppearance.Loaded
@@ -110,6 +112,9 @@ public partial class EncounterScreen : Control
             {
                 Models = context.PreparedModels
             });
+
+            if (context.PreparedModels?.Pending is not null && !game.Social.IsCurrentEncounter(session))
+                throw new OperationCanceledException();
 
             motion.SetProtection(session.Condom);
             FormattableString cameraName = $"cam_intro_{motion.IntroMotionSlot:00}.icf";
@@ -146,7 +151,11 @@ public partial class EncounterScreen : Control
             screen.AddEndButton();
             screen.AddEncounterControls(context.Styles);
             screen.AddEncounterSubtitles();
-            screen.InitializeEncounterAudio(initiator, recipient);
+
+            if (context.PreparedViewport is null)
+                screen.SetEncounterVoices(actors, LoadEncounterVoices());
+
+            screen.InitializeEncounterAudio();
             screen.InitializeEncounterFeedback(initiator, recipient);
             screen.InitializePreferenceHearts();
             screen.RotateLighting();
@@ -250,15 +259,27 @@ public partial class EncounterScreen : Control
 
     private void AddModels(GameCameraPose camera, Control backdrop)
     {
-        _background.AddChild(backdrop);
-        _background.MoveChild(backdrop, 0);
+        _roomBackdrop = backdrop;
+        Control clip = RoomBackdrop.AddBackdropClip(_background);
+        _background.MoveChild(clip, 0);
+        clip.AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        ColorRect top = _background.GetNode<ColorRect>("BackgroundTopBar");
+        top.Resized += ClipRoom;
+        ClipRoom();
         _stage.AddChild(_motion.Initiator);
         _stage.AddChild(_motion.Recipient);
         _resetCamera = camera;
         ApplyCamera(camera);
         _lighting.Source.Changed += ApplyShadowLight;
         ApplyShadowLight();
+
+        void ClipRoom()
+        {
+            // The bottom bar can leave an uncovered last row when its origin snaps upward.
+            if (top.Visible)
+                RoomBackdrop.ClipBackdrop(_roomBackdrop, top.Size.Y);
+        }
     }
 
     private void CreateViewport()
@@ -278,7 +299,8 @@ public partial class EncounterScreen : Control
         viewport.AddChild(new CharacterDrawOrder
         {
             DirectionalShadowLight = _lightingPass,
-            HasOtherLightReceivers = () => _prop is not null
+            HasOtherLightReceivers = () => _prop is not null,
+            ReadsScreen = () => _motion.TranslucentBody
         });
 
         ViewportResolution.FitWindow(viewport, null, this);
@@ -575,7 +597,7 @@ public partial class EncounterScreen : Control
 
     private void RequestPosition(EncounterStyle style, bool automatic = false)
     {
-        if (WardrobePending)
+        if (WardrobePending || WaitingForPositionBodies(style))
         {
             _pendingActions.Enqueue(new PendingAction(ActionKind.Position, Position: style, Automatic: automatic));
 
@@ -584,6 +606,8 @@ public partial class EncounterScreen : Control
 
         ApplyPosition(style, automatic);
     }
+
+    private bool WaitingForPositionBodies(EncounterStyle style) => Session.CanChangeRenderedPosition() && Session.CanSelectPosition(style) && !_motion.PreparePositionBodies(style, Session.PlanPositionRoles(style, Session.RequestedRoleSwap));
 
     private void ApplyPosition(EncounterStyle style, bool automatic)
     {
@@ -733,6 +757,9 @@ public partial class EncounterScreen : Control
 
                     break;
                 case ActionKind.Position:
+                    if (WaitingForPositionBodies(action.Position!))
+                        return;
+
                     _pendingActions.Dequeue();
                     ApplyPosition(action.Position!, action.Automatic);
 

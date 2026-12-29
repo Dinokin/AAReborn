@@ -1,3 +1,4 @@
+﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
 using AAReborn.Formats.AA2U;
 using AAReborn.Formats.AA2U.Cards;
@@ -20,6 +21,7 @@ internal sealed partial class AauModuleSession
     private readonly Dictionary<int, ModuleMember> _members = [];
     private readonly Dictionary<int, Guid> _openingRoster = [];
     private readonly Dictionary<int, AauModuleMemberSave> _restoring;
+    private PreparedRoster? _prepared;
     private AauEncounterResume? _restoringEncounter;
     private AauModuleWorldSave? _restoringWorld;
 
@@ -46,7 +48,51 @@ internal sealed partial class AauModuleSession
 
     private bool IsCurrentActor(ModuleActorIdentity actor) => _game.ModuleMemberAt(actor.Seat)?.CharacterId == actor.CharacterId;
 
-    internal void OpenRoster(ClassData details)
+    internal static PreparedRoster ReadRoster(ClassData details, CancellationToken stop)
+    {
+        var roster = new PreparedRoster();
+        string directory = Assets.DataDirectory;
+
+        foreach (RosterMember member in details.Roster.Values)
+        {
+            stop.ThrowIfCancellationRequested();
+
+            if (member.NativeCard is not { } source || roster.Cards.ContainsKey(source))
+                continue;
+
+            AauModuleCardData? card = AauCardMetadata.ReadModuleData(source);
+            roster.Cards.Add(source, card);
+
+            if (card is null)
+                continue;
+
+            foreach (AauModule module in card.Modules)
+            {
+                stop.ThrowIfCancellationRequested();
+
+                if (!roster.Replacements.ContainsKey(module.Name))
+                    roster.Replacements.Add(module.Name, AauModuleFiles.Find(directory, module.Name));
+            }
+        }
+
+        return roster;
+    }
+
+    internal void OpenRoster(ClassData details, PreparedRoster? prepared)
+    {
+        _prepared = prepared;
+
+        try
+        {
+            AttachRoster(details);
+        }
+        finally
+        {
+            _prepared = null;
+        }
+    }
+
+    private void AttachRoster(ClassData details)
     {
         if (_restoringWorld is { } world)
         {
@@ -91,7 +137,9 @@ internal sealed partial class AauModuleSession
         if (IsClosed || member.NativeCard is null || _members.ContainsKey(seat))
             return;
 
-        AauModuleCardData? card = AauCardMetadata.ReadModuleData(member.NativeCard);
+        if (_prepared is null || !_prepared.Cards.TryGetValue(member.NativeCard, out AauModuleCardData? card))
+            card = AauCardMetadata.ReadModuleData(member.NativeCard);
+
         AauModuleMemberSave? saved = null;
 
         if (!transfer)
@@ -210,7 +258,9 @@ internal sealed partial class AauModuleSession
         if (_looseModules.TryGetValue(name, out AauModule? cached))
             return cached;
 
-        AauModule? replacement = AauModuleFiles.Find(_dataDirectory, name);
+        if (_prepared is null || !_prepared.Replacements.TryGetValue(name, out AauModule? replacement))
+            replacement = AauModuleFiles.Find(_dataDirectory, name);
+
         _looseModules.Add(name, replacement);
 
         return replacement;
@@ -300,6 +350,12 @@ internal sealed partial class AauModuleSession
     }
 
     partial void RestoreAppearance(int seat, int style);
+
+    internal sealed class PreparedRoster
+    {
+        internal Dictionary<byte[], AauModuleCardData?> Cards { get; } = [];
+        internal Dictionary<string, AauModule?> Replacements { get; } = new(StringComparer.Ordinal);
+    }
 
     internal readonly record struct ModuleActorIdentity(int Seat, Guid CharacterId);
 

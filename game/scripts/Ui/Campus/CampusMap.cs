@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AAReborn.AssetLoading;
 using AAReborn.Gameplay.Campus;
 using Godot;
@@ -272,6 +272,21 @@ public partial class CampusMap : Control
         };
 
         material.SetShaderParameter("extent", TileSize);
+        var focus = new StyleBoxEmpty();
+
+        // Keep the atlas bound across tiles. Mirrored captions can overlap adjacent tiles and need their original draw order.
+        Control? captions = null;
+
+        if (!frame.IsLayoutRtl())
+        {
+            captions = new Control
+            {
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
+            frame.AddChild(captions);
+            captions.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
 
         for (var room = 0; room < Centers.Length; room++)
         {
@@ -299,8 +314,11 @@ public partial class CampusMap : Control
                     Region = sprite.Bounds.Grow(-4)
                 };
 
-            Place(frame, button, new Rect2(Centers[room] - TileSize / 2, TileSize));
-            Label caption = _bars.RoomLabel(button, "Caption", new Rect2(5, 8, TileSize.X - 10, TileSize.Y - 13), 13);
+            button.AddThemeStyleboxOverride("focus", focus);
+            Vector2 origin = Centers[room] - TileSize / 2;
+            Place(frame, button, new Rect2(origin, TileSize));
+            Vector2 captionOrigin = new Vector2(5, 8) + (captions is null ? Vector2.Zero : origin);
+            Label caption = _bars.RoomLabel(captions ?? button, name, new Rect2(captionOrigin, TileSize - new Vector2(10, 13)), 13);
             caption.VerticalAlignment = VerticalAlignment.Bottom;
             caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             caption.MaxLinesVisible = 3;
@@ -313,6 +331,9 @@ public partial class CampusMap : Control
             BindRoom(button, room);
         }
 
+        if (captions is not null)
+            frame.MoveChild(captions, -1);
+
         _marker = Icon(frame, GD.Load<Texture2D>("res://game/textures/svgs/current.svg"), new Rect2(0, 0, StarSize, StarSize));
         _marker.Name = "CurrentRoom";
         _marker.PivotOffset = _marker.Size / 2;
@@ -320,7 +341,6 @@ public partial class CampusMap : Control
 
     private void BindRoom(TextureButton button, int room)
     {
-        button.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
         button.MouseEntered += Highlight;
         button.MouseExited += Highlight;
         button.FocusEntered += Highlight;

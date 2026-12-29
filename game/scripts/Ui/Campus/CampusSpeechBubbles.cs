@@ -1,4 +1,4 @@
-using AAReborn.Gameplay.Campus;
+﻿using AAReborn.Gameplay.Campus;
 using Godot;
 
 namespace AAReborn.Ui.Campus;
@@ -12,6 +12,7 @@ internal partial class CampusSpeechBubbles : Control
 
     private readonly Dictionary<int, Bubble> _bubbles = [];
     private readonly List<Rect2> _occupied = [];
+    private float _bubbleWidth;
     private Func<bool> _canShowSpeakerHeads = null!;
     private CampusRoomView _room = null!;
     private Func<int, Vector3?> _speakerHead = null!;
@@ -57,7 +58,8 @@ internal partial class CampusSpeechBubbles : Control
         };
 
         AddChild(plate);
-        plate.SetCaption(text, BubbleWidth());
+        _bubbleWidth = BubbleWidth();
+        plate.SetCaption(text, _bubbleWidth);
 
         _bubbles.Add(speakerSeat, new Bubble(player, text, plate)
         {
@@ -246,6 +248,11 @@ internal partial class CampusSpeechBubbles : Control
             return;
 
         float width = BubbleWidth();
+
+        if (_bubbleWidth == width)
+            return;
+
+        _bubbleWidth = width;
 
         foreach (Bubble bubble in _bubbles.Values)
             bubble.Plate.SetCaption(bubble.Text, width);

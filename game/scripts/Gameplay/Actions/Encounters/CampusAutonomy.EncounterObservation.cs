@@ -68,7 +68,7 @@ internal sealed partial class CampusAutonomy
         double elapsed = _encounterObservationTime.GetValueOrDefault(observer) + _publicContactFrameMilliseconds / ReactionMillisecondsPerSecond;
         _encounterObservationTime[observer] = Math.Min(EncounterObservationDelaySeconds, elapsed);
 
-        if (elapsed < EncounterObservationDelaySeconds)
+        if (elapsed < EncounterObservationDelaySeconds || (_npcEncounters.Count == 0 && _observedEncounter is null))
             return false;
 
         EncounterSnapshot snapshot = default;

@@ -92,6 +92,8 @@ struct step_interval
     double duration;
     uint32_t reset;
     std::optional<surface_drape> redrape;
+    uint64_t frame;
+    bool warming;
 };
 
 void finish_sheet(simulation_sheet& sheet)
@@ -115,5 +117,7 @@ void submit(simulation_sheet& sheet, const surface_pose& pose, const step_interv
 
     sheet.pending = true;
     sheet.particles = sheet.simulation.render_count;
+    sheet.submission_frame = interval.frame;
+    sheet.warming = interval.warming;
     jobs->submit(sheet);
 }

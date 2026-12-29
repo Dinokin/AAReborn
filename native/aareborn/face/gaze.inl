@@ -90,15 +90,16 @@ struct Axis
 {
     Vector3 direction;
     float angle;
-    Basis rotation;
 
     explicit Axis(const Vector3& target, float cap = -1) : direction(forward.cross(target).normalized()), angle(angle_between(target, forward))
     {
         if (cap > 0 && angle > cap)
             angle = cap;
+    }
 
-        if (direction != Vector3())
-            rotation = Basis(direction, angle);
+    Basis rotation() const
+    {
+        return direction == Vector3() ? Basis() : Basis(direction, angle);
     }
 };
 
@@ -164,19 +165,27 @@ struct Target
         float bound = (positive ? parameters.yaw_positive : -parameters.yaw_negative) * scale;
         float angle = yaw.angle;
 
-        if ((projected ? bound > 0 : bound >= 0) && angle >= bound)
+        const bool limited = (projected ? bound > 0 : bound >= 0) && angle >= bound;
+        if (limited)
             angle = wrap && angle > static_cast<float>(Math::PI) - bound ? static_cast<float>(Math::PI) - angle : bound;
 
         Basis pitch;
-        if (parameters.pitch_negative != 0 || parameters.pitch_positive != 0)
+        Basis turn;
+        const bool turning = yaw.direction.length_squared() > minimum_axis_squared;
+        const bool needs_pitch = parameters.pitch_negative != 0 || parameters.pitch_positive != 0;
+        const bool reuse_yaw = needs_pitch && !projected && turning && !limited;
+        if (needs_pitch)
         {
-            world.basis *= projected ? Axis(Vector3(relative.x, 0, relative.z)).rotation : yaw.rotation;
+            turn = projected ? Axis(Vector3(relative.x, 0, relative.z)).rotation() : yaw.rotation();
+            world.basis *= turn;
             Vector3 adjusted = world.affine_inverse().xform(position);
             bool upper = projected ? adjusted.y >= 0 : adjusted.y < 0;
-            pitch = Axis(Vector3(0, projected ? -adjusted.y : adjusted.y, adjusted.z), upper ? parameters.pitch_positive : -parameters.pitch_negative).rotation;
+            pitch = Axis(Vector3(0, projected ? -adjusted.y : adjusted.y, adjusted.z), upper ? parameters.pitch_positive : -parameters.pitch_negative).rotation();
         }
 
-        Basis turn = yaw.direction.length_squared() > minimum_axis_squared ? Basis(yaw.direction, angle) : Basis::from_scale(lengths(local.basis));
+        if (!reuse_yaw)
+            turn = turning ? Basis(yaw.direction, angle) : Basis::from_scale(lengths(local.basis));
+
         return Transform3D(turn * pitch, local.origin);
     }
 
@@ -328,7 +337,7 @@ struct Gaze
             if constexpr (eyes)
             {
                 Vector3 relative = targets[0].parent.affine_inverse().xform(targets[0].position) - local[0].origin;
-                shared_pitch = Axis(Vector3(0, -relative.y, relative.z), relative.y >= 0 ? selected.pitch_positive : -selected.pitch_negative).rotation;
+                shared_pitch = Axis(Vector3(0, -relative.y, relative.z), relative.y >= 0 ? selected.pitch_positive : -selected.pitch_negative).rotation();
             }
             else
             {

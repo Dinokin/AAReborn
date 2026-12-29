@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
@@ -29,6 +29,8 @@ internal static partial class CharacterModel
     private const int CardUpperLashOffset = OriginalCardFields.UpperLash;
     private const int CardLowerLashOffset = OriginalCardFields.LowerLash;
     private const int CardMoleOffset = OriginalCardFields.Mole0;
+
+    private static bool ShowOutlines => GameSettings.Instance?.GetValue("system", "show_outlines").AsBool() ?? true;
 
     internal static int OutfitColor(ReadOnlySpan<char> name)
     {
@@ -108,8 +110,6 @@ internal static partial class CharacterModel
         private static readonly Vector2 PoserSkin = new(0.35f, 0);
         private static readonly Vector2 PoserFabric = new(0.2f, 0);
         private static readonly Vector2 PoserAccessory = new(0.2f, 0.5f);
-
-        private readonly List<Action> _bodyDetailUpdates = [];
         private readonly NativeEyeTexturePaths _eyeTexturePaths;
         private readonly int _faceSlot;
 
@@ -126,8 +126,11 @@ internal static partial class CharacterModel
         private readonly string _prefix;
         private float _bodyDetailOpacity;
         private string _bodyDetailTexture;
+
+        private List<Action>? _bodyDetailUpdates;
         private string _bodyHairTexture;
         private Color _bodyHairTint;
+        private List<Action>? _bodyHairUpdates;
         private byte _bodyTextureSlot;
         private Color _brows;
         private CharacterEyeTextures? _externalTextures;
@@ -361,13 +364,18 @@ internal static partial class CharacterModel
             string detailTexture = SkinTextures.Texture("tikubi_00", _height, _prefix == "s00" ? 0 : cardFields[OriginalCardFields.NippleType], cardFields[OriginalCardFields.NippleColor]) ?? "";
             float unclampedDetailOpacity = cardFields[OriginalCardFields.NippleOpacity] * PercentReciprocal;
             float detailOpacity = Mathf.Min(1, unclampedDetailOpacity);
-            bool detailChanged = hairTexture != _bodyHairTexture || hairTint != _bodyHairTint || detailTexture != _bodyDetailTexture || detailOpacity != _bodyDetailOpacity;
+            bool hairChanged = hairTexture != _bodyHairTexture || hairTint != _bodyHairTint;
+            bool detailChanged = detailTexture != _bodyDetailTexture || detailOpacity != _bodyDetailOpacity;
             _bodyHairTexture = hairTexture;
             _bodyHairTint = hairTint;
             _bodyDetailTexture = detailTexture;
             _bodyDetailOpacity = detailOpacity;
 
-            if (detailChanged)
+            if (hairChanged && _bodyHairUpdates is not null)
+                foreach (Action update in _bodyHairUpdates)
+                    update();
+
+            if (detailChanged && _bodyDetailUpdates is not null)
                 foreach (Action update in _bodyDetailUpdates)
                     update();
 
@@ -487,7 +495,7 @@ internal static partial class CharacterModel
                 update();
         }
 
-        public Material Material(XxMaterial native, MaterialSource source, MaterialOptions options)
+        public Material Material(XxMaterial native, MaterialSource source, MaterialOptions options, bool? initialOutlines = null)
         {
             (Dictionary<string, byte[]> textures, XxSurface surface) = source;
             (bool toon, XxOutline? outline, _, CharacterDrawPass drawPass) = options;
@@ -531,7 +539,10 @@ internal static partial class CharacterModel
                         Indices = []
                     };
 
-                    _bodyDetailUpdates.Add(RefreshBodyDetail);
+                    if (hair)
+                        (_bodyHairUpdates ??= []).Add(RefreshBodyDetail);
+                    else
+                        (_bodyDetailUpdates ??= []).Add(RefreshBodyDetail);
 
                     void RefreshBodyDetail()
                     {
@@ -688,18 +699,36 @@ internal static partial class CharacterModel
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
-                ShaderMaterial pass = CharacterMaterialPasses.CreateToonPass(Shaders.Outline, surface, drawPass, textureCutoff);
+                bool outlinesEnabled = initialOutlines ?? ShowOutlines;
+                ShaderMaterial? existing = options.RefreshTarget is null ? null : OrderedCharacterMesh.Outline(material);
+                float previousCutoff = existing?.GetShaderParameter(Uniforms.AlphaCutoff).AsSingle() ?? 0;
 
-                if (texture is not null && textureCutoff > 0)
-                    pass.SetShaderParameter(Uniforms.Decal, texture);
+                // A palette refresh preserves edge geometry and stencil settings. Only solid and masked outlines use different shaders.
+                if (existing is not null && previousCutoff == 0 == (textureCutoff == 0))
+                {
+                    if (textureCutoff > 0)
+                        existing.SetShaderParameter(Uniforms.Decal, texture is null ? default(Variant) : texture);
 
-                pass.SetShaderParameter(Uniforms.AlphaCutoff, textureCutoff);
-                bool outlinesEnabled = GameSettings.Instance?.GetValue("system", "show_outlines").AsBool() ?? true;
-                pass.SetShaderParameter(Uniforms.OutlineEnabled, outlinesEnabled);
-                pass.SetShaderParameter(Uniforms.EdgeColor, new Vector4(edge.Color.R, edge.Color.G, edge.Color.B, edge.Color.A));
-                pass.SetShaderParameter(Uniforms.EdgeRate, edge.Rate);
-                pass.SetShaderParameter(Uniforms.EdgeLimits, edge.Limits);
-                OrderedCharacterMesh.SetOutline(material, pass);
+                    if (previousCutoff != textureCutoff)
+                        existing.SetShaderParameter(Uniforms.AlphaCutoff, textureCutoff);
+
+                    if (existing.GetShaderParameter(Uniforms.OutlineEnabled).AsBool() != outlinesEnabled)
+                        existing.SetShaderParameter(Uniforms.OutlineEnabled, outlinesEnabled);
+                }
+                else
+                {
+                    ShaderMaterial pass = CharacterMaterialPasses.CreateToonPass(Shaders.Outline, surface, drawPass, textureCutoff);
+
+                    if (texture is not null && textureCutoff > 0)
+                        pass.SetShaderParameter(Uniforms.Decal, texture);
+
+                    pass.SetShaderParameter(Uniforms.AlphaCutoff, textureCutoff);
+                    pass.SetShaderParameter(Uniforms.OutlineEnabled, outlinesEnabled);
+                    pass.SetShaderParameter(Uniforms.EdgeColor, new Vector4(edge.Color.R, edge.Color.G, edge.Color.B, edge.Color.A));
+                    pass.SetShaderParameter(Uniforms.EdgeRate, edge.Rate);
+                    pass.SetShaderParameter(Uniforms.EdgeLimits, edge.Limits);
+                    OrderedCharacterMesh.SetOutline(material, pass);
+                }
             }
 
             if (track && garment >= 0 && _garmentUpdates is not null)
@@ -911,19 +940,25 @@ internal static partial class CharacterModel
                 material.SetShaderParameter(Uniforms.HairMask, hairMask);
                 material.SetShaderParameter(Uniforms.SharpHairMask, hairMask);
 
-                material.SetShaderParameter(Uniforms.UseSharpHairMask, (surface.Flags & 0x02) != 0);
+                if (existing is null)
+                {
+                    material.SetShaderParameter(Uniforms.UseSharpHairMask, (surface.Flags & 0x02) != 0);
+                    material.SetShaderParameter(Uniforms.TwoSided, surface.TwoSided);
+                }
+
                 var cardTint = new Vector4(tint.R, tint.G, tint.B, tint.A);
                 material.SetShaderParameter(Uniforms.CardTint, cardTint);
-                material.SetShaderParameter(Uniforms.TwoSided, surface.TwoSided);
 
                 return material;
             }
 
             int detailSize = SkinTextures.AtlasSize("tikubi_00");
 
-            using Image? detailImage = texture is not null && detailSize > 0 && (texture.GetWidth() != detailSize || texture.GetHeight() != detailSize) ? texture.GetImage() : null;
+            bool resize = texture is not null && detailSize > 0 && (texture.GetWidth() != detailSize || texture.GetHeight() != detailSize);
+            // A name alone can also match a fallback. Only use the pixels for this exact archive upload.
+            using Image? detailImage = texture is not null && (resize || SkinLiquid is not null) && PredecodedTextures?.BodyTexture(name) is { Format: Image.Format.Rgba8 } decoded && ReferenceEquals(decoded.UploadKey(name)?.Find(), texture) ? decoded.Open() : resize ? texture!.GetImage() : null;
 
-            if (detailImage is not null)
+            if (resize && detailImage is not null)
             {
                 detailImage.ClearMipmaps();
                 detailImage.Resize(detailSize, detailSize);
@@ -1051,7 +1086,13 @@ internal static partial class CharacterModel
             switch (palette)
             {
                 case Palette.Skin:
-                    ramp = SkinRamp(material, native.Name);
+                    if (options.RefreshTarget is null)
+                    {
+                        material.SetShaderParameter(Uniforms.ShadowTint, new Vector3(100f, 30f, 30f) / byte.MaxValue);
+                        material.SetShaderParameter(Uniforms.SkinLighting, true);
+                    }
+
+                    ramp = SkinTextures.Ramp(native.Name) is { } rampName ? ArchiveTexture(MakerTextures, rampName, Palette.Ramp, RampFloor(_skin, true)) : null;
 
                     break;
                 case Palette.Hair:
@@ -1111,16 +1152,6 @@ internal static partial class CharacterModel
                 ApplyGloss(material, native, surface, textures, palette, options.GlossFrame);
 
             return material;
-        }
-
-        private ImageTexture? SkinRamp(ShaderMaterial material, string materialName)
-        {
-            Color tint = RampFloor(_skin, true);
-            Vector3 shadowTint = new Vector3(100f, 30f, 30f) / byte.MaxValue;
-            material.SetShaderParameter(Uniforms.ShadowTint, shadowTint);
-            material.SetShaderParameter(Uniforms.SkinLighting, true);
-
-            return SkinTextures.Ramp(materialName) is { } rampName ? ArchiveTexture(MakerTextures, rampName, Palette.Ramp, tint) : null;
         }
 
         private ImageTexture? GarmentOrPatternRamp(Pattern? pattern, int garment, string rampPrefix)

@@ -11,16 +11,16 @@ layout(set = 0, binding = 3, std430) writeonly buffer OutputVertices { uint resu
 layout(push_constant, std430) uniform Parameters {
     uint count;
     uint directions;
-    uint padding[2];
+    uint rigid_joint;
+    uint padding;
 } params;
 
 )GLSL"
     #include "skinned_directions.h"
     R"GLSL(
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= params.count)
-        return;
+mat3x4 vertexPose(uint i) {
+    if (params.rigid_joint != 0xffffffffu)
+        return poses[params.rigid_joint];
 
     uvec4 skin = influences[i];
     vec2 weights = unpackUnorm2x16(skin.z);
@@ -30,9 +30,19 @@ void main() {
     if (skin.w != 0u) {
         vec2 tail = unpackUnorm2x16(skin.w);
         pose += poses[skin.y & 65535u] * tail.x;
-        pose += poses[skin.y >> 16u] * tail.y;
+        if (tail.y != 0.0)
+            pose += poses[skin.y >> 16u] * tail.y;
     }
 
+    return pose;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= params.count)
+        return;
+
+    mat3x4 pose = vertexPose(i);
     // Blend three aligned vec4s in Transform3D memory order, then place the origin in the w lanes.
     mat3x4 transform = mat3x4(vec4(pose[0].xyz, pose[2].y),
                              vec4(pose[0].w, pose[1].xy, pose[2].z),

@@ -1,3 +1,4 @@
+﻿using System.Runtime.CompilerServices;
 using AAReborn.Audio;
 using AAReborn.Characters;
 using AAReborn.Gameplay.Actions.Activities;
@@ -220,9 +221,14 @@ internal sealed partial class CampusAutonomy
 
         //Public dialogue and physical pair controllers finish before perception.
         //The snapshot also leaves a newly started pair until the next frame.
-        Routine[] routines = _routines.Values.ToArray();
+        RoutineSnapshot snapshot = default;
+        Span<Routine> routines = snapshot;
+        var count = 0;
 
-        foreach (Routine routine in routines)
+        foreach (Routine routine in _routines.Values)
+            routines[count++] = routine;
+
+        foreach (Routine routine in routines[..count])
         {
             if (IsPairedControllerRoutine(routine) && !IsManualRoutineHeld(routine))
                 UpdateRoutine(routine, 0);
@@ -576,6 +582,12 @@ internal sealed partial class CampusAutonomy
 
         if (_callbacks.Ambience is { } ambience)
             _social.DetachAmbience(ambience);
+    }
+
+    [InlineArray(GameSession.SeatCount)]
+    private struct RoutineSnapshot
+    {
+        private Routine _first;
     }
 
     internal enum RoutineStage

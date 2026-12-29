@@ -13,7 +13,7 @@ namespace AAReborn.Rendering.Characters.HighDetail.Encounter;
 
 internal sealed partial class EncounterMotion
 {
-    private sealed class Role
+    private sealed class Role : IDisposable
     {
         private readonly Dictionary<int, Prepared> _loopBindings = [];
         private readonly ParticipantModel _participant;
@@ -64,6 +64,12 @@ internal sealed partial class EncounterMotion
                 var motions = new MotionSet(motion);
                 Prepared initialPreparedMotion = Prepare(motions, outfit, prepared);
                 Commit(initialPreparedMotion);
+
+                if (participant.Detached)
+                    _participant = participant with
+                    {
+                        Detached = false
+                    };
             }
             catch
             {
@@ -72,6 +78,8 @@ internal sealed partial class EncounterMotion
                 throw;
             }
         }
+
+        internal bool MatchesAppearance => _visual.MatchesAppearance;
 
         internal RoleTick Tick => new(_clock, _motions.Main.Duration, _motions.Main.Cycles);
 
@@ -107,6 +115,16 @@ internal sealed partial class EncounterMotion
         private bool PreparationCurrent => _preparationGeneration == Assets.Instance.ClassCacheGeneration && _visual.MatchesAppearance;
 
         internal bool WaitingForBody => _bodyRequested && _preparation is { ReadyModels: null, Completion.IsCompleted: false } && PreparationCurrent;
+
+        public void Dispose()
+        {
+            Model.Free();
+        }
+
+        internal void AttachLiquid()
+        {
+            Member.Liquid.Attach(_visual.Model);
+        }
 
         internal void AnimateFace(CharacterFaceExpression expression, float eyes, float mouth, double delta)
         {
@@ -244,16 +262,17 @@ internal sealed partial class EncounterMotion
             _preparingVariant = outfit.BodyVariant;
             _bodyRequested = requested;
             _preparationStop = new CancellationTokenSource();
-            _preparation = new CharacterModel.PreparingCharacter(Assets.Instance, request.WithPartner(DialogueModels), _preparationStop.Token);
+            _preparation = new CharacterModel.PreparingCharacter(Assets.Instance, request.WithPartner(DialogueModels), _preparationStop.Token, true);
 
             return false;
         }
 
         internal void CancelPreparation()
         {
-            _preparation = null;
             _bodyRequested = false;
             _preparationStop?.Cancel();
+            _preparation?.ReleaseUnclaimedBuffers();
+            _preparation = null;
             _preparationStop?.Dispose();
             _preparationStop = null;
         }
@@ -274,13 +293,7 @@ internal sealed partial class EncounterMotion
                 if (_preparation is not null && existing.Outfit.BodyVariant != outfit.BodyVariant)
                 {
                     if (PreparationCurrent)
-                    {
-                        // Build checks the body key separately, so a position can also reuse just the matching parts.
-                        if (_preparingVariant == outfit.BodyVariant && _preparation.ReadyModels is null && !_preparation.Completion.IsCompleted)
-                            _preparation.Completion.GetAwaiter().GetResult();
-
                         prepared = _preparation.TakeReadyModels();
-                    }
 
                     CancelPreparation();
                 }

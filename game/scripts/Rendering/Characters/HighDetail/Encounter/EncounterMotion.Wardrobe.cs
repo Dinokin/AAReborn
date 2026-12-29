@@ -15,6 +15,7 @@ internal sealed partial class EncounterMotion
     private bool _outsideFinish;
 
     internal bool Protection { get; private set; }
+    internal bool TranslucentBody => _bodyRoleDisplayMode == BodyRoleDisplayMode.Translucent;
 
     internal void PreloadOutfit(bool initiator)
     {

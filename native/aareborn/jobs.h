@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -15,6 +16,8 @@ namespace aa
         std::condition_variable* completion = nullptr;
         unsigned particles = 0;
         bool in_flight = false;
+        bool warming = false;
+        uint64_t submission_frame = 0;
     };
 
     class job_queue
@@ -33,6 +36,7 @@ namespace aa
         unsigned outstanding_ = 0;
         unsigned garments_ = 0;
         bool expanded_ = false;
+        bool draining_ = false;
         bool closing_ = false;
 
         void insert_after(worker_job& job, worker_job* previous)
@@ -77,7 +81,7 @@ namespace aa
                 expanded_ = false;
             if (job.completion)
                 job.completion->notify_one();
-            if (!--outstanding_)
+            if (!--outstanding_ && draining_)
                 done_.notify_one();
         }
 
@@ -140,7 +144,8 @@ namespace aa
                 {
                     std::lock_guard lock(mutex_);
                     auto* previous = last_;
-                    while (previous && previous->particles && (!job.particles || job.particles > previous->particles))
+                    // Favor visible sheets, but never push an older frame's settling jobs farther back.
+                    while (previous && previous->particles && previous->submission_frame == job.submission_frame && (previous->warming == job.warming ? job.particles > previous->particles : previous->warming))
                         previous = previous->previous;
 
                     insert_after(job, previous);
@@ -212,20 +217,17 @@ namespace aa
                     finish_locked(**it, lock);
             }
 
-            void finish()
-            {
-                std::unique_lock lock(mutex_);
-                while (first_)
-                    execute(*first_, lock);
-                while (outstanding_)
-                    done_.wait(lock);
-            }
-
             ~job_queue()
             {
-                finish();
                 {
-                    std::lock_guard lock(mutex_);
+                    std::unique_lock lock(mutex_);
+                    while (first_)
+                        execute(*first_, lock);
+
+                    draining_ = true;
+                    while (outstanding_)
+                        done_.wait(lock);
+
                     closing_ = true;
                 }
                 work_.notify_all();

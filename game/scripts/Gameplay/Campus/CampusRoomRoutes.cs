@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 
 namespace AAReborn.Gameplay.Campus;
 
@@ -230,14 +230,14 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
 
     internal IReadOnlyList<int> GetRoute(int origin, int destination)
     {
-        if (readRoom(origin)?.RouteTable is not { } file || readRoom(destination)?.RouteTable is null)
-            return [];
-
         if (origin == destination)
-            return [origin];
+            return readRoom(origin)?.RouteTable is null ? [] : [origin];
 
         if (!_routes.TryGetValue(origin, out Dictionary<int, int[]>? routes))
         {
+            if (readRoom(origin)?.RouteTable is not { } file || readRoom(destination)?.RouteTable is null)
+                return [];
+
             routes = ReadRoutes(origin, file);
             _routes.Add(origin, routes);
         }
@@ -252,27 +252,27 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
         foreach (CampusRoomRouteRow row in readRoutes(file))
         {
             int[] path = row.Path;
-            var valid = true;
 
-            for (var stepIndex = 0; stepIndex < path.Length; stepIndex++)
+            if (path[0] != origin || path[^1] != row.Destination)
+                continue;
+
+            CampusRoomRouteData? previous = null;
+
+            foreach (int roomId in path)
             {
-                if (readRoom(path[stepIndex])?.RouteTable is not null)
+                CampusRoomRouteData? current = readRoom(roomId);
+
+                if (current?.RouteTable is null || (previous is not null && !previous.Exits.AsSpan().Contains(roomId)))
                 {
-                    if (stepIndex == 0)
-                        continue;
+                    previous = null;
 
-                    int previousRoom = path[stepIndex - 1];
-
-                    if (HasExit(previousRoom, path[stepIndex]))
-                        continue;
+                    break;
                 }
 
-                valid = false;
-
-                break;
+                previous = current;
             }
 
-            if (valid && path[0] == origin && path[^1] == row.Destination)
+            if (previous is not null)
                 routes.TryAdd(row.Destination, path);
         }
 

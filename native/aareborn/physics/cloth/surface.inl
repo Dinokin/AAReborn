@@ -383,19 +383,20 @@ namespace
                         auto delta = subtract(b.xyz, a.xyz);
                         auto limits = product_of(load_values(batch.rest), splat(max_stretch));
                         auto stretched = greater(dot(delta, delta), product_of(limits, limits));
+                        #if defined(JPH_USE_NEON)
                         if (!any_lane(stretched))
-                            continue;
-
-                        alignas(32) float mask[width];
-                        store_values(mask, select(stretched, splat(1), zero_lane()));
-                        for (unsigned i = 0; i < width; ++i)
+                            continue; unsigned mask = UVec4(vreinterpretq_u32_f32(stretched)).GetTrues();
+                        #else
+                        unsigned mask = _mm256_movemask_ps(stretched);
+                        #endif
+                        for (; mask; mask &= mask - 1)
                         {
+                            unsigned i = CountTrailingZeros(mask);
                             // A shared vertex inside a packet can only be a repeated padding lane.
                             if (i && batch.vertex[0][i] == batch.vertex[0][i - 1])
                                 break;
 
-                            if (mask[i] != 0)
-                                limit_edge(batch.vertex[0][i], batch.vertex[1][i], batch.rest[i] * max_stretch);
+                            limit_edge(batch.vertex[0][i], batch.vertex[1][i], batch.rest[i] * max_stretch);
                         }
                     }
                 }

@@ -52,6 +52,12 @@ namespace aa
         }
     };
 
+    inline uint64_t joint_mask(int index)
+    {
+        // Aliases on large skins only cause a conservative redispatch.
+        return static_cast<uint64_t>(1) << (index % 64);
+    }
+
     struct gpu_palette;
     struct campus_binding;
     struct campus_detail;
@@ -70,6 +76,8 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa::local_po
             std::vector<Transform3D> transforms;
             uint64_t published = 0;
             uint64_t generation = 1;
+            int changed_begin = 0, changed_end = 0;
+            uint64_t changed_joints = 0;
             uint64_t submitted_frame = UINT64_MAX;
             std::vector<ObjectID> dynamic_meshes;
             std::weak_ptr<aa::gpu_palette> gpu;
