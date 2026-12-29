@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Settings;
 using Godot;
-using Vector4 = System.Numerics.Vector4;
 
 namespace AAReborn.Rendering.Characters.Shared.Materials;
 
@@ -23,9 +22,7 @@ internal sealed partial class CharacterLighting : Node
     private static readonly StringName NativeLightDirections = "native_light_directions";
     private static readonly StringName NativeLightDiffuse = "native_light_diffuse";
     private static readonly StringName NativeLightSpecular = "native_light_specular";
-    private static readonly StringName NativeLightFlags = "native_light_flags";
     private static readonly StringName NativeLightAmbient = "native_light_ambient";
-    private static readonly StringName NativeGlobalAmbient = "native_global_ambient";
     private static readonly StringName NativeShadowDirection = "native_shadow_direction";
     private static readonly StringName NativeShadowEnabled = "native_shadow_enabled";
     private readonly List<ShaderMaterial> _materials = [];
@@ -129,14 +126,12 @@ internal sealed partial class CharacterLighting : Node
             return;
 
         CharacterLightingState actor = binding.Actor;
-        Span<Vector3> directions = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        Span<Vector3> diffuse = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        Span<Vector3> specular = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
-        Span<Vector3> shaderLightFlags = stackalloc Vector3[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector4> directions = stackalloc Vector4[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector4> diffuse = stackalloc Vector4[CharacterLightingState.MaximumOrdinaryLights];
+        Span<Vector4> specular = stackalloc Vector4[CharacterLightingState.MaximumOrdinaryLights];
         directions.Clear();
         diffuse.Clear();
         specular.Clear();
-        shaderLightFlags.Clear();
         Vector3 ambient = Vector3.Zero;
         var shaderLightCount = 0;
 
@@ -147,15 +142,12 @@ internal sealed partial class CharacterLighting : Node
             if (light.D3DType != DirectionalD3DType || light.Attachment.Length != 0)
                 throw new NotSupportedException("The native profile requires an unsupported attached or positional light.");
 
-            directions[shaderLightCount] = actor.Direction(profileLightIndex);
-            diffuse[shaderLightCount] = Rgb(light.Diffuse);
-            specular[shaderLightCount] = Rgb(light.Specular);
-            ambient += Rgb(light.Ambient);
             // 50AF70/50BAF0 identify camera lights by their three-byte prefix.
-            float toonRampFlag = (light.Flags & ToonRampLightFlagMask) != 0 ? 1 : 0;
-            float shadowSuppressionFlag = (light.Flags & ShadowSuppressionLightFlagMask) != 0 ? 1 : 0;
-            float cameraFlag = light.Name.StartsWith("cam", StringComparison.Ordinal) ? 1 : 0;
-            shaderLightFlags[shaderLightCount] = new Vector3(toonRampFlag, shadowSuppressionFlag, cameraFlag);
+            Vector3 direction = actor.Direction(profileLightIndex);
+            directions[shaderLightCount] = new Vector4(direction.X, direction.Y, direction.Z, light.Name.StartsWith("cam", StringComparison.Ordinal) ? 1 : 0);
+            diffuse[shaderLightCount] = RgbWithFlag(light.Diffuse, light.Flags & ToonRampLightFlagMask);
+            specular[shaderLightCount] = RgbWithFlag(light.Specular, light.Flags & ShadowSuppressionLightFlagMask);
+            ambient += new Vector3(light.Ambient.X, light.Ambient.Y, light.Ambient.Z);
             shaderLightCount++;
         }
 
@@ -164,8 +156,7 @@ internal sealed partial class CharacterLighting : Node
         using Variant lightDirections = directions;
         using Variant lightDiffuse = diffuse;
         using Variant lightSpecular = specular;
-        using Variant lightFlags = shaderLightFlags;
-        Vector3 globalAmbient = actor.GlobalAmbient;
+        Vector3 combinedAmbient = actor.GlobalAmbient + ambient;
 
         foreach (ShaderMaterial material in materials)
         {
@@ -174,9 +165,7 @@ internal sealed partial class CharacterLighting : Node
             material.SetShaderParameter(NativeLightDirections, lightDirections);
             material.SetShaderParameter(NativeLightDiffuse, lightDiffuse);
             material.SetShaderParameter(NativeLightSpecular, lightSpecular);
-            material.SetShaderParameter(NativeLightFlags, lightFlags);
-            material.SetShaderParameter(NativeLightAmbient, ambient);
-            material.SetShaderParameter(NativeGlobalAmbient, globalAmbient);
+            material.SetShaderParameter(NativeLightAmbient, combinedAmbient);
             material.SetShaderParameter(NativeShadowDirection, shadowDirection);
             material.SetShaderParameter(NativeShadowEnabled, shadowsEnabled);
             RefreshToonLighting(material, true, shadowsEnabled);
@@ -195,7 +184,7 @@ internal sealed partial class CharacterLighting : Node
         CharacterMaterialPasses.SetDirectToonLighting(material, direct, shadowPass);
     }
 
-    private static Vector3 Rgb(Vector4 rgba) => new(rgba.X, rgba.Y, rgba.Z);
+    private static Vector4 RgbWithFlag(System.Numerics.Vector4 color, int flag) => new(color.X, color.Y, color.Z, flag != 0 ? 1 : 0);
 
     private void CollectMaterials(Node node)
     {

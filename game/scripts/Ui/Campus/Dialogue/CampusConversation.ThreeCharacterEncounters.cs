@@ -6,21 +6,12 @@ namespace AAReborn.Ui.Campus.Dialogue;
 
 internal sealed partial class CampusConversation
 {
-    private const int ThreeCharacterBackdropLayer = 1;
     private string _encounterPhaseCaption = "";
 
     private void ShowThreeCharacterBackdrop()
     {
-        var backdrop = new ColorRect
-        {
-            Name = "ThreeCharacterBackdrop",
-            Color = Colors.Black,
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        AddChild(backdrop);
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        MoveChild(backdrop, ThreeCharacterBackdropLayer);
+        _backdrop.Color = Colors.Black;
+        _backdrop.Show();
         _preview.Hide();
         _interruptionPreview?.Hide();
     }

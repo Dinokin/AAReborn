@@ -577,7 +577,7 @@ internal static partial class CharacterModel
             if (texture is null)
             {
                 AssetFile? meshReplacement = _overrides?.FindTexture(native.Texture);
-                texture = meshReplacement is not null ? Decode(meshReplacement.Name, meshReplacement.Bytes) : external is not null ? Decode(external.Name, external.Bytes, layer.Palette, layer.Tint) : layer.File.Length != 0 && skinTexture is null ? ArchiveTexture(MakerTextures, layer.File, layer.Palette, layer.Tint) : null;
+                texture = meshReplacement is not null ? Decode(meshReplacement.Name, meshReplacement.Bytes) : external is not null ? DecodeResolved(external, layer.Palette, layer.Tint) : layer.File.Length != 0 && skinTexture is null ? ArchiveTexture(MakerTextures, layer.File, layer.Palette, layer.Tint) : null;
             }
 
             if (part == "Smoza_00" && native.Texture.StartsWith("AS00_03_00_", StringComparison.OrdinalIgnoreCase))
@@ -1170,9 +1170,8 @@ internal static partial class CharacterModel
             if (gloss is not null)
                 BindGlossMap(material, gloss);
 
-            material.SetShaderParameter(Uniforms.GlossColor, Rgb(native.Specular));
+            material.SetShaderParameter(Uniforms.GlossColor, Rgb(native.Specular) * native.Color.A);
             material.SetShaderParameter(Uniforms.GlossPower, MathF.Max(native.Power, MinimumGlossPower));
-            material.SetShaderParameter(Uniforms.GlossOpacity, native.Color.A);
 
             if (palette == Palette.Hair && surface.SphericalGloss is { DotLimit: not 0 } spherical)
             {

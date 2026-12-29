@@ -212,6 +212,12 @@ internal sealed partial class CampusConversation : Control
         MouseFilter = MouseFilterEnum.Ignore
     };
 
+    private readonly ColorRect _backdrop = new()
+    {
+        Color = new Color(0.02f, 0.03f, 0.11f, 0.61f),
+        MouseFilter = MouseFilterEnum.Ignore
+    };
+
     private readonly Control _categories = new()
     {
         Name = "Categories",
@@ -321,13 +327,13 @@ internal sealed partial class CampusConversation : Control
         _social = social;
         _session = new CampusConversationSession(details, social, partner);
         _dialogue = new CampusConversationLines(details, social, Period);
-
-        if (PartnerPreparation is not null)
-            _openingLines = _dialogue.Prepare(partner);
     }
 
     public override void _Ready()
     {
+        if (PartnerPreparation is not null)
+            _openingLines = _dialogue.Prepare(_session.Partner, _session.InterruptedPartner, _session.Incoming ? _session.Action : null);
+
         GameSettings.Instance.ValueChanged += OnVoiceSettingsChanged;
 
         if (!IsIntroduction)
@@ -347,14 +353,8 @@ internal sealed partial class CampusConversation : Control
             EntryBackdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         }
 
-        var backdrop = new ColorRect
-        {
-            Color = new Color(0.02f, 0.03f, 0.11f, 0.61f),
-            MouseFilter = MouseFilterEnum.Ignore
-        };
-
-        AddChild(backdrop);
-        backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_backdrop);
+        _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         var header = new ColorRect
         {
@@ -366,7 +366,14 @@ internal sealed partial class CampusConversation : Control
         header.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
         header.AnchorBottom = .5f;
         header.OffsetBottom = HeaderHeight - ConversationHeight / 2;
-        DialogueRoom?.BindDialogueDim(this, backdrop, header);
+
+        if (header.Color.A == 1)
+        {
+            // Godot snaps Control origins separately.
+            const int headerOverlap = 1;
+            _backdrop.AnchorTop = header.AnchorBottom;
+            _backdrop.OffsetTop = header.OffsetBottom - headerOverlap;
+        }
 
         // 449B70: whole-model L03, or L04 only at native campus period 8.
         _preview.LightingProfile = CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening);
@@ -375,6 +382,8 @@ internal sealed partial class CampusConversation : Control
 
         if (_session.InterruptedPartner.HasValue || _session.ManualIntervention is not null)
             AddInterruptionPreview();
+
+        DialogueRoom?.BindDialogueDim(this, _backdrop, header, _preview);
 
         bool ending = _gameEndingFinished is not null || _teacherDismissalFinished is not null || EncounterEndingResult.HasValue;
 

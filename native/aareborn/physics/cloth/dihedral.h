@@ -25,12 +25,13 @@ namespace
             auto one = splat(1);
             auto pi = splat(JPH::JPH_PI);
             auto turn = splat(2 * JPH::JPH_PI);
-            auto magnitude = minimum(clear_bits(splat(-0.f), cosine), one);
+            auto sign_bit = splat(-0.f);
+            auto magnitude = minimum(clear_bits(sign_bit, cosine), one);
             auto slope = difference(splat(JPH::JPH_PI / 2), product_of(splat(acos_slope), magnitude));
             auto acute = product_of(square_root(difference(one, magnitude)), slope);
             auto angle = select(less(cosine, zero), difference(pi, acute), acute);
-            auto sign = select(less(orientation, zero), splat(-1), one);
-            auto error = difference(product_of(sign, angle), rest);
+            auto sign = select(less(orientation, zero), sign_bit, zero);
+            auto error = difference(flip_bits(sign, angle), rest);
             auto negative = less(error, splat(-JPH::JPH_PI));
 
             return select(less(pi, error), difference(error, turn), select(negative, sum(error, turn), error));

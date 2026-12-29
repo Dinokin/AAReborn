@@ -66,14 +66,9 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private NpcReactionChoice? PlanConversationReaction(int observerSeat, double delta)
+    private NpcReactionChoice? PlanConversationReaction(int observerSeat, (int FirstSeat, int SecondSeat)[] pairs, int observerClothingState)
     {
-        (int FirstSeat, int SecondSeat)[] pairs = _conversationReactionViews.GetValueOrDefault(observerSeat) ?? [];
-        var category = (int)NpcReactionCategory.Conversation;
-        var observerClothingState = (int)_world.SchoolDay.ClothingState(observerSeat);
-        double milliseconds = delta * ReactionMillisecondsPerSecond;
-
-        return _publicReactions.PlanPair(observerSeat, category, milliseconds, pairs, pair => _social.ConversationReactionWeights(category, observerSeat, pair.FirstSeat, pair.SecondSeat, observerClothingState), (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
+        return _publicReactions.PlanPair(observerSeat, (int)NpcReactionCategory.Conversation, pairs, pair => _social.ConversationReactionWeights((int)NpcReactionCategory.Conversation, observerSeat, pair.FirstSeat, pair.SecondSeat, observerClothingState), (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
     }
 
     private bool ConversationReactionOperationEnabled(int actor, int operationToken, (int FirstSeat, int SecondSeat) pair)

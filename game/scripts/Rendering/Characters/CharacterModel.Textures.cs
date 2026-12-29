@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
@@ -127,6 +128,9 @@ internal static partial class CharacterModel
             2,
             4
         ];
+
+        // The source buffer is immutable. Keep only its last completed upload without extending either lifetime.
+        private static readonly ConditionalWeakTable<byte[], CompletedTexture> CompletedTextures = new();
 
         private ImageTexture? MosaicTexture(int slot)
         {
@@ -311,7 +315,7 @@ internal static partial class CharacterModel
                     return cached.Texture;
 
                 AssetFile? textureAsset = hasCachedTexture ? cached.AssetSource : ReadTextureFile(pack, name, _overrides);
-                ImageTexture? tintedTexture = textureAsset is null ? null : DecodeArchiveTexture(name, textureAsset, palette, tint);
+                ImageTexture? tintedTexture = textureAsset is null ? null : DecodeResolved(textureAsset, palette, tint, name);
 
                 _garmentTextures[mutableKey] = (textureAsset, tint, tintedTexture);
 
@@ -375,29 +379,27 @@ internal static partial class CharacterModel
 
             AssetFile? file = ReadTextureFile(pack, name, _overrides);
 
-            return file is null ? null : DecodeArchiveTexture(name, file, palette, tint);
+            return file is null ? null : DecodeResolved(file, palette, tint, name);
         }
 
-        private ImageTexture? DecodeArchiveTexture(string name, AssetFile file, Palette palette, Color tint)
+        private ImageTexture? DecodeResolved(AssetFile file, Palette palette, Color tint, string? resourceName = null)
         {
-            CampusResources.TextureSource key = default;
+            if (resourceName is null || Campus is null)
+                return Decode(file.Bytes, new TextureVariant(file.Name, resourceName, palette, tint), false);
 
-            if (Campus is not null)
-            {
-                key = new CampusResources.TextureSource(name, EmbeddedTexture.Identify(file.Name, file.Bytes, true), palette, tint);
+            var key = new CampusResources.TextureSource(resourceName, EmbeddedTexture.Identify(file.Name, file.Bytes, true), palette, tint);
 
-                if (Campus.Find(key) is { } shared)
-                    return shared;
-            }
+            if (Campus.Find(key) is { } shared)
+                return shared;
 
-            ImageTexture? texture = Decode(file.Name, file.Bytes, palette, tint);
+            ImageTexture? texture = UploadTexture(file.Name, file.Bytes, palette, tint);
 
             if (texture is null)
                 return null;
 
-            texture.ResourceName = name;
+            texture.ResourceName = resourceName;
 
-            return Campus?.Store(key, texture) ?? texture;
+            return Campus.Store(key, texture);
         }
 
         internal static AssetFile? ReadTextureFile(string pack, string name, CardModelOverrides? overrides) => overrides?.FindTexture(name) ?? ReadArchiveTextureFile(pack, name, overrides);
@@ -598,27 +600,42 @@ internal static partial class CharacterModel
             }
         }
 
-        private ImageTexture? Decode(string name, byte[] textureBytes)
+        private ImageTexture? Decode(string name, byte[] textureBytes) => Decode(textureBytes, new TextureVariant(name, null, Palette.None, default), true);
+
+        private ImageTexture? Decode(byte[] textureBytes, in TextureVariant variant, bool embedded)
         {
-            EmbeddedTexture key = PredecodedTextures?.Identity(name, textureBytes) ?? EmbeddedTexture.Identify(name, textureBytes, false);
+            if (CompletedTextures.TryGetValue(textureBytes, out CompletedTexture? completed) && completed.Variant == variant && completed.Texture.TryGetTarget(out ImageTexture? ready) && GodotObject.IsInstanceValid(ready))
+                return ready;
 
-            if (key.Find() is { } shared)
-                return shared;
+            EmbeddedTexture? key = embedded ? PredecodedTextures?.Identity(variant.SourceName, textureBytes) ?? EmbeddedTexture.Identify(variant.SourceName, textureBytes, false) : null;
+            ImageTexture? texture = key?.Find();
 
-            ImageTexture? texture = Decode(name, textureBytes, Palette.None, default);
+            if (texture is null)
+            {
+                texture = UploadTexture(variant.SourceName, textureBytes, variant.Palette, variant.Tint);
 
-            return texture is null ? null : key.Store(texture);
+                if (texture is null)
+                    return null;
+
+                if (variant.ResourceName is not null)
+                    texture.ResourceName = variant.ResourceName;
+
+                key?.Store(texture);
+            }
+
+            CompletedTextures.AddOrUpdate(textureBytes, new CompletedTexture(variant, new WeakReference<ImageTexture>(texture)));
+
+            return texture;
         }
 
-        private ImageTexture? Decode(string name, byte[] textureBytes, Palette palette, Color tint)
+        private ImageTexture? UploadTexture(string name, byte[] textureBytes, Palette palette, Color tint)
         {
             using Image? prepared = palette == Palette.None ? PredecodedTextures?.Open(name, textureBytes) : null;
 
             if (prepared is not null)
                 return ImageTexture.CreateFromImage(prepared);
 
-            var file = new AssetFile(name, textureBytes);
-            using Image? image = TextureFormat.DecodeImage(file.Name, file.Bytes, true);
+            using Image? image = TextureFormat.DecodeImage(name, textureBytes, true);
 
             if (image is null)
                 return null;
@@ -669,6 +686,9 @@ internal static partial class CharacterModel
                 }
             }
         }
+
+        private readonly record struct TextureVariant(string SourceName, string? ResourceName, Palette Palette, Color Tint);
+        private sealed record CompletedTexture(TextureVariant Variant, WeakReference<ImageTexture> Texture);
 
         private readonly record struct SkinLayers(AssetFile? Base, AssetFile? Tan);
     }

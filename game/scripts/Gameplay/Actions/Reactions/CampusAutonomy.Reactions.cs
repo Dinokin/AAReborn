@@ -42,6 +42,20 @@ internal sealed partial class CampusAutonomy
         _publicFightObservations.Clear();
     }
 
+    private NpcReactionChoice? PlanRoomReaction(int observerSeat, NpcReactionCategory category, PublicReactionView view, int observerClothingState)
+    {
+        int[] candidates = category == NpcReactionCategory.Intrusion ? view.Intruders : view.Occupants;
+
+        return _publicReactions.Plan(observerSeat, (int)category, candidates, Evaluate, (operationToken, targetSeat) => PublicReactionOperationEnabled(observerSeat, operationToken, targetSeat), _draw);
+
+        int[] Evaluate(int targetSeat)
+        {
+            var targetClothingState = (int)_world.SchoolDay.ClothingState(targetSeat);
+
+            return _social.IntrusionReactionWeights((int)category, observerSeat, targetSeat, view.Others, observerClothingState, targetClothingState);
+        }
+    }
+
     // Category1 encounter observation precedes this call. Category3 precedes7;
     // the other native situations are deliberately not aliased to these two.
     private bool TryPlanPublicReaction(int observerSeat, double delta, HashSet<int> busy)
@@ -65,28 +79,25 @@ internal sealed partial class CampusAutonomy
         if (previousRoutine is null && busy.Contains(observerSeat))
             return false;
 
-        var intrusionCategory = (int)NpcReactionCategory.Intrusion;
-        var wrongRoomCategory = (int)NpcReactionCategory.WrongRoom;
         var observerClothingState = (int)_world.SchoolDay.ClothingState(observerSeat);
         double milliseconds = delta * ReactionMillisecondsPerSecond;
+        NpcReactionChoice? reactionChoice = null;
 
-        NpcReactionChoice? reactionChoice = _publicReactions.Plan(observerSeat, intrusionCategory, milliseconds, view.Intruders, intruderSeat =>
-        {
-            var intruderClothingState = (int)_world.SchoolDay.ClothingState(intruderSeat);
+        // 593CE0/5948D0 advance each reached timer even without candidates. Only bind callbacks for eligible reactions.
+        if (_publicReactions.AdvanceCooldown(observerSeat, NpcReactionCategory.Intrusion, milliseconds) && view.Intruders.Length != 0)
+            reactionChoice = PlanRoomReaction(observerSeat, NpcReactionCategory.Intrusion, view, observerClothingState);
 
-            return _social.IntrusionReactionWeights(intrusionCategory, observerSeat, intruderSeat, view.Others, observerClothingState, intruderClothingState);
-        }, (operationToken, targetSeat) => PublicReactionOperationEnabled(observerSeat, operationToken, targetSeat), _draw);
+        if (reactionChoice is null && _publicReactions.AdvanceCooldown(observerSeat, NpcReactionCategory.WrongRoom, milliseconds) && view.Occupants.Length != 0)
+            reactionChoice = PlanRoomReaction(observerSeat, NpcReactionCategory.WrongRoom, view, observerClothingState);
 
-        reactionChoice ??= _publicReactions.Plan(observerSeat, wrongRoomCategory, milliseconds, view.Occupants, occupantSeat =>
-        {
-            var occupantClothingState = (int)_world.SchoolDay.ClothingState(occupantSeat);
+        if (reactionChoice is null && _publicReactions.AdvanceCooldown(observerSeat, NpcReactionCategory.Fight, milliseconds) && _fightReactionViews.TryGetValue(observerSeat, out (int FirstSeat, int SecondSeat)[]? fights))
+            reactionChoice = PlanFightReaction(observerSeat, fights);
 
-            return _social.IntrusionReactionWeights(wrongRoomCategory, observerSeat, occupantSeat, view.Others, observerClothingState, occupantClothingState);
-        }, (operationToken, targetSeat) => PublicReactionOperationEnabled(observerSeat, operationToken, targetSeat), _draw);
+        if (reactionChoice is null && _publicReactions.AdvanceCooldown(observerSeat, NpcReactionCategory.Affection, milliseconds) && _affectionReactionViews.TryGetValue(observerSeat, out (int FirstSeat, int SecondSeat)[]? affections))
+            reactionChoice = PlanAffectionReaction(observerSeat, affections);
 
-        reactionChoice ??= PlanFightReaction(observerSeat, delta);
-        reactionChoice ??= PlanAffectionReaction(observerSeat, delta);
-        reactionChoice ??= PlanConversationReaction(observerSeat, delta);
+        if (reactionChoice is null && _publicReactions.AdvanceCooldown(observerSeat, NpcReactionCategory.Conversation, milliseconds) && _conversationReactionViews.TryGetValue(observerSeat, out (int FirstSeat, int SecondSeat)[]? conversations))
+            reactionChoice = PlanConversationReaction(observerSeat, conversations, observerClothingState);
 
         if (reactionChoice is not { } selected)
             return false;
@@ -94,7 +105,7 @@ internal sealed partial class CampusAutonomy
         if (selected.Category == (int)NpcReactionCategory.Fight)
             return DispatchFightReaction(observerSeat, location.Room, selected, busy);
 
-        bool roomReaction = selected.Category == intrusionCategory || selected.Category == wrongRoomCategory;
+        bool roomReaction = selected.Category is (int)NpcReactionCategory.Intrusion or (int)NpcReactionCategory.WrongRoom;
 
         if (roomReaction && !_social.ApplyIntrusionReaction(selected.Category, selected.Token, observerSeat, selected.TargetSeat, _draw))
             return true; // Original reaction effect tables unavailable.

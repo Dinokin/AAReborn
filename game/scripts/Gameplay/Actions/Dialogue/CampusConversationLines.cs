@@ -116,7 +116,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         {
             int dialogueRowIndex = conditionRecord.Row;
 
-            if (conditionRecord.Conditions.All(condition => Matches(actionId, condition, speaker, listener, subject, studyIntent)))
+            if (MatchesAll(conditionRecord.Conditions))
             {
                 if (opening)
                     _openingEncounterFlags = EncounterFlags(dialogueRowIndex);
@@ -136,6 +136,17 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         }
 
         return [];
+
+        bool MatchesAll(string[] conditions)
+        {
+            foreach (string condition in conditions)
+            {
+                if (!Matches(actionId, condition, speaker, listener, subject, studyIntent))
+                    return false;
+            }
+
+            return true;
+        }
     }
 
     private static ILookup<(int Action, string Role), OriginalDialogueCondition> DialogueConditions(string file = "TalkCondition.lst")
@@ -157,7 +168,7 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
     private bool Matches(int actionId, string conditionToken, int speaker, int listener, int? subject, bool studyIntent)
     {
         bool negated = conditionToken.StartsWith('!');
-        string condition = negated ? conditionToken[1..] : conditionToken;
+        ReadOnlySpan<char> condition = conditionToken.AsSpan(negated ? 1 : 0);
 
         bool? knownConditionMatch = condition switch
         {
@@ -173,9 +184,11 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         return knownConditionMatch.HasValue ? knownConditionMatch.Value != negated : CampusDialogueConditions.Matches(conditionToken, speaker, listener, subject, details, social, actionId: actionId) == true;
     }
 
-    internal Task Prepare(int speakerSeat)
+    internal Task Prepare(int speakerSeat, int? otherSeat, int? incomingAction)
     {
         int personality = details.Roster[speakerSeat].Personality;
+        int? otherPersonality = otherSeat is { } seat ? details.Roster[seat].Personality : null;
+        bool prepareReply = incomingAction is { } action && action != (int)CampusAction.NeverMind && !CampusSocialState.IsForcedConversation(action);
 
         return Assets.Instance.PrepareInBackground(ReadOpening, CancellationToken.None);
 
@@ -183,6 +196,19 @@ internal sealed partial class CampusConversationLines(ClassData details, CampusS
         {
             _conditions = DialogueConditions();
             ReadPersonality(personality);
+
+            try
+            {
+                if (otherPersonality is { } other && other != personality)
+                    ReadPersonality(other);
+
+                if (prepareReply)
+                    _reactions = DialogueConditions(ReactionConditions);
+            }
+            catch (Exception error) when (Assets.IsAssetError(error))
+            {
+                // Optional follow-ups still use the ordinary lookup if selected.
+            }
 
             return this;
         }

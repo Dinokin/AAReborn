@@ -102,11 +102,8 @@ namespace
 {
     using Device = RenderingDevice;
 
-    void add_skin_surface(ArrayMesh& mesh, const Array& arrays)
+    void add_skin_surface(ArrayMesh& mesh, const RenderingServerTypes::SurfaceData& surface)
     {
-        RenderingServerTypes::SurfaceData surface;
-        Error error = RenderingServer::get_singleton()->mesh_create_surface_data_from_arrays(&surface, RSE::PRIMITIVE_TRIANGLES, arrays);
-        ERR_FAIL_COND(error != OK);
         int index = mesh.get_surface_count();
         mesh.add_surface(surface.format, Mesh::PRIMITIVE_TRIANGLES, surface.vertex_data, surface.attribute_data, surface.skin_data, surface.vertex_count, surface.index_data, surface.index_count, surface.aabb, {}, surface.bone_aabbs, {}, surface.uv_scale);
 
@@ -153,6 +150,16 @@ namespace
             return pipeline.is_valid();
         }
     } skin_compute;
+
+    void prepare_skin_pipeline()
+    {
+        // Binding and shutdown run on the main thread and require it to own the rendering device.
+        if (!Thread::is_main_thread())
+            return;
+
+        if (auto* device = Device::get_singleton())
+            skin_compute.prepare(*device);
+    }
 
     struct skin_view
     {

@@ -149,7 +149,8 @@ internal static unsafe class NativeRendering
     {
         None = 0,
         Skeleton = 1,
-        Shared = 2
+        Shared = 2,
+        SharedHair = 3
     }
 
     internal readonly record struct MeshTarget(ulong Mesh, nint Indices, int Count, Skinning Skin);

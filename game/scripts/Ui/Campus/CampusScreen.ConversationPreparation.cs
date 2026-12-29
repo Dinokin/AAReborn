@@ -110,7 +110,7 @@ public partial class CampusScreen
             Incoming = incoming,
             SlapDialogue = publicSlap ? new CampusConversationLines(_details, GameSession.Instance.Social, Period) : null,
             // Promised dates open with the greeting's clip instead of the resting pose.
-            PrebuildOpening = stop is not null && (publicSlap || _autonomy?.IsPromisedDateContact(incoming ? seat : _details.PlayerSeat, incoming ? _details.PlayerSeat : seat) != true)
+            PrebuildOpening = preparation.ReadyModels?.Resume is null && (publicSlap || _autonomy?.IsPromisedDateContact(incoming ? seat : _details.PlayerSeat, incoming ? _details.PlayerSeat : seat) != true)
         };
     }
 
@@ -126,6 +126,15 @@ public partial class CampusScreen
 
         if (!sources.Matches(member, member.ActiveAauAppearance))
             return false;
+
+        if (sources.Rendered is not null)
+        {
+            if (!ReferenceEquals(_population.ConversationModel(pending.Seat), sources))
+                return false;
+
+            // The campus actor continues animating while its detached preview is built.
+            sources = sources.SnapshotCampus();
+        }
 
         var opening = new CharacterPreview.OpeningModel(member, _world.SchoolDay.Appearance(pending.Seat), OriginalCampusFootwear.ForRoom(_currentRoom), CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening));
 
@@ -179,6 +188,7 @@ public partial class CampusScreen
 
     internal sealed record PendingConversationPartner(int Seat, int Generation, CancellationTokenSource? Cancellation, CharacterModel.PreparingCharacter Preparation) : IDisposable
     {
+        private bool _disposed;
         private CharacterPreview.OpeningModel? _opening;
         private CampusAssetWorker? _worker;
 
@@ -189,6 +199,7 @@ public partial class CampusScreen
 
         public void Dispose()
         {
+            _disposed = true;
             _opening?.Dispose();
             Cancellation?.Cancel();
             Cancellation?.Dispose();
@@ -225,7 +236,7 @@ public partial class CampusScreen
         {
             _worker = null;
 
-            if (Cancellation!.IsCancellationRequested)
+            if (_disposed)
                 opening?.Dispose();
             else
                 _opening = opening;

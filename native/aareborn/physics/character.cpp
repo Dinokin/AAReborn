@@ -375,12 +375,14 @@ namespace aa
             temporary_pose scope(rig);
             if (frame.rig == character.body_rig)
             {
+                // Springs only read the live pose until apply(), so their advance can overlap the sheet workers.
+                const bool garment_valid = character.held || garment_step(frame.actor, character, frame, rig);
                 const bool springs = character.modes.running[static_cast<int>(simulation_part::body)];
                 const auto world = springs && rig.detail ? Transform3D(Basis::from_scale(frame.world.basis.get_scale()), Vector3()) : frame.world;
                 if (springs && !character.held)
                     body_springs::advance(character.body, rig, world, frame.seconds);
 
-                if (!character.held && !garment_step(frame.actor, character, frame, rig))
+                if (!garment_valid)
                     return false;
 
                 const int neck = input.head ? input.head->neck : -1;

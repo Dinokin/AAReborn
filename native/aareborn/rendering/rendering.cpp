@@ -4,6 +4,7 @@
 #include "../rig/rig.h"
 #include "../simd/transform_simd.h"
 #include "core/io/image.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/resources/3d/skin.h"
@@ -12,8 +13,10 @@
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 #include "skinning_shader.h"
+#include "thirdparty/meshoptimizer/meshoptimizer.h"
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace
 {

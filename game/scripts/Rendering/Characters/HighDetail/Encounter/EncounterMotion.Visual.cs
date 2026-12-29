@@ -164,7 +164,8 @@ internal sealed partial class EncounterMotion
                 Outfit = outfit,
                 Pose = refit ? fit.Motion.PreparePose() : _binding.Pose,
                 BodyOnly = true,
-                Replacing = refit ? null : _clothing
+                Refit = refit,
+                Replacing = _clothing
             };
 
             CharacterModel.BuildResult body = CharacterModel.Build(Member, (int)participant.Appearance.Outfit, participant.Footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, null, binding, preparedModels: prepared ?? DialogueModels);
@@ -451,7 +452,9 @@ internal sealed partial class EncounterMotion
                 {
                     Bindings* layers = stackalloc Bindings[]
                     {
-                        new((nint)main, _tracks.Tracks.Length), new((nint)first, _firstVariationTracks.Tracks.Length), new((nint)second, _secondVariationTracks.Tracks.Length)
+                        new((nint)main, _tracks.Tracks.Length),
+                        new((nint)first, _firstVariationTracks.Tracks.Length),
+                        new((nint)second, _secondVariationTracks.Tracks.Length)
                     };
 
                     Runtime->ResetTracks(new Baseline(_rig.Handle, (nint)baseline, _baseline.Length), layers, 3);

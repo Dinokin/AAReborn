@@ -294,7 +294,10 @@ internal static partial class CharacterModel
                 int fallbackBindSlot = skin is null ? 0 : bindIndex;
                 bool retainChannels = skin is not null && faceAnimation?.NeedsChannels(frame) == true;
                 Material? surfaceMaterial = campus is null ? material : null;
-                bool shareSkin = rendered is not null && !retainChannels && OrderedCharacterMesh.Outline(material) is not null;
+                NativeRendering.Skinning skinning = NativeRendering.Skinning.Skeleton;
+
+                if (rendered is not null && !retainChannels && OrderedCharacterMesh.Outline(material) is not null)
+                    skinning = frame.Name.StartsWith("A00_O_kami", StringComparison.Ordinal) ? NativeRendering.Skinning.SharedHair : NativeRendering.Skinning.Shared;
 
                 if (preparedSurfaces?.TryGetValue(sourceSurface.Vertices, out SurfaceArrays arrays) == true)
                 {
@@ -311,7 +314,7 @@ internal static partial class CharacterModel
                     {
                         PrepareVertices(sourceSurface, poseForSurface, palette, new SurfaceOutput(default, blinkPose, mesh, surfaceMaterial)
                         {
-                            ShareSkin = shareSkin
+                            Skinning = skinning
                         });
 
                         continue;
@@ -321,9 +324,9 @@ internal static partial class CharacterModel
                     arrays = scratch;
                 }
 
-                if (shareSkin && arrays.ClosedPositions.Length == 0 && arrays.SkinIndices.Length != 0)
+                if (skinning != NativeRendering.Skinning.Skeleton && arrays.ClosedPositions.Length == 0 && arrays.SkinIndices.Length != 0)
                 {
-                    InstallPreparedSkin(mesh, sourceSurface, arrays);
+                    InstallPreparedSkin(mesh, sourceSurface, arrays, skinning);
                     BindSurfaceMaterial(mesh, surfaceMaterial);
                 }
                 else
@@ -543,7 +546,7 @@ internal static partial class CharacterModel
                                 if (output.Mesh is { } mesh)
                                     fixed (int* triangles = surface.Indices)
                                     {
-                                        NativeRendering.Skinning skin = palette.Slots is null ? NativeRendering.Skinning.None : output.ShareSkin ? NativeRendering.Skinning.Shared : NativeRendering.Skinning.Skeleton;
+                                        NativeRendering.Skinning skin = palette.Slots is null ? NativeRendering.Skinning.None : output.Skinning;
                                         NativeRendering.Runtime->AddSurface(request, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)triangles, surface.Indices.Length, skin));
                                     }
                                 else
@@ -634,7 +637,7 @@ internal static partial class CharacterModel
         };
     }
 
-    private static unsafe void InstallPreparedSkin(ArrayMesh mesh, XxSurface source, SurfaceArrays surface)
+    private static unsafe void InstallPreparedSkin(ArrayMesh mesh, XxSurface source, SurfaceArrays surface, NativeRendering.Skinning skinning)
     {
         fixed (Vector3* positions = surface.Positions, normals = surface.Normals)
         {
@@ -657,7 +660,7 @@ internal static partial class CharacterModel
                             Count = source.Vertices.Length
                         };
 
-                        NativeRendering.Runtime->AddSurface(input, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)indices, source.Indices.Length, NativeRendering.Skinning.Shared));
+                        NativeRendering.Runtime->AddSurface(input, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)indices, source.Indices.Length, skinning));
                     }
                 }
             }
@@ -666,7 +669,7 @@ internal static partial class CharacterModel
 
     private readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose? Closed, ArrayMesh? Mesh = null, Material? Material = null)
     {
-        internal bool ShareSkin { get; init; }
+        internal NativeRendering.Skinning Skinning { get; init; } = NativeRendering.Skinning.Skeleton;
     }
 
     internal readonly record struct SurfaceArrays(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] SkinIndices, float[] SkinWeights, Vector3[] ClosedPositions, Vector3[] ClosedNormals);

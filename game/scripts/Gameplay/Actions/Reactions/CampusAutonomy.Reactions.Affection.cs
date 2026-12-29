@@ -81,12 +81,8 @@ internal sealed partial class CampusAutonomy
         static bool IsExecutingMassage(CampusAiActivity activity) => activity is { AiState: (int)CampusAiState.Executing, ActionId: (int)CampusAction.Massage or (int)CampusAction.RequestMassage };
     }
 
-    private NpcReactionChoice? PlanAffectionReaction(int observerSeat, double delta)
+    private NpcReactionChoice? PlanAffectionReaction(int observerSeat, (int FirstSeat, int SecondSeat)[] pairs)
     {
-        var category = (int)NpcReactionCategory.Affection;
-        double milliseconds = delta * ReactionMillisecondsPerSecond;
-        (int FirstSeat, int SecondSeat)[] pairs = _affectionReactionViews.GetValueOrDefault(observerSeat) ?? [];
-
-        return _publicReactions.PlanPair(observerSeat, category, milliseconds, pairs, pair => _social.ConversationReactionWeights(category, observerSeat, pair.FirstSeat, pair.SecondSeat), (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
+        return _publicReactions.PlanPair(observerSeat, (int)NpcReactionCategory.Affection, pairs, pair => _social.ConversationReactionWeights((int)NpcReactionCategory.Affection, observerSeat, pair.FirstSeat, pair.SecondSeat), (operationToken, pair) => ConversationReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
     }
 }

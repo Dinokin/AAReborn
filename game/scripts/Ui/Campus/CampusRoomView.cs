@@ -2,6 +2,7 @@
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Rendering;
+using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
@@ -22,6 +23,7 @@ public partial class CampusRoomView : Control
     private const float VisibleFrameRight = 0.90f;
     private const float VisibleFrameTop = 0.20f;
     private const float VisibleFrameBottom = 0.88f;
+    private static Shader? _conversationComposite;
     private readonly List<TextureRect> _roomImages = [];
     private SubViewport? _actorViewport;
     private RoomFrame _artworkFrame = RoomFrame.Original;
@@ -38,6 +40,7 @@ public partial class CampusRoomView : Control
     private bool _lightingEvening;
     private int _lightingRoom;
     private bool _priorDebanding;
+    private Action? _refreshComposite;
     private ShaderMaterial? _roomDimMaterial;
     private bool _roomDrawPending;
     private float _roomFov;
@@ -407,16 +410,15 @@ public partial class CampusRoomView : Control
                 _roomImage = image;
                 _roomDimMaterial = hasForeground ? null : (ShaderMaterial)image.Material;
 
-                if (_dialogueDim is not null)
-                {
-                    ClipRoomImage();
-                    RefreshDialogueDim();
-                }
-
                 layers.Resized += QueueRoomDraw;
                 AddChild(layers);
                 layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
                 _layers = layers;
+                hint.VisibilityChanged += RefreshHint;
+
+                if (_dialogueDim is not null)
+                    RefreshDialogueDim();
+
                 _camera = camera;
                 _roomFov = roomFov;
                 PresentedRoom = roomId;
@@ -479,9 +481,22 @@ public partial class CampusRoomView : Control
         ActorRoot.ProcessMode = ProcessModeEnum.Inherit;
     }
 
-    internal void BindDialogueDim(Control conversation, ColorRect dim, ColorRect header)
+    internal void BindDialogueDim(Control conversation, ColorRect dim, ColorRect header, CharacterPreview preview)
     {
-        header.Resized += ClipRoomImage;
+        // Start compilation while the speaker is being prepared, before the first visible canvas draw.
+        if (_conversationComposite is null && _roomDimMaterial is not null && header.Color.A == 1)
+        {
+            _conversationComposite = GD.Load<Shader>("res://game/shaders/ui/conversation_composite.gdshader");
+            _conversationComposite.GetRid();
+        }
+
+        ShaderMaterial? combined = null;
+        Shader? original = null;
+        uint previewLayer = preview.VisibilityLayer;
+        _refreshComposite = RefreshComposite;
+        header.Resized += RefreshDialogueDim;
+        preview.Resized += RefreshDialogueDim;
+        preview.ConversationSurfaceChanged += RefreshDialogueDim;
         conversation.VisibilityChanged += Refresh;
         conversation.TreeExiting += Clear;
         Refresh();
@@ -490,19 +505,74 @@ public partial class CampusRoomView : Control
         {
             _dialogueDim = conversation.IsVisibleInTree() ? dim : null;
             _dialogueHeader = _dialogueDim is null ? null : header;
-            ClipRoomImage();
             RefreshDialogueDim();
         }
 
         void Clear()
         {
-            header.Resized -= ClipRoomImage;
+            header.Resized -= RefreshDialogueDim;
+            preview.Resized -= RefreshDialogueDim;
+            preview.ConversationSurfaceChanged -= RefreshDialogueDim;
             conversation.VisibilityChanged -= Refresh;
             _dialogueDim = null;
             _dialogueHeader = null;
-            ClipRoomImage();
             RefreshDialogueDim();
+            _refreshComposite = null;
         }
+
+        void RefreshComposite()
+        {
+            bool direct = _conversationComposite is not null && _dialogueDim is not null && !dim.Visible && header.Color.A == 1 && preview.IsVisibleInTree() && preview.Texture is not null && preview.Size == Size && CanCombineDialogue(conversation);
+
+            if (combined is not null && (!direct || combined != _roomDimMaterial))
+            {
+                combined.SetShaderParameter("closeup", default);
+                combined.Shader = original!;
+                combined = null;
+                header.Show();
+                preview.VisibilityLayer = previewLayer;
+            }
+
+            if (!direct)
+                return;
+
+            if (combined is null)
+            {
+                combined = _roomDimMaterial!;
+                original = combined.Shader;
+                combined.Shader = _conversationComposite;
+                combined.SetShaderParameter("artwork", original.ResourcePath == "res://game/shaders/ui/room_artwork.gdshader");
+                // The close-up viewport keeps updating even when its own canvas draw is masked.
+                preview.VisibilityLayer = 0;
+                header.Hide();
+            }
+
+            combined.SetShaderParameter("closeup", preview.Texture!);
+            combined.SetShaderParameter("header", new Vector4(header.Color.R, header.Color.G, header.Color.B, header.Size.Y / Size.Y));
+        }
+    }
+
+    private bool CanCombineDialogue(Control conversation)
+    {
+        // Anything drawn between the room and the preview must stay behind the speaker.
+        if (_layers?.GetNode<CampusIndicator>("Hotspots/DoorHint").Visible != false || GetNodeOrNull<Control>("TouchChoices") is not null)
+            return false;
+
+        Node parent = GetParent();
+
+        for (int index = GetIndex() + 1, end = conversation.GetIndex(); index < end; index++)
+        {
+            if (parent.GetChild(index) is CanvasItem { Visible: true } and not CampusSpeechBubbles)
+                return false;
+        }
+
+        return true;
+    }
+
+    private void RefreshHint()
+    {
+        if (_dialogueDim is not null)
+            RefreshDialogueDim();
     }
 
     private void ClipRoomImage()
@@ -511,7 +581,7 @@ public partial class CampusRoomView : Control
             return;
 
         // The room and header share a full-width origin. Leave one row for rounding and preserve the artwork's original UVs.
-        float top = _dialogueHeader is { Color.A: 1 } header ? Mathf.Max(0, Mathf.Floor(header.Size.Y) - 1) : 0;
+        float top = _dialogueHeader is { Visible: true, Color.A: 1 } header ? Mathf.Max(0, Mathf.Floor(header.Size.Y) - 1) : 0;
         Control clip = _roomImage.GetParent<Control>();
         clip.ClipContents = top > 0;
         clip.OffsetTop = top;
@@ -543,9 +613,11 @@ public partial class CampusRoomView : Control
     {
         // Foregrounds and speech bubbles must be darkened after they are drawn.
         if (_dialogueDim is not null)
-            _dialogueDim.Visible = _roomDimMaterial is null || _hasSpeechBubbles;
+            _dialogueDim.Visible = _dialogueDim.Color.A == 1 || _roomDimMaterial is null || _hasSpeechBubbles;
 
         _roomDimMaterial?.SetShaderParameter("dim", !_hasSpeechBubbles && _dialogueDim is not null ? _dialogueDim.Color : default);
+        _refreshComposite?.Invoke();
+        ClipRoomImage();
     }
 
     private void BindRoomImage(TextureRect image)

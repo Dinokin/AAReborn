@@ -59,7 +59,10 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         ViewportMeshes meshes = InViewport(GetViewport());
         AddToGroup(meshes.Group);
         meshes.Revision++;
-        base._EnterTree();
+
+        // Already split draws attach their own skin when the model enters or changes viewports.
+        if (_submittedMesh is null || _hasShapes || _submittedMesh != Mesh || _submittedSkin != Skin)
+            base._EnterTree();
     }
 
     public override void _ExitTree()
@@ -373,6 +376,10 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
         Layers = 0;
         _submittedMesh = source;
+
+        // Godot allocates a skinned vertex buffer even for the layer-zero source. Blend shapes still need its weights.
+        if (skin is not null && !_hasShapes && IsInsideTree())
+            RenderingServer.InstanceAttachSkeleton(GetInstance(), default);
     }
 
     private static ArrayMesh DrawGeometry(ArrayMesh source, Array packed, int surface, int blendShapeCount)

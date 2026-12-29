@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using AAReborn.Gameplay.Actions;
 
 namespace AAReborn.Gameplay.AI;
@@ -108,16 +109,43 @@ internal sealed class NpcReactionPlanner
 
     internal bool RemembersPair(int actor, int targetSeat, int partner, NpcReactionCategory category) => _remembered.TryGetValue((actor, targetSeat), out NpcReactionMemory? memory) && memory.Category == category && (memory.Partner ?? NoRememberedPartner) == partner;
 
-    internal NpcReactionChoice? Plan(int actor, int reactionCategory, double milliseconds, IReadOnlyList<int> candidates, Func<int, int[]> evaluate, Func<int, int, bool> enabled, Func<int> draw)
+    internal bool AdvanceCooldown(int actor, NpcReactionCategory category, double milliseconds)
+    {
+        double delay = category switch
+        {
+            NpcReactionCategory.Intrusion or NpcReactionCategory.WrongRoom => SingleReactionDelayMilliseconds,
+            NpcReactionCategory.Fight => FightReactionDelayMilliseconds,
+            NpcReactionCategory.Conversation or NpcReactionCategory.Affection => PairReactionDelayMilliseconds,
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+
+        ref double elapsed = ref CollectionsMarshal.GetValueRefOrAddDefault(_elapsed, (actor, (int)category), out _);
+        elapsed = Math.Min(delay, elapsed + Math.Max(0, milliseconds));
+
+        return !(elapsed < delay);
+    }
+
+    internal NpcReactionChoice? Plan(int actor, int reactionCategory, IReadOnlyList<int> candidates, Func<int, int[]> evaluate, Func<int, int, bool> enabled, Func<int> draw)
     {
         if (reactionCategory is not ((int)NpcReactionCategory.Intrusion or (int)NpcReactionCategory.WrongRoom))
             throw new ArgumentOutOfRangeException(nameof(reactionCategory));
 
-        // 593CE0/5948D0 accumulate only when their helper is reached in the priority chain.
-        if (AdvanceCooldown(actor, reactionCategory, milliseconds, SingleReactionDelayMilliseconds) < SingleReactionDelayMilliseconds || candidates.Count == 0)
-            return null;
+        ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Intrusion
+            ?
+            [
+                (int)NpcReactionToken.GoAway,
+                (int)NpcReactionToken.Insult,
+                (int)NpcReactionToken.PublicSlap,
+                (int)NpcReactionToken.Gather,
+                (int)NpcReactionToken.Remember,
+                (int)NpcReactionToken.Escape
+            ]
+            :
+            [
+                (int)NpcReactionToken.Remember,
+                (int)NpcReactionToken.Escape
+            ];
 
-        ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Intrusion ? [(int)NpcReactionToken.GoAway, (int)NpcReactionToken.Insult, (int)NpcReactionToken.PublicSlap, (int)NpcReactionToken.Gather, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
         Span<int> filteredWeights = stackalloc int[operationTokens.Length];
         Span<bool> used = candidates.Count <= GameSession.SeatCount ? stackalloc bool[candidates.Count] : new bool[candidates.Count];
         used.Clear();
@@ -162,17 +190,30 @@ internal sealed class NpcReactionPlanner
 
     // 5942C0/5945B0: ordinary pair and affection-pair helpers. A memory is
     // directional, and suppression requires BOTH matching reciprocal records.
-    internal NpcReactionChoice? PlanPair(int actor, int reactionCategory, double milliseconds, IReadOnlyList<(int FirstSeat, int SecondSeat)> candidates, Func<(int FirstSeat, int SecondSeat), int[]> evaluate, Func<int, (int FirstSeat, int SecondSeat), bool> enabled, Func<int, int, int> loveLevel, Func<int> draw)
+    internal NpcReactionChoice? PlanPair(int actor, int reactionCategory, IReadOnlyList<(int FirstSeat, int SecondSeat)> candidates, Func<(int FirstSeat, int SecondSeat), int[]> evaluate, Func<int, (int FirstSeat, int SecondSeat), bool> enabled, Func<int, int, int> loveLevel, Func<int> draw)
     {
         if (reactionCategory is not ((int)NpcReactionCategory.Fight or (int)NpcReactionCategory.Conversation or (int)NpcReactionCategory.Affection))
             throw new ArgumentOutOfRangeException(nameof(reactionCategory));
 
-        double requiredDelayMilliseconds = reactionCategory == (int)NpcReactionCategory.Fight ? FightReactionDelayMilliseconds : PairReactionDelayMilliseconds;
+        ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Fight
+            ?
+            [
+                (int)NpcReactionToken.Fight,
+                (int)NpcReactionToken.FightIntervention,
+                (int)NpcReactionToken.Observe,
+                (int)NpcReactionToken.Gather,
+                (int)NpcReactionToken.SummonTeacher,
+                (int)NpcReactionToken.Remember,
+                (int)NpcReactionToken.Escape
+            ]
+            :
+            [
+                (int)NpcReactionToken.ContestConversation,
+                (int)NpcReactionToken.ConversationIntervention,
+                (int)NpcReactionToken.Remember,
+                (int)NpcReactionToken.Escape
+            ];
 
-        if (AdvanceCooldown(actor, reactionCategory, milliseconds, requiredDelayMilliseconds) < requiredDelayMilliseconds || candidates.Count == 0)
-            return null;
-
-        ReadOnlySpan<int> operationTokens = reactionCategory == (int)NpcReactionCategory.Fight ? [(int)NpcReactionToken.Fight, (int)NpcReactionToken.FightIntervention, (int)NpcReactionToken.Observe, (int)NpcReactionToken.Gather, (int)NpcReactionToken.SummonTeacher, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape] : [(int)NpcReactionToken.ContestConversation, (int)NpcReactionToken.ConversationIntervention, (int)NpcReactionToken.Remember, (int)NpcReactionToken.Escape];
         Span<int> filteredWeights = stackalloc int[operationTokens.Length];
         Span<bool> used = candidates.Count <= GameSession.SeatCount ? stackalloc bool[candidates.Count] : new bool[candidates.Count];
         used.Clear();
@@ -224,15 +265,6 @@ internal sealed class NpcReactionPlanner
         }
 
         return null;
-    }
-
-    private double AdvanceCooldown(int actor, int category, double milliseconds, double delay)
-    {
-        double previous = _elapsed.GetValueOrDefault((actor, category));
-        double elapsed = Math.Min(delay, previous + Math.Max(0, milliseconds));
-        _elapsed[(actor, category)] = elapsed;
-
-        return elapsed;
     }
 
     private static int ChooseReactionToken(ReadOnlySpan<int> tokens, ReadOnlySpan<int> weights, Func<int> draw)

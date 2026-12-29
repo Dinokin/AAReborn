@@ -32,8 +32,11 @@ void vertex() {
 }
 
 void fragment() {
+	if ((!two_sided && FRONT_FACING) || opacity <= 0.0) {
+		discard;
+	}
 	vec4 mask = texture(reflection_mask, UV);
-	if ((!two_sided && FRONT_FACING) || opacity <= 0.0 || mask.a < alpha_cutoff) {
+	if (mask.a < alpha_cutoff) {
 		discard;
 	}
 #ifndef CHARACTER_REFLECTION_MULTIPLY

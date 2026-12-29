@@ -68,22 +68,22 @@ void vertex() {
 	vertex_specular = vec3(0.0);
 	shadow_suppression = 0.0;
 	for (int i = 0; i < native_light_count; i++) {
-		vec3 direction = native_light_flags[i].z > ENCOUNTER_PROP_CAMERA_LIGHT_THRESHOLD ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i];
+		vec3 direction = native_light_directions[i].w > ENCOUNTER_PROP_CAMERA_LIGHT_THRESHOLD ? normalize(INV_VIEW_MATRIX[2].xyz) : native_light_directions[i].xyz;
 		float direction_facing = dot(n, direction);
 		float amount = clamp(direction_facing, 0.0, 1.0);
-		contribution += native_light_diffuse[i] * amount;
-		shadow_suppression += native_light_flags[i].y * amount;
+		contribution += native_light_diffuse[i].rgb * amount;
+		shadow_suppression += native_light_specular[i].w * amount;
 		if (has_specular) {
 			vec3 half_direction = eye + direction;
 			vec3 half_normal = normalize(half_direction);
 			float specular_facing = dot(n, half_normal);
 			float specular_amount = clamp(specular_facing, 0.0, 1.0);
-			vertex_specular += material_specular * native_light_specular[i]
+			vertex_specular += material_specular * native_light_specular[i].rgb
 				* pow(specular_amount, material_power);
 		}
 	}
 	// Native fixed-function and Unified normal paths both light the vertices.
-	vec3 ambient_rgb = ambient * (native_global_ambient + native_light_ambient) + emissive;
+	vec3 ambient_rgb = ambient * native_light_ambient + emissive;
 	vec3 minimum_rgb = vec3(0.0);
 	vec3 maximum_rgb = vec3(1.0);
 	vec3 a = clamp(ambient_rgb, minimum_rgb, maximum_rgb);

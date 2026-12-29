@@ -134,7 +134,8 @@ enum class skinning : int
 {
     none = 0,
     skeleton = 1,
-    shared = 2
+    shared = 2,
+    shared_hair = 3
 };
 
 struct MeshTarget
@@ -144,6 +145,37 @@ struct MeshTarget
     int count;
     skinning skin;
 };
+
+void order_hair_vertices(RenderingServerTypes::SurfaceData& surface, const MeshTarget& target)
+{
+    // Reorder only packed streams so AA2 vertex IDs, triangle order and Godot's original bounds are preserved.
+    const auto count = surface.vertex_count;
+    if (surface.index_data.size() != target.count * sizeof(uint16_t))
+        return;
+
+    Vector<unsigned int> remap;
+    remap.resize_uninitialized(count);
+    if (meshopt_optimizeVertexFetchRemap(remap.ptrw(), target.indices, target.count, count) != count)
+        return;
+
+    const auto* order = remap.ptr();
+    if (std::is_sorted(order, order + count))
+        return;
+
+    auto* positions = surface.vertex_data.ptrw();
+    auto* directions = positions + count * sizeof(Vector3);
+    auto* attributes = surface.attribute_data.ptrw();
+    auto* skin = surface.skin_data.ptrw();
+    meshopt_remapVertexBuffer(positions, positions, count, sizeof(Vector3), order);
+    meshopt_remapVertexBuffer(directions, directions, count, sizeof(uint32_t) * 2, order);
+    meshopt_remapVertexBuffer(attributes, attributes, count, sizeof(Vector2), order);
+    meshopt_remapVertexBuffer(skin, skin, count, sizeof(uint16_t) * influences * 2, order);
+
+    // XX indices are 16-bit and all vertices are referenced.
+    auto* indices = reinterpret_cast<uint16_t*>(surface.index_data.ptrw());
+    for (auto index = 0; index < target.count; ++index)
+        indices[index] = static_cast<uint16_t>(order[target.indices[index]]);
+}
 
 void add_surface(const SurfaceInput& source, const MeshTarget& target)
 {
@@ -226,13 +258,31 @@ void add_surface(const SurfaceInput& source, const MeshTarget& target)
         shapes.push_back(blink);
     }
 
-    if (target.skin == skinning::shared)
+    switch (target.skin)
     {
-        add_skin_surface(*mesh, arrays);
-        return;
+        case skinning::none:
+        case skinning::skeleton:
+            mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, shapes);
+            return;
+        case skinning::shared:
+        case skinning::shared_hair:
+            break;
     }
 
-    mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, shapes);
+    // Queue the pipeline during model preparation so first draw needn't compile it after binding the rig.
+    static std::once_flag prepare_skinning;
+    std::call_once(prepare_skinning, []
+    {
+        RenderingServer::get_singleton()->call_on_render_thread(callable_mp_static(prepare_skin_pipeline));
+    });
+
+    RenderingServerTypes::SurfaceData surface;
+    Error error = RenderingServer::get_singleton()->mesh_create_surface_data_from_arrays(&surface, RSE::PRIMITIVE_TRIANGLES, arrays);
+    ERR_FAIL_COND(error != OK);
+    if (target.skin == skinning::shared_hair)
+        order_hair_vertices(surface, target);
+
+    add_skin_surface(*mesh, surface);
 }
 
 struct FigureSection

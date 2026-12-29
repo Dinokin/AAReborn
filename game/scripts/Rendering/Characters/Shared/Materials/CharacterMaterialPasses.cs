@@ -50,7 +50,7 @@ internal static class CharacterMaterialPasses
             custom.Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass)
             {
                 CullFront = CharacterLighting.IsToonShader(sourcePath) && !custom.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool(),
-                SolidOutline = sourcePath is ("res://game/shaders/characters/character_outline.gdshader" or "res://game/shaders/characters/character_torso_outline.gdshader") && custom.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle() == 0
+                SolidOutline = sourcePath is "res://game/shaders/characters/character_outline.gdshader" or "res://game/shaders/characters/character_torso_outline.gdshader" && custom.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle() == 0
             });
         }
         else if (material is BaseMaterial3D standard)
@@ -167,15 +167,18 @@ internal static class CharacterMaterialPasses
             if (VariantKeys.TryGetValue(source, out StencilShaderKey key) && key.StageLighting)
                 return;
 
-            var directKey = new DirectToonKey(source, shadowFree);
+            // Secondary layers are fixed at material creation. The shadow pass suppresses multiply layers.
+            bool singleLayer = !material.GetShaderParameter(CharacterModel.Uniforms.UseReflectionMap).AsBool() && (shadowPass || !material.GetShaderParameter(CharacterModel.Uniforms.UseMultiplyMap).AsBool());
+            var directKey = new DirectToonKey(source, shadowFree, singleLayer);
 
             if (!DirectToonShaders.TryGetValue(directKey, out Shader? variant))
             {
                 const string directHeader = SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING";
+                string header = directHeader + (shadowFree ? "\n#define CHARACTER_SHADOW_FREE_TOON" : "") + (singleLayer ? "\n#define CHARACTER_SINGLE_LAYER_TOON" : "");
 
                 variant = new Shader
                 {
-                    Code = source.Code.Replace(SpatialDeclaration, shadowFree ? directHeader + "\n#define CHARACTER_SHADOW_FREE_TOON" : directHeader, StringComparison.Ordinal)
+                    Code = source.Code.Replace(SpatialDeclaration, header, StringComparison.Ordinal)
                 };
 
                 variant.SetMeta(SourcePathMetadata, SourceShaderPath(source));
@@ -221,7 +224,7 @@ internal static class CharacterMaterialPasses
         }
     }
 
-    private readonly record struct DirectToonKey(Shader Source, bool ShadowFree);
+    private readonly record struct DirectToonKey(Shader Source, bool ShadowFree, bool SingleLayer);
 
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
     {

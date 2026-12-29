@@ -4,6 +4,7 @@ namespace AAReborn.Gameplay.Actions.Dialogue;
 
 internal sealed partial class CampusConversationLines
 {
+    private const string ReactionConditions = "ReactReact.lst";
     private ILookup<(int Action, string Role), OriginalDialogueCondition>? _reactions;
 
     internal CampusConversationLine[] IncomingReply(int actionId, int speaker, int? subject, int responseCode, CampusSocialOutcome? outcome = null)
@@ -30,18 +31,27 @@ internal sealed partial class CampusConversationLines
     private CampusConversationLine[] SelectIncomingReaction(int actionId, int speaker, int? subject, int responseCode)
     {
         int listener = details.PlayerSeat;
-        _reactions ??= DialogueConditions("ReactReact.lst");
+        _reactions ??= DialogueConditions(ReactionConditions);
         string replyRole = responseCode == (int)CampusResponse.Accepted ? "Ｙｅｓ" : "Ｎｏ";
 
         foreach (OriginalDialogueCondition conditionRecord in _reactions[(actionId, replyRole)])
         {
-            if (conditionRecord.Conditions.All(Matches))
+            if (MatchesAll(conditionRecord.Conditions))
                 return actionId == (int)CampusAction.ExchangeItems ? ReadDialogueRow(speaker, conditionRecord.Row, subject, new ExchangeParticipants(speaker, listener)) : ReadDialogueRow(speaker, conditionRecord.Row, subject);
         }
 
         return [];
 
-        bool Matches(string condition) => CampusDialogueConditions.Matches(condition, speaker, listener, subject, details, social) == true;
+        bool MatchesAll(string[] conditions)
+        {
+            foreach (string condition in conditions)
+            {
+                if (CampusDialogueConditions.Matches(condition, speaker, listener, subject, details, social) != true)
+                    return false;
+            }
+
+            return true;
+        }
     }
 
     internal CampusConversationLine[] GustOpening(int speaker)

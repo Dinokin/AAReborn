@@ -123,7 +123,9 @@ internal static partial class CharacterModel
         }
 
         XxModel skeleton = prepared?.Skeleton ?? ReadSkeleton(prefix, height, resources, overrides);
-        Dictionary<string, Transform3D>? restPose = encounter?.Replacing?.RestPose;
+        // Changing the fitting pose can still reuse matching skin textures from the outgoing body.
+        EncounterClothing? previousFit = encounter is { Refit: false } ? encounter.Replacing : null;
+        Dictionary<string, Transform3D>? restPose = previousFit?.RestPose;
 
         Dictionary<string, Transform3D> RestPose()
         {
@@ -161,7 +163,7 @@ internal static partial class CharacterModel
         int editingClip = male ? 1 : editable ? PreviewClip(personality, true) : openingClip;
         // Build the skeleton, colliders and joint frames in the same pose before physics starts.
         int initialClip = cardPose?.Clip ?? (dialoguePoses is not null && conversationClip is { } clip && XaAnimation.IsClipIndex(clip) ? clip : dialoguePoses is not null ? PreviewClip(personality, conversation: true) : photoPosing ? editorClip : wardrobeMode is WardrobePreviewMode.KeepEditPose or WardrobePreviewMode.Catalog && editable ? WardrobePose.EditClip(male, openingClip, editingClip) : openingClip);
-        Dictionary<string, Transform3D> rig = encounter?.Replacing?.BasePose ?? ReadPreviewRig(initialClip);
+        Dictionary<string, Transform3D> rig = previousFit?.BasePose ?? ReadPreviewRig(initialClip);
 
         var model = new Node3D
         {
@@ -240,11 +242,14 @@ internal static partial class CharacterModel
 
             XxModel legs = prepared?.Legs ?? ReadModel(FormattableString.Invariant($"{sex}01_00_{height:D2}_00.xx"), overrides);
 
-            if (!catalog && (male || figure < FigureCount))
+            // Body replacements keep the live hair colliders and garment simulation.
+            bool bodyOnly = encounter is { BodyOnly: true };
+
+            if (!bodyOnly && !catalog && (male || figure < FigureCount))
             {
                 physics.Hair.Colliders = prepared?.Colliders ?? ReadPhysics(Maker, FormattableString.Invariant($"{prefix}_00_{(male ? height : figure):D2}_00.bps"), resources, overrides);
 
-                if (!male && encounter is { BodyOnly: false })
+                if (!male && encounter is not null)
                     physics.SetLiquidTarget(physics.Hair.Colliders);
             }
 
@@ -269,7 +274,7 @@ internal static partial class CharacterModel
             XxModel? skirt;
             EncounterClothing? encounterClothing;
 
-            if (!male && !staged && skinLiquidState is not null && encounter?.BodyOnly != true)
+            if (!male && !staged && skinLiquidState is not null && !bodyOnly)
             {
                 model.TreeEntered += ActivateDecals;
                 model.TreeExiting += ReleaseDecals;
@@ -326,7 +331,7 @@ internal static partial class CharacterModel
 
             bodyRig.Skeleton.AddChild(physics.Secondary);
 
-            if (!male)
+            if (!male && !bodyOnly)
             {
                 physics.Cloth = new JoltGarment
                 {
@@ -338,7 +343,7 @@ internal static partial class CharacterModel
 
             MountOutfit(appearance);
 
-            if (encounter is { BodyOnly: true })
+            if (bodyOnly)
             {
                 RenderedOutfit? renderedOutfit = sharedTextures?.Building is { } meshes ? new RenderedOutfit(preparedBody ?? new PreparedBody(bodyKey, bodyAsset, bodyModel), skirt, meshes) : null;
 

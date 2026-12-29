@@ -56,14 +56,21 @@ internal sealed partial class CampusAutonomy
         return activity.CanBeContacted == true && !activity.IsEncounterActive && activity.ActionId != (int)CampusAction.Fight && !(activity.PartnerSeat.HasValue && activity.AiState is (int)CampusAiState.ContactRecipient or (int)CampusAiState.ContactInitiator or (int)CampusAiState.Executing) && (!resolving || !_social.HasAcceptedIgnoreRequest(observer, targetSeat));
     }
 
-    private NpcReactionChoice? PlanFightReaction(int observerSeat, double delta)
+    private NpcReactionChoice? PlanFightReaction(int observerSeat, (int FirstSeat, int SecondSeat)[] pairs)
     {
-        (int FirstSeat, int SecondSeat)[] pairs = _fightReactionViews.GetValueOrDefault(observerSeat) ?? [];
-        bool targetAvailable = _class.Roster.Keys.Any(candidateSeat => IsFightRoomTarget(observerSeat, candidateSeat, false));
-        var category = (int)NpcReactionCategory.Fight;
-        double milliseconds = delta * ReactionMillisecondsPerSecond;
+        var targetAvailable = false;
 
-        return _publicReactions.PlanPair(observerSeat, category, milliseconds, pairs, pair => _social.FightReactionWeights(observerSeat, pair.FirstSeat, pair.SecondSeat, targetAvailable), (operationToken, pair) => FightReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
+        foreach (int candidateSeat in _class.Roster.Keys)
+        {
+            if (!IsFightRoomTarget(observerSeat, candidateSeat, false))
+                continue;
+
+            targetAvailable = true;
+
+            break;
+        }
+
+        return _publicReactions.PlanPair(observerSeat, (int)NpcReactionCategory.Fight, pairs, pair => _social.FightReactionWeights(observerSeat, pair.FirstSeat, pair.SecondSeat, targetAvailable), (operationToken, pair) => FightReactionOperationEnabled(observerSeat, operationToken, pair), (relationshipOwnerSeat, relationshipTargetSeat) => _social.RelationshipLevel(relationshipOwnerSeat, relationshipTargetSeat, PublicReactionLoveAxis), _draw);
     }
 
     private bool FightReactionOperationEnabled(int observer, int operationToken, (int FirstSeat, int SecondSeat) pair)
@@ -181,7 +188,13 @@ internal sealed partial class CampusAutonomy
                 return true; // Fight target approach route unavailable.
 
             _routines[observer] = routine;
-            int[] participants = [observer, selectedTargetSeat];
+
+            int[] participants =
+            [
+                observer,
+                selectedTargetSeat
+            ];
+
             busy.UnionWith(participants);
 
             return true;

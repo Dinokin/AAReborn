@@ -110,7 +110,7 @@ namespace
             float mass[2][width], rest[width], compliance[width];
         };
 
-        void solve_edges(particle* vertices, const edge_packet* batches, unsigned count, float inverse_step_squared)
+        void solve_edges(particle* vertices, const edge_packet* __restrict batches, unsigned count, float inverse_step_squared)
         {
             constexpr auto minimum_denominator = 1e-12f;
             for (unsigned index = 0; index < count; ++index)

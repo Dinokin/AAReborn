@@ -384,7 +384,7 @@ public partial class EncounterScreen : Control
     public override void _ExitTree()
     {
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
-            DiscardQueuedEncounterVoices(speaker);
+            DiscardPreparedEncounterVoices(speaker);
 
         GameSettings.Instance.ValueChanged -= ApplyLiveSettings;
         // 483F70 unloads the actor rigs through 514810, which clears their hit effects.

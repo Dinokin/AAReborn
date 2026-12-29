@@ -31,6 +31,8 @@ public partial class CharacterPreview
 
     internal NativeCharacter.WindTarget ConversationWindTarget => _conversationPhysics is not null && IsVisibleInTree() ? _conversationPhysics.WindTarget : default;
 
+    internal event Action? ConversationSurfaceChanged;
+
     private void UpdateConversationViewport()
     {
         if (_conversationView != null)
@@ -55,13 +57,14 @@ public partial class CharacterPreview
             Texture = showFirst ? _viewport.GetTexture() : null;
             second.Texture = !showFirst && showSecond ? _viewport.GetTexture() : null;
             _viewport.RenderTargetUpdateMode = showFirst || showSecond ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
-
-            return;
+        }
+        // The dialogue can be drawn before the parent has ever sampled the close-up texture.
+        else if (_conversation && PreviewAvailable)
+        {
+            _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
         }
 
-        // The dialogue can be drawn before the parent has ever sampled the close-up texture.
-        if (_conversation && PreviewAvailable)
-            _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
+        ConversationSurfaceChanged?.Invoke();
     }
 
     internal void SetConversationPose(int clip, CharacterFaceExpression? face)

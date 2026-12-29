@@ -1,5 +1,6 @@
 ﻿using AAReborn.Characters.Personalities;
 using AAReborn.Formats.Original.Cards;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class;
 using AAReborn.Gameplay.Class.Social;
@@ -51,7 +52,7 @@ internal static class CampusDialogueConditions
     internal static bool? Matches(string conditionToken, int speaker, int listener, int? about, ClassData details, CampusSocialState social, bool? studyIntent = null, int? actionId = null, bool answerPhase = false)
     {
         bool negated = conditionToken.StartsWith('!');
-        string condition = negated ? conditionToken[1..] : conditionToken;
+        ReadOnlySpan<char> condition = conditionToken.AsSpan(negated ? 1 : 0);
 
         int Love(int ownerSeat, int targetSeat) => social.RelationshipLevel(ownerSeat, targetSeat, LoveSpeechAxis);
 
@@ -118,11 +119,11 @@ internal static class CampusDialogueConditions
                 _ => false
             },
             "浮気者" => social.HasOpinionFlag(speaker, listener, CheaterSpeechOpinionFlag),
-            "愛高が他にいる" => details.Roster.Keys.Any(seat => seat != listener && Love(speaker, seat) == StrongestSpeechRelationshipLevel),
+            "愛高が他にいる" => LovesSomeoneElse(),
             "相手以外に浮気者" => social.HasOtherCheater(speaker, listener),
             "羞恥" => EffectiveMoodAxis() == EmbarrassedSpeechMood,
-            "二人きり" => SameMapOthers().Count() == AloneOtherActorCount,
-            "同マップで他にH中" => SameMapOthers().Any(seat => seat != listener && social.AiActivity(seat).IsEncounterActive),
+            "二人きり" => AloneWithOneOther(),
+            "同マップで他にH中" => AnotherEncounterInRoom(),
             "嫌か無中以上" => social.RelationshipLevel(speaker, listener, DislikeSpeechAxis) < ModerateSpeechRelationshipBoundary || social.RelationshipLevel(speaker, listener, HateSpeechAxis) < ModerateSpeechRelationshipBoundary,
             "あの人自分" => about == speaker,
             "相手があの人を好き" => about is { } seat && Love(listener, seat) == StrongestSpeechRelationshipLevel,
@@ -151,11 +152,52 @@ internal static class CampusDialogueConditions
 
         bool BothStudents() => speaker != GameSession.TeacherSeat && listener != GameSession.TeacherSeat;
 
-        IEnumerable<int> SameMapOthers()
+        bool LovesSomeoneElse()
+        {
+            foreach (int seat in details.Roster.Keys)
+            {
+                if (seat != listener && Love(speaker, seat) == StrongestSpeechRelationshipLevel)
+                    return true;
+            }
+
+            return false;
+        }
+
+        bool AloneWithOneOther()
+        {
+            int speakerRoomId = social.AiActivity(speaker).RoomId ?? MissingSpeechMap;
+            var others = 0;
+
+            foreach (int seat in details.Roster.Keys)
+            {
+                if (seat == speaker || (social.AiActivity(seat).RoomId ?? MissingSpeechMap) != speakerRoomId)
+                    continue;
+
+                others++;
+
+                if (others > AloneOtherActorCount)
+                    return false;
+            }
+
+            return others == AloneOtherActorCount;
+        }
+
+        bool AnotherEncounterInRoom()
         {
             int speakerRoomId = social.AiActivity(speaker).RoomId ?? MissingSpeechMap;
 
-            return details.Roster.Keys.Where(seat => seat != speaker && (social.AiActivity(seat).RoomId ?? MissingSpeechMap) == speakerRoomId);
+            foreach (int seat in details.Roster.Keys)
+            {
+                if (seat == speaker || seat == listener)
+                    continue;
+
+                CampusAiActivity activity = social.AiActivity(seat);
+
+                if ((activity.RoomId ?? MissingSpeechMap) == speakerRoomId && activity.IsEncounterActive)
+                    return true;
+            }
+
+            return false;
         }
 
         bool SameGender() => details.Roster[speaker].Gender == details.Roster[listener].Gender;

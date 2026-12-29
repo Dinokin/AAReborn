@@ -1,4 +1,3 @@
-using AAReborn.Rendering.Characters.Shared;
 using Godot;
 using CharacterLighting = AAReborn.Rendering.Characters.Shared.Materials.CharacterLighting;
 
@@ -58,7 +57,6 @@ internal static partial class CharacterModel
         internal static readonly StringName GlossDotMax = "gloss_dot_max";
         internal static readonly StringName GlossMap = "gloss_map";
         internal static readonly StringName GlossMode = "gloss_mode";
-        internal static readonly StringName GlossOpacity = "gloss_opacity";
         internal static readonly StringName GlossPower = "gloss_power";
         internal static readonly StringName HairMask = "hair_mask";
         internal static readonly StringName HasCardShadow = "has_card_shadow";

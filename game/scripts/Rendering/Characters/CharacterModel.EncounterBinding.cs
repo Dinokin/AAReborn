@@ -43,6 +43,7 @@ internal static partial class CharacterModel
     {
         internal required EncounterTextures Textures { get; init; }
         internal bool BodyOnly { get; init; }
+        internal bool Refit { get; init; }
         internal EncounterClothing? Replacing { get; set; }
         internal BloodOverlay? Blood { get; set; }
         internal Dictionary<int, AppliedPattern> Patterns { get; } = [];

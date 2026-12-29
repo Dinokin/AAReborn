@@ -258,12 +258,7 @@ public partial class EncounterScreen
     {
         foreach (EncounterSpeaker speaker in _encounterSpeakers)
         {
-            DiscardQueuedEncounterVoices(speaker);
-
-            foreach (QueuedDialogueVoice pending in speaker.Actions.Values)
-                pending.Discard();
-
-            speaker.Actions.Clear();
+            DiscardPreparedEncounterVoices(speaker);
             StopEncounterVoice(speaker);
         }
 
@@ -279,6 +274,16 @@ public partial class EncounterScreen
         speaker.Stopped = true;
         speaker.Player.Stop();
         _subtitles.Clear(speaker.Player);
+    }
+
+    private static void DiscardPreparedEncounterVoices(EncounterSpeaker speaker)
+    {
+        DiscardQueuedEncounterVoices(speaker);
+
+        foreach (QueuedDialogueVoice pending in speaker.Actions.Values)
+            pending.Discard();
+
+        speaker.Actions.Clear();
     }
 
     private static void DiscardQueuedEncounterVoices(EncounterSpeaker speaker)
@@ -350,8 +355,9 @@ public partial class EncounterScreen
 
         if (voiceEntry.Loop && !replay)
         {
-            stream = LoopEncounterStream(stream, "Unsupported encounter voice stream.");
-            prepared?.Stream.Dispose();
+            // Class voices are decoded per playback. Only the menu fallback shares its cached stream.
+            bool shared = prepared is null && !Assets.Instance.CanPrepareVoices;
+            stream = LoopEncounterStream(stream, "Unsupported encounter voice stream.", shared);
         }
 
         if (replay)
@@ -435,9 +441,9 @@ public partial class EncounterScreen
         }
     }
 
-    private static AudioStream LoopEncounterStream(AudioStream source, string unsupportedMessage)
+    private static AudioStream LoopEncounterStream(AudioStream source, string unsupportedMessage, bool shared = true)
     {
-        var stream = (AudioStream)source.Duplicate();
+        AudioStream stream = shared ? (AudioStream)source.Duplicate() : source;
 
         if (!AudioStreamLoop.TryConfigure(stream, 0))
             throw new NotSupportedException(unsupportedMessage);

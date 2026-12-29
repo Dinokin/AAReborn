@@ -768,14 +768,14 @@ public partial class CampusPopulation : Node3D
         if (!worker.TryPrepare(request.Prepare, Receive))
             return false;
 
-        request.ArrivalWorker = worker;
+        request.Worker = worker;
         _arrivalRequests[seat] = request;
 
         return true;
 
         void Receive(CampusAvatar.Prepared? prepared)
         {
-            request.ArrivalWorker = null;
+            request.Worker = null;
 
             if (ReferenceEquals(_arrivalRequests[seat], request))
                 request.PreparedArrival = prepared;
@@ -803,7 +803,7 @@ public partial class CampusPopulation : Node3D
         if (_arrivalRequests[seat] is not { } request || !request.Matches(_details.Roster[seat], SchoolDay.Appearance(seat)))
             return null;
 
-        request.ArrivalWorker?.InstallPrepared();
+        request.Worker?.InstallPrepared();
         _arrivalRequests[seat] = null;
 
         return request.PreparedArrival;
@@ -841,7 +841,11 @@ public partial class CampusPopulation : Node3D
         _avatarRequests[seat] = request;
 
         if (worker.TryPrepare(request.Prepare, prepared => CachePreparedAvatar(seat, request, prepared)))
+        {
+            request.Worker = worker;
+
             return true;
+        }
 
         CachePreparedAvatar(seat, request, null);
 
@@ -850,7 +854,7 @@ public partial class CampusPopulation : Node3D
 
     private void CachePreparedAvatar(int seat, AvatarRequest request, CampusAvatar.Prepared? prepared)
     {
-        request.Finished = true;
+        request.Worker = null;
 
         bool current = ReferenceEquals(_avatarRequests.GetValueOrDefault(seat), request);
 
@@ -963,6 +967,10 @@ public partial class CampusPopulation : Node3D
             if (DeferVisibleAvatarAssembly)
                 return;
 
+            // A crossing can precede the render frame that installs the completed roster request.
+            if (!_highPoly && _avatarRequests.GetValueOrDefault(actorSeat)?.Worker?.InstallPrepared() == true && _avatars.ContainsKey(actorSeat))
+                return;
+
             // A low-detail arrival without a usable rig must be selectable immediately.
             if (_highPoly && HasAssetWorker && (_avatarRequests.GetValueOrDefault(actorSeat) is not { Finished: true } failed || !failed.Matches(_details.Roster[actorSeat], SchoolDay.Appearance(actorSeat))))
                 return;
@@ -1051,9 +1059,9 @@ public partial class CampusPopulation : Node3D
         private readonly int _generation = Assets.Instance.ClassCacheGeneration;
         private readonly CampusAvatar.Preparation _mode = CampusAvatar.CurrentPreparation;
 
-        internal CampusAssetWorker? ArrivalWorker { get; set; }
+        internal CampusAssetWorker? Worker { get; set; }
         internal CampusAvatar.Prepared? PreparedArrival { get; set; }
-        internal bool Finished { get; set; }
+        internal bool Finished => Worker is null;
 
         internal CampusAvatar.Prepared Prepare() => CampusAvatar.Prepare(Member, Appearance, Appearance.Style, _mode);
 
