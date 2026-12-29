@@ -61,7 +61,7 @@ public partial class CharacterPreview
 
         // The dialogue can be drawn before the parent has ever sampled the close-up texture.
         if (_conversation && PreviewAvailable)
-            _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.WhenVisible;
+            _viewport.RenderTargetUpdateMode = IsVisibleInTree() ? SubViewport.UpdateMode.WhenParentVisible : SubViewport.UpdateMode.Disabled;
     }
 
     internal void SetConversationPose(int clip, CharacterFaceExpression? face)

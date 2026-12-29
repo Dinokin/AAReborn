@@ -19,6 +19,8 @@ void fragment() {
 		vec4 room = texture(room_image, (SCREEN_UV - 0.5) / room_scale + 0.5);
 		// The cached artwork already has the bars and tint. Tint the premultiplied room to match.
 		scene = mix(room.rgb, dim.rgb * room.a, dim.a) + (1.0 - room.a) * scene;
+		// The canvas clamps additive highlights before applying the tint.
+		scene = min(scene, mix(vec3(1.0), dim.rgb, dim.a));
 	}
 	ALBEDO = scene;
 }

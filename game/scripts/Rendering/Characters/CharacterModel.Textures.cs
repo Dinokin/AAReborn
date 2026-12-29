@@ -118,7 +118,15 @@ internal static partial class CharacterModel
         private const int LipShadeFirstColumn = 108;
         private const int LipShadeLastColumn = 148;
         private const float LipShadeBlend = 0.7f;
-        private static readonly int[] SockRampSlots = [0, 1, 3, 2, 4];
+
+        private static readonly int[] SockRampSlots =
+        [
+            0,
+            1,
+            3,
+            2,
+            4
+        ];
 
         private ImageTexture? MosaicTexture(int slot)
         {
@@ -517,10 +525,7 @@ internal static partial class CharacterModel
             return new SkinLayers(file, tanName is null ? null : ReadArchiveTextureFile(MakerTextures, tanName, source.Overrides));
         }
 
-        internal static Image? ComposeSkinTexture(string name, string part, SkinSource source, int remainingBytes)
-        {
-            return ComposeSkinTexture(name, ReadSkinLayers(name, part, source), source, remainingBytes);
-        }
+        internal static Image? ComposeSkinTexture(string name, string part, SkinSource source, int remainingBytes) => ComposeSkinTexture(name, ReadSkinLayers(name, part, source), source, remainingBytes);
 
         private static Image? ComposeSkinTexture(string name, SkinLayers layers, SkinSource source, int? remainingBytes = null)
         {

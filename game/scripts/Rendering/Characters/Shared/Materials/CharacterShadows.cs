@@ -36,7 +36,16 @@ internal sealed partial class CharacterShadows : Node
 
     [ThreadStatic] private static ImageTexture? _jitter;
 
-    private static readonly StringName[] AppearanceParameters = [CharacterModel.Uniforms.ToonRamp, CharacterModel.Uniforms.BaseColor, CharacterModel.Uniforms.SharpDecal, CharacterModel.Uniforms.Decal, CharacterModel.Uniforms.UseSharpDecal, CharacterModel.Uniforms.AlphaCutoff];
+    private static readonly StringName[] AppearanceParameters =
+    [
+        CharacterModel.Uniforms.ToonRamp,
+        CharacterModel.Uniforms.BaseColor,
+        CharacterModel.Uniforms.SharpDecal,
+        CharacterModel.Uniforms.Decal,
+        CharacterModel.Uniforms.UseSharpDecal,
+        CharacterModel.Uniforms.AlphaCutoff
+    ];
+
     private readonly List<(ShaderMaterial SourceMaterial, ShaderMaterial Receiver)> _appearanceCopies = [];
     private readonly Dictionary<MeshInstance3D, MeshInstance3D> _casters = [];
     private readonly Dictionary<(ShaderMaterial Material, CasterRegion Region), ShaderMaterial> _depthMaterials = [];
@@ -251,6 +260,11 @@ internal sealed partial class CharacterShadows : Node
                 else
                 {
                     material = (ShaderMaterial)sourceMaterial.Duplicate();
+
+                    // A torso copied mid-frame must not inherit the viewport's temporary outline ordering.
+                    if (material.RenderPriority < CharacterMaterialPasses.WritePriority)
+                        material.RenderPriority = CharacterMaterialPasses.WritePriority;
+
                     material.SetMeta(TorsoSourceMaterial, sourceMaterial);
 
                     if (outline is not null)

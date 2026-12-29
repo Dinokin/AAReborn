@@ -212,7 +212,7 @@ internal static class EditorTheme
                 FontNames = ["Segoe UI", "Noto Sans"],
                 FontWeight = ThemeFontWeight,
                 MultichannelSignedDistanceField = true,
-                Fallbacks = OS.HasFeature("android") ? [ThemeDB.GetDefaultTheme().DefaultFont] : []
+                Fallbacks = OS.HasFeature("mobile") ? [ThemeDB.GetDefaultTheme().DefaultFont] : []
             },
             DefaultFontSize = DefaultTextFontSize
         };

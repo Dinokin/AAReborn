@@ -17,30 +17,36 @@ internal sealed partial class EncounterMotion
     {
         Assets assets = Assets.Instance;
         bool initiatorPrimary = setup.Roles.InitiatorPrimary;
+
+        // Only the secondary outfit depends on the selected intro.
+        CharacterModel.EncounterModelRequest primary = initiatorPrimary ? initiator : recipient;
+        CharacterModel.EncounterModelRequest secondary = initiatorPrimary ? recipient : initiator;
+        var primaryPreparation = new CharacterModel.PreparingCharacter(assets, primary, cancellation, primary.Partner is null);
         IntroRequest? request = null;
 
         try
         {
-            request = SelectIntroRequest(initiatorPrimary ? initiator.Member : recipient.Member, initiatorPrimary ? recipient.Member : initiator.Member, initiator.Member.Gender, setup.Forced);
+            request = SelectIntroRequest(primary.Member, secondary.Member, initiator.Member.Gender, setup.Forced);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             // The normal load path reports missing intro assets under the fade.
         }
 
+        if (request is { Selection.HalfDress: true } && secondary.BodyVariant is (int)ClothingPreviewState.Dressed or (int)ClothingPreviewState.Underwear)
+            secondary = secondary with
+            {
+                BodyVariant = secondary.BodyVariant + 1
+            };
+
+        // Only a cold build owns all its sources. A transfer can share nodes and textures with the live actor.
+        CancellationTokenSource? secondaryStop = secondary.Partner is null ? new CancellationTokenSource() : null;
+        var secondaryPreparation = new CharacterModel.PreparingCharacter(assets, secondary, secondaryStop?.Token ?? cancellation, secondary.Partner is null);
         Task<IntroPlayback?>? playback = null;
 
         if (request is { } intro)
         {
             playback = assets.PrepareInBackground(PreparePlayback, cancellation);
-
-            if (intro.Selection.HalfDress)
-            {
-                if (initiatorPrimary)
-                    recipient = Reduced(recipient);
-                else
-                    initiator = Reduced(initiator);
-            }
 
             IntroPlayback PreparePlayback(CancellationToken stop)
             {
@@ -53,25 +59,10 @@ internal sealed partial class EncounterMotion
             }
         }
 
-        CharacterModel.EncounterModelRequest primary = initiatorPrimary ? initiator : recipient;
-        CharacterModel.EncounterModelRequest secondary = initiatorPrimary ? recipient : initiator;
-        var primaryPreparation = new CharacterModel.PreparingCharacter(assets, primary, cancellation, primary.Partner is null);
-
-        // Only a cold build owns all its sources. A transfer can share nodes and textures with the live actor.
-        CancellationTokenSource? secondaryStop = secondary.Partner is null ? new CancellationTokenSource() : null;
-        var secondaryPreparation = new CharacterModel.PreparingCharacter(assets, secondary, secondaryStop?.Token ?? cancellation, secondary.Partner is null);
-
         return new PreparingPair(initiatorPrimary ? primaryPreparation : secondaryPreparation, initiatorPrimary ? secondaryPreparation : primaryPreparation, request, playback)
         {
             SecondaryStop = secondaryStop
         };
-
-        static CharacterModel.EncounterModelRequest Reduced(CharacterModel.EncounterModelRequest model) => model.BodyVariant is (int)ClothingPreviewState.Dressed or (int)ClothingPreviewState.Underwear
-            ? model with
-            {
-                BodyVariant = model.BodyVariant + 1
-            }
-            : model;
     }
 
     internal static EncounterMotion Build(ParticipantModel initiator, ParticipantModel recipient, IntroSetup setup)

@@ -51,13 +51,7 @@ public partial class CharacterPreview
 
     internal void AcceptOpening(OpeningModel? opening)
     {
-        if (opening is null)
-            return;
-
-        if (opening.Profile == LightingProfile)
-            _opening = opening;
-        else
-            opening.Dispose();
+        _opening = opening;
     }
 
     internal bool PreparingOpening(RosterMember member, CharacterAppearanceState appearance, CampusFootwearMode footwear, CharacterModel.PreparedEncounterModels sources)
@@ -102,6 +96,7 @@ public partial class CharacterPreview
         internal Action<Func<int, Vector3?>?>? Gaze;
         internal Action<byte[], AauTanEdits>? Palette;
         internal int Profile { get; } = profile;
+        internal int Clip { get; set; } = RestingConversationClip;
         internal CharacterLightingState Lighting { get; private set; } = null!;
         internal Transform3D? ShadowTransform { get; private set; }
         private bool Shadows { get; } = GameSettings.ShadowsEnabled;
@@ -126,7 +121,7 @@ public partial class CharacterPreview
             Lighting = CharacterLightingState.Load(Profile);
             ShadowTransform = CharacterShadows.DirectionalTransform(Lighting.ShadowDirection);
             var lighting = new CharacterLightingBinding(Lighting, Lighting);
-            Built = CharacterModel.Build(member, (int)appearance.Outfit, footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, RestingConversationClip, bindFaceAnimation: animate => Face = animate, bindGazeTarget: setter => Gaze = setter, bindPalette: update => Palette = update, lighting: lighting, conversation: presentation, preparedModels: snapshot);
+            Built = CharacterModel.Build(member, (int)appearance.Outfit, footwear == CampusFootwearMode.Outdoor, CharacterModel.WardrobePreviewMode.ReadOnly, Clip, bindFaceAnimation: animate => Face = animate, bindGazeTarget: setter => Gaze = setter, bindPalette: update => Palette = update, lighting: lighting, conversation: presentation, preparedModels: snapshot);
 
             try
             {

@@ -30,6 +30,64 @@ internal sealed class EncounterPreferenceVoices
 
     internal VoicePair? SelectForPlayback(CampusEncounterSession session, EncounterVoicePlayback.PlaybackState playback, bool initiator, EncounterVoiceEntry? playing)
     {
+        if (PlaybackContext(session, playback, initiator, playing) is not { } context)
+            return null;
+
+        return Select(context, static () => Random.Shared.Next());
+    }
+
+    internal LeaderCandidates LeaderStems(CampusEncounterSession session, EncounterVoicePlayback.PlaybackState playback, bool initiator, Predicate<string> canPrepare)
+    {
+        if (PlaybackContext(session, playback, initiator, null) is not { } context)
+            return default;
+
+        List<string>? stems = null;
+        var allPaired = true;
+
+        foreach (PreferenceVoiceEntry leader in _leaders)
+        {
+            if (!Matches(leader, context))
+                continue;
+
+            if (!HasReply(leader, context))
+            {
+                allPaired = false;
+
+                continue;
+            }
+
+            if (!canPrepare(leader.Stem))
+                continue;
+
+            stems ??= new List<string>(EncounterVoicePlayback.MaxPreparedActions);
+
+            if (stems.Contains(leader.Stem))
+                continue;
+
+            stems.Add(leader.Stem);
+
+            if (stems.Count == EncounterVoicePlayback.MaxPreparedActions)
+                break;
+        }
+
+        return new LeaderCandidates(stems, stems is not null && allPaired);
+    }
+
+    private bool HasReply(PreferenceVoiceEntry leader, Context context)
+    {
+        foreach (string key in leader.Links)
+        {
+            if (EligibleReply(key, context))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool EligibleReply(string key, Context context) => _byKey.TryGetValue(key, out PreferenceVoiceEntry? entry) && Matches(entry, context);
+
+    private static Context? PlaybackContext(CampusEncounterSession session, EncounterVoicePlayback.PlaybackState playback, bool initiator, EncounterVoiceEntry? playing)
+    {
         if (playback.Style is not { } style || session.ReceivingRouteFlags(initiator, playback.PlayerSeat) != 0 || playing is { Priority: >= PreferenceVoicePriority })
             return null;
 
@@ -39,9 +97,8 @@ internal sealed class EncounterPreferenceVoices
         int selfPartMask = EncounterVoicePlayback.PartMask(style, primary, self.Gender);
         int partnerPartMask = EncounterVoicePlayback.PartMask(style, !primary, partner.Gender);
         bool isFirstVaginalContact = EncounterVoicePlayback.InitialContact(self, style, selfPartMask) == CampusEncounterSession.EncounterPart.Vaginal;
-        var context = new Context(selfPartMask, partnerPartMask, session.CompatibilityBand, self.ExpressionActive, isFirstVaginalContact, session.PairMode == (int)EncounterPairMode.Female);
 
-        return Select(context, static () => Random.Shared.Next());
+        return new Context(selfPartMask, partnerPartMask, session.CompatibilityBand, self.ExpressionActive, isFirstVaginalContact, session.PairMode == (int)EncounterPairMode.Female);
     }
 
     // 498E20 selects an eligible A entry, then one of its eligible linked B entries.
@@ -68,7 +125,7 @@ internal sealed class EncounterPreferenceVoices
 
         for (var index = 0; index < links.Length; index++)
         {
-            if (_byKey.TryGetValue(links[index], out PreferenceVoiceEntry? entry) && Matches(entry, context))
+            if (EligibleReply(links[index], context))
                 linked[count++] = index;
         }
 
@@ -101,6 +158,8 @@ internal sealed class EncounterPreferenceVoices
     }
 
     private static bool Match(int expected, bool actualValue) => expected == (int)EncounterVoiceRequirement.Unspecified || expected != (int)EncounterVoiceRequirement.Disabled == actualValue;
+
+    internal readonly record struct LeaderCandidates(List<string>? Stems, bool AllPaired);
 
     private enum FemalePairRequirement
     {

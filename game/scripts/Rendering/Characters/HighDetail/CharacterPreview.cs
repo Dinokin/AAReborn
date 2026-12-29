@@ -272,6 +272,10 @@ public partial class CharacterPreview : TextureRect
 
         ClearModel();
         _conversation = conversationClip.HasValue;
+
+        if (_conversation)
+            OrderedCharacterMesh.InViewport(_viewport).Outlines ??= new OrderedCharacterMesh.OutlineOrder();
+
         _dirtyOutfitParts = 0;
         SetProcess(false);
         _unavailable.Hide();
@@ -282,7 +286,7 @@ public partial class CharacterPreview : TextureRect
             OpeningModel? opening = _opening;
             _opening = null;
 
-            if (opening is not null && (conversationClip != RestingConversationClip || conversationLiquid is not null || !opening.Matches(selected, useCase, conversationClothing)))
+            if (opening is not null && (opening.Profile != LightingProfile || conversationClip != opening.Clip || conversationLiquid is not null || !opening.Matches(selected, useCase, conversationClothing)))
             {
                 opening.Dispose();
                 opening = null;

@@ -259,6 +259,9 @@ public partial class CampusScreen
                 _nextWarmRoom++;
         }
 
+        if (!_preparingDeparture && !GameSettings.Instance.HighPolyCampus && _autonomy is { } autonomy && _population.PrepareArrivingAvatar(worker, autonomy.ApproachingRoomSeats(_currentRoom)))
+            return true;
+
         if (!_preparingDeparture && _room.CampusRooms.PrepareNextNavigation(worker))
             return true;
 

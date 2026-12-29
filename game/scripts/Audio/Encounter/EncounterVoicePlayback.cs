@@ -7,11 +7,25 @@ namespace AAReborn.Audio.Encounter;
 
 internal static class EncounterVoicePlayback
 {
+    internal const int MaxPreparedActions = 3;
     private const int FemaleGender = 1;
     private const int BreathingVoicePart = 0x40;
     private const int RiskyVoiceCyclePhase = 2;
     private const int CreampiesVoicePreferenceMask = 1 << (int)CreatorPreference.Creampies;
-    private static readonly int[] VoiceOrientationWeights = [2, 0, 2, 1, 2, 2, 1, 2, 0, 2];
+
+    private static readonly int[] VoiceOrientationWeights =
+    [
+        2,
+        0,
+        2,
+        1,
+        2,
+        2,
+        1,
+        2,
+        0,
+        2
+    ];
 
     internal static bool CanInterrupt(EncounterVoiceEntry nextVoice, EncounterVoiceEntry currentVoice) => nextVoice.Priority > currentVoice.Priority || (nextVoice.Priority == currentVoice.Priority && nextVoice.EqualPriorityInterrupt);
 

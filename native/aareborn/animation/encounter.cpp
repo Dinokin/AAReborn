@@ -237,6 +237,77 @@ namespace
         }
     }
 
+    simd::lane axis_dot(const simd::lane* a, const simd::lane* b)
+    {
+        using namespace simd;
+
+        return sum(sum(product_of(a[0], b[0]), product_of(a[1], b[1])), product_of(a[2], b[2]));
+    }
+
+    bool decompose(const Transform3D* poses, simd::endpoints& output)
+    {
+        using namespace simd;
+        column elements[3][3], signs;
+        for (unsigned i = 0; i < width; ++i)
+        {
+            const Basis& basis = poses[i].basis;
+            signs.values[i] = SIGN(basis.determinant());
+            for (auto axis = 0; axis < 3; ++axis)
+            {
+                for (auto row = 0; row < 3; ++row)
+                    elements[axis][row].values[i] = basis[row][axis];
+            }
+        }
+
+        // Match Godot's Gram-Schmidt order. Both projections of Z use the original column.
+        lane axes[3][3];
+        for (auto axis = 0; axis < 3; ++axis)
+        {
+            lane original[3];
+            for (auto row = 0; row < 3; ++row)
+                axes[axis][row] = original[row] = elements[axis][row].read();
+
+            lane length = square_root(axis_dot(original, original));
+            output.scale[axis].write(product_of(length, signs.read()));
+            for (auto previous = 0; previous < axis; ++previous)
+            {
+                const lane projection = axis_dot(axes[previous], original);
+                for (auto row = 0; row < 3; ++row)
+                    axes[axis][row] = difference(axes[axis][row], product_of(axes[previous][row], projection));
+            }
+
+            if (axis != 0)
+                length = square_root(axis_dot(axes[axis], axes[axis]));
+
+            if (!all_lanes(greater(length, zero_lane())) || !all_lanes(less(length, splat(INFINITY))))
+                return false;
+
+            for (auto row = 0; row < 3; ++row)
+            {
+                axes[axis][row] = quotient(axes[axis][row], length);
+                elements[axis][row].write(axes[axis][row]);
+            }
+        }
+
+        for (unsigned i = 0; i < width; ++i)
+        {
+            Basis rotation;
+            for (auto axis = 0; axis < 3; ++axis)
+            {
+                output.position[axis].values[i] = poses[i].origin[axis];
+                for (auto row = 0; row < 3; ++row)
+                    rotation[row][axis] = elements[axis][row].values[i];
+            }
+
+            if (rotation.determinant() < 0)
+                rotation.scale(Vector3(-1, -1, -1));
+
+            output.rotation_columns::set(i, rotation.get_quaternion());
+        }
+
+        return true;
+    }
+
     void blend(AACharacterRig& rig, const layer& variation, float frame, float weight)
     {
         if (weight <= 0)
@@ -291,7 +362,17 @@ namespace
                 continue;
             }
 
-            simd::pose_packet::crossfade(current, incoming, weight);
+            simd::pose_packet packet;
+            if (decompose(current, packet.first) && decompose(incoming, packet.last))
+            {
+                packet.weights.write(simd::splat(weight));
+                packet.evaluate(current);
+            }
+            else
+            {
+                simd::pose_packet::crossfade(current, incoming, weight);
+            }
+
             for (auto i = 0; i < width; ++i)
                 rig.set_bone_pose(track_at(i).bone, current[i]);
         }

@@ -94,7 +94,7 @@ public partial class CampusMap
             tile.Button.AddChild(badge);
             tile.Badge = badge;
 
-            if (OS.HasFeature("android"))
+            if (OS.HasFeature("mobile"))
             {
                 tile.Button.GuiInput += OnRoomInput;
                 badge.GuiInput += OnRoomInput;

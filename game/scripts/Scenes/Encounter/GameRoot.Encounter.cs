@@ -1,4 +1,5 @@
 ﻿using AAReborn.AssetLoading;
+using AAReborn.Audio.Music;
 using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Encounters;
@@ -156,7 +157,10 @@ public partial class GameRoot
         else
         {
             if (!_fade.Visible)
+            {
                 preparation = new EncounterScreen.Preparation(campus, presentation, appearances, partner);
+                MusicPlayer.PrepareTrack(EncounterTrack(request, actors.PlayerSeat));
+            }
 
             // DEVIATION: original 5ABE90 reveals the transferred pair in the private campus room before the encounter; now the same fade reveals the private backdrop in the encounter view. Reason: the private rooms are loaded by the shared encounter controller.
             bool incomingSpecialDoor = request.ActionId == (int)CampusAction.SpecialDoorEncounter && request.RecipientSeat == actors.PlayerSeat;
@@ -170,7 +174,7 @@ public partial class GameRoot
         CampusEncounterSession session = screen.Session;
         PresentCampusIntro();
         campus.Hide();
-        RequestEncounterMusic(session.Request, presentation.Actors.PlayerSeat);
+        _music.Request(EncounterTrack(session.Request, presentation.Actors.PlayerSeat), EncounterMusicFadeMilliseconds);
         screen.SelectCueRequested += () => PlayClick(_listSound);
         screen.IntroRolesSwapped += PresentCampusIntro;
         screen.PositionChanged += PresentCampusPosition;

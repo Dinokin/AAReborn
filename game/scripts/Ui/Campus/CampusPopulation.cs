@@ -10,6 +10,7 @@ using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Characters.Shared.Native;
 using AAReborn.Settings;
 using Godot;
+using BitOperations = System.Numerics.BitOperations;
 using Environment = System.Environment;
 
 namespace AAReborn.Ui.Campus;
@@ -32,6 +33,7 @@ public partial class CampusPopulation : Node3D
     private const int MaxModelWorkers = 3;
     private const int LogicalProcessorsPerWorker = 2;
     private readonly CampusAvatar?[] _animationSeats = new CampusAvatar?[GameSession.SeatCount];
+    private readonly AvatarRequest?[] _arrivalRequests = new AvatarRequest?[GameSession.SeatCount];
     private readonly Dictionary<int, AvatarRequest> _avatarRequests = [];
     private readonly Dictionary<int, CampusAvatar?> _avatars = [];
     private readonly CampusAvatar[] _detailed = new CampusAvatar[GameSession.SeatCount];
@@ -41,13 +43,14 @@ public partial class CampusPopulation : Node3D
     private readonly Dictionary<int, float> _standingPhases = [];
     private double _animationTimeRemainder;
     private bool _backgroundSuppressed;
+    private uint _checkedArrivals;
     private int? _destinationRoom;
     private ClassData _details = null!;
+    private uint _failedReplacements;
     private bool _highPoly;
     private int? _markedSeat;
     private CampusAssetWorker?[] _modelWorkers = [];
     private IReadOnlyDictionary<int, CampusAvatarCheckpoint>? _pendingAnimations;
-    private uint _failedReplacements;
     private uint _pendingReplacements;
     private Func<CampusAnimationPresentation>? _readAnimationPresentation;
     private CharacterModel.CampusResources? _resources;
@@ -124,6 +127,7 @@ public partial class CampusPopulation : Node3D
 
     internal void RemoveAvatar(int actorSeat)
     {
+        DiscardArrivals(1u << actorSeat);
         _avatarRequests.Remove(actorSeat);
         _failedReplacements &= ~(1u << actorSeat);
         _pendingReplacements &= ~(1u << actorSeat);
@@ -287,6 +291,7 @@ public partial class CampusPopulation : Node3D
 
         if (changed)
         {
+            DiscardArrivals(_checkedArrivals);
             _highPoly = highPoly;
             RefreshWind();
 
@@ -534,6 +539,7 @@ public partial class CampusPopulation : Node3D
         CampusAnimationBank.Clear();
         AlternatePlayer = null;
         _avatars.Clear();
+        DiscardArrivals(_checkedArrivals);
         _failedReplacements = 0;
         _pendingReplacements = 0;
         Array.Clear(_animationSeats);
@@ -702,6 +708,7 @@ public partial class CampusPopulation : Node3D
         }
 
         SyncAvatar(actorSeat);
+        DiscardArrivals(1u << actorSeat);
     }
 
     private void ReleaseForReplacement(int seat, CampusAvatar prior)
@@ -712,10 +719,7 @@ public partial class CampusPopulation : Node3D
         _animationSeats[seat] = null;
     }
 
-    private bool NeedsAvatar(int seat)
-    {
-        return (_pendingReplacements & (1u << seat)) != 0 || !_avatars.ContainsKey(seat);
-    }
+    private bool NeedsAvatar(int seat) => (_pendingReplacements & (1u << seat)) != 0 || !_avatars.ContainsKey(seat);
 
     internal void ShowRoom(int roomId, Node3D actorRoot)
     {
@@ -723,6 +727,7 @@ public partial class CampusPopulation : Node3D
 
         if (_visibleRoom != roomId)
         {
+            DiscardArrivals(_checkedArrivals);
             _visibleRoom = roomId;
             RefreshWind();
         }
@@ -731,6 +736,77 @@ public partial class CampusPopulation : Node3D
 
         foreach (int seat in _world.Locations.Keys)
             RefreshAppearance(seat);
+    }
+
+    internal bool PrepareArrivingAvatar(CampusAssetWorker worker, uint arrivals)
+    {
+        DiscardArrivals(~arrivals);
+
+        for (uint pending = arrivals & ~_checkedArrivals; pending != 0; pending &= pending - 1)
+        {
+            int seat = BitOperations.TrailingZeroCount(pending);
+            _checkedArrivals |= 1u << seat;
+            CharacterAppearanceState appearance = SchoolDay.AppearanceOnEntry(seat, _visibleRoom);
+
+            if (_animationSeats[seat]?.CanReuseAppearance(appearance) == true)
+                continue;
+
+            var request = new AvatarRequest(_details.Roster[seat], appearance);
+
+            // An unchanged outfit can use the normal roster warmup without retaining a second copy.
+            if (!_avatars.ContainsKey(seat) && appearance == SchoolDay.Appearance(seat))
+                return RequestAvatar(worker, seat, request);
+
+            return RequestArrival(worker, seat, request);
+        }
+
+        return false;
+    }
+
+    private bool RequestArrival(CampusAssetWorker worker, int seat, AvatarRequest request)
+    {
+        if (!worker.TryPrepare(request.Prepare, Receive))
+            return false;
+
+        request.ArrivalWorker = worker;
+        _arrivalRequests[seat] = request;
+
+        return true;
+
+        void Receive(CampusAvatar.Prepared? prepared)
+        {
+            request.ArrivalWorker = null;
+
+            if (ReferenceEquals(_arrivalRequests[seat], request))
+                request.PreparedArrival = prepared;
+            else
+                prepared?.Dispose();
+        }
+    }
+
+    private void DiscardArrivals(uint seats)
+    {
+        seats &= _checkedArrivals;
+        _checkedArrivals &= ~seats;
+
+        while (seats != 0)
+        {
+            int seat = BitOperations.TrailingZeroCount(seats);
+            _arrivalRequests[seat]?.PreparedArrival?.Dispose();
+            _arrivalRequests[seat] = null;
+            seats &= seats - 1;
+        }
+    }
+
+    private CampusAvatar.Prepared? TakeArrival(int seat)
+    {
+        if (_arrivalRequests[seat] is not { } request || !request.Matches(_details.Roster[seat], SchoolDay.Appearance(seat)))
+            return null;
+
+        request.ArrivalWorker?.InstallPrepared();
+        _arrivalRequests[seat] = null;
+
+        return request.PreparedArrival;
     }
 
     internal bool PrepareNextAvatar(CampusAssetWorker worker, int? roomId = null)
@@ -892,7 +968,7 @@ public partial class CampusPopulation : Node3D
                 return;
 
             _avatarRequests.Remove(actorSeat);
-            avatar = BuildAvatar(actorSeat);
+            avatar = BuildAvatar(actorSeat, TakeArrival(actorSeat));
             RegisterAvatar(actorSeat, avatar);
         }
 
@@ -975,16 +1051,12 @@ public partial class CampusPopulation : Node3D
         private readonly int _generation = Assets.Instance.ClassCacheGeneration;
         private readonly CampusAvatar.Preparation _mode = CampusAvatar.CurrentPreparation;
 
+        internal CampusAssetWorker? ArrivalWorker { get; set; }
+        internal CampusAvatar.Prepared? PreparedArrival { get; set; }
         internal bool Finished { get; set; }
 
-        internal CampusAvatar.Prepared Prepare()
-        {
-            return CampusAvatar.Prepare(Member, Appearance, Appearance.Style, _mode);
-        }
+        internal CampusAvatar.Prepared Prepare() => CampusAvatar.Prepare(Member, Appearance, Appearance.Style, _mode);
 
-        internal bool Matches(RosterMember member, CharacterAppearanceState appearance)
-        {
-            return ReferenceEquals(Member, member) && Appearance == appearance && _mode == CampusAvatar.CurrentPreparation && _generation == Assets.Instance.ClassCacheGeneration;
-        }
+        internal bool Matches(RosterMember member, CharacterAppearanceState appearance) => ReferenceEquals(Member, member) && Appearance == appearance && _mode == CampusAvatar.CurrentPreparation && _generation == Assets.Instance.ClassCacheGeneration;
     }
 }

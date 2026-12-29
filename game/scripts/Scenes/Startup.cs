@@ -17,7 +17,7 @@ public partial class Startup : ColorRect
     {
         GetWindow().ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
 
-        if (OS.HasFeature("android"))
+        if (OS.HasFeature("mobile"))
             GetNode<Button>("ChooseAa2Folder").Pressed += ChooseAa2Folder;
 
         Assets assets = Assets.Instance;
@@ -50,7 +50,7 @@ public partial class Startup : ColorRect
         message.Text = error;
         message.Show();
 
-        if (OS.HasFeature("android"))
+        if (OS.HasFeature("mobile"))
             GetNode<Button>("ChooseAa2Folder").Show();
     }
 

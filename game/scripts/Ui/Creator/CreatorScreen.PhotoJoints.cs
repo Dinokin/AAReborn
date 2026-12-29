@@ -73,7 +73,7 @@ public partial class CreatorScreen
         }
 
         Button reset = PhotoAction(page, "Reset joint", ResetSelection);
-        Label help = Text(page, OS.HasFeature("android") ? "Tap a joint for FK. Double-tap it for IK, then drag an arrow." : "Click a joint for FK. Right-click it for IK, then drag an arrow.");
+        Label help = Text(page, OS.HasFeature("mobile") ? "Tap a joint for FK. Double-tap it for IK, then drag an arrow." : "Click a joint for FK. Right-click it for IK, then drag an arrow.");
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         bones.ItemSelected += i => SelectJoint(names[(int)i].Bone, _shotJointTool);
         mirror.Toggled += ToggleMirror;

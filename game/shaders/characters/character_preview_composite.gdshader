@@ -9,7 +9,10 @@ void vertex() {
 
 void fragment() {
 	vec4 model = texture(TEXTURE, UV);
-	if (model.a > 0.0 && model.a < 1.0) {
+	if (model.a == 0.0) {
+		discard;
+	}
+	if (model.a < 1.0) {
 		model.rgb = clamp(model.rgb / model.a, vec3(0.0), vec3(1.0));
 	}
 	COLOR = model * modulation;

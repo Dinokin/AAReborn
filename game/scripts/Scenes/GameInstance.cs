@@ -11,7 +11,7 @@ public partial class GameInstance : Node
 
     public override void _EnterTree()
     {
-        if (OS.HasFeature("android"))
+        if (OS.HasFeature("mobile"))
         {
             try
             {

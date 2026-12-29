@@ -31,6 +31,7 @@ public partial class CampusRoomView : Control
     private Door? _clickedDoor;
     private TextureButton? _clothesButton;
     private ColorRect? _dialogueDim;
+    private ColorRect? _dialogueHeader;
     private bool _hasRoomGeometry;
     private bool _hasSpeechBubbles;
     private Control? _layers;
@@ -40,6 +41,7 @@ public partial class CampusRoomView : Control
     private ShaderMaterial? _roomDimMaterial;
     private bool _roomDrawPending;
     private float _roomFov;
+    private TextureRect? _roomImage;
     private Node3D? _scenery;
 
     internal int PresentedRoom { get; private set; } = -1;
@@ -321,7 +323,14 @@ public partial class CampusRoomView : Control
                 Name = "DoorHint"
             };
 
-            TextureRect image = AddRoomImage(layers, art, this);
+            var clip = new Control
+            {
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+
+            layers.AddChild(clip);
+            clip.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            TextureRect image = AddRoomImage(clip, art, this);
             var scenery = new Node3D();
             image.AddChild(scenery);
             Camera3D camera = MakeCamera(room.Camera);
@@ -395,10 +404,14 @@ public partial class CampusRoomView : Control
                 _scenery = scenery;
                 _hasRoomGeometry = art.Geometry is not null;
                 BindRoomImage(image);
+                _roomImage = image;
                 _roomDimMaterial = hasForeground ? null : (ShaderMaterial)image.Material;
 
                 if (_dialogueDim is not null)
+                {
+                    ClipRoomImage();
                     RefreshDialogueDim();
+                }
 
                 layers.Resized += QueueRoomDraw;
                 AddChild(layers);
@@ -466,8 +479,9 @@ public partial class CampusRoomView : Control
         ActorRoot.ProcessMode = ProcessModeEnum.Inherit;
     }
 
-    internal void BindDialogueDim(Control conversation, ColorRect dim)
+    internal void BindDialogueDim(Control conversation, ColorRect dim, ColorRect header)
     {
+        header.Resized += ClipRoomImage;
         conversation.VisibilityChanged += Refresh;
         conversation.TreeExiting += Clear;
         Refresh();
@@ -475,15 +489,33 @@ public partial class CampusRoomView : Control
         void Refresh()
         {
             _dialogueDim = conversation.IsVisibleInTree() ? dim : null;
+            _dialogueHeader = _dialogueDim is null ? null : header;
+            ClipRoomImage();
             RefreshDialogueDim();
         }
 
         void Clear()
         {
+            header.Resized -= ClipRoomImage;
             conversation.VisibilityChanged -= Refresh;
             _dialogueDim = null;
+            _dialogueHeader = null;
+            ClipRoomImage();
             RefreshDialogueDim();
         }
+    }
+
+    private void ClipRoomImage()
+    {
+        if (_roomImage is null)
+            return;
+
+        // The room and header share a full-width origin. Leave one row for rounding and preserve the artwork's original UVs.
+        float top = _dialogueHeader is { Color.A: 1 } header ? Mathf.Max(0, Mathf.Floor(header.Size.Y) - 1) : 0;
+        Control clip = _roomImage.GetParent<Control>();
+        clip.ClipContents = top > 0;
+        clip.OffsetTop = top;
+        _roomImage.OffsetTop = -top;
     }
 
     internal void SetSpeechBubblesVisible(bool visible)
@@ -502,6 +534,7 @@ public partial class CampusRoomView : Control
                 continue;
 
             QueueRoomDraw();
+
             break;
         }
     }

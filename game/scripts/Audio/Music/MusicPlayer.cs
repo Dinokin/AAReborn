@@ -16,12 +16,19 @@ internal sealed class MusicPlayer(AudioStreamPlayer player)
     internal bool Playing => player.Playing;
     internal bool IsTransitioning => _transition.IsActive;
 
-    private static AudioStream? LoadTrack(int trackId)
-    {
-        bool customBgmEnabled = GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
+    private static bool CustomMusic => GameSettings.Instance?.GetValue("additional", "custom_bgm_enabled").AsBool() ?? false;
 
-        return Assets.Instance.Music($"Bgm{trackId:00}.ogg", customBgmEnabled);
+    internal static bool PrepareTrack(int trackId)
+    {
+        if (Assets.Instance.PreparingMusic)
+            return false;
+
+        Assets.Instance.PrepareMusic($"Bgm{trackId:00}.ogg", CustomMusic);
+
+        return true;
     }
+
+    private static AudioStream? LoadTrack(int trackId) => Assets.Instance.Music($"Bgm{trackId:00}.ogg", CustomMusic);
 
     internal void Play(int trackId)
     {

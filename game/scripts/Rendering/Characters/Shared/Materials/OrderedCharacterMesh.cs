@@ -13,15 +13,18 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private static readonly ConditionalWeakTable<Material, MaterialChange> Changes = new();
     private static long _materialRevision;
     private static readonly ConditionalWeakTable<Viewport, ViewportMeshes> Groups = new();
-    private readonly List<SurfaceDraws> _draws = [];
     private bool _directionalShadows;
     private NativeRendering.DrawSource _drawSource;
     private NativeRendering.DrawSurface[] _drawSurfaces = [];
+    private SurfaceDraws[] _draws = [];
     private bool _hasHardwareCullMaterials;
     private bool _hasShapes;
     private bool _mirrored;
+    private OutlineOrder? _outlineOrder;
     private MeshInstance3D? _shadowCaster;
     private ShaderMaterial?[] _shadowMaterials = [];
+    private nint _skinning;
+    private bool _skinningChecked;
     private CharacterSkeleton? _sortRig;
     private ArrayMesh? _submittedMesh;
     private long _submittedRevision;
@@ -61,6 +64,8 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     public override void _ExitTree()
     {
+        ReleaseSkinning();
+        _outlineOrder?.Reset();
         _sortRig = null;
         ViewportMeshes meshes = InViewport(GetViewport());
         RemoveFromGroup(meshes.Group);
@@ -96,7 +101,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     private bool HasChangedMaterial(long revision)
     {
-        foreach (SurfaceDraws draws in _draws)
+        foreach (ref readonly SurfaceDraws draws in _draws.AsSpan())
         {
             if (draws.Material is { } material && Changes.TryGetValue(material, out MaterialChange? change) && change.Revision > _submittedRevision)
                 return true;
@@ -118,6 +123,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     internal void ResetForTransfer(Skin skin)
     {
+        ReleaseSkinning();
         Transform = Transform3D.Identity;
         Visible = true;
         Skin = skin;
@@ -186,8 +192,49 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         }
     }
 
+    internal unsafe nint SharedSkinning()
+    {
+        if (_skinningChecked)
+            return _skinning;
+
+        _skinningChecked = true;
+
+        if (_hasShapes || _submittedSkin is null)
+            return 0;
+
+        foreach (ref readonly NativeRendering.DrawSurface draw in _drawSurfaces.AsSpan())
+        {
+            if (draw.SecondPass == 0)
+                continue;
+
+            if ((_sortRig ?? GetNodeOrNull<CharacterSkeleton>(Skeleton)) is { } rig)
+                fixed (NativeRendering.DrawSurface* surfaces = _drawSurfaces)
+                {
+                    var request = new NativeRendering.SkinRequest(rig.Handle, _drawSource.Mesh, (nint)surfaces, _drawSurfaces.Length);
+                    _skinning = NativeRendering.Runtime->BindSkinning(request);
+                }
+
+            break;
+        }
+
+        return _skinning;
+    }
+
+    internal unsafe void ReleaseSkinning()
+    {
+        _skinningChecked = false;
+
+        if (_skinning == 0)
+            return;
+
+        NativeRendering.Runtime->ReleaseSkinning(_skinning);
+        _skinning = 0;
+    }
+
     internal int SubmitDraws(float rendererDepth, int drawIndex, bool directionalShadows, bool detachedThumbnail = false)
     {
+        ReleaseSkinning();
+        _outlineOrder?.Reset();
         var mesh = (ArrayMesh)Mesh;
         bool meshChanged = _submittedMesh != mesh;
         Skin? skin = Skin;
@@ -208,9 +255,9 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         bool useFragmentCulling = _hasHardwareCullMaterials && (detachedThumbnail || _mirrored);
         NeedsDirectionalLight = false;
 
-        for (var surface = 0; surface < _draws.Count; surface++)
+        for (var surface = 0; surface < _draws.Length; surface++)
         {
-            SurfaceDraws draws = _draws[surface];
+            ref SurfaceDraws draws = ref _draws[surface];
             Material? material = GetActiveMaterial(surface);
             bool materialChanged = meshChanged || draws.Material != material;
 
@@ -250,18 +297,18 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
                     SubmitShadow(surface, material);
                     shadowChanged = true;
                 }
+
+                _drawSurfaces[surface] = new NativeRendering.DrawSurface(draws.Color.GetInstanceId(), draws.VisibleOutline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
             }
 
             NeedsDirectionalLight |= draws.NeedsDirectionalLight;
-            MeshInstance3D? visibleOutline = draws.OutlineEnabled ? draws.Outline : null;
 
             // Godot sorts alpha instances by decreasing distance minus the sorting offset.
-            _drawSurfaces[surface] = new NativeRendering.DrawSurface(draws.Color.GetInstanceId(), visibleOutline?.GetInstanceId() ?? 0, material?.GetInstanceId() ?? 0);
             draws.Color.SortingOffset = rendererDepth + drawIndex;
 
             drawIndex++;
 
-            if (visibleOutline is null)
+            if (draws.VisibleOutline is not { } visibleOutline)
                 continue;
 
             visibleOutline.SortingOffset = rendererDepth + drawIndex;
@@ -285,26 +332,32 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     private void SplitSurfaces(ArrayMesh source, Skin? skin)
     {
-        foreach (SurfaceDraws draws in _draws)
+        foreach (ref readonly SurfaceDraws draws in _draws.AsSpan())
         {
             RemoveDraw(draws.Color);
             RemoveDraw(draws.Outline);
         }
-
-        _draws.Clear();
 
         _hasHardwareCullMaterials = false;
 
         long[]? copies = null;
 
         int surfaceCount = source.GetSurfaceCount();
+        int blendShapeCount = source.GetBlendShapeCount();
+
+        if (_draws.Length != surfaceCount)
+        {
+            _draws = new SurfaceDraws[surfaceCount];
+            _drawSurfaces = new NativeRendering.DrawSurface[surfaceCount];
+        }
+
         // Keep Godot's packed vertices, skin and blend shapes intact across split draws.
         using Array? packed = surfaceCount > 1 ? source._Surfaces : null;
 
         for (var surface = 0; surface < surfaceCount; surface++)
         {
-            ArrayMesh geometry = packed is null ? source : DrawGeometry(source, packed, surface);
-            _draws.Add(new SurfaceDraws(CreateDraw(geometry, skin)));
+            ArrayMesh geometry = packed is null ? source : DrawGeometry(source, packed, surface, blendShapeCount);
+            _draws[surface] = new SurfaceDraws(CreateDraw(geometry, skin));
 
             if (geometry != source && (source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUseDynamicUpdate) != 0)
             {
@@ -316,23 +369,20 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (copies is not null)
             source.SetMeta("_aa_split_draws", copies);
 
-        _hasShapes = source.GetBlendShapeCount() != 0;
+        _hasShapes = blendShapeCount != 0;
 
         Layers = 0;
         _submittedMesh = source;
-
-        if (_drawSurfaces.Length != _draws.Count)
-            _drawSurfaces = new NativeRendering.DrawSurface[_draws.Count];
     }
 
-    private static ArrayMesh DrawGeometry(ArrayMesh source, Array packed, int surface)
+    private static ArrayMesh DrawGeometry(ArrayMesh source, Array packed, int surface, int blendShapeCount)
     {
         var geometry = new ArrayMesh
         {
             BlendShapeMode = source.BlendShapeMode
         };
 
-        for (int shape = 0, blendShapeCount = source.GetBlendShapeCount(); shape < blendShapeCount; shape++)
+        for (var shape = 0; shape < blendShapeCount; shape++)
             geometry.AddBlendShape(source.GetBlendShapeName(shape));
 
         using Variant entry = packed[surface];
@@ -369,7 +419,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         _shadowCaster ??= CreateDraw(source, skin);
         _shadowCaster.Mesh = source;
         _shadowCaster.CastShadow = ShadowCastingSetting.ShadowsOnly;
-        _shadowMaterials = new ShaderMaterial?[source.GetSurfaceCount()];
+        _shadowMaterials = new ShaderMaterial?[_draws.Length];
     }
 
     private static void RemoveDraw(MeshInstance3D? draw)
@@ -455,7 +505,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
             _submittedSkin = skin;
 
             if (!newDraws)
-                foreach (SurfaceDraws draws in _draws)
+                foreach (ref readonly SurfaceDraws draws in _draws.AsSpan())
                 {
                     Rebind(draws.Color, skin);
 
@@ -470,11 +520,11 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         if (!_hasShapes)
             return;
 
-        foreach (SurfaceDraws draws in _draws)
+        foreach (ref readonly SurfaceDraws draws in _draws.AsSpan())
         {
             NativeRendering.CopyWeights(this, draws.Color);
 
-            if (draws.OutlineEnabled && draws.Outline is { } outline)
+            if (draws.VisibleOutline is { } outline)
                 NativeRendering.CopyWeights(this, outline);
         }
 
@@ -486,7 +536,117 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     {
         internal readonly StringName Group = new($"_aa_ordered_meshes_{viewport.GetInstanceId()}");
         internal int LiquidEffects;
+        internal OutlineOrder? Outlines;
         internal ulong Revision;
+    }
+
+    internal sealed class OutlineOrder
+    {
+        // The backdrop and simple body occupy the first two priorities.
+        private const int FirstPriority = (int)Material.RenderPriorityMin + 2;
+        internal readonly List<OrderedCharacterMesh> Meshes = [];
+        private readonly Dictionary<Material, int> _lastUse = [];
+        private readonly List<int> _paired = [];
+        private readonly List<Passes> _passes = [];
+
+        internal void Add(OrderedCharacterMesh mesh)
+        {
+            Meshes.Add(mesh);
+            mesh._outlineOrder = this;
+
+            foreach (ref readonly SurfaceDraws draw in mesh._draws.AsSpan())
+            {
+                if (draw.Material is not { RenderPriority: CharacterMaterialPasses.WritePriority } color)
+                    continue;
+
+                Material? outline = draw.VisibleOutline?.MaterialOverride;
+                _lastUse[color] = _passes.Count;
+
+                if (outline is { RenderPriority: CharacterMaterialPasses.WritePriority })
+                    _lastUse[outline] = _passes.Count;
+                else
+                    outline = null;
+
+                _passes.Add(new Passes(draw.Color, draw.VisibleOutline, color, outline));
+            }
+        }
+
+        internal void Apply()
+        {
+            int lastShared = -1;
+
+            // A shared material has only one priority. Keep its entire interval in depth order.
+            // Only an isolated outline can use the color instance's skinned vertices and depth.
+            for (var index = 0; index < _passes.Count && FirstPriority + _paired.Count < CharacterMaterialPasses.WritePriority; index++)
+            {
+                Passes draw = _passes[index];
+                int last = _lastUse[draw.Color];
+
+                if (draw.Outline is { } outline)
+                {
+                    last = Math.Max(last, _lastUse[outline]);
+
+                    if (lastShared < index && last == index)
+                    {
+                        draw.Instance.MaterialOverlay = outline;
+                        draw.Edge!.Visible = false;
+                        _paired.Add(index);
+                    }
+                }
+
+                lastShared = Math.Max(lastShared, last);
+            }
+
+            if (_paired.Count == 0)
+                return;
+
+            // Keep the final outline and all following draws at their original priority.
+            var pair = 0;
+
+            for (var index = 0; index <= _paired[^1]; index++)
+            {
+                Passes draw = _passes[index];
+
+                if (_lastUse[draw.Color] == index)
+                    draw.Color.RenderPriority = FirstPriority + pair;
+
+                if (_paired[pair] == index)
+                    pair++;
+
+                if (pair < _paired.Count && draw.Outline is { } outline && _lastUse[outline] == index)
+                    outline.RenderPriority = FirstPriority + pair;
+            }
+        }
+
+        internal void Reset()
+        {
+            foreach (OrderedCharacterMesh mesh in Meshes)
+            {
+                mesh._outlineOrder = null;
+                mesh._skinningChecked = mesh._skinning != 0;
+            }
+
+            foreach (int index in _paired)
+            {
+                Passes draw = _passes[index];
+                draw.Instance.MaterialOverlay = null;
+                draw.Edge!.Visible = true;
+            }
+
+            if (_paired.Count != 0)
+                foreach (Material material in _lastUse.Keys)
+                {
+                    if (material.RenderPriority < CharacterMaterialPasses.WritePriority)
+                        material.RenderPriority = CharacterMaterialPasses.WritePriority;
+                }
+
+            Meshes.Clear();
+            _passes.Clear();
+            _lastUse.Clear();
+            _paired.Clear();
+        }
+
+        private readonly record struct Passes(MeshInstance3D Instance, MeshInstance3D? Edge, Material Color, Material? Outline);
     }
 
     private sealed class MaterialChange
@@ -494,11 +654,12 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         internal long Revision;
     }
 
-    private sealed record SurfaceDraws(MeshInstance3D Color)
+    private record struct SurfaceDraws(MeshInstance3D Color)
     {
         internal MeshInstance3D? Outline { get; set; }
         internal Material? Material { get; set; }
         internal bool OutlineEnabled { get; set; }
+        internal readonly MeshInstance3D? VisibleOutline => OutlineEnabled ? Outline : null;
         internal bool NeedsDirectionalLight { get; set; }
     }
 }

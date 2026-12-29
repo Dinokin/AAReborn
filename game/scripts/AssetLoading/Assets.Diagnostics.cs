@@ -48,6 +48,9 @@ public partial class Assets
         public void Dispose()
         {
             _assetCharacter = _previous;
+
+            if (_previous is null)
+                _characterFiles?.Clear();
         }
     }
 }

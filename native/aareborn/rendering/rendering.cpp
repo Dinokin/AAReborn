@@ -4,10 +4,14 @@
 #include "../rig/rig.h"
 #include "../simd/transform_simd.h"
 #include "core/io/image.h"
+#include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/resources/3d/skin.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh.h"
+#include "servers/rendering/rendering_device.h"
+#include "servers/rendering/rendering_server.h"
+#include "skinning_shader.h"
 #include <algorithm>
 #include <cmath>
 
@@ -19,6 +23,12 @@ namespace
 
     #include "blend_shapes.inl"
     #include "draw_order.inl"
+}
+
+#include "skinning.inl"
+
+namespace
+{
     #include "mesh_surface.inl"
     #include "materials.inl"
 }
@@ -39,6 +49,9 @@ const void* aa::rendering_api()
         decltype(&add_surface) add_surface_fn = add_surface;
         decltype(&adjust_shapes) adjust_shapes_fn = adjust_shapes;
         decltype(&submit_projections) submit_projections_fn = submit_projections;
+        decltype(&bind_skinning) bind_skinning_fn = bind_skinning;
+        decltype(&release_skinning) release_skinning_fn = release_skinning;
+        decltype(&dispatch_skinning) dispatch_skinning_fn = dispatch_skinning;
     } api {};
 
     return &api;

@@ -65,6 +65,8 @@ The first build needs network access. The script initializes the Godot submodule
 
 Keep build paths relative to the repository. Discover installed tools through `PATH`, standard environment variables or the platform's toolchain discovery.
 
+Keep the Godot submodule upstream and unmodified, including during builds and profiling. Implement rendering changes in the project using Godot's public APIs, shaders and the existing AAReborn module.
+
 ### Local development
 
 1. Run `python native/build.py editor` to build the custom Godot 4.8 .NET editor and GodotSharp assemblies.

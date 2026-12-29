@@ -48,6 +48,7 @@ internal sealed partial class CharacterDrawOrder : Node
 
     public override void _ExitTree()
     {
+        _meshes.Outlines?.Reset();
         RenderingServer.FramePreDraw -= UpdateOrder;
         UnsubscribeParents();
         InvalidateBranches();
@@ -104,7 +105,8 @@ internal sealed partial class CharacterDrawOrder : Node
     {
         Span<DrawBranch> branches = CollectionsMarshal.AsSpan(_branches);
         Span<NativeRendering.DrawTransform> transforms = CollectionsMarshal.AsSpan(_transforms);
-        NativeRendering.UpdateTransforms(transforms, CollectionsMarshal.AsSpan(_frames.Bounds), camera.GetInstanceId(), default);
+        ulong cameraId = camera.GetInstanceId();
+        NativeRendering.UpdateTransforms(transforms, CollectionsMarshal.AsSpan(_frames.Bounds), cameraId, default);
 
         for (var index = 1; index < branches.Length; index++)
         {
@@ -115,7 +117,7 @@ internal sealed partial class CharacterDrawOrder : Node
             }
         }
 
-        _frames.Apply(DirectionalShadowLight?.ShadowEnabled ?? true);
+        _frames.Apply(DirectionalShadowLight?.ShadowEnabled ?? true, outlines: _meshes.Outlines, camera: cameraId);
     }
 
     private void InvalidateBranches()
@@ -238,6 +240,7 @@ internal sealed partial class CharacterDrawOrder : Node
         private readonly Comparison<int> _compare;
         private readonly List<DrawFrame> _frames = [];
         private readonly List<int> _order = [];
+        private readonly List<nint> _skinning = [];
         private readonly List<NativeRendering.DrawSurface> _surfaces = [];
 
         internal DrawQueue() => _compare = Compare;
@@ -329,12 +332,16 @@ internal sealed partial class CharacterDrawOrder : Node
             }
         }
 
-        internal unsafe void Apply(bool directionalShadows = true, bool detachedThumbnail = false)
+        internal unsafe void Apply(bool directionalShadows = true, bool detachedThumbnail = false, OrderedCharacterMesh.OutlineOrder? outlines = null, ulong camera = 0)
         {
             int count = _frames.Count;
 
             if (count == 0)
+            {
+                outlines?.Reset();
+
                 return;
+            }
 
             if (_order.Count != count)
             {
@@ -397,7 +404,63 @@ internal sealed partial class CharacterDrawOrder : Node
                 }
             }
 
+            if (outlines is not null)
+            {
+                OrderOutlines(outlines, order);
+                DispatchSkinning(camera);
+            }
+
             NeedsDirectionalLight = lightReceivers != 0;
+        }
+
+        private unsafe void DispatchSkinning(ulong camera)
+        {
+            _skinning.Clear();
+
+            foreach (DrawFrame frame in _frames)
+            {
+                nint group = frame.Mesh.SharedSkinning();
+
+                if (group != 0)
+                    _skinning.Add(group);
+            }
+
+            if (_skinning.Count == 0)
+                return;
+
+            fixed (nint* groups = CollectionsMarshal.AsSpan(_skinning))
+            {
+                if (NativeRendering.Runtime->DispatchSkinning(groups, _skinning.Count, camera) != 0)
+                    return;
+            }
+
+            foreach (DrawFrame frame in _frames)
+                frame.Mesh.ReleaseSkinning();
+        }
+
+        private void OrderOutlines(OrderedCharacterMesh.OutlineOrder outlines, ReadOnlySpan<int> order)
+        {
+            // Early draws stay in tree order. Camera-sorted and stencil-read passes keep independent sort offsets.
+            Span<DrawFrame> frames = CollectionsMarshal.AsSpan(_frames);
+            var count = 0;
+
+            while (count < order.Length && frames[order[count]].Group == DrawGroup.Early)
+            {
+                if (count < outlines.Meshes.Count && outlines.Meshes[count] != frames[order[count]].Mesh)
+                    outlines.Reset();
+
+                count++;
+            }
+
+            if (outlines.Meshes.Count == count)
+                return;
+
+            outlines.Reset();
+
+            for (var index = 0; index < count; index++)
+                outlines.Add(frames[order[index]].Mesh);
+
+            outlines.Apply();
         }
     }
 

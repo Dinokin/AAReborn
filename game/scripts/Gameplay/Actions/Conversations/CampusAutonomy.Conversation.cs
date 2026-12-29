@@ -1,5 +1,5 @@
-﻿using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Actions.Conversations;
+﻿using AAReborn.Gameplay.Actions.Conversations;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using Godot;
@@ -11,7 +11,7 @@ internal sealed partial class CampusAutonomy
     private readonly CampusConversationActions _conversations;
 
     internal Func<int, NpcPlan, bool>? PlayerPrompt { get; set; }
-    internal Action<int>? PlayerConversationApproaching { get; set; }
+    internal Action<int, int>? PlayerConversationApproaching { get; set; }
 
     internal static bool HasRefusal(int action) => action is >= (int)CampusAction.Apologize and <= (int)CampusAction.Reprimand
         or >= (int)CampusAction.GetAlongWithSomeone and <= (int)CampusAction.SpreadBadRumor

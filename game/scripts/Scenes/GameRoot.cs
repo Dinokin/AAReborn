@@ -58,7 +58,7 @@ public partial class GameRoot : Control
         Tween introTween = BeginFade(Colors.White, 1);
         Reveal(introTween, FadeSeconds);
 
-        if (OS.HasFeature("android") && AndroidHardlinker.Execute() is { Active: true } transfer)
+        if (OS.HasFeature("mobile") && AndroidHardlinker.Execute() is { Active: true } transfer)
             OpenHardlinker(transfer);
     }
 

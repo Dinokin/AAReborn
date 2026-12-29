@@ -297,6 +297,7 @@ internal static partial class CharacterModel
                 {
                     int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
                     byte coverage = masks.IsEmpty ? byte.MaxValue : masks[pixel];
+
                     if (coverage is 0 or byte.MaxValue)
                     {
                         byte[] lookup = coverage == 0 ? skinLookup : fullCoverage;
@@ -334,9 +335,11 @@ internal static partial class CharacterModel
                 const int sampleStride = 257 * RgbaBytes;
                 var flat = 0;
 
-                for (var pixel = maskPixels.Length - RgbaBytes; pixel >= 0; pixel -= sampleStride)
+                for (int pixel = maskPixels.Length - RgbaBytes; pixel >= 0; pixel -= sampleStride)
+                {
                     if (maskPixels[pixel] is 0 or byte.MaxValue)
                         flat++;
+                }
 
                 return flat > maskPixels.Length / sampleStride / 2;
             }
@@ -344,6 +347,7 @@ internal static partial class CharacterModel
             static byte Blend(int skinByte, int tanByte, float strength)
             {
                 float blended = skinByte + (tanByte - skinByte) * strength;
+
                 return (byte)Math.Clamp(MathF.Round(blended), 0, byte.MaxValue);
             }
         }

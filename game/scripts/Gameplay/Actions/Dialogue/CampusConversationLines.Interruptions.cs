@@ -81,6 +81,14 @@ internal sealed partial class CampusConversationLines
         // 460CF0 selects the original one-shot row without a menu.
         Interruption(speaker, PublicSlapReplyRow);
 
+    internal int PublicSlapClip(int personality, byte[]? playerCard)
+    {
+        if (ReadPersonality(personality).ReadRow(PublicSlapReplyRow) is not { Lines.Length: > 0 } row)
+            return default(CampusConversationLine).Clip;
+
+        return ResolveHeightClip(row.Lines[0].Clip, () => playerCard);
+    }
+
     internal static IEnumerable<CampusInterruptionReply> InterruptionContest(CampusSocialState social, int player, int selected, int partner)
     {
         // 0x4578D0 assigns the selected NPC to answer the challenge and the other NPC to decide.

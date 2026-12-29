@@ -63,6 +63,7 @@ public partial class CampusRoomView
         AddChild(layers);
         layers.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _layers = layers;
+        _roomImage = null;
         _roomDimMaterial = null;
         RefreshDialogueDim();
         _camera = null;

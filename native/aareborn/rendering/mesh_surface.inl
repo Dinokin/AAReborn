@@ -130,11 +130,19 @@ void prepare_surface(const SurfaceInput& input)
         prepare_vertices<false>(input);
 }
 
+enum class skinning : int
+{
+    none = 0,
+    skeleton = 1,
+    shared = 2
+};
+
 struct MeshTarget
 {
     uint64_t mesh;
     const int* indices;
-    int count, skinned;
+    int count;
+    skinning skin;
 };
 
 void add_surface(const SurfaceInput& source, const MeshTarget& target)
@@ -154,11 +162,20 @@ void add_surface(const SurfaceInput& source, const MeshTarget& target)
     input.open.normals = normals.ptrw();
     input.uvs = uvs.ptrw();
 
-    if (target.skinned)
+    if (target.skin != skinning::none)
     {
         // Unused influences are skipped by prepare_vertices.
-        joints.resize_initialized(input.count * influences);
-        weights.resize_initialized(input.count * influences);
+        if (source.open.vertices)
+        {
+            joints.resize_initialized(input.count * influences);
+            weights.resize_initialized(input.count * influences);
+        }
+        else
+        {
+            joints.resize_uninitialized(input.count * influences);
+            weights.resize_uninitialized(input.count * influences);
+        }
+
         input.joints = joints.ptrw();
         input.weights = weights.ptrw();
     }
@@ -171,7 +188,19 @@ void add_surface(const SurfaceInput& source, const MeshTarget& target)
         input.closed.normals = closed_normals.ptrw();
     }
 
-    prepare_surface(input);
+    if (source.open.vertices)
+    {
+        prepare_surface(input);
+    }
+    else
+    {
+        std::copy_n(source.open.positions, input.count, input.open.positions);
+        std::copy_n(source.open.normals, input.count, input.open.normals);
+        std::copy_n(source.uvs, input.count, input.uvs);
+        std::copy_n(source.joints, input.count * influences, input.joints);
+        std::copy_n(source.weights, input.count * influences, input.weights);
+    }
+
     indices.resize_uninitialized(target.count);
     std::copy_n(target.indices, target.count, indices.ptrw());
     Array arrays;
@@ -181,7 +210,7 @@ void add_surface(const SurfaceInput& source, const MeshTarget& target)
     arrays[Mesh::ARRAY_TEX_UV] = uvs;
     arrays[Mesh::ARRAY_INDEX] = indices;
 
-    if (target.skinned)
+    if (target.skin != skinning::none)
     {
         arrays[Mesh::ARRAY_BONES] = joints;
         arrays[Mesh::ARRAY_WEIGHTS] = weights;
@@ -195,6 +224,12 @@ void add_surface(const SurfaceInput& source, const MeshTarget& target)
         blink[Mesh::ARRAY_VERTEX] = closed_positions;
         blink[Mesh::ARRAY_NORMAL] = closed_normals;
         shapes.push_back(blink);
+    }
+
+    if (target.skin == skinning::shared)
+    {
+        add_skin_surface(*mesh, arrays);
+        return;
     }
 
     mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, shapes);

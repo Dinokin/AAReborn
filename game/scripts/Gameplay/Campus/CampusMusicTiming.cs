@@ -55,6 +55,8 @@ internal sealed class CampusMusicTiming
 
     internal int LastWinningScore { get; private set; }
 
+    internal int? UpcomingTrack { get; private set; }
+
     internal int Category { get; private set; } = CampusMusicRules.EmptyRoomCategory;
 
     internal CampusAmbienceCheckpoint CaptureCheckpoint() => new(DelayMilliseconds, ElapsedMilliseconds, SampleElapsedMilliseconds, LastWinningScore)
@@ -173,6 +175,7 @@ internal sealed class CampusMusicTiming
 
     internal CampusMusicRequest? Tick(CampusMusicSnapshot snapshot, uint elapsedMilliseconds)
     {
+        UpcomingTrack = null;
         CampusMusicSelection selected = CampusMusicRules.Resolve(snapshot);
 
         if (selected.SuppressEvaluation)
@@ -226,7 +229,12 @@ internal sealed class CampusMusicTiming
         ElapsedMilliseconds = unchecked(ElapsedMilliseconds + elapsedMilliseconds);
 
         if (!_resampleAfterOverride && ElapsedMilliseconds < DelayMilliseconds)
+        {
+            if (DelayMilliseconds - ElapsedMilliseconds <= RegularMusicFadeMilliseconds && snapshot.CurrentTrack != selected.TrackId && snapshot.PendingTrack != selected.TrackId)
+                UpcomingTrack = selected.TrackId;
+
             return snapshot.IsPlaying || snapshot.TransitionPending ? null : new CampusMusicRequest(snapshot.CurrentTrack, 0);
+        }
 
         LastWinningScore = selected.Score;
 

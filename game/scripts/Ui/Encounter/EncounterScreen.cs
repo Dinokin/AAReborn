@@ -273,6 +273,8 @@ public partial class EncounterScreen : Control
 
         _lightingPass = CharacterShadows.CreateLight();
 
+        OrderedCharacterMesh.InViewport(viewport).Outlines = new OrderedCharacterMesh.OutlineOrder();
+
         viewport.AddChild(new CharacterDrawOrder
         {
             DirectionalShadowLight = _lightingPass,
@@ -367,54 +369,6 @@ public partial class EncounterScreen : Control
             // Godot retains Once on the node after the rendering server consumes the draw.
             if (mode == SubViewport.UpdateMode.Once)
                 backdrop.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        }
-    }
-
-    internal sealed partial class EncounterBackgroundViewport : SubViewport
-    {
-        private bool _direct;
-
-        internal ShaderMaterial Composite { get; } = new()
-        {
-            Shader = GD.Load<Shader>("res://game/shaders/characters/encounter_backdrop.gdshader")
-        };
-
-        internal bool SetLiveRoom(TextureRect image, Texture2D? room, bool hasSpeechBubbles)
-        {
-            bool direct = room is not null && OS.HasFeature("android") && !hasSpeechBubbles && !HasForeground(image);
-
-            if (direct && _direct)
-                return true;
-
-            RenderTargetUpdateMode = direct || room is null ? UpdateMode.Once : UpdateMode.WhenParentVisible;
-
-            if (_direct == direct)
-                return false;
-
-            _direct = direct;
-            Composite.SetShaderParameter("live_room", direct);
-            Composite.SetShaderParameter("room_image", direct ? room! : default(Variant));
-
-            if (direct)
-            {
-                Composite.SetShaderParameter("room_scale", ((ShaderMaterial)image.Material).GetShaderParameter("room_scale"));
-                Composite.SetShaderParameter("dim", new Vector4(0, 0, BackgroundBlueChannel, BackgroundDimOpacity));
-            }
-
-            return direct;
-        }
-
-        private static bool HasForeground(TextureRect image)
-        {
-            Node layers = image.GetParent();
-
-            for (int index = image.GetIndex() + 1, count = layers.GetChildCount(); index < count; index++)
-            {
-                if (layers.GetChild(index) is not CampusSpeechBubbles)
-                    return true;
-            }
-
-            return false;
         }
     }
 
@@ -923,6 +877,54 @@ public partial class EncounterScreen : Control
         StopEncounterAudio();
         GameSession.Instance.EndRenderedEncounter(Session);
         EndRequested?.Invoke();
+    }
+
+    internal sealed partial class EncounterBackgroundViewport : SubViewport
+    {
+        private bool _direct;
+
+        internal ShaderMaterial Composite { get; } = new()
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/characters/encounter_backdrop.gdshader")
+        };
+
+        internal bool SetLiveRoom(TextureRect image, Texture2D? room, bool hasSpeechBubbles)
+        {
+            bool direct = room is not null && !hasSpeechBubbles && !HasForeground(image);
+
+            if (direct && _direct)
+                return true;
+
+            RenderTargetUpdateMode = direct || room is null ? UpdateMode.Once : UpdateMode.WhenParentVisible;
+
+            if (_direct == direct)
+                return false;
+
+            _direct = direct;
+            Composite.SetShaderParameter("live_room", direct);
+            Composite.SetShaderParameter("room_image", direct ? room! : default(Variant));
+
+            if (direct)
+            {
+                Composite.SetShaderParameter("room_scale", ((ShaderMaterial)image.Material).GetShaderParameter("room_scale"));
+                Composite.SetShaderParameter("dim", new Vector4(0, 0, BackgroundBlueChannel, BackgroundDimOpacity));
+            }
+
+            return direct;
+        }
+
+        private static bool HasForeground(TextureRect image)
+        {
+            Node layers = image.GetParent();
+
+            for (int index = image.GetIndex() + 1, count = layers.GetChildCount(); index < count; index++)
+            {
+                if (layers.GetChild(index) is not CampusSpeechBubbles)
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     private enum ActionKind

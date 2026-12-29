@@ -5,7 +5,7 @@ namespace AAReborn.Rendering.Characters.Shared.Materials;
 
 internal static class CharacterMaterialPasses
 {
-    private const int WritePriority = -2;
+    internal const int WritePriority = -2;
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
     private static readonly StringName DirectToonSource = "direct_toon_source";
@@ -14,8 +14,6 @@ internal static class CharacterMaterialPasses
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
     private static readonly Dictionary<Shader, StencilShaderKey> VariantKeys = [];
     private static readonly Dictionary<DirectToonKey, Shader> DirectToonShaders = [];
-    private static readonly bool AndroidVulkan = OS.HasFeature("android") && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
-    private static readonly bool UseHardwareToonCulling = AndroidVulkan || OperatingSystem.IsWindows() && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
 
     internal static void Apply(Material material, XxMeshStencil stencil)
     {
@@ -47,11 +45,12 @@ internal static class CharacterMaterialPasses
         if (material is ShaderMaterial custom)
         {
             Shader source = custom.Shader;
-            bool cullFront = UseHardwareToonCulling && CharacterLighting.IsToonShader(source.ResourcePath) && !custom.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool();
+            string sourcePath = source.ResourcePath;
 
             custom.Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass)
             {
-                CullFront = cullFront
+                CullFront = CharacterLighting.IsToonShader(sourcePath) && !custom.GetShaderParameter(CharacterModel.Uniforms.TwoSided).AsBool(),
+                SolidOutline = sourcePath is ("res://game/shaders/characters/character_outline.gdshader" or "res://game/shaders/characters/character_torso_outline.gdshader") && custom.GetShaderParameter(CharacterModel.Uniforms.AlphaCutoff).AsSingle() == 0
             });
         }
         else if (material is BaseMaterial3D standard)
@@ -90,7 +89,7 @@ internal static class CharacterMaterialPasses
         return path;
     }
 
-    internal static bool HasHardwareToonCulling(Material? material) => UseHardwareToonCulling && material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
+    internal static bool HasHardwareToonCulling(Material? material) => material is ShaderMaterial { Shader: { } shader } && HardwareCullKey(shader, shader.HasMeta(DirectToonSource)).HasValue;
 
     internal static bool NeedsDirectionalLight(Material? material) => material is ShaderMaterial { Shader: { } shader } && !shader.HasMeta(DirectToonSource) && CharacterLighting.UsesCharacterLightingShader(shader);
 
@@ -140,11 +139,11 @@ internal static class CharacterMaterialPasses
     internal static void SetDirectToonLighting(ShaderMaterial material, bool direct, bool shadowPass)
     {
         Shader source = material.Shader;
-        bool shadowFree = AndroidVulkan && !shadowPass;
+        bool shadowFree = !shadowPass;
 
         if (source.HasMeta(DirectToonSource))
         {
-            if (direct && (!AndroidVulkan || source.HasMeta(ShadowFreeToon) == shadowFree))
+            if (direct && source.HasMeta(ShadowFreeToon) == shadowFree)
                 return;
 
             using Variant original = source.GetMeta(DirectToonSource);
@@ -173,6 +172,7 @@ internal static class CharacterMaterialPasses
             if (!DirectToonShaders.TryGetValue(directKey, out Shader? variant))
             {
                 const string directHeader = SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING";
+
                 variant = new Shader
                 {
                     Code = source.Code.Replace(SpatialDeclaration, shadowFree ? directHeader + "\n#define CHARACTER_SHADOW_FREE_TOON" : directHeader, StringComparison.Ordinal)
@@ -205,7 +205,8 @@ internal static class CharacterMaterialPasses
             string depthTest = key.Pass == CharacterDrawPass.SortWithoutDepthTest ? "\nrender_mode depth_test_disabled;" : "";
             string cull = key.CullFront ? "\n#define CHARACTER_CULL_FRONT" : "";
             string lighting = key.StageLighting ? "\n#define CHARACTER_STAGE_LIGHTING" : "";
-            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}{lighting}");
+            string outline = key.SolidOutline ? "\n#define CHARACTER_SOLID_OUTLINE" : "";
+            string header = FormattableString.Invariant($"{SpatialDeclaration}\nstencil_mode {stencilMode}, {key.Reference};{stencilRead}{orderedDraw}{depthTest}{cull}{lighting}{outline}");
 
             var variant = new Shader
             {
@@ -225,6 +226,7 @@ internal static class CharacterMaterialPasses
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
     {
         internal bool CullFront { get; init; }
+        internal bool SolidOutline { get; init; }
         internal bool StageLighting { get; init; }
     }
 }

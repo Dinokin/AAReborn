@@ -15,13 +15,10 @@ public partial class GameRoot
     private void PlayBedroomMusic()
     {
         _music.Play(GameSession.Instance.Weekday == DayOfWeek.Sunday ? SundayBedroomMusic : TitleMusic);
+        MusicPlayer.PrepareTrack(CampusMusicRules.DefaultTrack);
     }
 
-    private void RequestEncounterMusic(CampusEncounterRequest request, int playerSeat)
-    {
-        int encounterTrack = request.GetForcedParticipants(playerSeat).Any ? CampusMusicRules.PlayerForceTrack : CampusMusicRules.PlayerEncounterTrack;
-        _music.Request(encounterTrack, EncounterMusicFadeMilliseconds);
-    }
+    private static int EncounterTrack(CampusEncounterRequest request, int playerSeat) => request.GetForcedParticipants(playerSeat).Any ? CampusMusicRules.PlayerForceTrack : CampusMusicRules.PlayerEncounterTrack;
 
     private CampusMusicPlayback MusicPlayback() => new(_music.CurrentTrack, _music.QueuedTrack, _music.Playing, _music.IsTransitioning);
 

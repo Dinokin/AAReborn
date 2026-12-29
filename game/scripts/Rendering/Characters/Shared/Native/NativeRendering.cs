@@ -71,6 +71,9 @@ internal static unsafe class NativeRendering
         internal delegate* unmanaged[Cdecl]<in SurfaceInput, in MeshTarget, void> AddSurface;
         internal delegate* unmanaged[Cdecl]<ShapeUpdate*, int, void> AdjustShapes;
         internal delegate* unmanaged[Cdecl]<ProjectionTarget*, int, in ProjectionParameters, Transform3D*, int> SubmitProjections;
+        internal delegate* unmanaged[Cdecl]<in SkinRequest, nint> BindSkinning;
+        internal delegate* unmanaged[Cdecl]<nint, void> ReleaseSkinning;
+        internal delegate* unmanaged[Cdecl]<nint*, int, ulong, int> DispatchSkinning;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -142,7 +145,14 @@ internal static unsafe class NativeRendering
         internal MorphVertex* Sampled;
     }
 
-    internal readonly record struct MeshTarget(ulong Mesh, nint Indices, int Count, int Skinned);
+    internal enum Skinning
+    {
+        None = 0,
+        Skeleton = 1,
+        Shared = 2
+    }
+
+    internal readonly record struct MeshTarget(ulong Mesh, nint Indices, int Count, Skinning Skin);
 
     internal readonly record struct FigureSection(nint Indices, nint Normals, nint Uvs);
 
@@ -177,6 +187,7 @@ internal static unsafe class NativeRendering
     }
 
     internal readonly record struct DrawSurface(ulong FirstPass, ulong SecondPass, ulong Material);
+    internal readonly record struct SkinRequest(ulong Rig, ulong Mesh, nint Surfaces, int Count);
     internal readonly record struct DrawSource(ulong Instance, ulong Mesh, ulong Skin, ulong ShapeTarget);
     internal readonly record struct DrawCommand(DrawSource Source, int First, int Count, float Depth, int Shapes);
     internal readonly record struct DrawCursor(int Frame, int Offset);

@@ -8,6 +8,10 @@ public partial class Assets
 {
     private const string AudioPack = "jg2p07_00_00";
     private readonly Dictionary<string, AudioStream?> _sounds = new(StringComparer.OrdinalIgnoreCase);
+    private Task<AudioStream?>? _preparingMusic;
+    private string? _preparingMusicKey;
+
+    internal bool PreparingMusic => _preparingMusic is { IsCompleted: false };
 
     public AudioStream? Sound(string name) => _sounds.TryGetValue(name, out AudioStream? cached) ? cached : LoadSound(name);
 
@@ -30,6 +34,57 @@ public partial class Assets
         return cached.Found ? cached.Asset : LoadMusic(name, custom);
     }
 
+    internal void PrepareMusic(string name, bool custom)
+    {
+        if (Lookup(_sounds, custom ? "music/True" : "music/False", name).Found)
+            return;
+
+        var key = $"music/{custom}/{name}";
+
+        if (StringComparer.OrdinalIgnoreCase.Equals(_preparingMusicKey, key))
+            return;
+
+        DiscardMusic();
+        _preparingMusicKey = key;
+        _preparingMusic = PrepareInBackground(Read, CancellationToken.None);
+        Closing += DiscardMusic;
+
+        AudioStream? Read(CancellationToken stop)
+        {
+            Assets reader = Instance;
+
+            return reader.ReadMusic(reader._installation!, name, custom, false);
+        }
+    }
+
+    private Task<AudioStream?>? TakeMusicPreparation()
+    {
+        if (_preparingMusic is not { } pending)
+            return null;
+
+        Closing -= DiscardMusic;
+        _preparingMusic = null;
+        _preparingMusicKey = null;
+
+        return pending;
+    }
+
+    private void DiscardMusic()
+    {
+        if (TakeMusicPreparation() is not { } pending)
+            return;
+
+        if (pending.IsCompletedSuccessfully)
+            Release(pending);
+        else
+            _ = pending.ContinueWith(Release, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        static void Release(Task<AudioStream?> read)
+        {
+            read.Result?.Dispose();
+        }
+    }
+
     private AudioStream? LoadMusic(string name, bool custom)
     {
         var key = $"music/{custom}/{name}";
@@ -38,23 +93,39 @@ public partial class Assets
 
         AudioStream? Load(Installation installation)
         {
-            if (custom && installation.ReadCustomMusic(name) is { } replacement)
-                return replacement;
+            if (StringComparer.OrdinalIgnoreCase.Equals(_preparingMusicKey, key) && TakeMusicPreparation() is { } pending)
+                try
+                {
+                    if (pending.GetAwaiter().GetResult() is { } track)
+                        return track;
+                }
+                catch (Exception error) when (error is OperationCanceledException || IsAssetError(error))
+                {
+                    // Retry through the active installation so normal missing-asset reporting applies.
+                }
 
-            byte[]? bytes = installation.Read(AudioPack, name);
-            AudioStream? music = DecodeAudio(bytes, name);
-
-            if (music is not null)
-                return music;
-
-            string waveName = Path.ChangeExtension(name, ".wav");
-            byte[]? waveBytes = installation.Read(AudioPack, waveName);
-
-            if (bytes is null && waveBytes is null)
-                ReportMissingAsset(name, AudioPack);
-
-            return DecodeAudio(waveBytes, waveName);
+            return ReadMusic(installation, name, custom, true);
         }
+    }
+
+    private AudioStream? ReadMusic(Installation installation, string name, bool custom, bool reportMissing)
+    {
+        if (custom && installation.ReadCustomMusic(name) is { } replacement)
+            return replacement;
+
+        byte[]? bytes = installation.Read(AudioPack, name);
+        AudioStream? music = DecodeAudio(bytes, name);
+
+        if (music is not null)
+            return music;
+
+        string waveName = Path.ChangeExtension(name, ".wav");
+        byte[]? waveBytes = installation.Read(AudioPack, waveName);
+
+        if (reportMissing && bytes is null && waveBytes is null)
+            ReportMissingAsset(name, AudioPack);
+
+        return DecodeAudio(waveBytes, waveName);
     }
 
     internal AudioStream? LoadKaraokeTrack(int personality)

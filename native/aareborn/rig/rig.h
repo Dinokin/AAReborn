@@ -52,6 +52,7 @@ namespace aa
         }
     };
 
+    struct gpu_palette;
     struct campus_binding;
     struct campus_detail;
     struct campus_garment;
@@ -60,6 +61,7 @@ namespace aa
 class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa::local_pose, Transform3D>
 {
         GDCLASS(AACharacterRig, RefCounted);
+        friend struct aa::gpu_palette;
 
         struct skin_binding
         {
@@ -67,11 +69,14 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa::local_po
             RID palette;
             std::vector<Transform3D> transforms;
             uint64_t published = 0;
+            uint64_t generation = 1;
             uint64_t submitted_frame = UINT64_MAX;
             std::vector<ObjectID> dynamic_meshes;
+            std::weak_ptr<aa::gpu_palette> gpu;
         };
 
         std::vector<skin_binding> bindings_;
+        const skin_binding* find_binding(const Skin& skin) const;
         void skin_changed(int64_t skin);
         void geometry_changed(int64_t mesh);
         bool upload(skin_binding& binding);
@@ -118,6 +123,7 @@ class AACharacterRig : public RefCounted, public aa::bone_hierarchy<aa::local_po
         void publish();
 
         const std::vector<Transform3D>& palette(Skin& skin, std::vector<Transform3D>& fallback);
+        std::shared_ptr<aa::gpu_palette> acquire_palette(const Ref<Skin>& skin);
         bool attach(uint64_t instance);
         ~AACharacterRig() override;
 };

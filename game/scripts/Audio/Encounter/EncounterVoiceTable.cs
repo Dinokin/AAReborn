@@ -52,20 +52,18 @@ internal sealed class EncounterVoiceTable
         return entries[matches[(int)((uint)draw() % (uint)count)]];
     }
 
-    internal List<EncounterVoiceEntry> Candidates(int voiceKindCode, Context context, ISet<int> played)
+    internal void AddCandidateStems(int voiceKindCode, Context context, ISet<int> played, List<string> candidates)
     {
         if (!_entriesByKind.TryGetValue(voiceKindCode, out EncounterVoiceEntry[]? entries))
-            return [];
+            return;
 
         const int stackLimit = 256;
         Span<int> matches = entries.Length <= stackLimit ? stackalloc int[entries.Length] : new int[entries.Length];
         int count = Collect(entries, matches, context, played);
-        var candidates = new List<EncounterVoiceEntry>(count);
+        candidates.EnsureCapacity(candidates.Count + count);
 
         foreach (int index in matches[..count])
-            candidates.Add(entries[index]);
-
-        return candidates;
+            candidates.Add(entries[index].Stem);
     }
 
     private static int Collect(EncounterVoiceEntry[] entries, Span<int> matches, Context context, ISet<int> played)

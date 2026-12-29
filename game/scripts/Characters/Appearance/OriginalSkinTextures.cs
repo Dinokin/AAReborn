@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using AAReborn.AssetLoading;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Formats.Original;
@@ -13,6 +14,7 @@ internal sealed class OriginalSkinTextures
     private const int FirstTanRow = 4;
     private const int InitialTanRows = 2;
     private const int ExtendedTanRowOffset = LiquidNameRow + 1 - InitialTanRows;
+    private static readonly ConditionalWeakTable<byte[], OriginalSkinTextures> Tables = new();
     private readonly Dictionary<string, int> _materialColumns = new(StringComparer.Ordinal);
     private readonly string[][] _rows;
 
@@ -29,12 +31,12 @@ internal sealed class OriginalSkinTextures
     internal static OriginalSkinTextures Read(bool male, CardModelOverrides? overrides)
     {
         string member = male ? "jg2p_00_00_00_02.lst" : "jg2p_00_01_00_02.lst";
-        byte[]? tableBytes = overrides is null ? Assets.Instance.ReadMember(OriginalTableFiles.Maker, member) : overrides.ReadArchive(OriginalTableFiles.Maker, member)?.Bytes;
+        byte[]? tableBytes = overrides is null ? Assets.Instance.ReadSharedMember(OriginalTableFiles.Maker, member) : overrides.ReadArchive(OriginalTableFiles.Maker, member)?.Bytes;
 
         if (tableBytes is null)
             throw new FileNotFoundException("The character skin table is missing.", member);
 
-        return Parse(tableBytes);
+        return Tables.GetValue(tableBytes, Parse);
     }
 
     internal static OriginalSkinTextures Parse(byte[] tableBytes)

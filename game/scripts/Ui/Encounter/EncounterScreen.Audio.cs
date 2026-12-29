@@ -14,7 +14,6 @@ namespace AAReborn.Ui.Encounter;
 
 public partial class EncounterScreen
 {
-    private const int MaxPreparedActions = 3;
     private const int MissingVoiceRetryMilliseconds = 1000;
     private const int MaleVoiceGender = 0;
 
@@ -382,42 +381,57 @@ public partial class EncounterScreen
             return;
 
         // Prepare alternatives during playback. Selection and its random draw still happen at dispatch.
-        EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, (int)EncounterVoiceKind.Action, EncounterVoiceCondition.None);
+        EncounterPreferenceVoices.LeaderCandidates leaders = default;
 
-        List<EncounterVoiceEntry> candidates = _encounterVoices.Candidates((int)EncounterVoiceKind.Action, context, speaker.Played);
+        if (_preferenceVoices is not null && speaker.Current is { Loop: false } && EncounterVoicePlayback.CanRefreshAction(_style, _clock.Speed) && EncounterPreferenceVoices.CanRefresh(Session, speaker.Initiator, _clock.Speed, speaker.Current))
+        {
+            var playback = new EncounterVoicePlayback.PlaybackState(_style, Session.PlaybackRoles.InitiatorPrimary, _clock.Speed, _playerSeat);
+            leaders = _preferenceVoices.LeaderStems(Session, playback, speaker.Initiator, speaker.PreparationFilter);
+        }
+
+        List<string> candidates = leaders.Stems ?? [];
+        int leaderCount = candidates.Count;
+        int fallbackSlots = EncounterVoicePlayback.MaxPreparedActions - leaderCount;
+
+        // Playback draws a leader before testing its links, so an unpaired row can still fall back to an action.
+        if (fallbackSlots > 0 && (!leaders.AllPaired || speaker.Actions.Count != 0))
+        {
+            EncounterVoiceTable.Context context = EncounterVoiceContext(speaker, (int)EncounterVoiceKind.Action, EncounterVoiceCondition.None);
+            _encounterVoices.AddCandidateStems((int)EncounterVoiceKind.Action, context, speaker.Played, candidates);
+        }
 
         foreach ((string stem, QueuedDialogueVoice pending) in speaker.Actions)
         {
-            if (StillEligible(stem))
+            int index = candidates.IndexOf(stem);
+
+            if (index >= 0 && index < leaderCount)
                 continue;
+
+            if (index >= leaderCount && fallbackSlots > 0)
+            {
+                fallbackSlots--;
+
+                continue;
+            }
 
             speaker.Actions.Remove(stem);
             pending.Discard();
         }
 
-        foreach (EncounterVoiceEntry candidate in candidates)
-        {
-            if (speaker.Actions.Count == MaxPreparedActions)
-                break;
+        // Keep eligible action clips between paired lines, but only load new ones if playback can fall back.
+        int loadCount = leaders.AllPaired ? leaderCount : candidates.Count;
 
-            if (candidate.Stem == speaker.Current?.Stem || speaker.Actions.ContainsKey(candidate.Stem) || speaker.IsMissing(candidate.Stem))
+        for (var index = 0; index < loadCount && speaker.Actions.Count < EncounterVoicePlayback.MaxPreparedActions; index++)
+        {
+            string stem = candidates[index];
+
+            if (speaker.Actions.ContainsKey(stem) || (index >= leaderCount && !speaker.CanPrepare(stem)))
                 continue;
 
-            if (CharacterVoice.ResolveLine(Assets.Instance, speaker.Member.Personality, "_" + candidate.Stem) is not { } resource)
+            if (CharacterVoice.ResolveLine(Assets.Instance, speaker.Member.Personality, "_" + stem) is not { } resource)
                 continue;
 
-            speaker.Actions.Add(candidate.Stem, new QueuedDialogueVoice(resource, true));
-        }
-
-        bool StillEligible(string stem)
-        {
-            foreach (EncounterVoiceEntry candidate in candidates)
-            {
-                if (candidate.Stem == stem)
-                    return true;
-            }
-
-            return false;
+            speaker.Actions.Add(stem, new QueuedDialogueVoice(resource, true));
         }
     }
 
@@ -479,7 +493,7 @@ public partial class EncounterScreen
 
     private sealed class EncounterSpeaker(RosterMember member, bool initiator, AudioStreamPlayer player)
     {
-        internal readonly Dictionary<string, QueuedDialogueVoice> Actions = new(MaxPreparedActions);
+        internal readonly Dictionary<string, QueuedDialogueVoice> Actions = new(EncounterVoicePlayback.MaxPreparedActions);
         internal readonly bool Initiator = initiator;
         internal readonly RosterMember Member = member;
         internal readonly HashSet<int> Played = [];
@@ -493,6 +507,10 @@ public partial class EncounterScreen
         internal string VoiceName = "";
         private Dictionary<string, long>? _missingClips;
         private int _missingGeneration;
+
+        internal Predicate<string> PreparationFilter => field ??= CanPrepare;
+
+        internal bool CanPrepare(string stem) => stem != Current?.Stem && !IsMissing(stem);
 
         internal bool IsMissing(string stem) => _missingGeneration == Assets.Instance.ClassCacheGeneration && _missingClips is not null && _missingClips.TryGetValue(stem, out long retryAt) && Environment.TickCount64 < retryAt;
 

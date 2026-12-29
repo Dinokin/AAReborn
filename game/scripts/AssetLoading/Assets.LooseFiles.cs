@@ -5,8 +5,7 @@ namespace AAReborn.AssetLoading;
 
 public partial class Assets
 {
-    private const int MaximumLooseBytes = 128 * 1024 * 1024;
-    private const int MaximumFaceNamesBytes = 1024 * 1024;
+    [ThreadStatic] private static Dictionary<string, byte[]>? _characterFiles;
 
     internal byte[]? ReadSharedFile(string path, int maximumBytes) => _installation?.ReadLoose(path, maximumBytes, true);
 
@@ -23,7 +22,7 @@ public partial class Assets
 
         try
         {
-            return _installation.ReadLoose(Path.Combine(_installation.Files.DataDirectory, "aaface-items.txt"), MaximumFaceNamesBytes);
+            return _installation.ReadLoose(Path.Combine(_installation.Files.DataDirectory, "aaface-items.txt"));
         }
         catch (Exception error) when (IsAssetError(error))
         {
@@ -100,7 +99,11 @@ public partial class Assets
 
         private IEnumerable<string> LooseMemberPacks(string prefix, string name)
         {
-            IEnumerable<string> roots = [DataPath, .. EnabledSets()];
+            IEnumerable<string> roots =
+            [
+                DataPath,
+                .. EnabledSets()
+            ];
 
             foreach (string root in roots)
             {
@@ -122,7 +125,12 @@ public partial class Assets
             if (InvalidLooseName(pack) || InvalidLooseName(member))
                 return null;
 
-            ReadOnlySpan<string> parts = [pack, member];
+            ReadOnlySpan<string> parts =
+            [
+                pack,
+                member
+            ];
+
             string? path = Files.ResolveLoosePath(DataPath, parts);
 
             if (path is not null && ReadLoose(path, shareBytes: shareBytes) is { } unpacked)
@@ -139,7 +147,24 @@ public partial class Assets
             return null;
         }
 
-        internal byte[]? ReadLoose(string path, int maximumBytes = MaximumLooseBytes, bool shareBytes = false)
+        internal byte[]? ReadLoose(string path, int? maximumBytes = null, bool shareBytes = false)
+        {
+            if (!shareBytes || maximumBytes.HasValue || _assetCharacter is null || Files is not AndroidInstallationFiles)
+                return ReadLooseFile(path, maximumBytes ?? Array.MaxLength, shareBytes);
+
+            // Even a byte-cache hit opens the Android document to check its timestamp. Recheck on the next character build.
+            if (_characterFiles?.TryGetValue(path, out byte[]? bytes) == true)
+                return bytes;
+
+            bytes = ReadLooseFile(path, Array.MaxLength, true);
+
+            if (bytes is not null)
+                (_characterFiles ??= new Dictionary<string, byte[]>(StringComparer.Ordinal)).Add(path, bytes);
+
+            return bytes;
+        }
+
+        private byte[]? ReadLooseFile(string path, int maximumBytes, bool shareBytes)
         {
             using FileStream? stream = Files.OpenLoose(path);
 

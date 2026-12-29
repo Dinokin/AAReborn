@@ -15,6 +15,10 @@ render_mode cull_disabled;
 #endif
 #ifdef CHARACTER_DIRECT_TOON_LIGHTING
 render_mode unshaded;
+// CharacterLighting.RefreshToonLighting selects direct variants only for native lighting.
+#define TOON_NATIVE_LIGHTING true
+#else
+#define TOON_NATIVE_LIGHTING native_lighting
 #endif
 #if (defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)) && !defined(CHARACTER_TOON_ALPHA)
 render_mode depth_draw_always;
@@ -85,17 +89,23 @@ varying vec3 vertex_diffuse;
 varying vec3 base_rgb;
 varying vec3 ramp_rgb;
 varying vec3 highlight;
+// Native specular samples the decal UV, leaving the projected hair UV and weight slot free for RGB weights.
+varying vec3 gloss_projection_or_specular;
+#ifndef CHARACTER_SHADOW_FREE_TOON
 varying float shadow_suppression;
-varying vec3 native_gloss_weight;
-// Pack related values to fit the varying slot limit on mobile GPUs.
-varying vec3 gloss_uv_and_weight;
 varying vec4 shadow_position_and_facing;
+#ifdef CHARACTER_DIRECT_TOON_LIGHTING
+// Direct receivers always use the filtered map. Unfiltered receivers need light attenuation.
+varying vec2 shadow_extension;
+#else
 // Filtered receivers use xy for the extra filter radii. Other receivers use xyz for the normal and w for the neck weight.
 varying vec4 shadow_receiver;
+#endif
 
 bool character_receives_shadow() {
-	return (!native_lighting || (native_shadow_enabled && native_shadow_receiver)) && (!has_card_shadow || receive_filtered_shadow);
+	return (!TOON_NATIVE_LIGHTING || (native_shadow_enabled && native_shadow_receiver)) && (!has_card_shadow || receive_filtered_shadow);
 }
+#endif
 
 void vertex() {
 	vec3 model_normal = MODEL_NORMAL_MATRIX * NORMAL;
@@ -110,6 +120,11 @@ void vertex() {
 		}
 	}
 	vec3 shadow_world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+#ifndef CHARACTER_SHADOW_FREE_TOON
+#ifdef CHARACTER_DIRECT_TOON_LIGHTING
+	if (use_character_contact_shadow && character_receives_shadow())
+		shadow_extension = character_shadow_contour_extension(n);
+#else
 	shadow_receiver = vec4(n, 0.0);
 	if (use_character_contact_shadow && character_receives_shadow()) {
 		if (receive_filtered_shadow) {
@@ -121,6 +136,8 @@ void vertex() {
 			}
 		}
 	}
+#endif
+#endif
 	vec3 camera_direction = CAMERA_POSITION_WORLD - shadow_world_position;
 	vec3 eye = normalize(camera_direction);
 	float shadow_facing;
@@ -130,9 +147,9 @@ void vertex() {
 	float eye_facing = dot(n, eye);
 	float clamped_eye_facing = max(eye_facing, 0.0);
 	float ramp_y = 1.0 - clamped_eye_facing;
-	native_gloss_weight = vec3(0.0);
-	shadow_suppression = 0.0;
-	if (native_lighting) {
+	gloss_projection_or_specular = vec3(0.0);
+	float suppression = 0.0;
+	if (TOON_NATIVE_LIGHTING) {
 		vec3 contribution = vec3(0.0);
 		float ramp_x = 0.0;
 		for (int i = 0; i < native_light_count; i++) {
@@ -141,17 +158,16 @@ void vertex() {
 			float amount = clamp(direction_facing, 0.0, 1.0);
 			contribution += native_light_diffuse[i] * amount;
 			ramp_x += native_light_flags[i].x * amount;
-			shadow_suppression += native_light_flags[i].y * amount;
+			suppression += native_light_flags[i].y * amount;
 			if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
 				vec3 native_half_direction = eye + direction;
 				vec3 native_half_normal = normalize(native_half_direction);
 				float native_specular_facing = dot(n, native_half_normal);
 				float native_specular_amount = clamp(native_specular_facing, 0.0, 1.0);
-				native_gloss_weight += native_light_specular[i] * pow(native_specular_amount, gloss_power);
+				gloss_projection_or_specular += native_light_specular[i] * pow(native_specular_amount, gloss_power);
 			}
 		}
 		toon_uv = vec2(clamp(ramp_x, 0.0, 1.0), ramp_y);
-		shadow_suppression = clamp(shadow_suppression, 0.0, 1.0);
 		shadow_facing = dot(n, native_shadow_direction);
 		vec3 native_lighting_rgb = ambient * (native_global_ambient + native_light_ambient) + emissive
 			+ diffuse * contribution;
@@ -180,15 +196,16 @@ void vertex() {
 			+ diffuse * dot(facing, light_diffuse);
 		vertex_diffuse = clamp(lighting, minimum_rgb, maximum_rgb);
 	}
+#ifndef CHARACTER_SHADOW_FREE_TOON
+	shadow_suppression = clamp(suppression, 0.0, 1.0);
 	shadow_position_and_facing = vec4(shadow_world_position, shadow_facing);
-	vec2 gloss_uv = UV;
-	float gloss_weight = 0.0;
-	if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR && !native_lighting) {
+#endif
+	if (gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR && !TOON_NATIVE_LIGHTING) {
 		vec3 half_direction = eye + key;
 		vec3 half_normal = normalize(half_direction);
 		float specular_facing = dot(n, half_normal);
 		float specular_amount = clamp(specular_facing, 0.0, 1.0);
-		gloss_weight = pow(specular_amount, gloss_power);
+		gloss_projection_or_specular = vec3(UV, pow(specular_amount, gloss_power));
 	} else if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
 		vec3 radial_position = (gloss_reference * vec4(VERTEX, 1.0)).xyz;
 		vec3 radial = normalize(radial_position);
@@ -196,15 +213,14 @@ void vertex() {
 		vec3 local_camera_direction = (gloss_reference * camera_in_model).xyz;
 		vec3 local_eye = normalize(local_camera_direction);
 		vec3 reflected_eye = -local_eye;
-		gloss_uv = vec2(CHARACTER_TOON_REFLECTION_HALF_RANGE) + reflect(reflected_eye, radial).xy * CHARACTER_TOON_REFLECTION_HALF_RANGE;
+		gloss_projection_or_specular.xy = vec2(CHARACTER_TOON_REFLECTION_HALF_RANGE) + reflect(reflected_eye, radial).xy * CHARACTER_TOON_REFLECTION_HALF_RANGE;
 		vec3 center_direction = VERTEX - gloss_center;
 		vec3 center_normal = normalize(center_direction);
 		float facing_up = dot(center_normal, gloss_up);
 		float downward_facing = min(facing_up, 0.0);
 		float gloss_facing = -downward_facing / gloss_dot_max;
-		gloss_weight = 1.0 - clamp(gloss_facing, 0.0, 1.0);
+		gloss_projection_or_specular.z = 1.0 - clamp(gloss_facing, 0.0, 1.0);
 	}
-	gloss_uv_and_weight = vec3(gloss_uv, gloss_weight);
 }
 
 vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
@@ -213,14 +229,19 @@ vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
 #else
 	bool shadow_pass = native_shadow_enabled && native_shadow_receiver;
 	float shadow = 0.0;
-	if (character_receives_shadow() && (!native_lighting || shadow_suppression != 1.0)) {
+	if (character_receives_shadow() && (!TOON_NATIVE_LIGHTING || shadow_suppression != 1.0)) {
 		float shadow_facing = shadow_position_and_facing.w;
 		float facing_shadow = shadow_facing > 0.0 ? CHARACTER_TOON_DEFAULT_SHADOW_FACING - CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : CHARACTER_TOON_DEFAULT_SHADOW_FACING - shadow_facing;
-		if (native_lighting || has_card_shadow) {
+		if (TOON_NATIVE_LIGHTING || has_card_shadow) {
 			facing_shadow = shadow_facing >= CHARACTER_TOON_SHADOW_FACING_CUTOFF ? 0.0 : native_shadow_facing
 				- (shadow_facing > 0.0 ? CHARACTER_TOON_POSITIVE_SHADOW_SLOPE * shadow_facing : shadow_facing);
 		}
+#ifdef CHARACTER_DIRECT_TOON_LIGHTING
+		bool filtered_shadow_map = true;
+		vec4 shadow_receiver = vec4(shadow_extension, 0.0, 0.0);
+#else
 		bool filtered_shadow_map = use_character_contact_shadow && receive_filtered_shadow;
+#endif
 		float occlusion = filtered_shadow_map ? 0.0 : 1.0 - attenuation;
 		// Contact samples can only increase the shadow up to full occlusion.
 		if (use_character_contact_shadow && max(occlusion, facing_shadow) < 1.0) {
@@ -229,12 +250,12 @@ vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
 		}
 		float maximum_shadow = max(occlusion, facing_shadow);
 		shadow = clamp(maximum_shadow, 0.0, 1.0);
-		if (native_lighting) {
+		if (TOON_NATIVE_LIGHTING) {
 			shadow *= 1.0 - shadow_suppression;
 		}
 	}
 	vec3 shaded;
-	if (native_lighting || has_card_shadow) {
+	if (TOON_NATIVE_LIGHTING || has_card_shadow) {
 		float native_shadow_amount = shadow * native_shadow_tint.a;
 		shaded = base_rgb * mix(vec3(1.0), native_shadow_tint.rgb, native_shadow_amount);
 	} else {
@@ -274,22 +295,27 @@ void fragment() {
 	}
 	reflection_rgb = use_reflection_map ? texture(reflection_map, reflection_uv).rgb : vec3(0.0);
 	base_rgb = base.rgb * base_color;
+#ifdef CHARACTER_SHADOW_FREE_TOON
+	if (use_multiply_map) {
+#else
 	if (use_multiply_map && !(native_shadow_enabled && native_shadow_receiver)) {
+#endif
 		base_rgb *= texture(multiply_map, UV).rgb;
 	}
 	ramp_rgb = texture(toon_ramp, toon_uv).rgb;
 	highlight = vec3(0.0);
 	if (gloss_mode != CHARACTER_TOON_GLOSS_NONE) {
-		vec4 gloss = texture(gloss_map, gloss_uv_and_weight.xy);
+		bool native_specular = TOON_NATIVE_LIGHTING && gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR;
+		vec4 gloss = texture(gloss_map, native_specular ? UV : gloss_projection_or_specular.xy);
 #ifdef CHARACTER_STAGE_LIGHTING
 		if (poser_opaque_gloss)
 			gloss.a = 1.0;
 #endif
 		vec3 color = gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR ? gloss_color * gloss_opacity : vec3(gloss.a);
-		if (native_lighting && gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR) {
-			highlight = gloss.rgb * color * base.a * native_gloss_weight;
+		if (native_specular) {
+			highlight = gloss.rgb * color * base.a * gloss_projection_or_specular;
 		} else {
-			highlight = gloss.rgb * color * (base.a * gloss_uv_and_weight.z);
+			highlight = gloss.rgb * color * (base.a * gloss_projection_or_specular.z);
 		}
 	}
 #ifdef CHARACTER_STAGE_LIGHTING

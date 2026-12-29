@@ -4,6 +4,7 @@
 #include "physics/character.h"
 #include "playback/playback.h"
 #include "rig/rig.h"
+#include "rendering/rendering.h"
 #include "sequence/sequence.h"
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
@@ -42,6 +43,7 @@ void initialize_aareborn_module(ModuleInitializationLevel level)
     GDREGISTER_INTERNAL_CLASS(AACharacterRig);
     aa::register_prop_collision();
     aa::register_mosaic();
+    aa::register_skinning();
     GDREGISTER_INTERNAL_CLASS(AARemakeAnimation);
     aa::jobs = new aa::job_queue;
     runtime = memnew(AARemakeAnimation);
@@ -59,4 +61,5 @@ void uninitialize_aareborn_module(ModuleInitializationLevel level)
     delete aa::jobs;
     aa::jobs = nullptr;
     aa::shutdown_simulation();
+    aa::shutdown_skinning();
 }

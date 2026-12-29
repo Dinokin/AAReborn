@@ -45,32 +45,165 @@ internal sealed partial class CampusConversation : Control
     private const int MaximumChanceScore = 999;
     private const int ConversationLabelOutlineSize = 3;
 
-    private static readonly string[] Categories = ["Reassurance", "Suggestions", "Talk about someone", "Chat", "Invitations", "Conflict", "Romance", "Affection", "Commands"];
+    private static readonly string[] Categories =
+    [
+        "Reassurance",
+        "Suggestions",
+        "Talk about someone",
+        "Chat",
+        "Invitations",
+        "Conflict",
+        "Romance",
+        "Affection",
+        "Commands"
+    ];
 
     private static readonly CampusAction[][] ActionIds =
     [
-        [CampusAction.Encourage, CampusAction.Calm, CampusAction.Praise, CampusAction.Grumble, CampusAction.Apologize, CampusAction.NeverMind],
-        [CampusAction.EncourageStudy, CampusAction.EncourageTraining, CampusAction.EncourageClubStudy, CampusAction.EncourageFriendliness, CampusAction.Reprimand],
-        [CampusAction.SpreadGoodRumor, CampusAction.GetAlongWithSomeone, CampusAction.WantToGetAlongWithSomeone, CampusAction.SpreadBadRumor, CampusAction.AskAboutLove],
-        [CampusAction.ChatDailyLife, CampusAction.ChatHobbies, CampusAction.ChatFood, CampusAction.ChatLove, CampusAction.ChatLewdTopics],
-        [CampusAction.StudyTogether, CampusAction.DoSports, CampusAction.DoClubActivity, CampusAction.Massage, CampusAction.GoToClass, CampusAction.HaveLunch, CampusAction.TakeRest, CampusAction.GoHome, CampusAction.HaveFun, CampusAction.GoEat, CampusAction.GoToKaraoke, CampusAction.StudyAtHome],
-        [CampusAction.Insult, CampusAction.Fight, CampusAction.AskToIgnore, CampusAction.AskToShow, CampusAction.AskToWear, CampusAction.ForceEncounter],
-        [CampusAction.RecruitToClub, CampusAction.InviteOnDate, CampusAction.Confess, CampusAction.AskToBeLovers, CampusAction.BreakUp],
-        [CampusAction.Caress, CampusAction.Hug, CampusAction.Kiss, CampusAction.Touch, CampusAction.InviteToEncounter],
-        [CampusAction.FollowMe, CampusAction.GoAway, CampusAction.MeetLater]
+        [
+            CampusAction.Encourage,
+            CampusAction.Calm,
+            CampusAction.Praise,
+            CampusAction.Grumble,
+            CampusAction.Apologize,
+            CampusAction.NeverMind
+        ],
+        [
+            CampusAction.EncourageStudy,
+            CampusAction.EncourageTraining,
+            CampusAction.EncourageClubStudy,
+            CampusAction.EncourageFriendliness,
+            CampusAction.Reprimand
+        ],
+        [
+            CampusAction.SpreadGoodRumor,
+            CampusAction.GetAlongWithSomeone,
+            CampusAction.WantToGetAlongWithSomeone,
+            CampusAction.SpreadBadRumor,
+            CampusAction.AskAboutLove
+        ],
+        [
+            CampusAction.ChatDailyLife,
+            CampusAction.ChatHobbies,
+            CampusAction.ChatFood,
+            CampusAction.ChatLove,
+            CampusAction.ChatLewdTopics
+        ],
+        [
+            CampusAction.StudyTogether,
+            CampusAction.DoSports,
+            CampusAction.DoClubActivity,
+            CampusAction.Massage,
+            CampusAction.GoToClass,
+            CampusAction.HaveLunch,
+            CampusAction.TakeRest,
+            CampusAction.GoHome,
+            CampusAction.HaveFun,
+            CampusAction.GoEat,
+            CampusAction.GoToKaraoke,
+            CampusAction.StudyAtHome
+        ],
+        [
+            CampusAction.Insult,
+            CampusAction.Fight,
+            CampusAction.AskToIgnore,
+            CampusAction.AskToShow,
+            CampusAction.AskToWear,
+            CampusAction.ForceEncounter
+        ],
+        [
+            CampusAction.RecruitToClub,
+            CampusAction.InviteOnDate,
+            CampusAction.Confess,
+            CampusAction.AskToBeLovers,
+            CampusAction.BreakUp
+        ],
+        [
+            CampusAction.Caress,
+            CampusAction.Hug,
+            CampusAction.Kiss,
+            CampusAction.Touch,
+            CampusAction.InviteToEncounter
+        ],
+        [
+            CampusAction.FollowMe,
+            CampusAction.GoAway,
+            CampusAction.MeetLater
+        ]
     ];
 
     private static readonly string[][] Actions =
     [
-        ["Encourage", "Calm", "Praise", "Grumble", "Apologize", "Never mind"],
-        ["Encourage to study", "Encourage to train", "Encourage club stuff", "Get along with everyone", "Reprimand for erotic actions"],
-        ["I have a good rumor", "Try to get along with", "I want to get along with", "I have a bad rumor", "Love that person?"],
-        ["Daily life", "Hobbies", "Food", "Love", "Lewd things"],
-        ["Study together", "Do sport", "Do club stuff", "Massage", "Go to class", "Let’s have lunch", "Let’s take a rest", "Let’s go home", "Have some fun", "Go eat", "Go to karaoke", "Let’s study together"],
-        ["Insult", "Start a fight", "Ignore", "Show “that”", "Put “this” on", "Force"],
-        ["Ask to join club", "Ask on a date", "Confess", "Ask to be lovers", "Let’s break up"],
-        ["Caress", "Hug", "Kiss", "Touch", "Sex"],
-        ["Follow me", "Go away", "Come here later"]
+        [
+            "Encourage",
+            "Calm",
+            "Praise",
+            "Grumble",
+            "Apologize",
+            "Never mind"
+        ],
+        [
+            "Encourage to study",
+            "Encourage to train",
+            "Encourage club stuff",
+            "Get along with everyone",
+            "Reprimand for erotic actions"
+        ],
+        [
+            "I have a good rumor",
+            "Try to get along with",
+            "I want to get along with",
+            "I have a bad rumor",
+            "Love that person?"
+        ],
+        [
+            "Daily life",
+            "Hobbies",
+            "Food",
+            "Love",
+            "Lewd things"
+        ],
+        [
+            "Study together",
+            "Do sport",
+            "Do club stuff",
+            "Massage",
+            "Go to class",
+            "Let’s have lunch",
+            "Let’s take a rest",
+            "Let’s go home",
+            "Have some fun",
+            "Go eat",
+            "Go to karaoke",
+            "Let’s study together"
+        ],
+        [
+            "Insult",
+            "Start a fight",
+            "Ignore",
+            "Show “that”",
+            "Put “this” on",
+            "Force"
+        ],
+        [
+            "Ask to join club",
+            "Ask on a date",
+            "Confess",
+            "Ask to be lovers",
+            "Let’s break up"
+        ],
+        [
+            "Caress",
+            "Hug",
+            "Kiss",
+            "Touch",
+            "Sex"
+        ],
+        [
+            "Follow me",
+            "Go away",
+            "Come here later"
+        ]
     ];
 
     private readonly Control _actions = new()
@@ -222,7 +355,6 @@ internal sealed partial class CampusConversation : Control
 
         AddChild(backdrop);
         backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        DialogueRoom?.BindDialogueDim(this, backdrop);
 
         var header = new ColorRect
         {
@@ -234,6 +366,7 @@ internal sealed partial class CampusConversation : Control
         header.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide);
         header.AnchorBottom = .5f;
         header.OffsetBottom = HeaderHeight - ConversationHeight / 2;
+        DialogueRoom?.BindDialogueDim(this, backdrop, header);
 
         // 449B70: whole-model L03, or L04 only at native campus period 8.
         _preview.LightingProfile = CharacterLightingState.ConversationProfile(Period == CampusPeriod.Evening);

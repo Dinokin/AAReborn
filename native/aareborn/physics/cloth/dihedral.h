@@ -36,7 +36,7 @@ namespace
             return select(less(pi, error), difference(error, turn), select(negative, sum(error, turn), error));
         }
 
-        void solve(particle* particles, const packet* packets, unsigned count, float inverse_step_squared)
+        void solve(particle* particles, const packet* __restrict packets, unsigned count, float inverse_step_squared)
         {
             constexpr auto minimum_edge = 1e-6f;
             constexpr auto minimum_normal_product = 1e-24f;
@@ -63,7 +63,7 @@ namespace
                 auto invalid = either(less(length, splat(minimum_edge)), less(product, splat(minimum_normal_product)));
                 length = select(invalid, one, length);
                 auto cosine = quotient(dot(normal_left, normal_right), square_root(select(invalid, one, product)));
-                auto error = angle_error(cosine, dot(cross(normal_right, normal_left), edge), load_values(bends.angle));
+                auto orientation = dot(cross(normal_right, normal_left), edge);
 
                 normal_left = divide(normal_left, select(invalid, one, left_squared));
                 normal_right = divide(normal_right, select(invalid, one, right_squared));
@@ -82,6 +82,7 @@ namespace
                 denominator = sum(denominator, product_of(right_weight, dot(right_gradient, right_gradient)));
                 denominator = sum(denominator, product_of(load_values(bends.compliance), splat(inverse_step_squared)));
                 auto skip = either(invalid, less(denominator, splat(minimum_denominator)));
+                auto error = angle_error(cosine, orientation, load_values(bends.angle));
                 auto impulse = quotient(error, select(skip, one, denominator));
 
                 correction {product_of(impulse, start_weight), skip}.apply(particles, bends.vertex[0], start, start_gradient);

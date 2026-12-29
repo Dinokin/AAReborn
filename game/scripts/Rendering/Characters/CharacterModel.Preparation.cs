@@ -564,8 +564,8 @@ internal static partial class CharacterModel
     internal sealed class PreparingCharacter
     {
         private readonly PreparedEncounterModels? _fallback;
-        private volatile PreparedEncounterModels? _published;
         internal volatile PreparedEncounterModels? ClaimedModels;
+        private volatile PreparedEncounterModels? _published;
 
         internal PreparingCharacter(PreparedEncounterModels models)
         {

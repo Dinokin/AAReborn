@@ -199,8 +199,12 @@ internal sealed partial class EncounterMotion
         {
             // Position selection can promote the current body before the outfit button becomes available.
             int halfDress = HalfDressVariant;
+
             CharacterModel.EncounterOutfit next = intro && Member.Gender == 1 && halfDress != Outfit.BodyVariant
-                ? Outfit with { BodyVariant = halfDress }
+                ? Outfit with
+                {
+                    BodyVariant = halfDress
+                }
                 : NextOutfit().Outfit;
 
             if (next.BodyVariant == Outfit.BodyVariant)

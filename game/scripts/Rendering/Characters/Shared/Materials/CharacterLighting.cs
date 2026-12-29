@@ -191,9 +191,7 @@ internal sealed partial class CharacterLighting : Node
         bool shadowPass = (shadowsEnabled ?? material.GetShaderParameter(NativeShadowEnabled).AsBool()) && material.GetShaderParameter(CharacterModel.Uniforms.NativeShadowReceiver).AsBool();
 
         // A filtered contact receiver replaces Godot's light attenuation with its own shadow map.
-        bool direct = !shadowPass || (material.GetShaderParameter(CharacterModel.Uniforms.ReceiveFilteredShadow).AsBool()
-            ? material.GetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow).AsBool()
-            : material.GetShaderParameter(CharacterModel.Uniforms.HasCardShadow).AsBool());
+        bool direct = !shadowPass || (material.GetShaderParameter(CharacterModel.Uniforms.ReceiveFilteredShadow).AsBool() ? material.GetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow).AsBool() : material.GetShaderParameter(CharacterModel.Uniforms.HasCardShadow).AsBool());
         CharacterMaterialPasses.SetDirectToonLighting(material, direct, shadowPass);
     }
 

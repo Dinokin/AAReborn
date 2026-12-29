@@ -9,7 +9,9 @@ render_mode unshaded, fog_disabled, cull_back;
 render_mode depth_draw_always;
 #endif
 
+#ifndef CHARACTER_SOLID_OUTLINE
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
+#endif
 uniform vec4 edge_color;
 uniform vec2 edge_limits;
 uniform float edge_rate;
@@ -61,8 +63,10 @@ void fragment() {
 #if defined(CHARACTER_STENCIL_READ) || defined(CHARACTER_ORDERED_DRAW)
 	ALPHA = 1.0;
 #endif
+#ifndef CHARACTER_SOLID_OUTLINE
 	if (alpha_cutoff > 0.0 && texture(decal, UV).a < alpha_cutoff)
 		discard;
+#endif
 #ifdef CHARACTER_STAGE_LIGHTING
 	SPECULAR = poser_response.y;
 	EMISSION = poser_surface(edge_color.rgb, POSER_FACING, ALBEDO, IRRADIANCE);

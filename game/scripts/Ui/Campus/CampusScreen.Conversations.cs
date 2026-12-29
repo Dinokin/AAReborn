@@ -42,6 +42,7 @@ public partial class CampusScreen
         }
 
         PendingConversationPartner? preparation = presentation.Kind is CampusContactKind.Greeting or CampusContactKind.Incoming ? TakeConversationPartner(partnerSeat) : null;
+        using PendingConversationPartner? slap = presentation.Kind == CampusContactKind.PublicSlap ? TakeReadyPublicSlap(partnerSeat) : null;
         _population.MarkClassmate(null);
         StopWalking();
         _simulation.FaceContact(request, opening);
@@ -91,7 +92,7 @@ public partial class CampusScreen
 
         if (presentation.Kind == CampusContactKind.PublicSlap)
         {
-            _conversation.ConfigurePublicSlap();
+            _conversation.ConfigurePublicSlap(slap);
         }
         else if (!opening.DateInitiator.HasValue && presentation.Incoming is { } proposal)
         {

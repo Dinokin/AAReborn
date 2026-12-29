@@ -294,6 +294,7 @@ internal static partial class CharacterModel
                 int fallbackBindSlot = skin is null ? 0 : bindIndex;
                 bool retainChannels = skin is not null && faceAnimation?.NeedsChannels(frame) == true;
                 Material? surfaceMaterial = campus is null ? material : null;
+                bool shareSkin = rendered is not null && !retainChannels && OrderedCharacterMesh.Outline(material) is not null;
 
                 if (preparedSurfaces?.TryGetValue(sourceSurface.Vertices, out SurfaceArrays arrays) == true)
                 {
@@ -308,7 +309,10 @@ internal static partial class CharacterModel
 
                     if (!retainChannels)
                     {
-                        PrepareVertices(sourceSurface, poseForSurface, palette, new SurfaceOutput(default, blinkPose, mesh, surfaceMaterial));
+                        PrepareVertices(sourceSurface, poseForSurface, palette, new SurfaceOutput(default, blinkPose, mesh, surfaceMaterial)
+                        {
+                            ShareSkin = shareSkin
+                        });
 
                         continue;
                     }
@@ -317,7 +321,15 @@ internal static partial class CharacterModel
                     arrays = scratch;
                 }
 
-                faceChannels = InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays, retainChannels);
+                if (shareSkin && arrays.ClosedPositions.Length == 0 && arrays.SkinIndices.Length != 0)
+                {
+                    InstallPreparedSkin(mesh, sourceSurface, arrays);
+                    BindSurfaceMaterial(mesh, surfaceMaterial);
+                }
+                else
+                {
+                    faceChannels = InstallSurface(mesh, sourceSurface, surfaceMaterial, arrays, retainChannels);
+                }
             }
 
             if (mesh.GetSurfaceCount() > 0)
@@ -531,7 +543,8 @@ internal static partial class CharacterModel
                                 if (output.Mesh is { } mesh)
                                     fixed (int* triangles = surface.Indices)
                                     {
-                                        NativeRendering.Runtime->AddSurface(request, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)triangles, surface.Indices.Length, palette.Slots is null ? 0 : 1));
+                                        NativeRendering.Skinning skin = palette.Slots is null ? NativeRendering.Skinning.None : output.ShareSkin ? NativeRendering.Skinning.Shared : NativeRendering.Skinning.Skeleton;
+                                        NativeRendering.Runtime->AddSurface(request, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)triangles, surface.Indices.Length, skin));
                                     }
                                 else
                                     NativeRendering.Runtime->PrepareSurface(request);
@@ -621,7 +634,40 @@ internal static partial class CharacterModel
         };
     }
 
-    private readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose? Closed, ArrayMesh? Mesh = null, Material? Material = null);
+    private static unsafe void InstallPreparedSkin(ArrayMesh mesh, XxSurface source, SurfaceArrays surface)
+    {
+        fixed (Vector3* positions = surface.Positions, normals = surface.Normals)
+        {
+            fixed (Vector2* uvs = surface.Uvs)
+            {
+                fixed (int* joints = surface.SkinIndices, indices = source.Indices)
+                {
+                    fixed (float* weights = surface.SkinWeights)
+                    {
+                        var input = new NativeRendering.SurfaceInput
+                        {
+                            Open = new NativeRendering.Geometry
+                            {
+                                Positions = positions,
+                                Normals = normals
+                            },
+                            Uvs = uvs,
+                            Joints = joints,
+                            Weights = weights,
+                            Count = source.Vertices.Length
+                        };
+
+                        NativeRendering.Runtime->AddSurface(input, new NativeRendering.MeshTarget(mesh.GetInstanceId(), (nint)indices, source.Indices.Length, NativeRendering.Skinning.Shared));
+                    }
+                }
+            }
+        }
+    }
+
+    private readonly record struct SurfaceOutput(SurfaceArrays Arrays, SurfacePose? Closed, ArrayMesh? Mesh = null, Material? Material = null)
+    {
+        internal bool ShareSkin { get; init; }
+    }
 
     internal readonly record struct SurfaceArrays(Vector3[] Positions, Vector3[] Normals, Vector2[] Uvs, int[] SkinIndices, float[] SkinWeights, Vector3[] ClosedPositions, Vector3[] ClosedNormals);
     internal readonly record struct SurfacePose(System.Collections.Generic.Dictionary<int, Transform3D>? Bones, Transform3D Frame, XxVertex[]? Vertices = null);

@@ -7,9 +7,16 @@ internal sealed partial class CampusConversation
 {
     internal bool PublicSlapCompleted => _session.PublicSlapCompleted;
 
-    internal void ConfigurePublicSlap()
+    internal void ConfigurePublicSlap(CampusScreen.PendingConversationPartner? prepared)
     {
         _session.ConfigurePublicSlap();
+
+        if (prepared is null)
+            return;
+
+        _dialogue = prepared.SlapDialogue!;
+        PreparedPartner = prepared.Preparation.ReadyModels;
+        prepared.TransferOpening(_preview);
     }
 
     private bool StartPublicSlap()

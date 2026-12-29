@@ -71,10 +71,36 @@ internal static partial class CharacterModel
         private const string CreatorHairGlossMetadata = "creator_hair_gloss";
 
         private const string UnusedBitmapAlpha = "unused_bitmap_alpha";
-        private static readonly string[] MoleNames = ["hokuroLU", "hokuroRU", "hokuroLS", "hokuroRS"];
-        internal static readonly int[] PaletteOffsets = [OriginalCardFields.SkinColor, OriginalCardFields.HairColor, OriginalCardFields.GlassesColor, OriginalCardFields.EyebrowColor, OriginalCardFields.LeftEyeColor, OriginalCardFields.RightEyeColor];
 
-        private static readonly StringName[] GarmentShaderParameters = [Uniforms.ToonRamp, Uniforms.BaseColor, Uniforms.SharpDecal, Uniforms.Decal, Uniforms.UseSharpDecal, Uniforms.AlphaCutoff, Uniforms.Opacity, Uniforms.Tint];
+        private static readonly string[] MoleNames =
+        [
+            "hokuroLU",
+            "hokuroRU",
+            "hokuroLS",
+            "hokuroRS"
+        ];
+
+        internal static readonly int[] PaletteOffsets =
+        [
+            OriginalCardFields.SkinColor,
+            OriginalCardFields.HairColor,
+            OriginalCardFields.GlassesColor,
+            OriginalCardFields.EyebrowColor,
+            OriginalCardFields.LeftEyeColor,
+            OriginalCardFields.RightEyeColor
+        ];
+
+        private static readonly StringName[] GarmentShaderParameters =
+        [
+            Uniforms.ToonRamp,
+            Uniforms.BaseColor,
+            Uniforms.SharpDecal,
+            Uniforms.Decal,
+            Uniforms.UseSharpDecal,
+            Uniforms.AlphaCutoff,
+            Uniforms.Opacity,
+            Uniforms.Tint
+        ];
 
         private static readonly Vector2 PoserEyes = new(0.75f, 0);
         private static readonly Vector2 PoserFace = new(0.45f, 0);
@@ -84,6 +110,7 @@ internal static partial class CharacterModel
         private static readonly Vector2 PoserAccessory = new(0.2f, 0.5f);
 
         private readonly List<Action> _bodyDetailUpdates = [];
+        private readonly NativeEyeTexturePaths _eyeTexturePaths;
         private readonly int _faceSlot;
 
         private readonly Dictionary<string, (AssetFile? AssetSource, Color Tint, ImageTexture? Texture)> _garmentTextures = new(StringComparer.OrdinalIgnoreCase);
@@ -103,7 +130,7 @@ internal static partial class CharacterModel
         private Color _bodyHairTint;
         private byte _bodyTextureSlot;
         private Color _brows;
-        private CharacterEyeTextures _externalTextures;
+        private CharacterEyeTextures? _externalTextures;
         private Dictionary<string, GeneratedSkin>? _generatedSkin;
         private Color _glasses;
         private Color _hair;
@@ -132,7 +159,7 @@ internal static partial class CharacterModel
         {
             _garmentUpdates = editWardrobe ? [] : null;
             _overrides = overrides;
-            _externalTextures = CharacterEyeTextures.Resolve(RosterCard.ReadEyeTexturePaths(card), overrides);
+            _eyeTexturePaths = RosterCard.ReadEyeTexturePaths(card);
             _outdoorShoes = outdoorShoes;
             _prefix = male ? "s00" : "a00";
             _height = male ? height : 0;
@@ -190,6 +217,8 @@ internal static partial class CharacterModel
 
         internal OriginalSkinTextures SkinTextures { get; }
 
+        private CharacterEyeTextures ExternalTextures => _externalTextures ??= CharacterEyeTextures.Resolve(_eyeTexturePaths, _overrides);
+
         internal int Style { get; }
 
         internal EncounterOutfit? DisplayOutfit { get; init; }
@@ -217,7 +246,19 @@ internal static partial class CharacterModel
             int eyelidStyleIndex = _prefix == "s00" ? 0 : cardFields[CardEyelidOffset];
             int upperLash = _prefix == "s00" ? 0 : cardFields[CardUpperLashOffset];
             int lowerLash = _prefix == "s00" ? 0 : cardFields[CardLowerLashOffset];
-            FaceLayers.UnionWith([$"meL{shape}", $"meR{shape}", $"mehiL{shape}", $"mehiR{shape}", $"merefL{shape}", $"merefR{shape}", $"mabuta{eyelidStyleIndex}", $"matugeU{upperLash}", $"matugeU{upperLash}t", $"matugeS{lowerLash}"]);
+
+            FaceLayers.UnionWith([
+                $"meL{shape}",
+                $"meR{shape}",
+                $"mehiL{shape}",
+                $"mehiR{shape}",
+                $"merefL{shape}",
+                $"merefR{shape}",
+                $"mabuta{eyelidStyleIndex}",
+                $"matugeU{upperLash}",
+                $"matugeU{upperLash}t",
+                $"matugeS{lowerLash}"
+            ]);
 
             if (_prefix != "s00")
                 for (var moleIndex = 0; moleIndex < MoleNames.Length; moleIndex++)
@@ -232,9 +273,9 @@ internal static partial class CharacterModel
             var external = CharacterEyeTextures.Resolve(RosterCard.ReadEyeTexturePaths(cardFields), _overrides);
             bool irisChanged = _iris != cardFields[OriginalCardFields.EyeTexture];
             bool highlightChanged = _highlight != cardFields[OriginalCardFields.EyeHighlight];
-            bool leftChanged = EyeLayerChanged(_externalTextures.LeftEye, external.LeftEye, irisChanged);
-            bool rightChanged = EyeLayerChanged(_externalTextures.RightEye, external.RightEye, irisChanged);
-            highlightChanged = EyeLayerChanged(_externalTextures.Highlight, external.Highlight, highlightChanged);
+            bool leftChanged = EyeLayerChanged(_externalTextures?.LeftEye, external.LeftEye, irisChanged);
+            bool rightChanged = EyeLayerChanged(_externalTextures?.RightEye, external.RightEye, irisChanged);
+            highlightChanged = EyeLayerChanged(_externalTextures?.Highlight, external.Highlight, highlightChanged);
             _iris = cardFields[OriginalCardFields.EyeTexture];
             _highlight = cardFields[OriginalCardFields.EyeHighlight];
             _externalTextures = external;
@@ -330,7 +371,16 @@ internal static partial class CharacterModel
                 foreach (Action update in _bodyDetailUpdates)
                     update();
 
-            ReadOnlySpan<Color> previousColors = [_skin, _hair, _glasses, _brows, _leftEye, _rightEye];
+            ReadOnlySpan<Color> previousColors =
+            [
+                _skin,
+                _hair,
+                _glasses,
+                _brows,
+                _leftEye,
+                _rightEye
+            ];
+
             int lipColor = cardFields[OriginalCardFields.LipColor];
             float unclampedLipOpacity = cardFields[OriginalCardFields.LipOpacity] * PercentReciprocal;
             float opacity = Mathf.Clamp(unclampedLipOpacity, 0, 1);
@@ -350,7 +400,16 @@ internal static partial class CharacterModel
             _brows = ReadAppearanceColor(cardFields, OriginalCardFields.EyebrowColor);
             _leftEye = ReadAppearanceColor(cardFields, OriginalCardFields.LeftEyeColor);
             _rightEye = ReadAppearanceColor(cardFields, OriginalCardFields.RightEyeColor);
-            ReadOnlySpan<Color> currentColors = [_skin, _hair, _glasses, _brows, _leftEye, _rightEye];
+
+            ReadOnlySpan<Color> currentColors =
+            [
+                _skin,
+                _hair,
+                _glasses,
+                _brows,
+                _leftEye,
+                _rightEye
+            ];
 
             for (var paletteIndex = 0; paletteIndex < PaletteOffsets.Length; paletteIndex++)
             {
@@ -505,9 +564,9 @@ internal static partial class CharacterModel
 
             AssetFile? external = part switch
             {
-                "meL" => _externalTextures.LeftEye,
-                "meR" => _externalTextures.RightEye,
-                "mehi" => _externalTextures.Highlight,
+                "meL" => ExternalTextures.LeftEye,
+                "meR" => ExternalTextures.RightEye,
+                "mehi" => ExternalTextures.Highlight,
                 _ => null
             };
 

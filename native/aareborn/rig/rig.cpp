@@ -71,19 +71,30 @@ bool AACharacterRig::upload(skin_binding& binding)
     }
     binding.published = pose_revision();
     if (submitted)
+    {
+        ++binding.generation;
         binding.submitted_frame = Engine::get_singleton()->get_frames_drawn();
+    }
 
     return true;
+}
+
+const AACharacterRig::skin_binding* AACharacterRig::find_binding(const Skin& skin) const
+{
+    for (const auto& binding : bindings_)
+    {
+        if (binding.skin == skin.get_instance_id() && static_cast<int>(binding.transforms.size()) == skin.get_bind_count())
+            return &binding;
+    }
+
+    return nullptr;
 }
 
 // Editing and contact tests need the palette published before the temporary modifier pose was restored.
 const std::vector<Transform3D>& AACharacterRig::palette(Skin& skin, std::vector<Transform3D>& fallback)
 {
-    for (const auto& binding : bindings_)
-    {
-        if (binding.skin == skin.get_instance_id() && static_cast<int>(binding.transforms.size()) == skin.get_bind_count())
-            return binding.transforms;
-    }
+    if (const auto* binding = find_binding(skin))
+        return binding->transforms;
 
     fallback.resize(skin.get_bind_count());
     for (auto i = 0; i < skin.get_bind_count(); ++i)

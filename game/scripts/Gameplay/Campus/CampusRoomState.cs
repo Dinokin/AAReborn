@@ -150,9 +150,6 @@ internal sealed class CampusRoomState
         private readonly Lazy<CampusRoomNavigation?> _navigation = new(() => OriginalCampusNavigation.Read(room));
         internal int RoomId { get; } = roomId;
 
-        internal CampusRoomNavigation? Read()
-        {
-            return _navigation.Value;
-        }
+        internal CampusRoomNavigation? Read() => _navigation.Value;
     }
 }

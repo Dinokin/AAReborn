@@ -93,7 +93,12 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
             return PathToStationExit(start, destination, firstExit);
 
         // 4E13B0 requests an unspecific exit ordinal and 5028B0 shuffles the matching anchors.
-        int[] exits = [firstExit, secondExit];
+        int[] exits =
+        [
+            firstExit,
+            secondExit
+        ];
+
         CampusRandom.Shuffle(exits, draw);
 
         foreach (int exit in exits)

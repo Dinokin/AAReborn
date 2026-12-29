@@ -2,7 +2,6 @@ using AAReborn.Characters;
 using AAReborn.Gameplay.Actions.Activities;
 using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
 
@@ -27,6 +26,19 @@ internal sealed partial class CampusAutonomy
     private const int FollowingRoomIndex = 2;
 
     internal bool IsChangingRooms(int actorSeat) => _routines.TryGetValue(actorSeat, out Routine? routine) && routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry;
+
+    internal uint ApproachingRoomSeats(int room)
+    {
+        uint arrivals = 0;
+
+        foreach ((int seat, Routine routine) in _routines)
+        {
+            if (routine.Stage == RoutineStage.Door && routine.NextRoom == room && seat != _class.PlayerSeat)
+                arrivals |= 1u << seat;
+        }
+
+        return arrivals;
+    }
 
     internal bool IsApproachingPlayerConversation(int seat) => _routines.TryGetValue(seat, out Routine? routine) && routine is { Stage: RoutineStage.Approach, Plan.TargetSeat: { } partner } && IsManualPlayer(partner);
 
@@ -74,7 +86,7 @@ internal sealed partial class CampusAutonomy
             bool queued = QueueLeg(routine, RoutineStage.Approach, points);
 
             if (queued && points.Length != 0 && plan.TargetSeat is { } partner && IsManualPlayer(partner) && !routine.TracksLeader && !routine.ObservingFight && routine.Gathering is null && !IsPairedActivity(plan.Action) && !CampusGroupRules.Supports(plan.Action) && plan.Action is not ((int)CampusAction.TogetherForever or (int)CampusAction.Murder or (int)CampusAction.RevealPregnancy))
-                PlayerConversationApproaching?.Invoke(routine.Seat);
+                PlayerConversationApproaching?.Invoke(routine.Seat, plan.Action);
 
             return queued;
         }
@@ -164,7 +176,13 @@ internal sealed partial class CampusAutonomy
 
         IReadOnlyList<Vector3> path = _world.Routes.PathToRoomPoint(room, inward ?? startPosition, anchor);
 
-        return inward is { } entryPoint && path.Count > 0 ? [entryPoint, .. path] : path;
+        return inward is { } entryPoint && path.Count > 0
+            ?
+            [
+                entryPoint,
+                .. path
+            ]
+            : path;
     }
 
     private bool QueueDoorLeg(Routine routine, CampusActorLocation location, int destination)

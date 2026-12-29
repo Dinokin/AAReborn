@@ -5,12 +5,28 @@ struct fabric_contacts
     using particles = JPH::Array<cloth_solver::particle>;
     static constexpr auto thickness = .004f;
     static constexpr auto search = .01f;
-    static constexpr uint leaf_size = 8;
+    static constexpr uint lanes = 4;
+    static constexpr uint partition_size = 2 * lanes;
+    static constexpr uint leaf_size = 2 * partition_size;
+
+    struct point_batch
+    {
+        Vec4 x {}, y {}, z {};
+
+        JPH_INLINE uint contained(const AABox& bounds) const
+        {
+            auto in_x = UVec4::sAnd(Vec4::sGreaterOrEqual(x, bounds.mMin.SplatX()), Vec4::sLessOrEqual(x, bounds.mMax.SplatX()));
+            auto in_y = UVec4::sAnd(Vec4::sGreaterOrEqual(y, bounds.mMin.SplatY()), Vec4::sLessOrEqual(y, bounds.mMax.SplatY()));
+            auto in_z = UVec4::sAnd(Vec4::sGreaterOrEqual(z, bounds.mMin.SplatZ()), Vec4::sLessOrEqual(z, bounds.mMax.SplatZ()));
+
+            return UVec4::sAnd(UVec4::sAnd(in_x, in_y), in_z).GetTrues();
+        }
+    };
 
     struct branch
     {
         AABox bounds;
-        uint begin, count, end;
+        uint begin, count, end, leaf;
     };
 
     struct fold
@@ -34,7 +50,9 @@ struct fabric_contacts
 
     bool long_panel = false;
     std::vector<branch> tree;
+    std::vector<std::array<point_batch, leaf_size / lanes>> leaves;
     std::vector<uint> order;
+    std::vector<uint> order_index;
     std::vector<Vec3> rest;
     static constexpr unsigned slices = aa::job_queue::parallel_threshold;
 
@@ -68,13 +86,25 @@ struct fabric_contacts
         }
         tree.reserve(4 * order.size() / leaf_size + 1);
         partition(0, pattern.count);
+
+        order_index.resize(pattern.count);
+        for (uint i = 0; i < order.size(); ++i)
+            order_index[order[i]] = i;
+
+        leaves.resize(tree.size() / 2 + 1);
+        uint leaf = 0;
+        for (auto& node : tree)
+        {
+            if (node.count <= leaf_size)
+                node.leaf = leaf++;
+        }
     }
 
     void partition(uint begin, uint count)
     {
         auto index = tree.size();
-        tree.push_back({{}, begin, count, 0});
-        if (count > leaf_size)
+        tree.push_back({{}, begin, count, 0, 0});
+        if (count > partition_size)
         {
             AABox bounds;
             for (uint i = begin; i < begin + count; ++i)
@@ -87,8 +117,13 @@ struct fabric_contacts
             {
                 return rest[a][axis] < rest[b][axis];
             });
-            partition(begin, middle);
-            partition(begin + middle, count - middle);
+
+            // Retain the last partition for contact order, but test both halves together.
+            if (count > leaf_size)
+            {
+                partition(begin, middle);
+                partition(begin + middle, count - middle);
+            }
         }
 
         tree[index].end = static_cast<uint>(tree.size());
@@ -107,17 +142,39 @@ struct fabric_contacts
             }
             else
             {
-                Vec3 first = vertices[order[node.begin]].mPosition;
-                node.bounds = AABox(first, first);
-                for (uint j = node.begin + 1; j < node.begin + node.count; ++j)
-                    node.bounds.Encapsulate(vertices[order[j]].mPosition);
+                auto& leaf = leaves[node.leaf];
+                node.bounds = AABox();
+                for (uint j = 0; j < node.count; ++j)
+                {
+                    Vec3 point = vertices[order[node.begin + j]].mPosition;
+                    node.bounds.Encapsulate(point);
+                    auto& batch = leaf[j / lanes];
+                    batch.x[j % lanes] = point.GetX();
+                    batch.y[j % lanes] = point.GetY();
+                    batch.z[j % lanes] = point.GetZ();
+                }
             }
         }
     }
 
-    template <class Visitor>
-    void visit(const particles& vertices, AABox bounds, Visitor test) const
+    static JPH_INLINE uint point_bit(uint offset)
     {
+        // Unsigned subtraction also rejects indices before this leaf.
+        return static_cast<uint>(offset < leaf_size) << (offset % leaf_size);
+    }
+
+    template <class Visitor>
+    void visit(const particles& vertices, AABox bounds, Visitor test, const uint* face_vertices = nullptr) const
+    {
+        uint face_a = 0, face_b = 0, face_c = 0;
+
+        if (face_vertices)
+        {
+            face_a = order_index[face_vertices[0]];
+            face_b = order_index[face_vertices[1]];
+            face_c = order_index[face_vertices[2]];
+        }
+
         for (uint i = 0; i < tree.size();)
         {
             const auto& node = tree[i];
@@ -130,12 +187,22 @@ struct fabric_contacts
             if (node.count > leaf_size)
                 continue;
 
-            for (uint j = node.begin; j < node.begin + node.count; ++j)
+            const auto& leaf = leaves[node.leaf];
+            uint hits = 0;
+            for (uint batch = 0; batch < leaf.size(); ++batch)
+                hits |= leaf[batch].contained(bounds) << (batch * lanes);
+
+            hits &= (1u << node.count) - 1;
+
+            if (face_vertices)
+                hits &= ~(point_bit(face_a - node.begin) | point_bit(face_b - node.begin) | point_bit(face_c - node.begin));
+
+            // Contact corrections depend on the original leaf order.
+            while (hits)
             {
-                auto id = order[j];
-                Vec3 point = vertices[id].mPosition;
-                if (bounds.Contains(point))
-                    test(id, point);
+                auto id = order[node.begin + CountTrailingZeros(hits)];
+                test(id, vertices[id].mPosition);
+                hits &= hits - 1;
             }
         }
     }
@@ -156,9 +223,6 @@ struct fabric_contacts
             box.ExpandBy(Vec3::sReplicate(search));
             visit(vertices, box, [&](uint id, Vec3Arg point)
             {
-                if (id == ids[0] || id == ids[1] || id == ids[2])
-                    return;
-
                 uint feature;
                 Vec3 delta = -ClosestPoint::GetClosestPointOnTriangle(a - point, b - point, c - point, feature);
                 float distance_squared = delta.LengthSq();
@@ -177,7 +241,7 @@ struct fabric_contacts
 
                 Vec3 normal = distance_squared <= FLT_MIN ? (b - a).Cross(c - a).NormalizedOr(Vec3::sZero()) : delta / std::sqrt(distance_squared);
                 range.contacts.push_back({id, ids[0], ids[1], ids[2], normal, u, v, w});
-            });
+            }, ids);
         }
     }
 

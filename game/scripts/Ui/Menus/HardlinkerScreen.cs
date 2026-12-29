@@ -162,7 +162,7 @@ internal partial class HardlinkerScreen : ColorRect
         _back.Pressed += BackOrCancel;
         _action.Pressed += Activate;
 
-        if (OS.HasFeature("android") && (ResumedTransfer ?? AndroidHardlinker.Execute()) is { Active: true } saved)
+        if (OS.HasFeature("mobile") && (ResumedTransfer ?? AndroidHardlinker.Execute()) is { Active: true } saved)
             Display(saved);
         else
             Display(_state);
@@ -204,7 +204,7 @@ internal partial class HardlinkerScreen : ColorRect
         GetWindow().GoBackRequested -= Back;
         GetTree().QuitOnGoBack = _quitOnBack;
 
-        if (_state.Phase == TransferPhase.Available && OS.HasFeature("android"))
+        if (_state.Phase == TransferPhase.Available && OS.HasFeature("mobile"))
             AndroidHardlinker.Discard();
 
         _cancellation?.Cancel();
@@ -245,7 +245,7 @@ internal partial class HardlinkerScreen : ColorRect
 
     private void Activate()
     {
-        if (OS.HasFeature("android"))
+        if (OS.HasFeature("mobile"))
         {
             Display(AndroidHardlinker.Execute(_state.Phase == TransferPhase.Available ? AndroidHardlinker.Command.Begin : AndroidHardlinker.Command.Check));
 
