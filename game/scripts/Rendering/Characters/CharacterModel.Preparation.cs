@@ -220,6 +220,25 @@ internal static partial class CharacterModel
             }
 
             Assets.CharacterDependencies.Track(null);
+
+            // The opening fade can finish during outfit I/O. Only share completed base assets,
+            // since cancellation can clear the worker's texture buffers.
+            if (preparation is not null && previous is null && !request.Conversation && !request.BodyOnly)
+            {
+                var readyBase = new PreparedEncounterModels(request, skeleton, legs, face)
+                {
+                    _hair = cached?.Hair,
+                    Colliders = cached?.Colliders,
+                    ChestPreset = cached?.Chest,
+                    MorphedFace = cached?.Morph,
+                    Tongue = cached?.Tongue,
+                    Glasses = cached?.Glasses
+                };
+
+                readyBase.Restore(savedBase);
+                preparation.Publish(readyBase);
+            }
+
             PreparedBody? body = request.BodyOnly ? null : previous?.Body;
             CacheEntry? outfitEntry = null;
 

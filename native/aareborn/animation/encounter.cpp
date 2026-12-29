@@ -244,31 +244,51 @@ namespace
         return sum(sum(product_of(a[0], b[0]), product_of(a[1], b[1])), product_of(a[2], b[2]));
     }
 
+    simd::lane determinant(const simd::lane (&axes)[3][3])
+    {
+        using namespace simd;
+        const auto& [x, y, z] = axes;
+        const lane yz = difference(product_of(y[1], z[2]), product_of(y[2], z[1]));
+        const lane xz = difference(product_of(y[0], z[2]), product_of(y[2], z[0]));
+        const lane xy = difference(product_of(y[0], z[1]), product_of(y[1], z[0]));
+
+        return sum(difference(product_of(x[0], yz), product_of(x[1], xz)), product_of(x[2], xy));
+    }
+
     bool decompose(const Transform3D* poses, simd::endpoints& output)
     {
         using namespace simd;
-        column elements[3][3], signs;
+        column elements[3][3];
         for (unsigned i = 0; i < width; ++i)
         {
             const Basis& basis = poses[i].basis;
-            signs.values[i] = SIGN(basis.determinant());
             for (auto axis = 0; axis < 3; ++axis)
             {
+                output.position[axis].values[i] = poses[i].origin[axis];
                 for (auto row = 0; row < 3; ++row)
                     elements[axis][row].values[i] = basis[row][axis];
             }
         }
 
-        // Match Godot's Gram-Schmidt order. Both projections of Z use the original column.
         lane axes[3][3];
+        for (auto axis = 0; axis < 3; ++axis)
+        {
+            for (auto row = 0; row < 3; ++row)
+                axes[axis][row] = elements[axis][row].read();
+        }
+
+        const lane det = determinant(axes);
+        const lane signs = select(greater(det, zero_lane()), splat(1), select(less(det, zero_lane()), splat(-1), zero_lane()));
+
+        // Match Godot's Gram-Schmidt order. Both projections of Z use the original column.
         for (auto axis = 0; axis < 3; ++axis)
         {
             lane original[3];
             for (auto row = 0; row < 3; ++row)
-                axes[axis][row] = original[row] = elements[axis][row].read();
+                original[row] = axes[axis][row];
 
             lane length = square_root(axis_dot(original, original));
-            output.scale[axis].write(product_of(length, signs.read()));
+            output.scale[axis].write(product_of(length, signs));
             for (auto previous = 0; previous < axis; ++previous)
             {
                 const lane projection = axis_dot(axes[previous], original);
@@ -283,10 +303,28 @@ namespace
                 return false;
 
             for (auto row = 0; row < 3; ++row)
-            {
                 axes[axis][row] = quotient(axes[axis][row], length);
+        }
+
+        #ifndef MATH_CHECKS
+        // Keep Basis::get_quaternion's positive-trace branch in lanes for ordinary rotations.
+        const lane trace = sum(sum(axes[0][0], axes[1][1]), axes[2][2]); if (all_lanes(greater(trace, zero_lane())) && all_lanes(greater_equal(determinant(axes), zero_lane())))
+        {
+            const lane root = square_root(sum(trace, splat(1)));
+            const lane factor = quotient(splat(0.5f), root);
+            output.w.write(product_of(root, splat(0.5f)));
+            output.x.write(product_of(difference(axes[1][2], axes[2][1]), factor));
+            output.y.write(product_of(difference(axes[2][0], axes[0][2]), factor));
+            output.z.write(product_of(difference(axes[0][1], axes[1][0]), factor));
+
+            return true;
+        }
+        #endif
+
+        for (auto axis = 0; axis < 3; ++axis)
+        {
+            for (auto row = 0; row < 3; ++row)
                 elements[axis][row].write(axes[axis][row]);
-            }
         }
 
         for (unsigned i = 0; i < width; ++i)
@@ -294,7 +332,6 @@ namespace
             Basis rotation;
             for (auto axis = 0; axis < 3; ++axis)
             {
-                output.position[axis].values[i] = poses[i].origin[axis];
                 for (auto row = 0; row < 3; ++row)
                     rotation[row][axis] = elements[axis][row].values[i];
             }
@@ -354,10 +391,18 @@ namespace
                     independent &= bound.bone != track_at(j).bone;
             }
 
-            if (!independent || translated)
+            if (!independent)
             {
                 for (auto i = 0; i < width; ++i)
                     apply_variation(track_at(i), incoming[i]);
+
+                continue;
+            }
+
+            if (translated)
+            {
+                for (auto i = 0; i < width; ++i)
+                    rig.set_components(track_at(i).bone, {Quaternion(), Vector3(1, 1, 1), current[i].origin.lerp(incoming[i].origin, weight)});
 
                 continue;
             }

@@ -33,11 +33,12 @@ internal sealed partial class CharacterDrawOrder : Node
 
     internal Func<bool>? HasOtherLightReceivers { get; init; }
 
-    public override void _EnterTree()
+    public override unsafe void _EnterTree()
     {
         _viewport = GetViewport();
         _meshes = OrderedCharacterMesh.InViewport(_viewport);
         RenderingServer.FramePreDraw += UpdateOrder;
+        NativeRendering.Runtime->OrderGarmentUploads();
     }
 
     public override void _Ready()
@@ -391,7 +392,9 @@ internal sealed partial class CharacterDrawOrder : Node
                                 break;
 
                             // Only changed resources need managed surface construction and material binding.
-                            DrawFrame frame = _frames[order[cursor.Frame]];
+                            int index = order[cursor.Frame];
+                            DrawFrame frame = _frames[index];
+                            commands[index] = default;
                             bool neededLight = frame.Mesh.NeedsDirectionalLight;
                             int offset = frame.Mesh.SubmitDraws(frame.Depth, cursor.Offset, directionalShadows, detachedThumbnail);
 
@@ -405,21 +408,30 @@ internal sealed partial class CharacterDrawOrder : Node
             }
 
             if (outlines is not null)
-            {
                 OrderOutlines(outlines, order);
-                DispatchSkinning(camera);
-            }
 
+            FinishDraws(camera, outlines is not null);
             NeedsDirectionalLight = lightReceivers != 0;
         }
 
-        private unsafe void DispatchSkinning(ulong camera)
+        private unsafe void FinishDraws(ulong camera, bool sharedSkinning)
         {
             _skinning.Clear();
 
-            foreach (DrawFrame frame in _frames)
+            ReadOnlySpan<NativeRendering.DrawCommand> commands = CollectionsMarshal.AsSpan(_commands);
+
+            for (var index = 0; index < commands.Length; index++)
             {
-                nint group = frame.Mesh.SharedSkinning();
+                OrderedCharacterMesh mesh = _frames[index].Mesh;
+                ref readonly NativeRendering.DrawCommand command = ref commands[index];
+
+                if (command.Source.Instance != 0)
+                    mesh.RecordDrawOffset(command.Depth, command.Offset);
+
+                if (!sharedSkinning)
+                    continue;
+
+                nint group = mesh.SharedSkinning();
 
                 if (group != 0)
                     _skinning.Add(group);

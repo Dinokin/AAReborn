@@ -369,7 +369,7 @@ internal static partial class CharacterModel
             {
                 bodyColors = BuildAppearance(fields, model, slot, displayOutfit);
                 bodyColors.PreviousSkinLiquid = previous?.SkinLiquid ?? encounter?.Replacing?.SkinLiquid;
-                bodyColors.Patterns = previous?.Patterns ?? encounter?.Patterns;
+                bodyColors.Patterns = encounter is null ? previous?.Patterns : encounter.Patterns ??= previous?.Patterns ?? [];
 
                 context = new OutfitBuildContext
                 {
@@ -1512,7 +1512,8 @@ internal static partial class CharacterModel
                         physics.SetLiquidTarget(encounter is null ? null : physics.Hair.Colliders);
                     }
 
-                    MountOutfit(fields, reusePose ? bodyColors : null);
+                    // Pattern and skin matches are independent of the incoming animation's pose.
+                    MountOutfit(fields, bodyColors);
                     partner.Rendered = sharedTextures.Building;
                     partner.Body = selectedBody;
                     partner.Skirt = skirt;

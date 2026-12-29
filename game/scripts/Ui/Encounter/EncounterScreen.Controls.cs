@@ -23,10 +23,44 @@ public partial class EncounterScreen
     private static readonly int PositionWidth = (int)UiStyle.CommandSize.X;
     private static readonly int PositionHeight = (int)UiStyle.CommandSize.Y;
     private static readonly int PositionRowStep = PositionHeight + PositionGap;
-    private static readonly string[] CategoryIcons = ["caress", "oral", "mutual", "vaginal", "flower", "caress", "oral", "vaginal", "flower"];
-    private static readonly string[] WardrobeIcons = ["display", "skirt", "shoes", "underwear", "outfit", "outfit"];
-    private static readonly string[] WardrobeLabels = ["Male display", "Skirt", "Shoes", "Underwear", "Outfit", "Outfit"];
+
+    private static readonly string[] CategoryIcons =
+    [
+        "caress",
+        "oral",
+        "mutual",
+        "vaginal",
+        "flower",
+        "caress",
+        "oral",
+        "vaginal",
+        "flower"
+    ];
+
+    private static readonly string[] WardrobeIcons =
+    [
+        "display",
+        "skirt",
+        "shoes",
+        "underwear",
+        "outfit",
+        "outfit"
+    ];
+
+    private static readonly string[] WardrobeLabels =
+    [
+        "Male display",
+        "Skirt",
+        "Shoes",
+        "Underwear",
+        "Outfit",
+        "Outfit"
+    ];
+
     private Node2D? _aimIndicator;
+    private Color _iconAccent;
+    private ShaderMaterial? _iconGloss;
+    private Theme? _iconTheme;
     private int _litChevrons;
     private Control _positionChoices = null!;
     private double _positionChoicesRevealRemaining;
@@ -52,6 +86,7 @@ public partial class EncounterScreen
         Control wardrobe = AddControlLayer(layer, "Wardrobe");
         VisibilityChanged += ResetEncounterTouch;
         List<EncounterStyle>[] categoryStyles = GroupPositions(styles, Session.PairMode);
+        Predicate<EncounterStyle> canSelectPosition = Session.CanSelectPosition;
         bool extended = IsExtended(categoryStyles);
         var icons = new Button[PositionCategories.Length];
         var wardrobeButtons = new Button?[WardrobeLabels.Length];
@@ -259,7 +294,7 @@ public partial class EncounterScreen
             for (var categoryIndex = 0; categoryIndex < icons.Length; categoryIndex++)
             {
                 Button button = icons[categoryIndex];
-                button.Visible = Session.CanShowPositionCategory(categoryIndex) && categoryStyles[categoryIndex].Any(Session.CanSelectPosition);
+                button.Visible = Session.CanShowPositionCategory(categoryIndex) && categoryStyles[categoryIndex].Exists(canSelectPosition);
                 SetEncounterButtonEnabled(button, manual);
 
                 if (button.Visible)
@@ -532,8 +567,20 @@ public partial class EncounterScreen
 
         var gradient = new Gradient
         {
-            Offsets = [0, fade, 1 - fade, 1],
-            Colors = [Colors.White, Colors.White, Colors.White, Colors.White]
+            Offsets =
+            [
+                0,
+                fade,
+                1 - fade,
+                1
+            ],
+            Colors =
+            [
+                Colors.White,
+                Colors.White,
+                Colors.White,
+                Colors.White
+            ]
         };
 
         var mask = new TextureRect
@@ -800,7 +847,7 @@ public partial class EncounterScreen
         return layer;
     }
 
-    private static Button AddIcon(Control parent, string name, string label, string icon)
+    private Button AddIcon(Control parent, string name, string label, string icon)
     {
         var button = new Button
         {
@@ -813,9 +860,17 @@ public partial class EncounterScreen
 
         parent.AddChild(button);
         button.AddThemeConstantOverride("icon_max_width", IconSize - 8);
+        Color accent = Assets.Instance.Appearance.Primary;
+
+        if (_iconTheme is null || _iconAccent != accent)
+        {
+            _iconAccent = accent;
+            _iconTheme = UiStyle.ButtonTheme(accent, IconRadius);
+        }
+
         var size = new Vector2(IconSize, IconSize);
-        UiAppearance appearance = Assets.Instance.Appearance;
-        UiStyle.ApplyButtonStyle(button, UiStyle.ButtonTheme(appearance.Primary, IconRadius), UiStyle.Gloss(size, IconRadius), size);
+        _iconGloss ??= UiStyle.Gloss(size, IconRadius);
+        UiStyle.ApplyButtonStyle(button, _iconTheme, _iconGloss, size);
 
         return button;
     }

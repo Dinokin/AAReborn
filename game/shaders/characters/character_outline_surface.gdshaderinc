@@ -23,8 +23,8 @@ const float CHARACTER_OUTLINE_NATIVE_RATE_SCALE = 2.0;
 const float MIN_OUTLINE_WIDTH_PIXELS = 1.0;
 
 void vertex() {
-	vec4 p = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	vec4 n = MODELVIEW_MATRIX * vec4(NORMAL, 0.0);
+	vec3 p = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 n = mat3(MODELVIEW_MATRIX) * NORMAL;
 	float depth = abs(p.z);
 #ifdef CHARACTER_NATIVE_TORSO_OUTLINE
 	// Native VS3 EdgeZ_B applies both limits, even when the authored rate is zero.
@@ -44,13 +44,13 @@ void vertex() {
 		float pixel_width = 2.0 * clip_w / (abs(PROJECTION_MATRIX[1].y) * VIEWPORT_SIZE.y);
 #ifdef CHARACTER_STAGE_LIGHTING
 		// Express the pixel minimum in model units before the Poser item's scale is applied.
-		float normal_scale = length(n.xyz);
+		float normal_scale = length(n);
 		if (normal_scale > 0.0)
 			pixel_width /= normal_scale;
 #endif
 		extrusion = max(extrusion, MIN_OUTLINE_WIDTH_PIXELS * pixel_width);
 	}
-	vec4 expanded = PROJECTION_MATRIX * (p + extrusion * n);
+	vec4 expanded = PROJECTION_MATRIX * vec4(p + extrusion * n, 1.0);
 	POSITION = (IN_SHADOW_PASS || !outline_enabled) ? vec4(
 		0.0,
 		0.0,

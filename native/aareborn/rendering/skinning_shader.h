@@ -6,20 +6,13 @@ layout(local_size_x = 64) in;
 
 layout(set = 0, binding = 0, std430) readonly buffer Vertices { uint source[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Skin { uvec4 influences[]; };
-layout(set = 0, binding = 2, std430) readonly buffer Palette { float poses[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Palette { mat3x4 poses[]; };
 layout(set = 0, binding = 3, std430) writeonly buffer OutputVertices { uint result[]; };
 layout(push_constant, std430) uniform Parameters {
     uint count;
     uint directions;
     uint padding[2];
 } params;
-
-mat3x4 joint(uint index) {
-    uint i = index * 12u;
-    return mat3x4(vec4(poses[i], poses[i + 1u], poses[i + 2u], poses[i + 9u]),
-                  vec4(poses[i + 3u], poses[i + 4u], poses[i + 5u], poses[i + 10u]),
-                  vec4(poses[i + 6u], poses[i + 7u], poses[i + 8u], poses[i + 11u]));
-}
 
 )GLSL"
     #include "skinned_directions.h"
@@ -30,11 +23,20 @@ void main() {
         return;
 
     uvec4 skin = influences[i];
-    vec4 weights = vec4(unpackUnorm2x16(skin.z), unpackUnorm2x16(skin.w));
-    mat3x4 transform = joint(skin.x & 65535u) * weights.x;
-    transform += joint(skin.x >> 16u) * weights.y;
-    transform += joint(skin.y & 65535u) * weights.z;
-    transform += joint(skin.y >> 16u) * weights.w;
+    vec2 weights = unpackUnorm2x16(skin.z);
+    mat3x4 pose = poses[skin.x & 65535u] * weights.x;
+    if (weights.y != 0.0)
+        pose += poses[skin.x >> 16u] * weights.y;
+    if (skin.w != 0u) {
+        vec2 tail = unpackUnorm2x16(skin.w);
+        pose += poses[skin.y & 65535u] * tail.x;
+        pose += poses[skin.y >> 16u] * tail.y;
+    }
+
+    // Blend three aligned vec4s in Transform3D memory order, then place the origin in the w lanes.
+    mat3x4 transform = mat3x4(vec4(pose[0].xyz, pose[2].y),
+                             vec4(pose[0].w, pose[1].xy, pose[2].z),
+                             vec4(pose[1].zw, pose[2].xw));
 
     uint first = i * 3u;
     vec3 point = uintBitsToFloat(uvec3(source[first], source[first + 1u], source[first + 2u]));

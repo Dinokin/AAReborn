@@ -20,7 +20,27 @@ public partial class EncounterScreen
     private const int PreferredClimaxEffectSlot = 15;
     private const float DryEffectGain = 0.75f;
     private const float SlapSpeedMultiplier = 2f / 3f;
-    private static readonly string[] EncounterEffects = ["hse_00_00.wav", "hse_01_00.wav", "hse_01_01.wav", "hse_01_02.wav", "hse_01_10.wav", "hse_01_11.wav", "hse_01_12.wav", "hse_02_00.wav", "hse_02_01.wav", "hse_02_02.wav", "hse_02_10.wav", "hse_02_11.wav", "hse_02_12.wav", "hse_03_00.wav", "hse_03_01.wav", "hse_04_00.wav"];
+
+    private static readonly string[] EncounterEffects =
+    [
+        "hse_00_00.wav",
+        "hse_01_00.wav",
+        "hse_01_01.wav",
+        "hse_01_02.wav",
+        "hse_01_10.wav",
+        "hse_01_11.wav",
+        "hse_01_12.wav",
+        "hse_02_00.wav",
+        "hse_02_01.wav",
+        "hse_02_02.wav",
+        "hse_02_10.wav",
+        "hse_02_11.wav",
+        "hse_02_12.wav",
+        "hse_03_00.wav",
+        "hse_03_01.wav",
+        "hse_04_00.wav"
+    ];
+
     private readonly Dictionary<int, float> _encounterEffectGains = [];
     private readonly Dictionary<int, AudioStreamPlayer> _encounterEffects = [];
 
@@ -213,28 +233,28 @@ public partial class EncounterScreen
         }
     }
 
-    private void PlayEncounterEffect(int slot, bool loop = false, float gain = 1)
+    private void PlayEncounterEffect(int slot, float gain = 1)
     {
-        string name = EncounterEffects[slot];
-
-        if (Assets.Instance.Sound(name) is not { } stream)
-            return;
-
         if (!_encounterEffects.TryGetValue(slot, out AudioStreamPlayer? player))
         {
+            if (Assets.Instance.Sound(EncounterEffects[slot]) is not { } stream)
+                return;
+
             player = new AudioStreamPlayer
             {
-                Name = "EncounterEffect" + slot
+                Name = "EncounterEffect" + slot,
+                Stream = slot is InternalLoopEffectSlot or EmptyLoopEffectSlot ? LoopEncounterStream(stream, "Unsupported encounter effect stream.") : stream
             };
 
+            player.TreeExiting += player.Stop;
             AddChild(player);
             _encounterEffects.Add(slot, player);
         }
+        else
+        {
+            player.Stop();
+        }
 
-        if (loop)
-            stream = LoopEncounterStream(stream, "Unsupported encounter effect stream.");
-
-        player.Stream = stream;
         _encounterEffectGains[slot] = gain;
         player.VolumeDb = GameSettings.Instance.ChannelVolumeDb("intimate_effects", gain);
         player.Play();
@@ -282,13 +302,13 @@ public partial class EncounterScreen
             CampusEncounterSession.PreferenceMatches matches = Session.CurrentPreferenceMatches;
             bool preferred = matches.Initiator + matches.Recipient > 0;
             float gain = !preferred && variant == 0 ? DryEffectGain : 1;
-            PlayEncounterEffect(slot, gain: gain);
+            PlayEncounterEffect(slot, gain);
         }
 
         if (_motion.PrimarySlapBoundary && _style?.Category is (int)EncounterStyleCategory.Vaginal or (int)EncounterStyleCategory.Anal or (int)EncounterStyleCategory.VaginalClimax or (int)EncounterStyleCategory.AnalClimax && _clock.Speed > StandardPlaybackSpeed)
         {
             float gain = Math.Clamp((_clock.Speed - StandardPlaybackSpeed) * SlapSpeedMultiplier, 0, 1);
-            PlayEncounterEffect(SlapEffectSlot, gain: gain);
+            PlayEncounterEffect(SlapEffectSlot, gain);
         }
     }
 
@@ -301,7 +321,7 @@ public partial class EncounterScreen
             CampusEncounterSession.Participant? participant = EncounterEffectParticipant();
             bool inside = participant is not null && HasInternalEncounterEffect(participant);
             int slot = inside ? InternalLoopEffectSlot : EmptyLoopEffectSlot;
-            PlayEncounterEffect(slot, true);
+            PlayEncounterEffect(slot);
         }
     }
 

@@ -13,15 +13,31 @@ struct fabric_contacts
     {
         Vec4 x {}, y {}, z {};
 
-        JPH_INLINE uint contained(const AABox& bounds) const
+        JPH_INLINE UVec4 contained(const AABox& bounds) const
         {
             auto in_x = UVec4::sAnd(Vec4::sGreaterOrEqual(x, bounds.mMin.SplatX()), Vec4::sLessOrEqual(x, bounds.mMax.SplatX()));
             auto in_y = UVec4::sAnd(Vec4::sGreaterOrEqual(y, bounds.mMin.SplatY()), Vec4::sLessOrEqual(y, bounds.mMax.SplatY()));
             auto in_z = UVec4::sAnd(Vec4::sGreaterOrEqual(z, bounds.mMin.SplatZ()), Vec4::sLessOrEqual(z, bounds.mMax.SplatZ()));
 
-            return UVec4::sAnd(UVec4::sAnd(in_x, in_y), in_z).GetTrues();
+            return UVec4::sAnd(UVec4::sAnd(in_x, in_y), in_z);
         }
     };
+
+    using point_leaf = std::array<point_batch, leaf_size / lanes>;
+
+    static JPH_INLINE uint contained_points(const point_leaf& leaf, const AABox& bounds)
+    {
+        #if defined(JPH_USE_NEON)
+        // Assign each point its own bit before reducing the whole leaf once.
+        static_assert(leaf_size == 16); auto lower = vuzp1q_u16(vreinterpretq_u16_u32(leaf[0].contained(bounds).mValue), vreinterpretq_u16_u32(leaf[1].contained(bounds).mValue)); auto upper = vuzp1q_u16(vreinterpretq_u16_u32(leaf[2].contained(bounds).mValue), vreinterpretq_u16_u32(leaf[3].contained(bounds).mValue)); const uint16x8_t bits = {1, 2, 4, 8, 16, 32, 64, 128}; return vaddvq_u16(vorrq_u16(vandq_u16(lower, bits), vandq_u16(upper, vshlq_n_u16(bits, 8))));
+        #else
+        uint hits = 0;
+        for (uint batch = 0; batch < leaf.size(); ++batch)
+            hits |= leaf[batch].contained(bounds).GetTrues() << (batch * lanes);
+
+        return hits;
+        #endif
+    }
 
     struct branch
     {
@@ -50,7 +66,7 @@ struct fabric_contacts
 
     bool long_panel = false;
     std::vector<branch> tree;
-    std::vector<std::array<point_batch, leaf_size / lanes>> leaves;
+    std::vector<point_leaf> leaves;
     std::vector<uint> order;
     std::vector<uint> order_index;
     std::vector<Vec3> rest;
@@ -175,9 +191,12 @@ struct fabric_contacts
             face_c = order_index[face_vertices[2]];
         }
 
-        for (uint i = 0; i < tree.size();)
+        const auto* nodes = tree.data();
+        const auto count = static_cast<uint>(tree.size());
+        // A face query contains its own vertices, so it always intersects the root.
+        for (uint i = face_vertices && count > 1 ? 1 : 0; i < count;)
         {
-            const auto& node = tree[i];
+            const auto& node = nodes[i];
             if (!node.bounds.Overlaps(bounds))
             {
                 i = node.end;
@@ -187,12 +206,7 @@ struct fabric_contacts
             if (node.count > leaf_size)
                 continue;
 
-            const auto& leaf = leaves[node.leaf];
-            uint hits = 0;
-            for (uint batch = 0; batch < leaf.size(); ++batch)
-                hits |= leaf[batch].contained(bounds) << (batch * lanes);
-
-            hits &= (1u << node.count) - 1;
+            uint hits = contained_points(leaves[node.leaf], bounds) & ((1u << node.count) - 1);
 
             if (face_vertices)
                 hits &= ~(point_bit(face_a - node.begin) | point_bit(face_b - node.begin) | point_bit(face_c - node.begin));

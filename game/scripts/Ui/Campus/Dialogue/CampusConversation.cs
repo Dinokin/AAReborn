@@ -436,21 +436,14 @@ internal sealed partial class CampusConversation : Control
         {
             if (pending.Generation == Assets.Instance.ClassCacheGeneration)
             {
-                if (!pending.Preparation.Completion.IsCompleted || InterruptionPreparation is { Preparation.Completion.IsCompleted: false })
+                bool waiting = pending.AwaitingOpening(_preview, _details, _social.SchoolDay!, !IsPromisedDate && PreparedPartner is null);
+
+                // Each preview owns its detached build. Start both before waiting for the shared first frame.
+                if (InterruptionPreparation is { } other && other.Generation == pending.Generation)
+                    waiting |= other.AwaitingOpening(_interruptionPreview!, _details, _social.SchoolDay!, true);
+
+                if (waiting)
                     return;
-
-                if (pending.OpeningStarted && pending.AwaitingOpening(_preview))
-                    return;
-
-                if (!pending.OpeningStarted && !IsPromisedDate && InterruptionPreparation is null && PreparedPartner is null && pending.Preparation.ReadyModels is { Resume: null } sources)
-                {
-                    int seat = _session.Partner;
-                    CharacterAppearanceState appearance = _social.SchoolDay!.Appearance(seat);
-                    CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(_social.SchoolDay.Room(seat));
-
-                    if (_preview.PreparingOpening(_details.Roster[seat], appearance, footwear, sources))
-                        return;
-                }
 
                 PreparedPartner ??= pending.Preparation.ReadyModels;
             }

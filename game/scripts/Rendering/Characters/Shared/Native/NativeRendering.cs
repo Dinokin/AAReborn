@@ -74,6 +74,7 @@ internal static unsafe class NativeRendering
         internal delegate* unmanaged[Cdecl]<in SkinRequest, nint> BindSkinning;
         internal delegate* unmanaged[Cdecl]<nint, void> ReleaseSkinning;
         internal delegate* unmanaged[Cdecl]<nint*, int, ulong, int> DispatchSkinning;
+        internal delegate* unmanaged[Cdecl]<void> OrderGarmentUploads;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -190,7 +191,7 @@ internal static unsafe class NativeRendering
     internal readonly record struct DrawSurface(ulong FirstPass, ulong SecondPass, ulong Material);
     internal readonly record struct SkinRequest(ulong Rig, ulong Mesh, nint Surfaces, int Count);
     internal readonly record struct DrawSource(ulong Instance, ulong Mesh, ulong Skin, ulong ShapeTarget);
-    internal readonly record struct DrawCommand(DrawSource Source, int First, int Count, float Depth, int Shapes);
+    internal readonly record struct DrawCommand(DrawSource Source, int First, int Count, float Depth, int Shapes, int Offset);
     internal readonly record struct DrawCursor(int Frame, int Offset);
 
     internal readonly record struct DrawView(ulong Camera, Vector3 Eye, int Count);

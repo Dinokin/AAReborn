@@ -127,7 +127,7 @@ public partial class CharacterPreview
             {
                 JoltGarment? cloth = Built.Model.GetNode<CharacterPhysics>("CharacterPhysics").Cloth;
                 cloth?.PrepareBinding(false);
-                OrderedCharacterMesh.PrepareDraws(Built.Model, cloth, Shadows && ShadowTransform is not null);
+                OrderedCharacterMesh.PrepareDraws(Built.Model, cloth, Shadows && ShadowTransform is not null, true);
 
                 return this;
             }

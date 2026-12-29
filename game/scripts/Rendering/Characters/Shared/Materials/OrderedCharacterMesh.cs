@@ -26,7 +26,9 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
     private nint _skinning;
     private bool _skinningChecked;
     private CharacterSkeleton? _sortRig;
+    private float _submittedDepth;
     private ArrayMesh? _submittedMesh;
+    private int _submittedOffset = -1;
     private long _submittedRevision;
     private Skin? _submittedSkin;
 
@@ -171,10 +173,16 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
         int first = surfaces.Count;
         surfaces.AddRange(_drawSurfaces.AsSpan());
 
-        return new NativeRendering.DrawCommand(_drawSource, first, _drawSurfaces.Length, depth, _hasShapes ? 1 : 0);
+        return new NativeRendering.DrawCommand(_drawSource, first, _drawSurfaces.Length, depth, _hasShapes ? 1 : 0, depth == _submittedDepth ? _submittedOffset : -1);
     }
 
-    internal static void PrepareDraws(Node parent, JoltGarment? cloth, bool directionalShadows)
+    internal void RecordDrawOffset(float depth, int offset)
+    {
+        _submittedDepth = depth;
+        _submittedOffset = offset;
+    }
+
+    internal static void PrepareDraws(Node parent, JoltGarment? cloth, bool directionalShadows, bool prepareToonShaders = false)
     {
         for (int i = 0, count = parent.GetChildCount(); i < count; i++)
         {
@@ -185,12 +193,21 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
             if (child is OrderedCharacterMesh mesh)
             {
-                if (cloth?.PendingMesh(mesh) != true)
-                    mesh.SubmitDraws(0, 0, directionalShadows);
+                if (cloth?.PendingMesh(mesh) == true)
+                    continue;
+
+                mesh.SubmitDraws(0, 0, directionalShadows);
+
+                if (prepareToonShaders && mesh.NeedsDirectionalLight)
+                    foreach (ref readonly SurfaceDraws draw in mesh._draws.AsSpan())
+                    {
+                        if (draw.NeedsDirectionalLight && draw.Material is ShaderMaterial material)
+                            CharacterMaterialPasses.PrepareToonShader(material, directionalShadows);
+                    }
             }
             else if (child.GetChildCount() > 0)
             {
-                PrepareDraws(child, cloth, directionalShadows);
+                PrepareDraws(child, cloth, directionalShadows, prepareToonShaders);
             }
         }
     }
@@ -236,6 +253,7 @@ internal sealed partial class OrderedCharacterMesh : CharacterSurface
 
     internal int SubmitDraws(float rendererDepth, int drawIndex, bool directionalShadows, bool detachedThumbnail = false)
     {
+        RecordDrawOffset(rendererDepth, drawIndex);
         ReleaseSkinning();
         _outlineOrder?.Reset();
         var mesh = (ArrayMesh)Mesh;

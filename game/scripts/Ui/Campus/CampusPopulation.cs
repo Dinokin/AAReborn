@@ -69,6 +69,7 @@ public partial class CampusPopulation : Node3D
     internal bool HasAssetWorker { get; init; }
     internal bool DeferVisibleAvatarAssembly { get; set; }
     internal bool AvatarsReady => _pendingReplacements == 0 && _avatars.Count == _details.Roster.Count - 1 && !_avatars.ContainsKey(_details.PlayerSeat);
+    internal bool NearbyAvatarsReady { get; private set; }
 
     internal void SetCampusPhysics(CampusAvatar? player, bool enabled)
     {
@@ -127,6 +128,7 @@ public partial class CampusPopulation : Node3D
 
     internal void RemoveAvatar(int actorSeat)
     {
+        NearbyAvatarsReady = false;
         DiscardArrivals(1u << actorSeat);
         _avatarRequests.Remove(actorSeat);
         _failedReplacements &= ~(1u << actorSeat);
@@ -291,6 +293,7 @@ public partial class CampusPopulation : Node3D
 
         if (changed)
         {
+            NearbyAvatarsReady = false;
             DiscardArrivals(_checkedArrivals);
             _highPoly = highPoly;
             RefreshWind();
@@ -685,6 +688,7 @@ public partial class CampusPopulation : Node3D
 
     private void RefreshAppearance(int actorSeat)
     {
+        NearbyAvatarsReady = false;
         bool retry = ((_failedReplacements | _pendingReplacements) & (1u << actorSeat)) != 0;
         _failedReplacements &= ~(1u << actorSeat);
         _pendingReplacements &= ~(1u << actorSeat);
@@ -787,6 +791,12 @@ public partial class CampusPopulation : Node3D
     private void DiscardArrivals(uint seats)
     {
         seats &= _checkedArrivals;
+
+        if (seats == 0)
+            return;
+
+        // An abandoned approach makes the actor's current outfit eligible again.
+        NearbyAvatarsReady = false;
         _checkedArrivals &= ~seats;
 
         while (seats != 0)
@@ -809,29 +819,55 @@ public partial class CampusPopulation : Node3D
         return request.PreparedArrival;
     }
 
-    internal bool PrepareNextAvatar(CampusAssetWorker worker, int? roomId = null)
+    internal bool PrepareNextAvatar(CampusAssetWorker worker, int? roomId = null, IReadOnlyList<int>? exits = null, bool adjacentOnly = false)
     {
         int playerSeat = _details.PlayerSeat;
 
         if (AvatarsReady)
             return false;
 
+        int? nextSeat = null;
+        int bestPriority = adjacentOnly && exits is not null ? exits.Count : int.MaxValue;
+
         foreach ((int seat, CampusActorLocation location) in _world.Locations)
         {
             if (seat == playerSeat || (roomId is { } room && room != location.Room) || !NeedsAvatar(seat))
                 continue;
 
-            RosterMember member = _details.Roster[seat];
-            CharacterAppearanceState appearance = SchoolDay.Appearance(seat);
+            var priority = 0;
 
-            if (_avatarRequests.TryGetValue(seat, out AvatarRequest? prior) && prior.Finished && prior.Matches(member, appearance))
+            if (exits is not null)
+            {
+                // The arriving outfit is ready. The old offscreen outfit would be discarded at the crossing.
+                if (location.Room != _visibleRoom && _arrivalRequests[seat]?.PreparedArrival is not null)
+                    continue;
+
+                // Keep exit order, then roster order, without walking the entire roster once per door.
+                while (priority < exits.Count && priority < bestPriority && exits[priority] != location.Room)
+                    priority++;
+
+                if (priority >= bestPriority)
+                    continue;
+            }
+
+            if (_avatarRequests.TryGetValue(seat, out AvatarRequest? prior) && prior.Finished && prior.Matches(_details.Roster[seat], SchoolDay.Appearance(seat)))
                 continue;
 
             if (worker.Busy)
                 return true;
 
-            return RequestAvatar(worker, seat, new AvatarRequest(member, appearance));
+            nextSeat = seat;
+            bestPriority = priority;
+
+            if (priority == 0)
+                break;
         }
+
+        if (nextSeat is { } selected)
+            return RequestAvatar(worker, selected, new AvatarRequest(_details.Roster[selected], SchoolDay.Appearance(selected)));
+
+        if (adjacentOnly)
+            NearbyAvatarsReady = true;
 
         return false;
     }

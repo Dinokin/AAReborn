@@ -10,7 +10,7 @@ internal sealed partial class CampusAutonomy
     private const int PublicReactionHateNeutralLevel = 2;
     private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _fightReactionViews = [];
 
-    private void ObserveFightReactions(int observer, IReadOnlyCollection<int> perceived)
+    private void ObserveFightReactions(int observer, ReadOnlySpan<int> perceived)
     {
         CampusAiActivity observerActivity = ReadAiActivity(observer);
 

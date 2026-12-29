@@ -34,7 +34,7 @@ internal sealed partial class CampusAutonomy
         return false;
     }
 
-    private void ObserveEncounterWitnesses(int observer, IReadOnlyList<int> perceived)
+    private void ObserveEncounterWitnesses(int observer, ReadOnlySpan<int> perceived)
     {
         CampusAiActivity observerActivity = ReadAiActivity(observer);
 

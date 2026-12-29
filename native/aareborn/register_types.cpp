@@ -35,6 +35,15 @@ class AARemakeAnimation : public Object
 
 static AARemakeAnimation* runtime;
 
+void aa::order_garment_uploads()
+{
+    // Draw ordering reads published poses. Garment workers can keep running until their separate dynamic meshes are uploaded.
+    auto* server = RenderingServer::get_singleton();
+    const auto flush = callable_mp(runtime, &AARemakeAnimation::flush_garments);
+    server->disconnect(SNAME("frame_pre_draw"), flush);
+    server->connect(SNAME("frame_pre_draw"), flush);
+}
+
 void initialize_aareborn_module(ModuleInitializationLevel level)
 {
     if (level != MODULE_INITIALIZATION_LEVEL_SCENE)

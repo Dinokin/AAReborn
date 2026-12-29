@@ -26,8 +26,10 @@ struct draw_command
     uint64_t instance, mesh, skin, shape_target;
     int first, count;
     float depth;
-    int shapes;
+    int shapes, offset;
 };
+
+static_assert(sizeof(draw_command) == 56);
 
 struct draw_surface
 {
@@ -101,7 +103,7 @@ struct draw_bounds
 
 struct draw_batch
 {
-    const draw_command* commands;
+    draw_command* commands;
     const draw_surface* surfaces;
     const int* order;
     int count;
@@ -190,7 +192,7 @@ draw_cursor submit_draws(const draw_batch* batch, draw_cursor cursor)
 {
     for (; cursor.frame < batch->count; ++cursor.frame)
     {
-        const auto& command = batch->commands[batch->order[cursor.frame]];
+        auto& command = batch->commands[batch->order[cursor.frame]];
         if (!command.instance)
             break;
 
@@ -198,12 +200,21 @@ draw_cursor submit_draws(const draw_batch* batch, draw_cursor cursor)
         if (!source || resource_id(source->get_mesh()) != command.mesh || resource_id(source->get_skin()) != command.skin)
             break;
 
+        // A depth change invalidates the previous offset. Keep counting hidden overlay slots for later draws.
+        const bool unchanged = !command.shapes && command.offset == cursor.offset;
+        command.offset = cursor.offset;
         int offset = cursor.offset;
         for (auto i = 0; i < command.count; ++i)
         {
             const auto& surface = batch->surfaces[command.first + i];
             if (resource_id(source->get_active_material(i)) != surface.material)
                 return cursor;
+
+            if (unchanged)
+            {
+                offset += 1 + (surface.passes[1] != 0);
+                continue;
+            }
 
             shape_targets targets;
             for (uint64_t pass : surface.passes)

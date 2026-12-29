@@ -71,6 +71,7 @@ public partial class EncounterScreen
                 Name = isInitiator ? "InitiatorVoice" : "RecipientVoice"
             };
 
+            player.TreeExiting += player.Stop;
             AddChild(player);
             var speaker = new EncounterSpeaker(member, isInitiator, player);
             _encounterSpeakers.Add(speaker);
@@ -367,12 +368,17 @@ public partial class EncounterScreen
 
         speaker.VoiceName = voiceMemberName;
         SelectEncounterVoiceFace(speaker, voiceEntry);
-        speaker.Player.Stream = stream;
         AudioStreamPlayer player = speaker.Player;
+
+        if (replay)
+            player.Stop();
+        else
+            player.Stream = stream;
+
         player.PitchScale = CharacterVoice.PitchScale(speaker.Member);
         ApplyEncounterVoiceVolume(speaker);
         speaker.Stopped = false;
-        speaker.Player.Play();
+        player.Play();
 
         if (voiceEntry.Kind is (int)EncounterVoiceKind.Insertion or (int)EncounterVoiceKind.Action)
             PrepareActionVoices(speaker);

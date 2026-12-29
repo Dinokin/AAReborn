@@ -31,16 +31,36 @@ internal static class CharacterMaterialPasses
         Apply(material, operation, reference, pass);
     }
 
-    private static void Apply(Material material, XxStencilOperation operation, int reference, CharacterDrawPass pass)
+    internal static ShaderMaterial CreateToonPass(Shader source, XxSurface surface, CharacterDrawPass pass, float? outlineCutoff = null)
     {
-        bool read = operation == XxStencilOperation.Read;
+        XxStencilOperation operation = surface.Stencil.Operation(outlineCutoff.HasValue);
+        int reference = operation == XxStencilOperation.None ? 0 : surface.Stencil.Reference;
 
-        material.RenderPriority = pass switch
+        // Bind the final shader directly while the surface settings are still available.
+        return new ShaderMaterial
         {
-            CharacterDrawPass.Early or CharacterDrawPass.OrderedEarly => read ? ReadPriority : WritePriority,
+            RenderPriority = Priority(operation, pass),
+            Shader = ShaderVariant(new StencilShaderKey(source, operation, reference, pass)
+            {
+                CullFront = !outlineCutoff.HasValue && !surface.TwoSided,
+                SolidOutline = outlineCutoff == 0
+            })
+        };
+    }
+
+    private static int Priority(XxStencilOperation operation, CharacterDrawPass pass)
+    {
+        return pass switch
+        {
+            CharacterDrawPass.Early or CharacterDrawPass.OrderedEarly => operation == XxStencilOperation.Read ? ReadPriority : WritePriority,
             CharacterDrawPass.SortByCamera or CharacterDrawPass.SortWithoutDepthTest => (int)Material.RenderPriorityMax,
             _ => throw new ArgumentOutOfRangeException(nameof(pass))
         };
+    }
+
+    private static void Apply(Material material, XxStencilOperation operation, int reference, CharacterDrawPass pass)
+    {
+        material.RenderPriority = Priority(operation, pass);
 
         if (material is ShaderMaterial custom)
         {
@@ -55,6 +75,8 @@ internal static class CharacterMaterialPasses
         }
         else if (material is BaseMaterial3D standard)
         {
+            bool read = operation == XxStencilOperation.Read;
+
             if (pass == CharacterDrawPass.SortWithoutDepthTest)
                 standard.NoDepthTest = true;
 
@@ -162,12 +184,34 @@ internal static class CharacterMaterialPasses
             return;
         }
 
+        if (DirectToonVariant(material, source, shadowPass) is not { } variant)
+            return;
+
+        material.Shader = variant;
+        OrderedCharacterMesh.InvalidatePasses(material);
+    }
+
+    internal static void PrepareToonShader(ShaderMaterial material, bool directionalShadows)
+    {
+        Shader source = material.Shader;
+
+        if (!CharacterLighting.IsToonShader(SourceShaderPath(source)))
+            return;
+
+        // Contact receivers switch to direct lighting when their shadow map attaches.
+        bool shadowPass = directionalShadows && material.GetShaderParameter(CharacterModel.Uniforms.NativeShadowReceiver).AsBool();
+        DirectToonVariant(material, source, shadowPass)?.GetRid();
+    }
+
+    private static Shader? DirectToonVariant(ShaderMaterial material, Shader source, bool shadowPass)
+    {
         lock (Shaders)
         {
             if (VariantKeys.TryGetValue(source, out StencilShaderKey key) && key.StageLighting)
-                return;
+                return null;
 
             // Secondary layers are fixed at material creation. The shadow pass suppresses multiply layers.
+            bool shadowFree = !shadowPass;
             bool singleLayer = !material.GetShaderParameter(CharacterModel.Uniforms.UseReflectionMap).AsBool() && (shadowPass || !material.GetShaderParameter(CharacterModel.Uniforms.UseMultiplyMap).AsBool());
             var directKey = new DirectToonKey(source, shadowFree, singleLayer);
 
@@ -190,13 +234,19 @@ internal static class CharacterMaterialPasses
                 DirectToonShaders.Add(directKey, variant);
             }
 
-            material.Shader = variant;
-            OrderedCharacterMesh.InvalidatePasses(material);
+            return variant;
         }
     }
 
     private static Shader ShaderVariant(StencilShaderKey key)
     {
+        // Camera sorting changes draw priority, but uses the same shader as an ordered early draw.
+        if (key.Pass == CharacterDrawPass.SortByCamera)
+            key = key with
+            {
+                Pass = CharacterDrawPass.OrderedEarly
+            };
+
         lock (Shaders)
         {
             if (Shaders.TryGetValue(key, out Shader? cached))

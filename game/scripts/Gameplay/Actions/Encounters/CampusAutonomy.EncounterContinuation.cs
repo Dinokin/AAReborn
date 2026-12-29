@@ -20,8 +20,15 @@ internal sealed partial class CampusAutonomy
         if (!_encounterContinuations.TryGetValue(observer, out EncounterContinuation? continuation) || _world.Location(observer) is not { } actor)
             return false;
 
-        int[] nearby = _class.Roster.Keys.Where(seat => seat != observer && TryTargetLocation(seat, out CampusActorLocation location) && location.Room == actor.Room).ToArray();
-        int? selected = _social.SelectEncounterContinuationOperation(observer, nearby, _draw);
+        var nearbyCount = 0;
+
+        foreach (int seat in _class.Roster.Keys)
+        {
+            if (seat != observer && TryTargetLocation(seat, out CampusActorLocation location) && location.Room == actor.Room)
+                nearbyCount++;
+        }
+
+        int? selected = _social.SelectEncounterContinuationOperation(observer, nearbyCount, _draw);
 
         if (selected is not { } reactionToken)
             return false;

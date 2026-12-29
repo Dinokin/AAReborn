@@ -11,7 +11,7 @@ internal sealed partial class CampusSocialState
     private float[][]? _encounterContinuationFactors;
     private bool _loadedEncounterContinuationFactors;
 
-    internal int? SelectEncounterContinuationOperation(int observerSeat, IReadOnlyList<int> nearby, Func<int> draw)
+    internal int? SelectEncounterContinuationOperation(int observerSeat, int nearbyCount, Func<int> draw)
     {
         if (!_loadedEncounterContinuationFactors)
         {
@@ -24,7 +24,9 @@ internal sealed partial class CampusSocialState
 
         Actor actor = _actors[observerSeat];
         CampusAiActivity activity = AiActivity(observerSeat);
-        var rows = new bool[ReactionCoefficientRows];
+        Span<bool> rows = stackalloc bool[ReactionCoefficientRows];
+        rows.Clear();
+
         const int traitCount = 39;
         const int femaleOnlyViolentTrait = 18;
         const int femaleGender = 1;
@@ -51,7 +53,7 @@ internal sealed partial class CampusSocialState
         rows[virtueFirstRow + actor.Virtue] = true;
         rows[forcedFirstRow] = activity.ForcedEncounterAggressor;
         rows[forcedSecondRow] = activity.ForcedEncounterRecipient;
-        rows[crowdRow] = nearby.Count >= EncounterContinuationCrowdSize;
+        rows[crowdRow] = nearbyCount >= EncounterContinuationCrowdSize;
         // 591D/5922 reads history type25 (194 = 4 + 25*10h), value1, in stored order.
         CampusSocialEvent? winningEncounterContestEvent = actor.Status.Events(EncounterContinuationEvent).FirstOrDefault(contestEvent => contestEvent.Payload == EncounterContinuationEventValue);
 

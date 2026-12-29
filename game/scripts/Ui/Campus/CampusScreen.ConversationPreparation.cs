@@ -5,6 +5,7 @@ using AAReborn.Gameplay;
 using AAReborn.Gameplay.Actions;
 using AAReborn.Gameplay.Actions.Dialogue;
 using AAReborn.Gameplay.Campus;
+using AAReborn.Gameplay.Class;
 using AAReborn.Rendering.Characters;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.HighDetail.Encounter;
@@ -242,8 +243,26 @@ public partial class CampusScreen
                 _opening = opening;
         }
 
-        internal bool AwaitingOpening(CharacterPreview preview)
+        internal bool AwaitingOpening(CharacterPreview preview, ClassData details, CampusSchoolDay schoolDay, bool prebuild)
         {
+            if (!Preparation.Completion.IsCompleted)
+                return true;
+
+            if (!OpeningStarted)
+            {
+                if (!prebuild || Preparation.ReadyModels is not { Resume: null } sources)
+                    return false;
+
+                CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(schoolDay.Room(Seat));
+
+                if (preview.PreparingOpening(details.Roster[Seat], schoolDay.Appearance(Seat), footwear, sources))
+                    return true;
+
+                OpeningStarted = true;
+
+                return false;
+            }
+
             _worker?.InstallPrepared();
 
             if (_worker is { Busy: true })

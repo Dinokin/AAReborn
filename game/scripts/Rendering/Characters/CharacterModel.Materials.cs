@@ -490,7 +490,7 @@ internal static partial class CharacterModel
         public Material Material(XxMaterial native, MaterialSource source, MaterialOptions options)
         {
             (Dictionary<string, byte[]> textures, XxSurface surface) = source;
-            (bool toon, XxOutline? outline, Transform3D glossFrame, CharacterDrawPass drawPass) = options;
+            (bool toon, XxOutline? outline, _, CharacterDrawPass drawPass) = options;
             XxMeshStencil stencil = surface.Stencil;
             bool track = options.Track;
 
@@ -677,21 +677,18 @@ internal static partial class CharacterModel
                 A = native.Color.A * garmentOpacity
             };
 
-            ShaderMaterial? refreshTarget = native.SecondaryLayer is null ? options.RefreshTarget : null;
-            Material material = layered ?? (toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 }) ? ToonMaterial(native, texture, tint, tights ? Palette.Tights : layer.Palette, garment, surface, textureCutoff, pattern, textures, glossFrame, track, refreshTarget) : UnlitMaterial());
+            bool useToon = layered is null && toon && part != "kutibil" && (layer.Palette is Palette.Skin or Palette.Hair || garment >= 0 || cardShadowReceiver || native.ToonRamp is { Length: > 0 });
+            Material material = layered ?? (useToon ? ToonMaterial(native, source, options, new ToonLayer(texture, tint, tights ? Palette.Tights : layer.Palette, garment, textureCutoff, pattern)) : UnlitMaterial());
 
-            if (refreshTarget is null)
+            if (!useToon && options.RefreshTarget is null)
                 CharacterMaterialPasses.ApplyCharacterPass(material, stencil, drawPass);
 
-            if (refreshTarget is null && StageLighting && material is ShaderMaterial stageMaterial)
+            if (options.RefreshTarget is null && StageLighting && material is ShaderMaterial stageMaterial)
                 stageMaterial.SetShaderParameter(Uniforms.PoserResponse, PoserResponse(part, layer.Palette, garment));
 
             if (outline is { } edge && native.Color.A == 1f && (edge.Rate > 0 || edge.Limits.X > 0))
             {
-                var pass = new ShaderMaterial
-                {
-                    Shader = Shaders.Outline
-                };
+                ShaderMaterial pass = CharacterMaterialPasses.CreateToonPass(Shaders.Outline, surface, drawPass, textureCutoff);
 
                 if (texture is not null && textureCutoff > 0)
                     pass.SetShaderParameter(Uniforms.Decal, texture);
@@ -702,7 +699,6 @@ internal static partial class CharacterModel
                 pass.SetShaderParameter(Uniforms.EdgeColor, new Vector4(edge.Color.R, edge.Color.G, edge.Color.B, edge.Color.A));
                 pass.SetShaderParameter(Uniforms.EdgeRate, edge.Rate);
                 pass.SetShaderParameter(Uniforms.EdgeLimits, edge.Limits);
-                CharacterMaterialPasses.ApplyCharacterPass(pass, stencil, drawPass, true);
                 OrderedCharacterMesh.SetOutline(material, pass);
             }
 
@@ -811,7 +807,7 @@ internal static partial class CharacterModel
                 bool sharp = part is "meL" or "meR" or "mehi" or "meref" || (GarmentPart)garment == GarmentPart.Socks;
                 Color color = part == "kutibil" ? new Color(1, 1, 1, _lipOpacity) : albedo;
 
-                if (refreshTarget is not null)
+                if (options.RefreshTarget is { } refreshTarget)
                 {
                     refreshTarget.SetShaderParameter(sharp ? Uniforms.SharpDecal : Uniforms.Decal, texture is null ? default(Variant) : texture);
                     refreshTarget.SetShaderParameter(Uniforms.Tint, new Vector4(color.R, color.G, color.B, color.A));
@@ -872,7 +868,7 @@ internal static partial class CharacterModel
             Material updated = Material(native, source, options with
             {
                 Track = false,
-                RefreshTarget = currentMaterial as ShaderMaterial
+                RefreshTarget = native.SecondaryLayer is null ? currentMaterial as ShaderMaterial : null
             });
 
             OrderedCharacterMesh.InvalidatePasses(currentMaterial);
@@ -1011,8 +1007,11 @@ internal static partial class CharacterModel
             return secondary is null ? null : CharacterPropMaterial.Create(surface, native, texture, secondary);
         }
 
-        private ShaderMaterial ToonMaterial(XxMaterial native, ImageTexture? texture, Color tint, Palette palette, int garment, XxSurface surface, float cutoff, Pattern? pattern, Dictionary<string, byte[]> textures, Transform3D glossFrame, bool applyGloss, ShaderMaterial? refreshTarget)
+        private ShaderMaterial ToonMaterial(XxMaterial native, MaterialSource source, in MaterialOptions options, in ToonLayer decal)
         {
+            (Dictionary<string, byte[]> textures, XxSurface surface) = source;
+            (ImageTexture? texture, Color tint, Palette palette, int garment, float cutoff, Pattern? pattern) = decal;
+
             Shader shader = (surface.Flags & SurfaceBlendMask) switch
             {
                 _ when palette == Palette.Tights => Shaders.TransparentNoDepth,
@@ -1023,12 +1022,10 @@ internal static partial class CharacterModel
                 _ => Shaders.Toon
             };
 
-            ShaderMaterial material = refreshTarget ??
-                new ShaderMaterial
-                {
-                    ResourceName = native.Name,
-                    Shader = shader
-                };
+            ShaderMaterial material = options.RefreshTarget ?? CharacterMaterialPasses.CreateToonPass(shader, surface, options.DrawPass);
+
+            if (options.RefreshTarget is null)
+                material.ResourceName = native.Name;
 
             if (shader != Shaders.Toon)
                 material.SetShaderParameter(Uniforms.Opacity, garment >= 0 ? native.Color.A * tint.A : native.Color.A);
@@ -1076,19 +1073,19 @@ internal static partial class CharacterModel
             if (ramp is null && native.ToonRamp is { Length: > 0 } authoredRamp)
                 ramp = ModelTexture(authoredRamp, textures);
 
-            if (ramp is not null || refreshTarget is not null)
+            if (ramp is not null || options.RefreshTarget is not null)
                 material.SetShaderParameter(Uniforms.ToonRamp, ramp is null ? default(Variant) : ramp);
 
             Color baseColor = tint == Colors.White && texture is null ? native.Color : tint;
             material.SetShaderParameter(Uniforms.BaseColor, Rgb(baseColor));
             bool sharpDecal = pattern is not null || (GarmentPart)garment == GarmentPart.Socks;
 
-            if (texture is not null || refreshTarget is not null)
+            if (texture is not null || options.RefreshTarget is not null)
                 material.SetShaderParameter(sharpDecal ? Uniforms.SharpDecal : Uniforms.Decal, texture is null ? default(Variant) : texture);
 
             material.SetShaderParameter(Uniforms.UseSharpDecal, sharpDecal);
 
-            if (refreshTarget is not null)
+            if (options.RefreshTarget is not null)
             {
                 material.SetShaderParameter(sharpDecal ? Uniforms.Decal : Uniforms.SharpDecal, default);
                 material.SetShaderParameter(Uniforms.AlphaCutoff, cutoff);
@@ -1110,8 +1107,8 @@ internal static partial class CharacterModel
             material.SetShaderParameter(Uniforms.ReceiveFilteredShadow, surface.ShadowReceiver);
             material.SetShaderParameter(Uniforms.FilteredShadowRadius, surface.ShadowBlur);
 
-            if (applyGloss)
-                ApplyGloss(material, native, surface, textures, palette, glossFrame);
+            if (options.Track)
+                ApplyGloss(material, native, surface, textures, palette, options.GlossFrame);
 
             return material;
         }
@@ -1284,6 +1281,8 @@ internal static partial class CharacterModel
             AlphaWithDepth,
             Additive
         }
+
+        private readonly record struct ToonLayer(ImageTexture? Texture, Color Tint, Palette Palette, int Garment, float Cutoff, Pattern? Pattern);
 
         private readonly record struct UnlitOptions(UnlitDrawMode DrawMode, bool SharpDecal, bool TwoSided, float AlphaCutoff);
     }

@@ -31,6 +31,7 @@ internal sealed partial class CampusConversation
         _interruptionPreview = new CharacterPreview(_preview)
         {
             Name = "InterruptionCloseup",
+            LightingProfile = _preview.LightingProfile,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Size = _preview.Size
         };

@@ -219,8 +219,9 @@ void vertex() {
 	} else if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
 		vec3 radial_position = (gloss_reference * vec4(VERTEX, 1.0)).xyz;
 		vec3 radial = normalize(radial_position);
-		vec4 camera_in_model = inverse(MODELVIEW_MATRIX)[3];
-		vec3 local_camera_direction = (gloss_reference * camera_in_model).xyz;
+		// Only the affine inverse's translation is needed. The basis can include scale and mirroring.
+		vec3 camera_in_model = inverse(mat3(MODELVIEW_MATRIX)) * (-MODELVIEW_MATRIX[3].xyz);
+		vec3 local_camera_direction = (gloss_reference * vec4(camera_in_model, 1.0)).xyz;
 		vec3 local_eye = normalize(local_camera_direction);
 		vec3 reflected_eye = -local_eye;
 		gloss_projection_or_specular.xy = vec2(CHARACTER_TOON_REFLECTION_HALF_RANGE) + reflect(reflected_eye, radial).xy * CHARACTER_TOON_REFLECTION_HALF_RANGE;

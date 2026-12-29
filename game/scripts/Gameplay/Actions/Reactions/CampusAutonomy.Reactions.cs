@@ -67,7 +67,7 @@ internal sealed partial class CampusAutonomy
         if (activity.PreserveActivity || activity.InteractionLocked)
             return false;
 
-        if (!_publicReactionViews.TryGetValue(observerSeat, out PublicReactionView? view) || _world.Location(observerSeat) is not { } location || location.Room is < 0 or >= CampusRoomId.PublicRoomCount || _encounterParticipants.Contains(observerSeat) || IsRecoveringFromFall(observerSeat) || HasConversationPartner(observerSeat))
+        if (!_publicReactionViews.TryGetValue(observerSeat, out PublicReactionView view) || _world.Location(observerSeat) is not { } location || location.Room is < 0 or >= CampusRoomId.PublicRoomCount || _encounterParticipants.Contains(observerSeat) || IsRecoveringFromFall(observerSeat) || HasConversationPartner(observerSeat))
             return false;
 
         _routines.TryGetValue(observerSeat, out Routine? previousRoutine);

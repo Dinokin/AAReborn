@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Rendering.Characters.Shared.Native;
 using Godot;
@@ -265,65 +266,68 @@ internal static partial class CharacterModel
             Span<byte> pixels = mapped.Pixels;
             ReadOnlySpan<byte> masks = mapped.Mask;
 
-            if (pixels.Length / RgbaBytes <= skinLookup.Length || !HasFlatMask(masks))
-            {
-                for (var pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
-                {
-                    int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
-                    float strength = masks.IsEmpty ? opacity : masks[pixel] / (float)byte.MaxValue * opacity;
-
-                    for (var channel = 0; channel < RgbChannels; channel++)
-                    {
-                        int index = alpha + pixels[pixel + channel] * RgbChannels + channel;
-                        int skinByte = skinLookup[index];
-                        float blended = skinByte + (tanLookup[index] - skinByte) * strength;
-                        pixels[pixel + channel] = (byte)Math.Clamp(MathF.Round(blended), 0, byte.MaxValue);
-                    }
-
-                    pixels[pixel + RgbChannels] = byte.MaxValue;
-                }
-
-                return;
-            }
-
-            byte[] fullCoverage = ArrayPool<byte>.Shared.Rent(skinLookup.Length);
+            Span<uint> colors = MemoryMarshal.Cast<byte, uint>(pixels);
+            byte[]? fullCoverage = colors.Length > skinLookup.Length && HasFlatMask(masks) ? ArrayPool<byte>.Shared.Rent(skinLookup.Length) : null;
 
             try
             {
-                for (var index = 0; index < skinLookup.Length; index++)
-                    fullCoverage[index] = Blend(skinLookup[index], tanLookup[index], opacity);
+                if (fullCoverage is not null)
+                    for (var index = 0; index < skinLookup.Length; index++)
+                        fullCoverage[index] = Blend(skinLookup[index], tanLookup[index], opacity);
 
-                for (var pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
+                // High-resolution skins often repeat the same detail, shade and tan coverage across a row.
+                const int colorBits = sizeof(uint) * 8;
+                ulong previous = ulong.MaxValue;
+                uint composed = 0;
+
+                for (var index = 0; index < colors.Length; index++)
                 {
-                    int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
+                    int pixel = index * RgbaBytes;
                     byte coverage = masks.IsEmpty ? byte.MaxValue : masks[pixel];
+                    ulong key = colors[index] | ((ulong)coverage << colorBits);
 
-                    if (coverage is 0 or byte.MaxValue)
+                    if (key == previous)
                     {
-                        byte[] lookup = coverage == 0 ? skinLookup : fullCoverage;
+                        colors[index] = composed;
 
-                        for (var channel = 0; channel < RgbChannels; channel++)
-                            pixels[pixel + channel] = lookup[alpha + pixels[pixel + channel] * RgbChannels + channel];
+                        continue;
+                    }
 
-                        pixels[pixel + RgbChannels] = byte.MaxValue;
+                    previous = key;
+                    int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
+                    int red = alpha + pixels[pixel] * RgbChannels;
+                    int green = alpha + pixels[pixel + 1] * RgbChannels + 1;
+                    int blue = alpha + pixels[pixel + 2] * RgbChannels + 2;
+
+                    byte[]? lookup = coverage switch
+                    {
+                        0 => skinLookup,
+                        byte.MaxValue => fullCoverage,
+                        _ => null
+                    };
+
+                    if (lookup is not null)
+                    {
+                        pixels[pixel] = lookup[red];
+                        pixels[pixel + 1] = lookup[green];
+                        pixels[pixel + 2] = lookup[blue];
                     }
                     else
                     {
                         float strength = coverage / (float)byte.MaxValue * opacity;
-
-                        for (var channel = 0; channel < RgbChannels; channel++)
-                        {
-                            int index = alpha + pixels[pixel + channel] * RgbChannels + channel;
-                            pixels[pixel + channel] = Blend(skinLookup[index], tanLookup[index], strength);
-                        }
-
-                        pixels[pixel + RgbChannels] = byte.MaxValue;
+                        pixels[pixel] = Blend(skinLookup[red], tanLookup[red], strength);
+                        pixels[pixel + 1] = Blend(skinLookup[green], tanLookup[green], strength);
+                        pixels[pixel + 2] = Blend(skinLookup[blue], tanLookup[blue], strength);
                     }
+
+                    pixels[pixel + RgbChannels] = byte.MaxValue;
+                    composed = colors[index];
                 }
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(fullCoverage);
+                if (fullCoverage is not null)
+                    ArrayPool<byte>.Shared.Return(fullCoverage);
             }
 
             static bool HasFlatMask(ReadOnlySpan<byte> maskPixels)

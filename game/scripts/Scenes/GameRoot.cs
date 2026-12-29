@@ -23,8 +23,14 @@ public partial class GameRoot : Control
         GetWindow().ContentScaleSize = (Vector2I)UiLayout.Frame;
         _prompt = GetNode<ConfirmationPrompt>("ConfirmationPrompt");
         _saveError = GetNode<AcceptDialog>("SaveError");
-        _music = new MusicPlayer(GetNode<AudioStreamPlayer>("Music"));
+        AudioStreamPlayer music = GetNode<AudioStreamPlayer>("Music");
+        _music = new MusicPlayer(music);
         _clickSound = GetNode<AudioStreamPlayer>("ClickSound");
+
+        // Godot otherwise pauses on exit and waits until node destruction to retire playback from the mixer.
+        music.TreeExiting += music.Stop;
+        _clickSound.TreeExiting += _clickSound.Stop;
+
         CanvasLayer transitionLayer = GetNode<CanvasLayer>("TransitionLayer");
         _fade = transitionLayer.GetNode<ColorRect>("Fade");
         _notifications = transitionLayer.GetNode<NotificationLog>("Notifications");

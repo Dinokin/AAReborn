@@ -46,7 +46,7 @@ internal static partial class CharacterModel
         internal bool Refit { get; init; }
         internal EncounterClothing? Replacing { get; set; }
         internal BloodOverlay? Blood { get; set; }
-        internal Dictionary<int, AppliedPattern> Patterns { get; } = [];
+        internal Dictionary<int, AppliedPattern>? Patterns { get; set; }
         internal bool IncludeStrapOn { get; init; }
     }
 }

@@ -7,7 +7,7 @@ internal sealed partial class CampusAutonomy
 {
     private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _affectionReactionViews = [];
 
-    private void ObserveAffectionReactions(int observer, IReadOnlyCollection<int> perceived)
+    private void ObserveAffectionReactions(int observer, ReadOnlySpan<int> perceived)
     {
         CampusAiActivity actor = ReadAiActivity(observer);
 
@@ -59,7 +59,7 @@ internal sealed partial class CampusAutonomy
         };
     }
 
-    private void ObserveMassageWitnesses(int observer, IReadOnlyCollection<int> perceived)
+    private void ObserveMassageWitnesses(int observer, ReadOnlySpan<int> perceived)
     {
         if (ReadAiActivity(observer) is { AiState: (int)CampusAiState.Executing } or { IsEncounterActive: true })
             return;

@@ -164,7 +164,7 @@ internal sealed partial class CampusAutonomy
         }
     }
 
-    private void ApplyPublicObservation(int observer, int room, ObservationView view)
+    private void ApplyPublicObservation(int observer, int room, in ObservationView view)
     {
         int[] perceived = view.PerceivedSeats;
         _aggregatePerceivedSeats[observer] = perceived;
@@ -209,7 +209,7 @@ internal sealed partial class CampusAutonomy
         internal uint GatheringSeats;
     }
 
-    private sealed record PublicReactionView(int Others, int[] Intruders, int[] Occupants);
+    private readonly record struct PublicReactionView(int Others, int[] Intruders, int[] Occupants);
 
     private sealed record PublicPerception(int[] OtherRoomSeats, int[] PerceivedSeats);
 
@@ -217,14 +217,15 @@ internal sealed partial class CampusAutonomy
 
     private readonly record struct ObservationActor(int Seat, CampusActorLocation? Location, int Gender, WitnessActivity Activity);
 
-    private sealed record ObservationView(PublicReactionView Reaction, int[] PerceivedSeats, int[] PairedSeats, int[] SoloSeats);
+    private readonly record struct ObservationView(PublicReactionView Reaction, int[] PerceivedSeats, int[] PairedSeats, int[] SoloSeats);
 
     private sealed class ObservationFrame
     {
         private readonly ObservationActor[] _actors = new ObservationActor[GameSession.SeatCount];
         private readonly Dictionary<int, uint> _rooms = [];
-        private readonly ObservationView?[] _views = new ObservationView?[GameSession.SeatCount];
+        private readonly ObservationView[] _views = new ObservationView[GameSession.SeatCount];
         private int _count;
+        private uint _validViews;
 
         internal void Update(ReadOnlySpan<ObservationActor> actors)
         {
@@ -256,22 +257,20 @@ internal sealed partial class CampusAutonomy
                     changed |= _rooms[current.Room];
             }
 
-            while (changed != 0)
-            {
-                _views[BitOperations.TrailingZeroCount(changed)] = null;
-                changed &= changed - 1;
-            }
-
+            _validViews &= ~changed;
             actors.CopyTo(_actors);
             _count = actors.Length;
         }
 
-        internal ObservationView Read(int index, CampusActorLocation location)
+        internal ref readonly ObservationView Read(int index, CampusActorLocation location)
         {
-            if (_views[index] is { } prepared)
-                return prepared;
+            uint observer = 1u << index;
+            ref ObservationView view = ref _views[index];
 
-            uint others = _rooms[location.Room] & ~(1u << index);
+            if ((_validViews & observer) != 0)
+                return ref view;
+
+            uint others = _rooms[location.Room] & ~observer;
             uint near = 0;
             uint seen = 0;
 
@@ -323,16 +322,18 @@ internal sealed partial class CampusAutonomy
                     properOccupants |= bit;
             }
 
-            var reaction = new PublicReactionView(BitOperations.PopCount(others), Seats(intruders), Seats(properOccupants));
+            var reaction = new PublicReactionView(BitOperations.PopCount(others), Seats(intruders, view.Reaction.Intruders), Seats(properOccupants, view.Reaction.Occupants));
+            view = new ObservationView(reaction, Seats(near | seen, view.PerceivedSeats), Seats(pairs, view.PairedSeats), Seats(solo, view.SoloSeats));
+            _validViews |= observer;
 
-            return _views[index] = new ObservationView(reaction, Seats(near | seen), Seats(pairs), Seats(solo));
+            return ref view;
 
-            int[] Seats(uint members)
+            int[] Seats(uint members, int[]? previous)
             {
                 if (members == 0)
                     return [];
 
-                var seats = new int[BitOperations.PopCount(members)];
+                Span<int> seats = stackalloc int[BitOperations.PopCount(members)];
                 var cursor = 0;
 
                 for (uint remaining = members & near; remaining != 0; remaining &= remaining - 1)
@@ -341,7 +342,8 @@ internal sealed partial class CampusAutonomy
                 for (uint remaining = members & seen; remaining != 0; remaining &= remaining - 1)
                     seats[cursor++] = _actors[BitOperations.TrailingZeroCount(remaining)].Seat;
 
-                return seats;
+                // Movement invalidates the room even if the ordered perception is unchanged. Checkpoints retain the original arrays.
+                return previous is not null && seats.SequenceEqual(previous) ? previous : seats.ToArray();
             }
         }
     }

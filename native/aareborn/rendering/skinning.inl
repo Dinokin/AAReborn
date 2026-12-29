@@ -25,6 +25,7 @@ namespace aa
         RID buffer;
         ObjectID rig;
         Ref<Skin> skin;
+        size_t binding_index;
         int count;
         uint64_t checked = 0, generation = 0, uploaded = 0;
         const Transform3D* transforms = nullptr;
@@ -44,8 +45,18 @@ namespace aa
             if (!owner || count != skin->get_bind_count())
                 return false;
 
-            const auto* binding = owner->find_binding(**skin);
-            if (!binding)
+            const auto* binding = binding_index < owner->bindings_.size() ? &owner->bindings_[binding_index] : nullptr;
+            if (!binding || binding->skin != skin->get_instance_id())
+            {
+                // Retiring another skin can move the last binding into its slot.
+                binding = owner->find_binding(**skin);
+                if (!binding)
+                    return false;
+
+                binding_index = binding - owner->bindings_.data();
+            }
+
+            if (binding->transforms.size() != static_cast<size_t>(count))
                 return false;
 
             checked = submission;
@@ -90,6 +101,7 @@ std::shared_ptr<aa::gpu_palette> AACharacterRig::acquire_palette(const Ref<Skin>
 
         palette->rig = get_instance_id();
         palette->skin = skin;
+        palette->binding_index = &binding - bindings_.data();
         palette->count = count;
         binding.gpu = palette;
         return palette;

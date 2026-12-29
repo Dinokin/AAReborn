@@ -9,7 +9,21 @@ internal static class CampusEncounterObserverRules
     private const int EncounterContinuationFilteredWeight = 2;
     private const float EncounterFallbackWeight = 1;
 
-    internal static readonly NpcReactionToken[] Tokens = [NpcReactionToken.EncounterGroup, NpcReactionToken.AlternatePartner, NpcReactionToken.ContestEncounter, NpcReactionToken.StopEncounter, NpcReactionToken.JoinThreeCharacter, NpcReactionToken.Observe, NpcReactionToken.ObserveAlternate, NpcReactionToken.Gather, NpcReactionToken.OutgoingSummons, NpcReactionToken.IncomingSummons, NpcReactionToken.Remember, NpcReactionToken.Escape];
+    internal static readonly NpcReactionToken[] Tokens =
+    [
+        NpcReactionToken.EncounterGroup,
+        NpcReactionToken.AlternatePartner,
+        NpcReactionToken.ContestEncounter,
+        NpcReactionToken.StopEncounter,
+        NpcReactionToken.JoinThreeCharacter,
+        NpcReactionToken.Observe,
+        NpcReactionToken.ObserveAlternate,
+        NpcReactionToken.Gather,
+        NpcReactionToken.OutgoingSummons,
+        NpcReactionToken.IncomingSummons,
+        NpcReactionToken.Remember,
+        NpcReactionToken.Escape
+    ];
 
     internal static int? SelectPairOperation(int[] weights, Func<int, bool> enabled, Func<int> draw)
     {
@@ -44,7 +58,7 @@ internal static class CampusEncounterObserverRules
 
     internal static int? SelectContinuation(float[][] factors, ReadOnlySpan<bool> rows, Func<bool> isEscapePrevented, Func<int> draw)
     {
-        var weights = new int[ContinuationColumns];
+        Span<int> weights = stackalloc int[ContinuationColumns];
         var total = 0;
 
         for (var operationColumn = 0; operationColumn < weights.Length; operationColumn++)
@@ -87,7 +101,12 @@ internal static class CampusEncounterObserverRules
         if (fallback)
             return (int)NpcReactionToken.Remember;
 
-        ReadOnlySpan<NpcReactionToken> operations = [NpcReactionToken.Observe, NpcReactionToken.ObserveAlternate, NpcReactionToken.Escape];
+        ReadOnlySpan<NpcReactionToken> operations =
+        [
+            NpcReactionToken.Observe,
+            NpcReactionToken.ObserveAlternate,
+            NpcReactionToken.Escape
+        ];
 
         return (int)(CampusAiMath.FindWeightedIndex(weights, roll) is { } selectedColumn ? operations[selectedColumn] : NpcReactionToken.None);
     }

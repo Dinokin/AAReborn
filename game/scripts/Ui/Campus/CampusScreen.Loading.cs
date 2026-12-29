@@ -228,7 +228,9 @@ public partial class CampusScreen
         if (PrepareApproachingPartner(worker))
             return;
 
-        bool avatarsReady = _population.AvatarsReady;
+        // Distant avatars can stay unloaded throughout an encounter.
+        bool adjacentOnly = HasActiveEncounter && !GameSettings.Instance.HighPolyCampus;
+        bool avatarsReady = _population.AvatarsReady || (adjacentOnly && _population.NearbyAvatarsReady);
 
         if (!avatarsReady && _population.PrepareNextAvatar(worker, _currentRoom))
             return;
@@ -236,13 +238,7 @@ public partial class CampusScreen
         if (WarmRoomArt(worker) || avatarsReady)
             return;
 
-        foreach (int exit in _room.Routes.GetExits(_currentRoom))
-        {
-            if (_population.PrepareNextAvatar(worker, exit))
-                return;
-        }
-
-        _population.PrepareNextAvatar(worker);
+        _population.PrepareNextAvatar(worker, exits: _room.Routes.GetExits(_currentRoom), adjacentOnly: adjacentOnly);
     }
 
     private bool WarmRoomArt(CampusAssetWorker worker)

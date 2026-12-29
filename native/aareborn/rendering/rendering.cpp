@@ -55,6 +55,7 @@ const void* aa::rendering_api()
         decltype(&bind_skinning) bind_skinning_fn = bind_skinning;
         decltype(&release_skinning) release_skinning_fn = release_skinning;
         decltype(&dispatch_skinning) dispatch_skinning_fn = dispatch_skinning;
+        decltype(&order_garment_uploads) order_garment_uploads_fn = order_garment_uploads;
     } api {};
 
     return &api;

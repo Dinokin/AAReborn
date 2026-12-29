@@ -7,7 +7,7 @@ internal sealed partial class CampusAutonomy
 {
     private readonly Dictionary<int, (int FirstSeat, int SecondSeat)[]> _conversationReactionViews = [];
 
-    private void ObserveConversationReactions(int observer, IReadOnlyCollection<int> perceived, IReadOnlyCollection<int> pairedSeats)
+    private void ObserveConversationReactions(int observer, int[] perceived, ReadOnlySpan<int> pairedSeats)
     {
         CampusAiActivity observerActivity = ReadAiActivity(observer);
 
@@ -44,8 +44,13 @@ internal sealed partial class CampusAutonomy
 
         //5538E0 does not require553CF0's reciprocal-pointer check. The third
         //participant retains its old pointer to the selected original partner.
-        foreach (CampusConversationInterruptionOutcome outcome in _publicConversationReactions.Values.Select(interruptionController => interruptionController.Outcome).Where(outcome => outcome.ActionId == (int)CampusAction.ContestConversation))
-            ObserveContest(outcome.Observer, outcome.Selected, outcome.OtherSeat);
+        foreach (PublicConversationReaction reaction in _publicConversationReactions.Values)
+        {
+            CampusConversationInterruptionOutcome outcome = reaction.Outcome;
+
+            if (outcome.ActionId == (int)CampusAction.ContestConversation)
+                ObserveContest(outcome.Observer, outcome.Selected, outcome.OtherSeat);
+        }
 
         foreach ((Routine routine, (int Selected, int OtherSeat) roles) in _manualInterventions)
         {
