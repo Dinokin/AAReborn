@@ -40,7 +40,7 @@ internal sealed class CampusAssetWorker : IDisposable
             RenderingServer.ForceSync();
     }
 
-    internal bool TryPrepare<T>(Func<T?> prepare, Action<T?> install) where T : class, IDisposable
+    internal bool TryPrepare<T>(Func<T?> prepare, Action<T?> install) where T : class
     {
         lock (_gate)
         {
@@ -123,7 +123,7 @@ internal sealed class CampusAssetWorker : IDisposable
         }
     }
 
-    private void Prepare<T>(Func<T?> prepare, Action<T?> install) where T : class, IDisposable
+    private void Prepare<T>(Func<T?> prepare, Action<T?> install) where T : class
     {
         T? asset;
 
@@ -141,13 +141,13 @@ internal sealed class CampusAssetWorker : IDisposable
         {
             if (!_closed)
             {
-                _prepared = new PreparedAsset(asset, () => install(asset));
+                _prepared = new PreparedAsset(asset as IDisposable, () => install(asset));
 
                 return;
             }
         }
 
-        asset?.Dispose();
+        (asset as IDisposable)?.Dispose();
     }
 
     private sealed record PreparedAsset(IDisposable? Asset, Action Install);

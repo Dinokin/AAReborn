@@ -5,6 +5,7 @@ using AAReborn.Rendering;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Rendering.Rooms;
 using AAReborn.Settings;
+using AAReborn.Ui.Encounter;
 using Godot;
 using static AAReborn.Gameplay.Campus.OriginalCampusRooms;
 using static AAReborn.Rendering.Rooms.CampusRoomArt;
@@ -494,6 +495,15 @@ public partial class CampusRoomView : Control
 
         if (_dialogueDim is not null)
             RefreshDialogueDim();
+
+        foreach (TextureRect image in _roomImages)
+        {
+            if (image.GetViewport() is not EncounterScreen.EncounterBackgroundViewport)
+                continue;
+
+            QueueRoomDraw();
+            break;
+        }
     }
 
     private void RefreshDialogueDim()
@@ -559,12 +569,16 @@ public partial class CampusRoomView : Control
 
         foreach (TextureRect image in _roomImages)
         {
-            ((ShaderMaterial)image.Material).SetShaderParameter("room_image", texture is null ? default(Variant) : texture);
-            visible |= image.IsVisibleInTree();
+            Viewport viewport = image.GetViewport();
+            var direct = false;
 
-            // Encounters composite these layers into a separate 2D background texture.
-            if (image.GetViewport() is SubViewport { Disable3D: true } backdrop)
+            if (viewport is EncounterScreen.EncounterBackgroundViewport encounter)
+                direct = encounter.SetLiveRoom(image, live ? texture : null, _hasSpeechBubbles);
+            else if (viewport is SubViewport { Disable3D: true } backdrop)
                 backdrop.RenderTargetUpdateMode = mode;
+
+            ((ShaderMaterial)image.Material).SetShaderParameter("room_image", direct || texture is null ? default(Variant) : texture);
+            visible |= image.IsVisibleInTree();
         }
 
         if (texture is null || !visible)

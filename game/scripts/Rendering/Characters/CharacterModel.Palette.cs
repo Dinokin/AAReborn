@@ -238,6 +238,15 @@ internal static partial class CharacterModel
         {
             image.ClearMipmaps();
             image.Convert(Image.Format.Rgba8);
+            byte[] skinLookup = PaletteLookup(Palette.Skin, skin, shadow);
+
+            if (opacity == 0)
+            {
+                ApplyLookup(image, skinLookup);
+
+                return;
+            }
+
             int width = image.GetWidth();
             int height = image.GetHeight();
 
@@ -251,26 +260,91 @@ internal static partial class CharacterModel
             }
 
             var tanShadow = new Color(TanShadowRed, TanShadowGreen, 0);
-            byte[] skinLookup = PaletteLookup(Palette.Skin, skin, shadow);
             byte[] tanLookup = PaletteLookup(Palette.Skin, tan, tanShadow);
             using var mapped = new NativeRendering.ImagePixels(image, mask);
             Span<byte> pixels = mapped.Pixels;
             ReadOnlySpan<byte> masks = mapped.Mask;
 
-            for (var pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
+            if (pixels.Length / RgbaBytes <= skinLookup.Length || !HasFlatMask(masks))
             {
-                int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
-                float strength = masks.IsEmpty ? opacity : masks[pixel] / (float)byte.MaxValue * opacity;
-
-                for (var channel = 0; channel < RgbChannels; channel++)
+                for (var pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
                 {
-                    int index = alpha + pixels[pixel + channel] * RgbChannels + channel;
-                    int skinByte = skinLookup[index];
-                    float blended = skinByte + (tanLookup[index] - skinByte) * strength;
-                    pixels[pixel + channel] = (byte)Math.Clamp(MathF.Round(blended), 0, byte.MaxValue);
+                    int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
+                    float strength = masks.IsEmpty ? opacity : masks[pixel] / (float)byte.MaxValue * opacity;
+
+                    for (var channel = 0; channel < RgbChannels; channel++)
+                    {
+                        int index = alpha + pixels[pixel + channel] * RgbChannels + channel;
+                        int skinByte = skinLookup[index];
+                        float blended = skinByte + (tanLookup[index] - skinByte) * strength;
+                        pixels[pixel + channel] = (byte)Math.Clamp(MathF.Round(blended), 0, byte.MaxValue);
+                    }
+
+                    pixels[pixel + RgbChannels] = byte.MaxValue;
                 }
 
-                pixels[pixel + RgbChannels] = byte.MaxValue;
+                return;
+            }
+
+            byte[] fullCoverage = ArrayPool<byte>.Shared.Rent(skinLookup.Length);
+
+            try
+            {
+                for (var index = 0; index < skinLookup.Length; index++)
+                    fullCoverage[index] = Blend(skinLookup[index], tanLookup[index], opacity);
+
+                for (var pixel = 0; pixel < pixels.Length; pixel += RgbaBytes)
+                {
+                    int alpha = pixels[pixel + RgbChannels] * AlphaLookupStride;
+                    byte coverage = masks.IsEmpty ? byte.MaxValue : masks[pixel];
+                    if (coverage is 0 or byte.MaxValue)
+                    {
+                        byte[] lookup = coverage == 0 ? skinLookup : fullCoverage;
+
+                        for (var channel = 0; channel < RgbChannels; channel++)
+                            pixels[pixel + channel] = lookup[alpha + pixels[pixel + channel] * RgbChannels + channel];
+
+                        pixels[pixel + RgbChannels] = byte.MaxValue;
+                    }
+                    else
+                    {
+                        float strength = coverage / (float)byte.MaxValue * opacity;
+
+                        for (var channel = 0; channel < RgbChannels; channel++)
+                        {
+                            int index = alpha + pixels[pixel + channel] * RgbChannels + channel;
+                            pixels[pixel + channel] = Blend(skinLookup[index], tanLookup[index], strength);
+                        }
+
+                        pixels[pixel + RgbChannels] = byte.MaxValue;
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(fullCoverage);
+            }
+
+            static bool HasFlatMask(ReadOnlySpan<byte> maskPixels)
+            {
+                if (maskPixels.IsEmpty)
+                    return true;
+
+                // An odd stride samples different columns of power-of-two textures.
+                const int sampleStride = 257 * RgbaBytes;
+                var flat = 0;
+
+                for (var pixel = maskPixels.Length - RgbaBytes; pixel >= 0; pixel -= sampleStride)
+                    if (maskPixels[pixel] is 0 or byte.MaxValue)
+                        flat++;
+
+                return flat > maskPixels.Length / sampleStride / 2;
+            }
+
+            static byte Blend(int skinByte, int tanByte, float strength)
+            {
+                float blended = skinByte + (tanByte - skinByte) * strength;
+                return (byte)Math.Clamp(MathF.Round(blended), 0, byte.MaxValue);
             }
         }
 

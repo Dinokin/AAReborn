@@ -9,7 +9,6 @@ internal sealed partial class CampusAutonomy
     private const int OrdinaryLinkFacingTimeoutMilliseconds = 10000;
     private const float OrdinaryLinkPathClearance = 10;
     private const float OrdinaryLinkCatchupMovementRate = 10;
-    private const int OrdinaryLinkMinimumRouteRooms = 2;
     private const int MaleOrdinaryLinkGender = 0;
     private const int FirstRunningBodySlot = 6;
     private const int LastGaitBodySlot = 10;
@@ -112,15 +111,7 @@ internal sealed partial class CampusAutonomy
             return true;
         }
 
-        IReadOnlyList<int> route = _world.Routes.GetRoute(actor.Room, linkState.Destination);
-
-        if (route.Count < OrdinaryLinkMinimumRouteRooms)
-            return false;
-
-        routine.NextRoom = route[1];
-        CampusDoorPath doorway = _world.Routes.PathToDoor(actor.Room, actor.Pose.Origin, routine.NextRoom);
-        routine.ExitFrame = doorway.ExitFrame;
-        bool routed = routine.ExitFrame is not null && QueueLeg(routine, RoutineStage.Door, doorway.Points);
+        bool routed = QueueDoorLeg(routine, actor, linkState.Destination);
 
         if (routed && routine.Plan.Action == (int)CampusAction.StalkFromAfar)
             linkState.ActualTask = (int)OrdinaryLinkTask.Travel;

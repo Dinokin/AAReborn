@@ -8,6 +8,8 @@ internal sealed class CampusRoomState
 {
     private readonly Dictionary<int, CampusRoomNavigation?> _navigation = [];
 
+    private int? _anticipatedRoom;
+    private NavigationRead? _preparingNavigation;
     private Dictionary<int, Room>? _rooms;
     private CampusRoomRoutes? _routes;
 
@@ -18,7 +20,13 @@ internal sealed class CampusRoomState
 
     internal CampusRoomRoutes Routes
     {
-        get { return _routes ??= new CampusRoomRoutes(room => Rooms.GetValueOrDefault(room)?.Routes, Navigation, ReadRoomRoutes, ReadDismissalRooms); }
+        get
+        {
+            return _routes ??= new CampusRoomRoutes(room => Rooms.GetValueOrDefault(room)?.Routes, Navigation, ReadRoomRoutes, ReadDismissalRooms)
+            {
+                AnticipateNavigation = AnticipateNavigation
+            };
+        }
     }
 
     internal Transform3D? KaraokeSeat(int chair) => Navigation((int)CampusRoom.Karaoke) is { } navigation && navigation.TryAnchor($"MP40_isu_GC_{chair:00}", out Transform3D pose) ? pose : null;
@@ -74,8 +82,44 @@ internal sealed class CampusRoomState
         _navigation.TryAdd(roomId, navigation);
     }
 
+    private void AnticipateNavigation(int roomId)
+    {
+        if (_anticipatedRoom is null && _preparingNavigation?.RoomId != roomId && !HasNavigation(roomId))
+            _anticipatedRoom = roomId;
+    }
+
+    internal bool PrepareNextNavigation(CampusAssetWorker worker)
+    {
+        if (_anticipatedRoom is not { } roomId)
+            return false;
+
+        _anticipatedRoom = null;
+
+        if (HasNavigation(roomId) || !Rooms.TryGetValue(roomId, out Room? room))
+            return false;
+
+        var request = new NavigationRead(roomId, room);
+
+        if (!worker.TryPrepare(request.Read, InstallPreparedNavigation))
+            return false;
+
+        _preparingNavigation = request;
+
+        return true;
+    }
+
+    private void InstallPreparedNavigation(CampusRoomNavigation? navigation)
+    {
+        if (_preparingNavigation is { } request && navigation is not null)
+            InstallNavigation(request.RoomId, navigation);
+
+        _preparingNavigation = null;
+    }
+
     internal void ClearNavigation()
     {
+        _anticipatedRoom = null;
+        _preparingNavigation = null;
         _navigation.Clear();
     }
 
@@ -87,7 +131,7 @@ internal sealed class CampusRoomState
         if (Rooms.TryGetValue(roomId, out Room? room))
             try
             {
-                navigation = OriginalCampusNavigation.Read(room);
+                navigation = _preparingNavigation is { } request && request.RoomId == roomId ? request.Read() : OriginalCampusNavigation.Read(room);
             }
             catch (Exception error) when (error is IOException or ArgumentException or InvalidDataException or NotSupportedException)
             {
@@ -98,5 +142,17 @@ internal sealed class CampusRoomState
         _navigation.Add(roomId, navigation);
 
         return navigation;
+    }
+
+    private sealed class NavigationRead(int roomId, Room room)
+    {
+        // An early crossing can use the same decode even before the worker result is installed.
+        private readonly Lazy<CampusRoomNavigation?> _navigation = new(() => OriginalCampusNavigation.Read(room));
+        internal int RoomId { get; } = roomId;
+
+        internal CampusRoomNavigation? Read()
+        {
+            return _navigation.Value;
+        }
     }
 }

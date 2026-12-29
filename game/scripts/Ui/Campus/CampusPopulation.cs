@@ -47,6 +47,8 @@ public partial class CampusPopulation : Node3D
     private int? _markedSeat;
     private CampusAssetWorker?[] _modelWorkers = [];
     private IReadOnlyDictionary<int, CampusAvatarCheckpoint>? _pendingAnimations;
+    private uint _failedReplacements;
+    private uint _pendingReplacements;
     private Func<CampusAnimationPresentation>? _readAnimationPresentation;
     private CharacterModel.CampusResources? _resources;
     private Node3D? _visibleActors;
@@ -63,7 +65,7 @@ public partial class CampusPopulation : Node3D
     internal CampusRoomView Room { private get; init; } = null!;
     internal bool HasAssetWorker { get; init; }
     internal bool DeferVisibleAvatarAssembly { get; set; }
-    internal bool AvatarsReady => _avatars.Count == _details.Roster.Count - 1 && !_avatars.ContainsKey(_details.PlayerSeat);
+    internal bool AvatarsReady => _pendingReplacements == 0 && _avatars.Count == _details.Roster.Count - 1 && !_avatars.ContainsKey(_details.PlayerSeat);
 
     internal void SetCampusPhysics(CampusAvatar? player, bool enabled)
     {
@@ -114,7 +116,6 @@ public partial class CampusPopulation : Node3D
 
     internal void RemoveClassmate(int actorSeat)
     {
-        _avatarRequests.Remove(actorSeat);
         RemoveAvatar(actorSeat);
 
         if (_markedSeat == actorSeat)
@@ -123,6 +124,9 @@ public partial class CampusPopulation : Node3D
 
     internal void RemoveAvatar(int actorSeat)
     {
+        _avatarRequests.Remove(actorSeat);
+        _failedReplacements &= ~(1u << actorSeat);
+        _pendingReplacements &= ~(1u << actorSeat);
         _animationSeats[actorSeat] = null;
         _standingPhases.Remove(actorSeat);
 
@@ -133,14 +137,20 @@ public partial class CampusPopulation : Node3D
     internal CampusPopulationCheckpoint CaptureCheckpoint()
     {
         var animations = new Dictionary<int, CampusAvatarCheckpoint>(_avatars.Count);
+        var standingPhases = new Dictionary<int, float>(_standingPhases);
 
         foreach ((int seat, CampusAvatar? avatar) in _avatars)
         {
-            if (avatar is not null)
+            if (avatar is null)
+                continue;
+
+            if (((_pendingReplacements | _failedReplacements) & (1u << seat)) != 0)
+                standingPhases[seat] = avatar.StandingPhaseDegrees;
+            else
                 animations.Add(seat, avatar.CaptureCheckpoint());
         }
 
-        return new CampusPopulationCheckpoint(_animationTimeRemainder, animations, new Dictionary<int, float>(_standingPhases), _manualIdleActors.ToArray());
+        return new CampusPopulationCheckpoint(_animationTimeRemainder, animations, standingPhases, _manualIdleActors.ToArray());
     }
 
     internal void RestoreCheckpoint(CampusPopulationCheckpoint checkpoint)
@@ -149,7 +159,12 @@ public partial class CampusPopulation : Node3D
         _standingPhases.Clear();
 
         foreach ((int seat, float phase) in checkpoint.StandingPhases)
-            _standingPhases.Add(seat, phase);
+        {
+            if (_avatars.GetValueOrDefault(seat) is { } existing)
+                existing.StandingPhaseDegrees = phase;
+            else
+                _standingPhases.Add(seat, phase);
+        }
 
         _manualIdleActors.Clear();
         _manualIdleActors.UnionWith(checkpoint.ManualIdleSeats);
@@ -519,6 +534,8 @@ public partial class CampusPopulation : Node3D
         CampusAnimationBank.Clear();
         AlternatePlayer = null;
         _avatars.Clear();
+        _failedReplacements = 0;
+        _pendingReplacements = 0;
         Array.Clear(_animationSeats);
         _avatarRequests.Clear();
         _standingPhases.Clear();
@@ -662,6 +679,10 @@ public partial class CampusPopulation : Node3D
 
     private void RefreshAppearance(int actorSeat)
     {
+        bool retry = ((_failedReplacements | _pendingReplacements) & (1u << actorSeat)) != 0;
+        _failedReplacements &= ~(1u << actorSeat);
+        _pendingReplacements &= ~(1u << actorSeat);
+
         if (_avatars.TryGetValue(actorSeat, out CampusAvatar? prior) && prior is null)
             _avatars.Remove(actorSeat);
 
@@ -670,16 +691,30 @@ public partial class CampusPopulation : Node3D
             CharacterAppearanceState appearance = SchoolDay.Appearance(actorSeat);
 
             // Offscreen locker and shower visits can cycle through several temporary outfits.
-            if ((!_highPoly || prior.PreparingWardrobe || appearance.Clothing == ClothingPreviewState.Dressed || SchoolDay.Room(actorSeat) == _visibleRoom || SchoolDay.Room(actorSeat) == _destinationRoom) && !prior.TryApplyAppearance(appearance))
+            if ((!_highPoly || retry || prior.PreparingWardrobe || appearance.Clothing == ClothingPreviewState.Dressed || SchoolDay.Room(actorSeat) == _visibleRoom || SchoolDay.Room(actorSeat) == _destinationRoom) && !prior.TryApplyAppearance(appearance))
             {
-                _standingPhases[actorSeat] = prior.StandingPhaseDegrees;
-                prior.QueueFree();
-                _avatars.Remove(actorSeat);
-                _animationSeats[actorSeat] = null;
+                // Keep the visible rig moving until its replacement can be attached in the same frame.
+                if (!_highPoly && HasAssetWorker && prior.ActorVisible && InVisibleRoom(actorSeat, SchoolDay.Room(actorSeat)))
+                    _pendingReplacements |= 1u << actorSeat;
+                else
+                    ReleaseForReplacement(actorSeat, prior);
             }
         }
 
         SyncAvatar(actorSeat);
+    }
+
+    private void ReleaseForReplacement(int seat, CampusAvatar prior)
+    {
+        _standingPhases[seat] = prior.StandingPhaseDegrees;
+        prior.QueueFree();
+        _avatars.Remove(seat);
+        _animationSeats[seat] = null;
+    }
+
+    private bool NeedsAvatar(int seat)
+    {
+        return (_pendingReplacements & (1u << seat)) != 0 || !_avatars.ContainsKey(seat);
     }
 
     internal void ShowRoom(int roomId, Node3D actorRoot)
@@ -707,19 +742,14 @@ public partial class CampusPopulation : Node3D
 
         foreach ((int seat, CampusActorLocation location) in _world.Locations)
         {
-            if (seat == playerSeat || _avatars.ContainsKey(seat) || (roomId is { } room && room != location.Room))
+            if (seat == playerSeat || (roomId is { } room && room != location.Room) || !NeedsAvatar(seat))
                 continue;
 
             RosterMember member = _details.Roster[seat];
             CharacterAppearanceState appearance = SchoolDay.Appearance(seat);
 
-            if (_avatarRequests.TryGetValue(seat, out AvatarRequest? prior) && prior.Matches(member, appearance))
-            {
-                if (!prior.Finished && worker.Busy)
-                    return true;
-
+            if (_avatarRequests.TryGetValue(seat, out AvatarRequest? prior) && prior.Finished && prior.Matches(member, appearance))
                 continue;
-            }
 
             if (worker.Busy)
                 return true;
@@ -732,14 +762,14 @@ public partial class CampusPopulation : Node3D
 
     private bool RequestAvatar(CampusAssetWorker worker, int seat, AvatarRequest request)
     {
-        CampusAvatar.Preparation mode = CampusAvatar.CurrentPreparation;
-
-        if (!worker.TryPrepare(() => CampusAvatar.Prepare(request.Member, request.Appearance, request.Appearance.Style, mode), prepared => CachePreparedAvatar(seat, request, prepared)))
-            return false;
-
         _avatarRequests[seat] = request;
 
-        return true;
+        if (worker.TryPrepare(request.Prepare, prepared => CachePreparedAvatar(seat, request, prepared)))
+            return true;
+
+        CachePreparedAvatar(seat, request, null);
+
+        return false;
     }
 
     private void CachePreparedAvatar(int seat, AvatarRequest request, CampusAvatar.Prepared? prepared)
@@ -748,7 +778,7 @@ public partial class CampusPopulation : Node3D
 
         bool current = ReferenceEquals(_avatarRequests.GetValueOrDefault(seat), request);
 
-        if (!current || seat == _details.PlayerSeat || _avatars.ContainsKey(seat) || !_world.Locations.ContainsKey(seat) || !_details.Roster.TryGetValue(seat, out RosterMember? member) || !request.Matches(member, SchoolDay.Appearance(seat)))
+        if (!current || seat == _details.PlayerSeat || !NeedsAvatar(seat) || !_world.Locations.ContainsKey(seat) || !_details.Roster.TryGetValue(seat, out RosterMember? member) || !request.Matches(member, SchoolDay.Appearance(seat)))
         {
             if (current)
                 _avatarRequests.Remove(seat);
@@ -759,25 +789,45 @@ public partial class CampusPopulation : Node3D
         }
 
         CampusAvatarCheckpoint? animation = _pendingAnimations?.GetValueOrDefault(seat);
+        bool replacing = (_pendingReplacements & (1u << seat)) != 0;
 
-        if (prepared is null && animation is null)
+        if (!replacing && prepared is null && animation is null)
         {
-            if (_highPoly)
-                SyncAvatar(seat);
+            SyncAvatar(seat);
 
             return;
         }
 
         // The detached rig initializes its animation and hair at the actual spawn pose.
-        if (BuildAvatar(seat, prepared) is { } avatar)
+        CampusAvatar? avatar = BuildAvatar(seat, prepared);
+
+        if (avatar is null)
+        {
+            if (replacing)
+            {
+                _failedReplacements |= 1u << seat;
+                _pendingReplacements &= ~(1u << seat);
+                _avatarRequests.Remove(seat);
+            }
+
+            return;
+        }
+
+        if (replacing)
+        {
+            avatar.StandingPhaseDegrees = _avatars[seat]!.StandingPhaseDegrees;
+            RemoveAvatar(seat);
+        }
+        else
         {
             _avatarRequests.Remove(seat);
-            RegisterAvatar(seat, avatar);
-            SyncAvatar(seat);
-
-            if (animation is not null)
-                avatar.RestoreCheckpoint(animation);
         }
+
+        RegisterAvatar(seat, avatar);
+        SyncAvatar(seat);
+
+        if (animation is not null)
+            avatar.RestoreCheckpoint(animation);
     }
 
     private void RefreshMovedAvatar(int actorSeat, CampusActorLocation location, bool changedRoom)
@@ -837,7 +887,7 @@ public partial class CampusPopulation : Node3D
             if (DeferVisibleAvatarAssembly)
                 return;
 
-            // Let the worker handle visible outfit changes too. Only retry a failed read on the ordinary path.
+            // A low-detail arrival without a usable rig must be selectable immediately.
             if (_highPoly && HasAssetWorker && (_avatarRequests.GetValueOrDefault(actorSeat) is not { Finished: true } failed || !failed.Matches(_details.Roster[actorSeat], SchoolDay.Appearance(actorSeat))))
                 return;
 
@@ -922,8 +972,19 @@ public partial class CampusPopulation : Node3D
 
     private sealed record AvatarRequest(RosterMember Member, CharacterAppearanceState Appearance)
     {
+        private readonly int _generation = Assets.Instance.ClassCacheGeneration;
+        private readonly CampusAvatar.Preparation _mode = CampusAvatar.CurrentPreparation;
+
         internal bool Finished { get; set; }
 
-        internal bool Matches(RosterMember member, CharacterAppearanceState appearance) => ReferenceEquals(Member, member) && Appearance == appearance;
+        internal CampusAvatar.Prepared Prepare()
+        {
+            return CampusAvatar.Prepare(Member, Appearance, Appearance.Style, _mode);
+        }
+
+        internal bool Matches(RosterMember member, CharacterAppearanceState appearance)
+        {
+            return ReferenceEquals(Member, member) && Appearance == appearance && _mode == CampusAvatar.CurrentPreparation && _generation == Assets.Instance.ClassCacheGeneration;
+        }
     }
 }

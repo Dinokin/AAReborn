@@ -14,6 +14,8 @@ internal sealed class CampusRoomRoutes(Func<int, CampusRoomRouteData?> readRoom,
     private readonly Dictionary<int, Dictionary<int, int[]>> _routes = [];
     private Dictionary<int, int>? _dismissalRooms;
 
+    internal Action<int>? AnticipateNavigation { get; init; }
+
     internal bool HasExit(int origin, int destination) => GetExits(origin).Contains(destination);
 
     internal IReadOnlyList<int> GetExits(int roomId) => readRoom(roomId)?.Exits ?? [];

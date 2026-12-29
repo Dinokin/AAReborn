@@ -23,10 +23,10 @@ internal sealed partial class EncounterMotion
 
     internal void PreloadWardrobe()
     {
-        _feminineRole.PreloadOutfit();
+        _feminineRole.PreloadOutfit(_style is null);
 
         if (IsWardrobeControlVisible(EncounterWardrobeControl.PartnerOutfit))
-            BodyRole.PreloadOutfit();
+            BodyRole.PreloadOutfit(_style is null);
         else
             BodyRole.CancelPreparation();
     }

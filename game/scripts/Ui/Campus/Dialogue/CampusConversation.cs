@@ -300,17 +300,17 @@ internal sealed partial class CampusConversation : Control
                 if (pending.OpeningStarted && pending.AwaitingOpening(_preview))
                     return;
 
-                PreparedPartner ??= pending.Preparation.ReadyModels;
-
-                if (!IsPromisedDate && InterruptionPreparation is null && PreparedPartner is { Rendered: not null, Resume: null } resident)
+                if (!pending.OpeningStarted && !IsPromisedDate && InterruptionPreparation is null && PreparedPartner is null && pending.Preparation.ReadyModels is { Resume: null } sources)
                 {
                     int seat = _session.Partner;
                     CharacterAppearanceState appearance = _social.SchoolDay!.Appearance(seat);
                     CampusFootwearMode footwear = OriginalCampusFootwear.ForRoom(_social.SchoolDay.Room(seat));
 
-                    if (_preview.PreparingOpening(_details.Roster[seat], appearance, footwear, resident))
+                    if (_preview.PreparingOpening(_details.Roster[seat], appearance, footwear, sources))
                         return;
                 }
+
+                PreparedPartner ??= pending.Preparation.ReadyModels;
             }
 
             if (_openingLines is { } opening)

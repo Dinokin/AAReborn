@@ -230,7 +230,7 @@ public partial class CampusScreen
 
         bool avatarsReady = _population.AvatarsReady;
 
-        if (!avatarsReady && GameSettings.Instance.HighPolyCampus && _population.PrepareNextAvatar(worker, _currentRoom))
+        if (!avatarsReady && _population.PrepareNextAvatar(worker, _currentRoom))
             return;
 
         if (WarmRoomArt(worker) || avatarsReady)
@@ -258,6 +258,9 @@ public partial class CampusScreen
             if (_nextWarmRoom == FirstAnticipatedRoom && destination != _warmRooms[0])
                 _nextWarmRoom++;
         }
+
+        if (!_preparingDeparture && _room.CampusRooms.PrepareNextNavigation(worker))
+            return true;
 
         while (_nextWarmRoom < _warmRooms.Count)
         {

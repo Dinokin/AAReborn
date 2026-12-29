@@ -283,7 +283,7 @@ public partial class EncounterScreen : Control
 
         // Sample the canvas in display RGB before additive meshes blend. BG_CANVAS
         // linearizes it and would require a second full-screen pass to undo that.
-        var backdrop = new SubViewport
+        var backdrop = new EncounterBackgroundViewport
         {
             Name = "EncounterBackgroundViewport",
             Disable3D = true,
@@ -332,13 +332,8 @@ public partial class EncounterScreen : Control
         _camera.AddToGroup(CharacterShadows.SharedShadowCameraGroup);
         viewport.AddChild(_camera);
 
-        var backdropMaterial = new ShaderMaterial
-        {
-            Shader = GD.Load<Shader>("res://game/shaders/characters/encounter_backdrop.gdshader")
-        };
-
-        backdropMaterial.SetShaderParameter("backdrop", backdrop.GetTexture());
-        CharacterDisplayEnvironment.AddBackdrop(_camera, backdropMaterial);
+        backdrop.Composite.SetShaderParameter("backdrop", backdrop.GetTexture());
+        CharacterDisplayEnvironment.AddBackdrop(_camera, backdrop.Composite);
         viewport.AddChild(_lightingPass);
 
         var viewportTexture = new TextureRect
@@ -364,11 +359,62 @@ public partial class EncounterScreen : Control
 
             Vector2I pixels = viewport.Size;
             backdrop.Size = pixels;
+            // The lower bar starts at a snapped Control origin. Its opposite edge remains fractional.
+            float bottom = Mathf.Floor(canvasSize.Y * (1 - BackgroundBarHeightRatio) + 0.5f) / canvasSize.Y;
+            backdrop.Composite.SetShaderParameter("room_band", new Vector2(BackgroundBarHeightRatio, bottom));
             backdrop.GlobalCanvasTransform = Transform2D.Identity.Scaled(pixels / canvasSize);
 
             // Godot retains Once on the node after the rendering server consumes the draw.
             if (mode == SubViewport.UpdateMode.Once)
                 backdrop.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        }
+    }
+
+    internal sealed partial class EncounterBackgroundViewport : SubViewport
+    {
+        private bool _direct;
+
+        internal ShaderMaterial Composite { get; } = new()
+        {
+            Shader = GD.Load<Shader>("res://game/shaders/characters/encounter_backdrop.gdshader")
+        };
+
+        internal bool SetLiveRoom(TextureRect image, Texture2D? room, bool hasSpeechBubbles)
+        {
+            bool direct = room is not null && OS.HasFeature("android") && !hasSpeechBubbles && !HasForeground(image);
+
+            if (direct && _direct)
+                return true;
+
+            RenderTargetUpdateMode = direct || room is null ? UpdateMode.Once : UpdateMode.WhenParentVisible;
+
+            if (_direct == direct)
+                return false;
+
+            _direct = direct;
+            Composite.SetShaderParameter("live_room", direct);
+            Composite.SetShaderParameter("room_image", direct ? room! : default(Variant));
+
+            if (direct)
+            {
+                Composite.SetShaderParameter("room_scale", ((ShaderMaterial)image.Material).GetShaderParameter("room_scale"));
+                Composite.SetShaderParameter("dim", new Vector4(0, 0, BackgroundBlueChannel, BackgroundDimOpacity));
+            }
+
+            return direct;
+        }
+
+        private static bool HasForeground(TextureRect image)
+        {
+            Node layers = image.GetParent();
+
+            for (int index = image.GetIndex() + 1, count = layers.GetChildCount(); index < count; index++)
+            {
+                if (layers.GetChild(index) is not CampusSpeechBubbles)
+                    return true;
+            }
+
+            return false;
         }
     }
 

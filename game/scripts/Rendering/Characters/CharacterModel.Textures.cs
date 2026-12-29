@@ -517,9 +517,12 @@ internal static partial class CharacterModel
             return new SkinLayers(file, tanName is null ? null : ReadArchiveTextureFile(MakerTextures, tanName, source.Overrides));
         }
 
-        internal static Image? ComposeSkinTexture(string name, string part, SkinSource source) => ComposeSkinTexture(name, ReadSkinLayers(name, part, source), source);
+        internal static Image? ComposeSkinTexture(string name, string part, SkinSource source, int remainingBytes)
+        {
+            return ComposeSkinTexture(name, ReadSkinLayers(name, part, source), source, remainingBytes);
+        }
 
-        private static Image? ComposeSkinTexture(string name, SkinLayers layers, SkinSource source)
+        private static Image? ComposeSkinTexture(string name, SkinLayers layers, SkinSource source, int? remainingBytes = null)
         {
             Image? image = layers.Base is null ? null : TextureFormat.DecodeImage(layers.Base.Name, layers.Base.Bytes, true);
 
@@ -528,6 +531,14 @@ internal static partial class CharacterModel
 
             try
             {
+                // Every skin path produces RGBA8 with mipmaps. Avoid blending a full atlas only to discard it.
+                if (remainingBytes is { } budget && !FitsSkinBudget(image.GetSize(), budget))
+                {
+                    image.Dispose();
+
+                    return null;
+                }
+
                 // AA2Unlimited hirestex.lua uses the source dimensions for the generated skin.
                 image.ClearMipmaps();
 
@@ -560,6 +571,25 @@ internal static partial class CharacterModel
                 image.Dispose();
 
                 throw;
+            }
+        }
+
+        private static bool FitsSkinBudget(Vector2I size, int remainingBytes)
+        {
+            long pixels = remainingBytes / RgbaBytes;
+
+            while (true)
+            {
+                pixels -= (long)size.X * size.Y;
+
+                if (pixels < 0)
+                    return false;
+
+                if (size == Vector2I.One)
+                    return true;
+
+                size.X = Math.Max(1, size.X >> 1);
+                size.Y = Math.Max(1, size.Y >> 1);
             }
         }
 

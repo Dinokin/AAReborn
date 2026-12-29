@@ -121,8 +121,7 @@ public partial class GameRoot
                 encounterBackdrop = campus.EncounterBackdrop(request, room);
 
                 // Let workers finish model and texture preparation during backdrop upload.
-                EncounterMotion.PreparedPair? preparedModels = restart ?? prepared.Models?.ReadyModels();
-                preparation?.Cancel();
+                EncounterMotion.PreparedPair? preparedModels = restart ?? preparation?.TakeModels();
 
                 screen = EncounterScreen.Build(actors, appearances, encounterBackdrop, new EncounterScreen.BuildContext(session, presentation.Styles, campus.Period)
                 {
@@ -132,7 +131,6 @@ public partial class GameRoot
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
             {
-                preparation?.Cancel();
                 saves.Modules?.EndRenderedEncounter(session);
                 prepared.Viewport?.Free();
                 var encounterLoadWarning = $"Could not load the original encounter data. {error.Message}";
@@ -142,6 +140,10 @@ public partial class GameRoot
                 campus.EncounterFinished(request);
 
                 return;
+            }
+            finally
+            {
+                preparation?.Cancel();
             }
 
             AttachEncounter(campus, screen, encounterBackdrop, presentation);

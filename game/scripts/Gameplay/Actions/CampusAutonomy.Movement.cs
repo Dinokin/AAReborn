@@ -23,6 +23,8 @@ internal sealed partial class CampusAutonomy
     private const double LocalRouteMinimumSeconds = 25;
     private const int LocalRouteDelayChoices = 5001;
     private const float MovementFacingTolerance = .001f;
+    private const int NextRoomIndex = 1;
+    private const int FollowingRoomIndex = 2;
 
     internal bool IsChangingRooms(int actorSeat) => _routines.TryGetValue(actorSeat, out Routine? routine) && routine.Stage is RoutineStage.Door or RoutineStage.RoomEntry;
 
@@ -61,16 +63,7 @@ internal sealed partial class CampusAutonomy
             if (routine.FollowsActivityLeader && plan.Action is (int)CampusAction.GoHome or (int)CampusAction.PromisedDate && location.Room == (int)CampusRoom.Station && destination == plan.Room)
                 return QueueLeg(routine, RoutineStage.Departing, _world.Routes.PathToStationExit(startPosition, destination, StationTransferVariant));
 
-            IReadOnlyList<int> route = _world.Routes.GetRoute(location.Room, destination);
-
-            if (route.Count < 2)
-                return false;
-
-            routine.NextRoom = route[1];
-            CampusDoorPath path = _world.Routes.PathToDoor(location.Room, startPosition, routine.NextRoom);
-            routine.ExitFrame = path.ExitFrame;
-
-            return routine.ExitFrame is not null && QueueLeg(routine, RoutineStage.Door, path.Points);
+            return QueueDoorLeg(routine, location, destination);
         }
 
         if (plan.TargetSeat.HasValue)
@@ -172,6 +165,27 @@ internal sealed partial class CampusAutonomy
         IReadOnlyList<Vector3> path = _world.Routes.PathToRoomPoint(room, inward ?? startPosition, anchor);
 
         return inward is { } entryPoint && path.Count > 0 ? [entryPoint, .. path] : path;
+    }
+
+    private bool QueueDoorLeg(Routine routine, CampusActorLocation location, int destination)
+    {
+        IReadOnlyList<int> route = _world.Routes.GetRoute(location.Room, destination);
+
+        if (route.Count <= NextRoomIndex)
+            return false;
+
+        routine.NextRoom = route[NextRoomIndex];
+        CampusDoorPath path = _world.Routes.PathToDoor(location.Room, location.Pose.Origin, routine.NextRoom);
+        routine.ExitFrame = path.ExitFrame;
+
+        if (routine.ExitFrame is null || !QueueLeg(routine, RoutineStage.Door, path.Points))
+            return false;
+
+        // PathToDoor already read the next room's reciprocal anchor. The following door needs its own.
+        if (route.Count > FollowingRoomIndex)
+            _world.Routes.AnticipateNavigation?.Invoke(route[FollowingRoomIndex]);
+
+        return true;
     }
 
     private bool QueueLeg(Routine routine, RoutineStage nextStage, IReadOnlyList<Vector3> points)

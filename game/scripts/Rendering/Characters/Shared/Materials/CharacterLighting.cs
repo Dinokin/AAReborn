@@ -188,10 +188,13 @@ internal sealed partial class CharacterLighting : Node
         if (!IsToonShader(CharacterMaterialPasses.SourceShaderPath(material.Shader)) || !(lighting ?? material.GetShaderParameter(NativeLighting).AsBool()))
             return;
 
-        bool filteredReceiver = material.GetShaderParameter(CharacterModel.Uniforms.ReceiveFilteredShadow).AsBool();
+        bool shadowPass = (shadowsEnabled ?? material.GetShaderParameter(NativeShadowEnabled).AsBool()) && material.GetShaderParameter(CharacterModel.Uniforms.NativeShadowReceiver).AsBool();
+
         // A filtered contact receiver replaces Godot's light attenuation with its own shadow map.
-        bool usesDirectionalShadows = (shadowsEnabled ?? material.GetShaderParameter(NativeShadowEnabled).AsBool()) && material.GetShaderParameter(CharacterModel.Uniforms.NativeShadowReceiver).AsBool() && (filteredReceiver || !material.GetShaderParameter(CharacterModel.Uniforms.HasCardShadow).AsBool()) && (!filteredReceiver || !material.GetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow).AsBool());
-        CharacterMaterialPasses.SetDirectToonLighting(material, !usesDirectionalShadows);
+        bool direct = !shadowPass || (material.GetShaderParameter(CharacterModel.Uniforms.ReceiveFilteredShadow).AsBool()
+            ? material.GetShaderParameter(CharacterModel.Uniforms.UseCharacterContactShadow).AsBool()
+            : material.GetShaderParameter(CharacterModel.Uniforms.HasCardShadow).AsBool());
+        CharacterMaterialPasses.SetDirectToonLighting(material, direct, shadowPass);
     }
 
     private static Vector3 Rgb(Vector4 rgba) => new(rgba.X, rgba.Y, rgba.Z);

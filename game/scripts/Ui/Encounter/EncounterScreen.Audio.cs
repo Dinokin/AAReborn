@@ -119,6 +119,10 @@ public partial class EncounterScreen
 
             QueuedEncounterVoice queued = speaker.Queued.Dequeue();
             PlayEncounterEntry(speaker, queued.Entry, queued.Preparation?.TakeIfReady());
+
+            // The last queued line ends a preference pair, so the next refresh skips preference selection.
+            if (speaker.Queued.Count == 0 && !speaker.Stopped && EncounterVoicePlayback.CanRefreshAction(_style, _clock.Speed))
+                PrepareActionVoices(speaker);
         }
     }
 

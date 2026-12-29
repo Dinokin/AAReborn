@@ -50,7 +50,7 @@ internal static partial class CharacterModel
                     if (source.Table.Texture(part, part == "kao" ? faceSlot : height, 0, 0) is not { } name)
                         continue;
 
-                    if (Appearance.ComposeSkinTexture(name, part, source) is not { } image)
+                    if (Appearance.ComposeSkinTexture(name, part, source, MaximumBytes - _bytes) is not { } image)
                         continue;
 
                     long size = image.GetDataSize();

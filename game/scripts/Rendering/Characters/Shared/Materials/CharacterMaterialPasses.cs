@@ -9,11 +9,13 @@ internal static class CharacterMaterialPasses
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
     private static readonly StringName DirectToonSource = "direct_toon_source";
+    private static readonly StringName ShadowFreeToon = "shadow_free_toon";
     private static readonly StringName SourcePathMetadata = "stencil_source_path";
     private static readonly Dictionary<StencilShaderKey, Shader> Shaders = [];
     private static readonly Dictionary<Shader, StencilShaderKey> VariantKeys = [];
-    private static readonly Dictionary<Shader, Shader> DirectToonShaders = [];
-    private static readonly bool UseHardwareToonCulling = OperatingSystem.IsWindows() && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
+    private static readonly Dictionary<DirectToonKey, Shader> DirectToonShaders = [];
+    private static readonly bool AndroidVulkan = OS.HasFeature("android") && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
+    private static readonly bool UseHardwareToonCulling = AndroidVulkan || OperatingSystem.IsWindows() && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
 
     internal static void Apply(Material material, XxMeshStencil stencil)
     {
@@ -120,7 +122,8 @@ internal static class CharacterMaterialPasses
             CullFront = false
         });
 
-        SetDirectToonLighting(custom, direct);
+        if (direct)
+            SetDirectToonLighting(custom, true, !shader.HasMeta(ShadowFreeToon));
     }
 
     private static StencilShaderKey? HardwareCullKey(Shader shader, bool direct)
@@ -134,40 +137,54 @@ internal static class CharacterMaterialPasses
         }
     }
 
-    internal static void SetDirectToonLighting(ShaderMaterial material, bool direct)
+    internal static void SetDirectToonLighting(ShaderMaterial material, bool direct, bool shadowPass)
     {
         Shader source = material.Shader;
+        bool shadowFree = AndroidVulkan && !shadowPass;
 
         if (source.HasMeta(DirectToonSource))
         {
+            if (direct && (!AndroidVulkan || source.HasMeta(ShadowFreeToon) == shadowFree))
+                return;
+
+            using Variant original = source.GetMeta(DirectToonSource);
+            source = original.As<Shader>();
+
             if (!direct)
             {
-                using Variant original = source.GetMeta(DirectToonSource);
-                material.Shader = original.As<Shader>();
+                material.Shader = source;
                 OrderedCharacterMesh.InvalidatePasses(material);
-            }
 
+                return;
+            }
+        }
+        else if (!direct)
+        {
             return;
         }
-
-        if (!direct)
-            return;
 
         lock (Shaders)
         {
             if (VariantKeys.TryGetValue(source, out StencilShaderKey key) && key.StageLighting)
                 return;
 
-            if (!DirectToonShaders.TryGetValue(source, out Shader? variant))
+            var directKey = new DirectToonKey(source, shadowFree);
+
+            if (!DirectToonShaders.TryGetValue(directKey, out Shader? variant))
             {
+                const string directHeader = SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING";
                 variant = new Shader
                 {
-                    Code = source.Code.Replace(SpatialDeclaration, SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING", StringComparison.Ordinal)
+                    Code = source.Code.Replace(SpatialDeclaration, shadowFree ? directHeader + "\n#define CHARACTER_SHADOW_FREE_TOON" : directHeader, StringComparison.Ordinal)
                 };
 
                 variant.SetMeta(SourcePathMetadata, SourceShaderPath(source));
                 variant.SetMeta(DirectToonSource, source);
-                DirectToonShaders.Add(source, variant);
+
+                if (shadowFree)
+                    variant.SetMeta(ShadowFreeToon, true);
+
+                DirectToonShaders.Add(directKey, variant);
             }
 
             material.Shader = variant;
@@ -202,6 +219,8 @@ internal static class CharacterMaterialPasses
             return variant;
         }
     }
+
+    private readonly record struct DirectToonKey(Shader Source, bool ShadowFree);
 
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
     {

@@ -275,8 +275,8 @@ internal static partial class CharacterModel
 
             Assets.CharacterDependencies.Track(outfitEntry?.Dependencies);
 
-            // During a swap the live texture cache already owns the archive layers it has used.
-            if (savedOutfit is null && !request.BodyOnly && !male && bodyVariant is (int)ClothingPreviewState.PartlyUndressed or (int)ClothingPreviewState.ReducedUnderwear)
+            // A replacement can expose archive layers the dressed actor never loaded.
+            if (savedOutfit is null && !male && bodyVariant is (int)ClothingPreviewState.PartlyUndressed or (int)ClothingPreviewState.ReducedUnderwear)
                 result.Textures.PrepareBody(body.Model, fields, overrides, cancellation);
 
             if (!male && bodyKey.Variant != 0)
@@ -418,7 +418,8 @@ internal static partial class CharacterModel
 
             try
             {
-                if (prepareGarments && previous is null && savedBase is null)
+                // A cached base can lack skin parts exposed by a different outfit.
+                if (prepareGarments && previous is null && (savedBase is null || savedOutfit is null))
                 {
                     var source = new SkinSource(ReadAppearanceColor(fields, OriginalCardFields.SkinColor), fields[OriginalCardFields.TanType], fields[OriginalCardFields.TanOpacity] * PercentReciprocal, OriginalSkinTextures.Read(male, overrides), overrides);
                     result.Textures.PrepareSkin(result, source, fields[CardFaceSlotOffset], cancellation);
@@ -441,10 +442,14 @@ internal static partial class CharacterModel
                     outfitEntry?.Schedule(result, true);
                     preparation?.Publish(result);
                 }
+
+                cancellation.ThrowIfCancellationRequested();
             }
-            catch
+            catch (Exception error)
             {
-                result.Textures.Clear();
+                // The encounter cancels remaining work after taking the published buffers. Build releases them.
+                if (error is not OperationCanceledException || !ReferenceEquals(preparation?.ClaimedModels, result))
+                    result.Textures.Clear();
 
                 throw;
             }
@@ -558,28 +563,44 @@ internal static partial class CharacterModel
 
     internal sealed class PreparingCharacter
     {
-        private volatile PreparedEncounterModels? _readyModels;
+        private readonly PreparedEncounterModels? _fallback;
+        private volatile PreparedEncounterModels? _published;
+        internal volatile PreparedEncounterModels? ClaimedModels;
 
         internal PreparingCharacter(PreparedEncounterModels models)
         {
-            _readyModels = models;
+            _fallback = models;
             Completion = Task.CompletedTask;
         }
 
         internal PreparingCharacter(Assets assets, EncounterModelRequest request, CancellationToken cancellation, bool prepareGarments = false)
         {
-            _readyModels = request.BodyOnly ? null : request.Partner;
+            _fallback = request.BodyOnly ? null : request.Partner;
             Completion = assets.PrepareInBackground(Read, cancellation);
 
             PreparedEncounterModels? Read(CancellationToken stop) => PreparedEncounterModels.TryRead(request, stop, this, prepareGarments);
         }
 
-        internal PreparedEncounterModels? ReadyModels => _readyModels;
+        internal PreparedEncounterModels? ReadyModels => _published ?? _fallback;
         internal Task Completion { get; }
+
+        internal PreparedEncounterModels? TakeReadyModels()
+        {
+            PreparedEncounterModels? models = _published;
+            ClaimedModels = models;
+
+            return models ?? _fallback;
+        }
 
         internal void Publish(PreparedEncounterModels models)
         {
-            _readyModels = models;
+            _published = models;
+        }
+
+        internal void ReleasePublishedBuffers()
+        {
+            // A borrowed actor remains live even if the encounter never reaches its builder.
+            _published?.ReleasePreparedBuffers();
         }
     }
 

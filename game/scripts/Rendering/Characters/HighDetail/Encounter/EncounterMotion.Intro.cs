@@ -53,7 +53,18 @@ internal sealed partial class EncounterMotion
             }
         }
 
-        return new PreparingPair(new CharacterModel.PreparingCharacter(assets, initiator, cancellation, initiator.Partner is null), new CharacterModel.PreparingCharacter(assets, recipient, cancellation, recipient.Partner is null), request, playback);
+        CharacterModel.EncounterModelRequest primary = initiatorPrimary ? initiator : recipient;
+        CharacterModel.EncounterModelRequest secondary = initiatorPrimary ? recipient : initiator;
+        var primaryPreparation = new CharacterModel.PreparingCharacter(assets, primary, cancellation, primary.Partner is null);
+
+        // Only a cold build owns all its sources. A transfer can share nodes and textures with the live actor.
+        CancellationTokenSource? secondaryStop = secondary.Partner is null ? new CancellationTokenSource() : null;
+        var secondaryPreparation = new CharacterModel.PreparingCharacter(assets, secondary, secondaryStop?.Token ?? cancellation, secondary.Partner is null);
+
+        return new PreparingPair(initiatorPrimary ? primaryPreparation : secondaryPreparation, initiatorPrimary ? secondaryPreparation : primaryPreparation, request, playback)
+        {
+            SecondaryStop = secondaryStop
+        };
 
         static CharacterModel.EncounterModelRequest Reduced(CharacterModel.EncounterModelRequest model) => model.BodyVariant is (int)ClothingPreviewState.Dressed or (int)ClothingPreviewState.Underwear
             ? model with
@@ -92,6 +103,14 @@ internal sealed partial class EncounterMotion
 
         Role BuildRole(ParticipantModel participant, Motion motion, bool secondary)
         {
+            CharacterModel.PreparedEncounterModels? prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
+
+            if (secondary && setup.Models?.Pending is { } pending)
+            {
+                prepared = pending.Generation == Assets.Instance.ClassCacheGeneration ? (initiatorPrimary ? pending.Recipient : pending.Initiator).TakeReadyModels() : null;
+                pending.CancelSecondary();
+            }
+
             CharacterAppearanceState? appearance = participant.InitializeAppearance?.Invoke(participant.Appearance);
 
             if (appearance is not null || femalePair)
@@ -100,8 +119,6 @@ internal sealed partial class EncounterMotion
                     Appearance = appearance ?? participant.Appearance,
                     IncludeStrapOn = femalePair
                 };
-
-            CharacterModel.PreparedEncounterModels? prepared = secondary == initiatorPrimary ? setup.Models?.Recipient : setup.Models?.Initiator;
 
             if (prepared?.SharedTextures is { } textures && prepared.Matches(participant.Member, participant.Appearance.ResolveStyle(participant.Member)))
                 participant = participant with
@@ -211,16 +228,32 @@ internal sealed partial class EncounterMotion
         internal PreparedPair? Models { get; init; }
     }
 
-    internal sealed record PreparedPair(CharacterModel.PreparedEncounterModels? Initiator, CharacterModel.PreparedEncounterModels? Recipient, IntroRequest? Intro, IntroPlayback? Playback);
+    internal sealed record PreparedPair(CharacterModel.PreparedEncounterModels? Initiator, CharacterModel.PreparedEncounterModels? Recipient, IntroRequest? Intro, IntroPlayback? Playback)
+    {
+        internal PreparingPair? Pending { get; init; }
+    }
 
     internal sealed record PreparingPair(CharacterModel.PreparingCharacter Initiator, CharacterModel.PreparingCharacter Recipient, IntroRequest? Intro, Task<IntroPlayback?>? Playback)
     {
+        internal int Generation { get; } = Assets.Instance.ClassCacheGeneration;
+        internal CancellationTokenSource? SecondaryStop { get; set; }
+
+        internal void CancelSecondary()
+        {
+            SecondaryStop?.Cancel();
+            SecondaryStop?.Dispose();
+            SecondaryStop = null;
+        }
+
         internal PreparedPair ReadyModels()
         {
-            CharacterModel.PreparedEncounterModels? first = Initiator.ReadyModels;
-            CharacterModel.PreparedEncounterModels? second = Recipient.ReadyModels;
+            CharacterModel.PreparedEncounterModels? first = Initiator.TakeReadyModels();
+            CharacterModel.PreparedEncounterModels? second = Recipient.TakeReadyModels();
 
-            return new PreparedPair(first, second, Intro, Playback is { IsCompletedSuccessfully: true } ? Playback.Result : null);
+            return new PreparedPair(first, second, Intro, Playback is { IsCompletedSuccessfully: true } ? Playback.Result : null)
+            {
+                Pending = SecondaryStop is null ? null : this
+            };
         }
     }
 

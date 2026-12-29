@@ -49,8 +49,11 @@ public partial class CharacterPreview
         RenderOnce();
     }
 
-    internal void AcceptOpening(OpeningModel opening)
+    internal void AcceptOpening(OpeningModel? opening)
     {
+        if (opening is null)
+            return;
+
         if (opening.Profile == LightingProfile)
             _opening = opening;
         else
@@ -64,11 +67,15 @@ public partial class CharacterPreview
 
         if (_openingWorker is null)
         {
+            if (!sources.Matches(member, appearance.ResolveStyle(member)))
+                return false;
+
             var request = new OpeningModel(member, appearance, footwear, LightingProfile!.Value);
 
-            CharacterModel.PreparedEncounterModels snapshot = sources.SnapshotCampus();
+            // Only campus residents share their source buffers with a live actor.
+            CharacterModel.PreparedEncounterModels snapshot = sources.Rendered is null ? sources : sources.SnapshotCampus();
             _openingWorker = new CampusAssetWorker(Assets.Instance);
-            _openingWorker.TryPrepare(() => request.Build(snapshot), prepared => _opening = prepared);
+            _openingWorker.TryPrepare(() => request.Build(snapshot), AcceptOpening);
         }
 
         _openingWorker.InstallPrepared();

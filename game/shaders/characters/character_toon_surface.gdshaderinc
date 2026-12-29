@@ -208,6 +208,9 @@ void vertex() {
 }
 
 vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
+#ifdef CHARACTER_SHADOW_FREE_TOON
+	return clamp((base_rgb * ramp_rgb + reflection_rgb) * vertex_diffuse + highlight, vec3(0.0), vec3(1.0));
+#else
 	bool shadow_pass = native_shadow_enabled && native_shadow_receiver;
 	float shadow = 0.0;
 	if (character_receives_shadow() && (!native_lighting || shadow_suppression != 1.0)) {
@@ -245,6 +248,7 @@ vec3 character_toon_color(float attenuation, vec2 screen_pixel) {
 	vec3 maximum_rgb = vec3(1.0);
 	vec3 rgb = clamp(lighting_rgb, minimum_rgb, maximum_rgb);
 	return rgb;
+#endif
 }
 
 void fragment() {

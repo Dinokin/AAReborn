@@ -1,6 +1,5 @@
 ﻿using AAReborn.AssetLoading;
 using AAReborn.Characters;
-using AAReborn.Characters.Appearance;
 using AAReborn.Formats.Original.Cards;
 using AAReborn.Formats.Original.Models;
 using AAReborn.Gameplay.Encounters;
@@ -177,15 +176,11 @@ internal sealed partial class EncounterMotion
         static CharacterModel.EncounterOutfit Outfit(Role role, int roleBit, EncounterStyle style)
         {
             bool female = role.Member.Gender == 1;
-            int body = role.Outfit.BodyVariant;
 
             // 0x4818F0 promotes a female role from 1/3 to 2/4 once and keeps the new body for later positions.
-            if (female && (style.HalfDressRoleMask & roleBit) != 0 && body is (int)ClothingPreviewState.Dressed or (int)ClothingPreviewState.Underwear)
-                body++;
-
             return role.Outfit with
             {
-                BodyVariant = body,
+                BodyVariant = female && (style.HalfDressRoleMask & roleBit) != 0 ? role.HalfDressVariant : role.Outfit.BodyVariant,
                 LiftSkirt = female && (style.SkirtLiftRoleMask & roleBit) != 0
             };
         }

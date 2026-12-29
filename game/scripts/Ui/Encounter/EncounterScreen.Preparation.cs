@@ -26,7 +26,7 @@ public partial class EncounterScreen
 
     internal readonly record struct Presentation(CampusEncounterSession Session, CampusEncounterActors Actors, IReadOnlyList<EncounterStyle> Styles);
 
-    internal readonly record struct PreparedAssets(PreparedRoomArt? Room, EncounterScreen? Viewport, EncounterMotion.PreparingPair? Models);
+    internal readonly record struct PreparedAssets(PreparedRoomArt? Room, EncounterScreen? Viewport);
 
     internal sealed class Preparation
     {
@@ -70,7 +70,22 @@ public partial class EncounterScreen
             if (_models is not null)
                 _campus.ReleaseEncounterPlayer();
 
-            return new PreparedAssets(room, preparedViewport, current ? _models : null);
+            return new PreparedAssets(room, preparedViewport);
+        }
+
+        internal EncounterMotion.PreparedPair? TakeModels()
+        {
+            if (_models is null || Assets.Instance.ClassCacheGeneration != _generation)
+            {
+                Cancel();
+
+                return null;
+            }
+
+            EncounterMotion.PreparedPair models = _models.ReadyModels();
+            _cancellation.Cancel();
+
+            return models;
         }
 
         internal void Cancel()
@@ -86,8 +101,11 @@ public partial class EncounterScreen
                 _viewport.Result?.QueueFree();
 
             _viewport = null;
-            _models = null;
+            _models.CancelSecondary();
             _cancellation.Cancel();
+            _models.Initiator.ReleasePublishedBuffers();
+            _models.Recipient.ReleasePublishedBuffers();
+            _models = null;
             _cancellation.Dispose();
 
             if (_backdrop is not null)

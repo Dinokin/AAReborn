@@ -90,6 +90,7 @@ internal sealed partial class EncounterMotion
 
         internal CharacterModel.PreparedEncounterModels? DialogueModels => _visual.DialogueModels;
         internal CharacterModel.EncounterOutfit Outfit => _visual.Outfit;
+        internal int HalfDressVariant => Outfit.BodyVariant is (int)ClothingPreviewState.Dressed or (int)ClothingPreviewState.Underwear ? Outfit.BodyVariant + 1 : Outfit.BodyVariant;
         internal NativeCharacter? Simulation => _visual.Physics.Secondary.Runtime;
         internal LoopSequence? ActiveLoop { get; private set; }
 
@@ -194,9 +195,13 @@ internal sealed partial class EncounterMotion
             Commit(prepared, reset: PhysicsReset.Keep);
         }
 
-        internal void PreloadOutfit()
+        internal void PreloadOutfit(bool intro = false)
         {
-            CharacterModel.EncounterOutfit next = NextOutfit().Outfit;
+            // Position selection can promote the current body before the outfit button becomes available.
+            int halfDress = HalfDressVariant;
+            CharacterModel.EncounterOutfit next = intro && Member.Gender == 1 && halfDress != Outfit.BodyVariant
+                ? Outfit with { BodyVariant = halfDress }
+                : NextOutfit().Outfit;
 
             if (next.BodyVariant == Outfit.BodyVariant)
                 CancelPreparation();
@@ -270,7 +275,7 @@ internal sealed partial class EncounterMotion
                         if (_preparingVariant == outfit.BodyVariant && _preparation.ReadyModels is null && !_preparation.Completion.IsCompleted)
                             _preparation.Completion.GetAwaiter().GetResult();
 
-                        prepared = _preparation.ReadyModels;
+                        prepared = _preparation.TakeReadyModels();
                     }
 
                     CancelPreparation();

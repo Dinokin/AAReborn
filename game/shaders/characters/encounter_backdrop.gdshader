@@ -2,6 +2,11 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 
 uniform sampler2D backdrop : filter_nearest, repeat_disable;
+uniform sampler2D room_image : hint_default_transparent, filter_linear, repeat_disable;
+uniform bool live_room = false;
+uniform vec2 room_scale;
+uniform vec2 room_band;
+uniform vec4 dim;
 
 void vertex() {
 	// Reverse Z places the room behind all opaque props, regardless of draw order.
@@ -9,5 +14,11 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = texture(backdrop, SCREEN_UV).rgb;
+	vec3 scene = texture(backdrop, SCREEN_UV).rgb;
+	if (live_room && SCREEN_UV.y >= room_band.x && (SCREEN_UV.y < room_band.y || SCREEN_UV.y >= room_band.y + room_band.x)) {
+		vec4 room = texture(room_image, (SCREEN_UV - 0.5) / room_scale + 0.5);
+		// The cached artwork already has the bars and tint. Tint the premultiplied room to match.
+		scene = mix(room.rgb, dim.rgb * room.a, dim.a) + (1.0 - room.a) * scene;
+	}
+	ALBEDO = scene;
 }
