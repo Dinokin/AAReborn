@@ -10,7 +10,19 @@ namespace AAReborn.Ui.Menus;
 
 public partial class SettingsScreen
 {
-    private static readonly Vector2I[] CommonResolutions = [GameSettings.MinimumResolution, new(1366, 768), new(1600, 900), new(1920, 1080), new(1920, 1200), new(2560, 1080), new(2560, 1440), new(2560, 1600), new(3440, 1440), new(3840, 2160)];
+    private static readonly Vector2I[] CommonResolutions =
+    [
+        GameSettings.MinimumResolution,
+        new(1366, 768),
+        new(1600, 900),
+        new(1920, 1080),
+        new(1920, 1200),
+        new(2560, 1080),
+        new(2560, 1440),
+        new(2560, 1600),
+        new(3440, 1440),
+        new(3840, 2160)
+    ];
 
     private Button? _capture;
     private Key _consumeRelease;
@@ -37,7 +49,16 @@ public partial class SettingsScreen
 
         Heading("rendering", "Rendering");
         OptionButton picker = Picker(GameSettings.AntialiasingKey, "Anti-aliasing");
-        ReadOnlySpan<AntialiasingMode> modes = [AntialiasingMode.Off, AntialiasingMode.Fxaa, AntialiasingMode.Smaa, AntialiasingMode.Msaa2X, AntialiasingMode.Msaa4X, AntialiasingMode.Msaa8X];
+
+        ReadOnlySpan<AntialiasingMode> modes =
+        [
+            AntialiasingMode.Off,
+            AntialiasingMode.Fxaa,
+            AntialiasingMode.Smaa,
+            AntialiasingMode.Msaa2X,
+            AntialiasingMode.Msaa4X,
+            AntialiasingMode.Msaa8X
+        ];
 
         foreach (AntialiasingMode mode in modes)
         {
@@ -55,8 +76,15 @@ public partial class SettingsScreen
             picker.AddItem(TextFor("aa." + mode, option), (int)mode);
         }
 
-
         BindPicker(picker, GameSettings.AntialiasingKey);
+        OptionButton gsr = Picker(GameSettings.SnapdragonGsrKey, "Snapdragon GSR 1");
+        gsr.AddItem(TextFor("off", "Off"), (int)GsrQuality.Off);
+        gsr.AddItem(TextFor("gsr.ultra_quality", "Ultra Quality"), (int)GsrQuality.UltraQuality);
+        gsr.AddItem(TextFor("gsr.quality", "Quality"), (int)GsrQuality.Quality);
+        gsr.AddItem(TextFor("gsr.balanced", "Balanced"), (int)GsrQuality.Balanced);
+        gsr.AddItem(TextFor("gsr.performance", "Performance"), (int)GsrQuality.Performance);
+        BindPicker(gsr, GameSettings.SnapdragonGsrKey);
+
         OptionButton shadows = Picker(GameSettings.ShadowResolutionKey, "Shadow resolution");
 
         foreach (ShadowResolution resolution in Enum.GetValues<ShadowResolution>())
@@ -220,7 +248,17 @@ public partial class SettingsScreen
     private void Framerate()
     {
         OptionButton picker = Picker(GameSettings.FramerateKey, "Frame rate");
-        ReadOnlySpan<int> rates = [30, 60, 90, 120, 144, 165, 240];
+
+        ReadOnlySpan<int> rates =
+        [
+            30,
+            60,
+            90,
+            120,
+            144,
+            165,
+            240
+        ];
 
         picker.AddItem(TextFor("no_limit", "No Limit"), 0);
 
@@ -261,7 +299,14 @@ public partial class SettingsScreen
     private void Audio()
     {
         Heading("volume", "Volume");
-        string[] names = ["Music", "Voices", "Sound effects", "Encounter sounds"];
+
+        string[] names =
+        [
+            "Music",
+            "Voices",
+            "Sound effects",
+            "Encounter sounds"
+        ];
 
         for (var index = 0; index < GameSettings.SoundChannels.Length; index++)
         {
@@ -305,7 +350,16 @@ public partial class SettingsScreen
         Switch("max_training_bonus", "Maximum training bonus for PC");
         Switch("disable_training_study_and_clubs", "Disable training, studying and club actions");
         Heading("relationships", "Relationship point multipliers");
-        string[] labels = ["PC to NPC · Love", "PC to NPC · Hate", "NPC to PC · Love", "NPC to PC · Hate", "NPC to NPC · Love", "NPC to NPC · Hate"];
+
+        string[] labels =
+        [
+            "PC to NPC · Love",
+            "PC to NPC · Hate",
+            "NPC to PC · Love",
+            "NPC to PC · Hate",
+            "NPC to NPC · Love",
+            "NPC to NPC · Hate"
+        ];
 
         for (var index = 0; index < GameSettings.RelationshipRates.Length; index++)
         {
@@ -330,7 +384,14 @@ public partial class SettingsScreen
         Switch("boy_transparency_enabled", "Toggle transparency", SystemGroup);
         var preview = new ColorRect();
         Field(Row(TextFor("preview", "Preview")), preview);
-        string[] names = ["Opacity", "Red", "Green", "Blue"];
+
+        string[] names =
+        [
+            "Opacity",
+            "Red",
+            "Green",
+            "Blue"
+        ];
 
         foreach (string name in names)
         {
@@ -456,7 +517,9 @@ public partial class SettingsScreen
 
             foreach (string state in new[]
             {
-                "normal", "hover", "pressed"
+                "normal",
+                "hover",
+                "pressed"
             })
                 field.AddThemeStyleboxOverride(state, sample);
 

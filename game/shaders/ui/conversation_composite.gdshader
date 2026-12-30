@@ -9,7 +9,7 @@ uniform bool artwork;
 uniform vec4 header;
 
 void fragment() {
-    vec4 model = texture(closeup, UV);
+    vec4 model = use_gsr ? gsr_upscale(closeup, UV) : texture(closeup, UV);
     vec3 scene = header.rgb;
     if (UV.y >= header.a) {
         vec3 background = artwork ? sample_artwork(TEXTURE, UV).rgb : texture(TEXTURE, UV).rgb;

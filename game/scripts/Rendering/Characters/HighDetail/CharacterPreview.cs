@@ -76,6 +76,8 @@ public partial class CharacterPreview : TextureRect
 
     internal bool FixedResolution { get; init; }
 
+    internal bool ConversationPreview { get; init; }
+
     internal bool PreviewAvailable => _model is not null && !_unavailable.Visible;
 
     private bool ShowsActor => IsVisibleInTree() && PreviewAvailable;
@@ -165,6 +167,7 @@ public partial class CharacterPreview : TextureRect
     private void InitializeViewport()
     {
         AddChild(_viewport);
+        Material = CreateCompositeMaterial();
 
         if (FixedResolution)
         {
@@ -173,7 +176,7 @@ public partial class CharacterPreview : TextureRect
         }
         else
         {
-            ViewportResolution.FitWindow(_viewport, RenderSize, EditorInput ? null : this);
+            ViewportResolution.FitWindow(_viewport, RenderSize, EditorInput ? null : this, ConversationPreview ? ApplyGsr : null);
         }
 
         _viewport.AddChild(new WorldEnvironment
@@ -206,8 +209,12 @@ public partial class CharacterPreview : TextureRect
         }
 
         _viewport.AddChild(_lightingPass);
-        Material = CreateCompositeMaterial();
         Texture = _viewport.GetTexture();
+    }
+
+    private void ApplyGsr(bool enabled)
+    {
+        ((ShaderMaterial)Material).SetShaderParameter("use_gsr", enabled);
     }
 
     public override void _ExitTree()

@@ -1,6 +1,9 @@
 shader_type canvas_item;
 render_mode unshaded, blend_mix;
 
+#include "res://game/shaders/ui/sgsr1.gdshaderinc"
+
+uniform bool use_gsr;
 varying vec4 modulation;
 
 void vertex() {
@@ -8,7 +11,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 model = texture(TEXTURE, UV);
+	vec4 model = use_gsr ? gsr_upscale(TEXTURE, UV) : texture(TEXTURE, UV);
 	if (model.a == 0.0) {
 		discard;
 	}

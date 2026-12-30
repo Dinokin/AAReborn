@@ -46,6 +46,7 @@ public partial class CampusRoomView : Control
     private float _roomFov;
     private TextureRect? _roomImage;
     private Node3D? _scenery;
+    private bool _upscaleRoom;
 
     internal int PresentedRoom { get; private set; } = -1;
     internal bool PresentedEvening { get; private set; }
@@ -447,7 +448,7 @@ public partial class CampusRoomView : Control
         {
             _actorViewport = CreateViewport();
             AddChild(_actorViewport);
-            ViewportResolution.FitWindow(_actorViewport, null);
+            ViewportResolution.FitWindow(_actorViewport, null, applyGsr: ApplyGsr);
             _actorViewport.SizeChanged += QueueRoomDraw;
 
             ActorRoot = new Node3D
@@ -636,6 +637,12 @@ public partial class CampusRoomView : Control
         QueueRoomDraw();
     }
 
+    private void ApplyGsr(bool enabled)
+    {
+        _upscaleRoom = enabled;
+        QueueRoomDraw();
+    }
+
     internal void QueueRoomDraw()
     {
         if (_roomDrawPending)
@@ -667,7 +674,9 @@ public partial class CampusRoomView : Control
             else if (viewport is SubViewport { Disable3D: true } backdrop)
                 backdrop.RenderTargetUpdateMode = mode;
 
-            ((ShaderMaterial)image.Material).SetShaderParameter("room_image", direct || texture is null ? default(Variant) : texture);
+            var material = (ShaderMaterial)image.Material;
+            material.SetShaderParameter("room_image", direct || texture is null ? default(Variant) : texture);
+            material.SetShaderParameter("use_gsr", _upscaleRoom && viewport is not EncounterScreen.EncounterBackgroundViewport);
             // The map masks the campus canvas, but a reparented encounter can still use this viewport.
             visible |= image.IsVisibleInTree() && (image != _roomImage || VisibilityLayer != 0);
         }

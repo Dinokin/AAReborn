@@ -303,8 +303,6 @@ public partial class EncounterScreen : Control
             ReadsScreen = () => _motion.TranslucentBody
         });
 
-        ViewportResolution.FitWindow(viewport, null, this);
-
         // Sample the canvas in display RGB before additive meshes blend. BG_CANVAS
         // linearizes it and would require a second full-screen pass to undo that.
         var backdrop = new EncounterBackgroundViewport
@@ -370,7 +368,18 @@ public partial class EncounterScreen : Control
 
         AddChild(viewportTexture);
         viewportTexture.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        ViewportResolution.FitWindow(viewport, null, this, ApplyGsr);
         Resized += RefreshCameraMarker;
+
+        void ApplyGsr(bool enabled)
+        {
+            viewportTexture.Material = enabled
+                ? new ShaderMaterial
+                {
+                    Shader = GD.Load<Shader>("res://game/shaders/ui/encounter_upscale.gdshader")
+                }
+                : null;
+        }
 
         void ResizeBackground()
         {

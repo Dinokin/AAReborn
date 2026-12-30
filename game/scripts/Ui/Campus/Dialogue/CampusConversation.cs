@@ -230,6 +230,7 @@ internal sealed partial class CampusConversation : Control
     private readonly CharacterPreview _preview = new()
     {
         Name = "Closeup",
+        ConversationPreview = true,
         Size = new Vector2(ConversationWidth, ConversationHeight),
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
     };

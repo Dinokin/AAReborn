@@ -23,7 +23,16 @@ public partial class GameSettings
     internal const string AssetCacheSizeKey = "asset_cache_mib";
     internal const string DiskCacheLimitKey = "disk_cache_limit_mib";
     private static readonly Setting AssetCacheSizeSetting = new(AssetByteCache.DefaultSizeMiB, 0, int.MaxValue);
-    internal static readonly string[] RelationshipRates = ["pc_to_npc_love", "pc_to_npc_hate", "npc_to_pc_love", "npc_to_pc_hate", "npc_to_npc_love", "npc_to_npc_hate"];
+
+    internal static readonly string[] RelationshipRates =
+    [
+        "pc_to_npc_love",
+        "pc_to_npc_hate",
+        "npc_to_pc_love",
+        "npc_to_pc_hate",
+        "npc_to_npc_love",
+        "npc_to_npc_hate"
+    ];
 
     private readonly Dictionary<string, Dictionary<string, Setting>> _schema = new()
     {
@@ -64,6 +73,7 @@ public partial class GameSettings
             [CampusCorrectionKey] = new(true),
             [CampusPhysicsKey] = new(true),
             [AntialiasingKey] = new((int)DefaultAntialiasing, (int)AntialiasingMode.Off, (int)AntialiasingMode.Smaa),
+            [SnapdragonGsrKey] = new((int)GsrQuality.Off, (int)GsrQuality.Off, (int)GsrQuality.Performance),
             [ShadowResolutionKey] = new((int)DefaultShadowResolution, (int)ShadowResolution.Off, (int)ShadowResolution.Pixels8192),
             ["background_voices_enabled"] = new(false),
             ["background_voice_volume"] = new(DefaultBackgroundVoiceVolumePercent, 0, MaximumPercent),

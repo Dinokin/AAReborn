@@ -13,6 +13,15 @@ internal enum AntialiasingMode
     Smaa = 5
 }
 
+internal enum GsrQuality
+{
+    Off = 0,
+    UltraQuality = 1,
+    Quality = 2,
+    Balanced = 3,
+    Performance = 4
+}
+
 internal enum ShadowResolution
 {
     Off = 0,
@@ -32,6 +41,7 @@ public partial class GameSettings
     internal const string FramerateKey = "framerate";
     internal const string VSyncKey = "vsync";
     internal const string AntialiasingKey = "antialiasing";
+    internal const string SnapdragonGsrKey = "snapdragon_gsr";
     internal const string ShadowResolutionKey = "shadow_resolution";
     private const int MinimumResolutionWidth = 1280;
     private const int MinimumResolutionHeight = 720;
@@ -48,6 +58,8 @@ public partial class GameSettings
     internal Vector2I Resolution => new(GetValue("additional", ResolutionWidthKey).AsInt32(), GetValue("additional", ResolutionHeightKey).AsInt32());
 
     internal AntialiasingMode ActiveAntialiasing => (AntialiasingMode)GetValue("additional", AntialiasingKey).AsInt32();
+
+    internal GsrQuality ActiveGsrQuality => (GsrQuality)GetValue("additional", SnapdragonGsrKey).AsInt32();
 
     internal event Action? WindowSettingsApplied;
 
