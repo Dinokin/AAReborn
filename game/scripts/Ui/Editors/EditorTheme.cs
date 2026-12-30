@@ -33,7 +33,6 @@ internal static class EditorTheme
     private const int ThumbnailSelectedBorderWidth = 3;
     private const int ThumbnailBorderWidth = 1;
     private const int ThumbnailMargin = 2;
-    private const int ThemeFontWeight = 400;
     private const int SliderThemeMargin = 2;
     private const int ScrollbarThemeMargin = 3;
 
@@ -205,15 +204,11 @@ internal static class EditorTheme
 
     internal static Theme MakeTheme()
     {
+        FontFile face = UiFonts.CreateFace();
+        face.MultichannelSignedDistanceField = true;
         var theme = new Theme
         {
-            DefaultFont = new SystemFont
-            {
-                FontNames = ["Segoe UI", "Noto Sans"],
-                FontWeight = ThemeFontWeight,
-                MultichannelSignedDistanceField = true,
-                Fallbacks = OS.HasFeature("mobile") ? [ThemeDB.GetDefaultTheme().DefaultFont] : []
-            },
+            DefaultFont = UiFonts.Create(UiFonts.Weight.Regular, face),
             DefaultFontSize = DefaultTextFontSize
         };
 

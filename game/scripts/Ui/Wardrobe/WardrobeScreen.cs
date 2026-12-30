@@ -133,7 +133,7 @@ public partial class WardrobeScreen : FormScreen
         Caption(_style, "", new Rect2(77, 0, 92, 42), 16).Name = "Selection";
 
         if (!_style.Disabled)
-            Caption(_style, "▾", new Rect2(168, 0, 22, 42));
+            Place(_style, Decoration(GD.Load<Texture2D>("res://game/textures/svgs/dropdown_2.svg"), Ink), new Rect2(168, 12, 18, 18));
 
         ToolButton("SavePreset", "disk", W("save", "Save preset"), 178).Pressed += OpenPresetSave;
         ToolButton("LoadPreset", "folder", W("load", "Load preset"), 236).Pressed += OpenPresetLoad;

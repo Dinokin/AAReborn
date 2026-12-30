@@ -57,7 +57,6 @@ public partial class TitleMenu : Control
     private readonly ShaderMaterial _unavailable = new();
     private readonly Control[] _visuals = new Control[Pages[(int)Page.Root].Length];
     private Tween? _entrance;
-    private FontVariation _font = null!;
     private Color _normalOutline;
     private Page _page;
     private Tween? _pulse;
@@ -72,12 +71,6 @@ public partial class TitleMenu : Control
         // DEVIATION: original used a fixed bitmap row; now stack text buttons in submenus. Reason: independent translation and scaling without changing the artwork.
         _unavailable.Shader = _normal.Shader = _highlight.Shader = GD.Load<Shader>("res://game/shaders/ui/title_button.gdshader");
         UiStyle.ApplyFillColors(_unavailable, Colors.Gray);
-
-        _font = new FontVariation
-        {
-            BaseFont = GetThemeDefaultFont(),
-            VariationEmbolden = 1.2f
-        };
 
         var empty = new StyleBoxEmpty();
         float stackTop = StackCenter - (RowHeightFraction + (_buttons.Length - 1) * RowPitch) / 2;
@@ -121,7 +114,7 @@ public partial class TitleMenu : Control
                 MouseFilter = MouseFilterEnum.Ignore
             };
 
-            label.AddThemeFontOverride("font", _font);
+            label.AddThemeFontOverride("font", UiFonts.Semibold);
             label.AddThemeConstantOverride("outline_size", 4);
             label.AddThemeConstantOverride("shadow_offset_y", 2);
 
@@ -164,7 +157,7 @@ public partial class TitleMenu : Control
     {
         float height = label.Size.Y;
         int preferred = Mathf.RoundToInt(height * 0.35f);
-        float width = _font.GetStringSize(label.Text.ToUpperInvariant(), fontSize: preferred).X;
+        float width = UiFonts.Semibold.GetStringSize(label.Text.ToUpperInvariant(), fontSize: preferred).X;
         float available = label.Size.X;
         int size = width <= available ? preferred : Math.Max(Mathf.RoundToInt(height * 0.23f), Mathf.FloorToInt(preferred * available / width));
         label.AddThemeFontSizeOverride("font_size", size);

@@ -40,7 +40,7 @@ public partial class PoserScreen
         _filter.AddThemeConstantOverride("minimum_character_width", 3);
         _filter.TextChanged += FilterLibrary;
         Command(row, "…", BrowseFolder).TooltipText = "Browse pose folder";
-        Command(row, "↻", RefreshLibrary).TooltipText = "Refresh pose folder";
+        EditorToolbar.ToolbarAction(row, "Refresh pose folder", "refresh", RefreshLibrary);
         body.AddChild(_library);
         _library.ItemSelected += _ => _applyPose.Disabled = _loadPose.Disabled;
         _library.ItemActivated += _ => Apply();

@@ -145,11 +145,13 @@ public partial class PoserScreen
         return button;
     }
 
-    private static PopupMenu StudioMenu(HBoxContainer row, string title, string? caption = null)
+    private static PopupMenu StudioMenu(HBoxContainer row, string title, Texture2D? icon = null)
     {
         var button = new MenuButton
         {
-            Text = caption ?? title,
+            Text = title,
+            Icon = icon,
+            IconAlignment = HorizontalAlignment.Right,
             AccessibilityName = title,
             Flat = true,
             SwitchOnHover = true
@@ -206,7 +208,7 @@ public partial class PoserScreen
             SizeFlagsHorizontal = SizeFlags.ExpandFill
         });
 
-        PopupMenu menu = StudioMenu(row, "Layout", "Layout ▾");
+        PopupMenu menu = StudioMenu(row, "Layout", EditorIcons.Get("dropdown_1"));
         menu.AboutToPopup += ListLayouts;
         menu.IndexPressed += SelectLayout;
         Command(row, "Capture", Capture).Flat = true;

@@ -40,7 +40,6 @@ public partial class CampusHud : Control
     private Button _advance = null!;
     private Label _advanceCaption = null!;
     private string _autoLabel = "";
-    private Font _bold = null!;
     private int _classSize;
     private Control _commandList = null!;
     private Button _commands = null!;
@@ -77,16 +76,6 @@ public partial class CampusHud : Control
     {
         SetProcessInput(false);
         MouseFilter = MouseFilterEnum.Ignore;
-        Font font = GetThemeDefaultFont();
-
-        _bold = font is SystemFont system
-            ? new SystemFont
-            {
-                FontNames = system.FontNames,
-                Fallbacks = system.Fallbacks,
-                FontWeight = 700
-            }
-            : font;
 
         UiAppearance appearance = Assets.Instance.Appearance;
         _autoLabel = TextFor("auto", "PC AUTO MODE");
@@ -189,7 +178,7 @@ public partial class CampusHud : Control
         }
     }
 
-    internal TextureRect AddWeekday(Control parent) => AddWeekday(parent, _day, _bold);
+    internal TextureRect AddWeekday(Control parent) => AddWeekday(parent, _day, UiFonts.Bold);
 
     private static int CommandAction(int index) => index < RegularCommandCount ? index + (int)CampusAction.GroupStudyTogether : (int)CampusAction.GroupEncounter;
 
@@ -501,7 +490,7 @@ public partial class CampusHud : Control
 
     private Label Caption(Control parent, string name, Rect2 bounds, int size)
     {
-        Label label = Caption(parent, name, bounds, _bold);
+        Label label = Caption(parent, name, bounds, UiFonts.Bold);
         label.AddThemeFontSizeOverride("font_size", size);
 
         return label;

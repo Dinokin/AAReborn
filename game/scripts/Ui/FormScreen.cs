@@ -10,7 +10,6 @@ public abstract partial class FormScreen : Control
     protected static readonly Color Muted = new("50719b");
     protected static readonly Color Gold = new("ffcb43");
     protected static readonly Color Edge = new("a2c5ed");
-    private FontVariation _bold = null!;
     protected Color Primary => Assets.Instance.Appearance.Primary;
     protected Color Selection => Assets.Instance.Appearance.Selection;
 
@@ -36,12 +35,6 @@ public abstract partial class FormScreen : Control
 
     protected void ApplyControlTheme()
     {
-        _bold = new FontVariation
-        {
-            BaseFont = GetThemeDefaultFont(),
-            VariationEmbolden = 1.1f
-        };
-
         Theme = new Theme
         {
             DefaultFontSize = 17
@@ -53,7 +46,7 @@ public abstract partial class FormScreen : Control
         Theme.SetStylebox("hover_pressed", "Button", Theme.GetStylebox("pressed", "Button"));
         Theme.SetStylebox("disabled", "Button", Box(new Color("ccd9ea"), 10, Edge));
         Theme.SetStylebox("focus", "Button", Box(Colors.Transparent, 10, UiAppearance.Highlight));
-        Theme.SetFont("font", "Button", _bold);
+        Theme.SetFont("font", "Button", UiFonts.Semibold);
         Theme.SetColor("font_color", "Button", Ink);
         Theme.SetColor("font_hover_color", "Button", Ink);
         Theme.SetColor("font_focus_color", "Button", Ink);
@@ -78,7 +71,7 @@ public abstract partial class FormScreen : Control
 
         if (title.Length > 0)
         {
-            Caption(panel, "✦", new Rect2(24, 0, 26, 54), 21).AddThemeColorOverride("font_color", Gold);
+            Place(panel, Decoration(Star, Gold), new Rect2(26, 17, 16, 20));
             Caption(panel, title, new Rect2(54, 0, bounds.Size.X - 78, 54), 19).AddThemeColorOverride("font_color", Colors.White);
         }
 
@@ -95,7 +88,7 @@ public abstract partial class FormScreen : Control
             MouseFilter = MouseFilterEnum.Ignore
         };
 
-        label.AddThemeFontOverride("font", _bold);
+        label.AddThemeFontOverride("font", UiFonts.Semibold);
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", Ink);
         Place(parent, label, bounds);

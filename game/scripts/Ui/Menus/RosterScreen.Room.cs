@@ -18,15 +18,22 @@ public partial class RosterScreen
     private const int BadgeWidth = 87;
     private const int BadgeHeight = 23;
     private const int BadgeFontSize = 12;
+    private const int NameFontSize = 17;
+    private const int ClubFontSize = 14;
+    private const int MinimumSeatFontScale = 2;
     private const float BoardScale = 692f / 720;
     private readonly List<RoomSeat> _roomSeats = [];
     private RosterBars _bars = null!;
+    private LabelFont _badgeFont;
     private RoomColors _boys = null!;
     private bool _builtInClassroom;
     private SubViewport? _classroom;
+    private LabelFont _clubFont;
     private RoomColors _girls = null!;
+    private LabelFont _nameFont;
     private StyleBoxFlat _playerBadge = null!;
     private StyleBoxFlat _seatFocus = null!;
+    private int _seatFontScale;
     private StyleBoxFlat _teacher = null!;
     private StyleBoxFlat _vacancy = null!;
 
@@ -73,7 +80,21 @@ public partial class RosterScreen
         Control board = GetNode<Control>("Seats");
         board.Position = new Vector2(0, center - boardSize.Y / 2);
         UiLayout.Anchor(board, LayoutPreset.Center);
-        _bars = new RosterBars(this, back, BarLayout.Roster);
+
+        FontFile font = UiFonts.CreateFace();
+        font.Hinting = TextServer.Hinting.Normal;
+
+        if (OS.HasFeature("android"))
+        {
+            // Use integral raster sizes above Godot's subpixel threshold so measurement and drawing share the same glyphs.
+            _seatFontScale = Math.Max(MinimumSeatFontScale, Mathf.CeilToInt(GetViewport().GetOversampling()));
+            font.Oversampling = _seatFontScale;
+        }
+
+        _bars = new RosterBars(this, back, BarLayout.Roster, UiFonts.Create(UiFonts.Weight.Semibold, font));
+        _nameFont = new LabelFont(UiFonts.Create(UiFonts.Weight.Medium, font), NameFontSize);
+        _clubFont = new LabelFont(_bars.Lettering, ClubFontSize);
+        _badgeFont = new LabelFont(_bars.Lettering, BadgeFontSize);
 
         // DEVIATION: group system commands in the header and show only actions valid for the selected seat.
         if (!_campusRoster && !_selectPlayer)
@@ -232,12 +253,12 @@ public partial class RosterScreen
         };
 
         Place(button, portrait, new Rect2(6, 6, 81, seatSize.Y - 12));
-        Label badge = _bars.RoomLabel(button, "Badge", new Rect2(3, seatSize.Y - BadgeHeight - 3, BadgeWidth, BadgeHeight), BadgeFontSize);
+        Label badge = PlaceLabel(button, "Badge", new Rect2(3, seatSize.Y - BadgeHeight - 3, BadgeWidth, BadgeHeight), _badgeFont);
         badge.MaxLinesVisible = 1;
         badge.ClipText = true;
-        Label family = Detail("Family", 8, 17);
-        Label given = Detail("Given", 31, 17);
-        Label club = Detail("Club", 62, 14);
+        Label family = Detail("Family", 8, _nameFont);
+        Label given = Detail("Given", 31, _nameFont);
+        Label club = Detail("Club", 62, _clubFont);
 
         var rule = new ColorRect
         {
@@ -270,9 +291,9 @@ public partial class RosterScreen
                 PreviewRemovedMember(seat, hovered);
         }
 
-        Label Detail(string name, int top, int size)
+        Label Detail(string name, int top, LabelFont font)
         {
-            Label label = _bars.RoomLabel(button, name, new Rect2(94, top, 110, 24), size);
+            Label label = PlaceLabel(button, name, new Rect2(94, top, 110, 24), font);
             label.HorizontalAlignment = HorizontalAlignment.Left;
             label.AddThemeColorOverride("font_color", RosterLabelColor);
 
@@ -306,13 +327,9 @@ public partial class RosterScreen
         };
 
         Place(vacancy, stamp, new Rect2(center - 32, 18, 64, 39));
-        Label title = _bars.RoomLabel(vacancy, "Teacher", new Rect2(center - emblemWidth / 2, 56, emblemWidth, 24), 13);
-
-        title.AddThemeFontOverride("font", new FontVariation
-        {
-            BaseFont = _bars.Lettering,
-            SpacingGlyph = 1
-        });
+        FontVariation stampFont = UiFonts.Create(UiFonts.Weight.Semibold);
+        stampFont.SpacingGlyph = 1;
+        Label title = PlaceLabel(vacancy, "Teacher", new Rect2(center - emblemWidth / 2, 56, emblemWidth, 24), new LabelFont(stampFont, 13));
 
         title.AddThemeColorOverride("font_color", new Color("775234b8"));
         title.AddThemeColorOverride("font_shadow_color", new Color("ffe7c7ad"));
@@ -392,9 +409,9 @@ public partial class RosterScreen
         {
             seat.Removed = removed;
             seat.Badge.Hide();
-            seat.Family.Text = removed.Identity.Family;
-            seat.Given.Text = removed.Identity.Given;
-            seat.Club.Text = (uint)removed.Club < _draft.Clubs.Count ? _draft.Clubs[removed.Club].Name : "";
+            SetSeatText(seat.Family, removed.Identity.Family, _nameFont);
+            SetSeatText(seat.Given, removed.Identity.Given, _nameFont);
+            SetSeatText(seat.Club, (uint)removed.Club < _draft.Clubs.Count ? _draft.Clubs[removed.Club].Name : "", _clubFont);
             PreviewRemovedMember(seat, button.IsHovered());
 
             return;
@@ -410,9 +427,9 @@ public partial class RosterScreen
         seat.Badge.Visible = seat.Rule.Visible = member is not null;
 
         seat.SetPortrait(member?.PortraitImage);
-        seat.Family.Text = member?.Family ?? "";
-        seat.Given.Text = member?.Given ?? "";
-        seat.Club.Text = member is null ? "" : _draft!.Clubs[member.Club].Name;
+        SetSeatText(seat.Family, member?.Family ?? "", _nameFont);
+        SetSeatText(seat.Given, member?.Given ?? "", _nameFont);
+        SetSeatText(seat.Club, member is null ? "" : _draft!.Clubs[member.Club].Name, _clubFont);
 
         if (member is null)
         {
@@ -428,10 +445,25 @@ public partial class RosterScreen
         }
 
         seat.Vacancy?.Hide();
-        seat.Badge.Text = player ? RoomText("player", "PC") : Assets.Instance.Personalities.DisplayName(member.Personality);
+        string badge = player ? RoomText("player", "PC") : Assets.Instance.Personalities.DisplayName(member.Personality);
+        SetSeatText(seat.Badge, badge, _badgeFont);
         seat.Badge.AddThemeStyleboxOverride("normal", player ? _playerBadge : colors.Badge);
-        seat.Badge.Size = new Vector2(Math.Min(BadgeWidth, _bars.Lettering.GetStringSize(seat.Badge.Text, fontSize: BadgeFontSize).X + 16), BadgeHeight);
+        seat.Badge.Size = new Vector2(Math.Min(BadgeWidth, _badgeFont.Typeface.GetStringSize(badge, fontSize: _badgeFont.Size).X + 16), BadgeHeight);
         button.AccessibilityName = $"{member.Given} {member.Family}".StripEdges();
+    }
+
+    private void SetSeatText(Label label, string text, LabelFont font)
+    {
+        label.Text = text;
+
+        if (_seatFontScale == 0)
+            return;
+
+        // Populate the atlas before the first draw. Incremental uploads left gaps on Android with threaded rendering.
+        int rasterSize = font.Size * _seatFontScale;
+
+        foreach (var rune in text.EnumerateRunes())
+            font.Typeface.GetCharSize(rune.Value, rasterSize);
     }
 
     private void PreviewRemovedMember(RoomSeat seat, bool hovered)

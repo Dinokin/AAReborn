@@ -460,7 +460,7 @@ public partial class RosterTransfer : FormScreen
     {
         _sort.Pressed += OpenSortMenu;
         Place(_tools, _sort, new Rect2(0, 9, 152, 42));
-        Caption(_sort, "▾", new Rect2(127, 0, 22, 42), 18);
+        Place(_sort, Decoration(GD.Load<Texture2D>("res://game/textures/svgs/dropdown_2.svg"), Ink), new Rect2(127, 12, 18, 18));
         StyleBoxFlat normal = Box(Colors.White, 8);
         StyleBoxFlat hover = Box(Primary.Lightened(.88f), 8, Primary);
         normal.ContentMarginRight = hover.ContentMarginRight = 25;

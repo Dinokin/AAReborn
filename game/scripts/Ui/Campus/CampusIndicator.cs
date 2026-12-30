@@ -127,12 +127,7 @@ internal partial class CampusIndicator : Panel
 
         Place(_pill, arrow, new Rect2(Padding, (Height - ArrowSize) / 2, ArrowSize, ArrowSize));
 
-        _caption.AddThemeFontOverride("font", new FontVariation
-        {
-            BaseFont = GetThemeDefaultFont(),
-            VariationEmbolden = 1
-        });
-
+        _caption.AddThemeFontOverride("font", UiFonts.Medium);
         _caption.AddThemeFontSizeOverride("font_size", CaptionSize);
         _caption.AddThemeColorOverride("font_color", Colors.White);
         _caption.AddThemeColorOverride("font_outline_color", new Color("102652"));

@@ -76,10 +76,12 @@ public partial class ClubSetupScreen : ClassSetupScreen
         _apply = ActionButton(form, "Apply", TextFor("common.done", "Done"), new Rect2(392, 354, 172, 52));
         _apply.Pressed += Apply;
 
+        Texture2D editIcon = GD.Load<Texture2D>("res://game/textures/svgs/edit.svg");
+
         for (var index = 0; index < _clubs.Length; index++)
         {
             _clubs[index] = new Club(DefaultNames[index], index);
-            BuildSlot(index);
+            BuildSlot(index, editIcon);
             Refresh(index);
         }
 
@@ -113,7 +115,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
         }
     }
 
-    private void BuildSlot(int index)
+    private void BuildSlot(int index, Texture2D editIcon)
     {
         var button = new Button
         {
@@ -135,7 +137,7 @@ public partial class ClubSetupScreen : ClassSetupScreen
         Label activity = Caption(button, "", new Rect2(72, 38, 230, 26), 15);
         activity.RemoveThemeFontOverride("font");
         activity.AddThemeColorOverride("font_color", Muted);
-        Caption(button, "✎", new Rect2(310, 0, 30, 76), 21).AddThemeColorOverride("font_color", Primary);
+        Place(button, Decoration(editIcon, Primary), new Rect2(310, 27, 22, 22));
         button.Pressed += () => Edit(index);
         _slots[index] = new Slot(button, icon, name, activity);
     }

@@ -111,12 +111,8 @@ internal static class CampusChoices
 
         button.Theme = theme;
 
-        var lettering = new FontVariation
-        {
-            BaseFont = parent.GetThemeDefaultFont(),
-            VariationEmbolden = 1.2f,
-            VariationTransform = new Transform2D(Vector2.Right, new Vector2(-.14f, 1), Vector2.Zero)
-        };
+        FontVariation lettering = UiFonts.Create(UiFonts.Weight.Semibold);
+        lettering.VariationTransform = new Transform2D(Vector2.Right, new Vector2(-.14f, 1), Vector2.Zero);
 
         var fontSize = 23;
 

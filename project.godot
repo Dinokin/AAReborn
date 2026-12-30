@@ -48,7 +48,6 @@ project/assembly_name="AAReborn"
 [gui]
 
 theme/custom_font="res://game/themes/ui_font.tres"
-theme/custom_font.android="res://game/themes/ui_font_android.tres"
 
 [input]
 

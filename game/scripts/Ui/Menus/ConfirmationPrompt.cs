@@ -42,13 +42,7 @@ public partial class ConfirmationPrompt : ColorRect
         _confirmFill = _confirm.GetNode<ColorRect>("Fill");
         _cancelFill = _cancel.GetNode<ColorRect>("Fill");
 
-        var lettering = new FontVariation
-        {
-            BaseFont = GetThemeDefaultFont(),
-            VariationEmbolden = 1.1f
-        };
-
-        _question.AddThemeFontOverride("font", lettering);
+        _question.AddThemeFontOverride("font", UiFonts.Semibold);
         _question.AddThemeFontSizeOverride("font_size", 24);
         _question.AddThemeColorOverride("font_color", Colors.White);
         _question.AddThemeColorOverride("font_outline_color", new Color("081d48"));
@@ -66,7 +60,7 @@ public partial class ConfirmationPrompt : ColorRect
             button.AddThemeStyleboxOverride("hover", empty);
             button.AddThemeStyleboxOverride("pressed", empty);
             button.AddThemeStyleboxOverride("focus", empty);
-            button.AddThemeFontOverride("font", lettering);
+            button.AddThemeFontOverride("font", UiFonts.Semibold);
             button.AddThemeConstantOverride("outline_size", 3);
             button.AddThemeColorOverride("font_outline_color", new Color("081d48"));
             WhiteText(button);

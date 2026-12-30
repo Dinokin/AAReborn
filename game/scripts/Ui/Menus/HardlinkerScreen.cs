@@ -60,13 +60,7 @@ internal partial class HardlinkerScreen : ColorRect
             DefaultFontSize = 22
         };
 
-        var bold = new FontVariation
-        {
-            BaseFont = Theme.DefaultFont,
-            VariationEmbolden = 1.1f
-        };
-
-        Theme.SetFont("font", "Button", bold);
+        Theme.SetFont("font", "Button", UiFonts.Semibold);
         Theme.SetConstant("icon_max_width", "Button", 28);
         Theme.SetConstant("h_separation", "Button", 9);
         Theme.SetColor("font_disabled_color", "Button", new Color("e0e4ed"));
@@ -100,7 +94,7 @@ internal partial class HardlinkerScreen : ColorRect
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        heading.AddThemeFontOverride("font", bold);
+        heading.AddThemeFontOverride("font", UiFonts.Bold);
         heading.AddThemeFontSizeOverride("font_size", 34);
         heading.AddThemeColorOverride("font_color", UiAppearance.Highlight);
         UiStyle.Place(panel, heading, new Rect2(50, 30, 700, 50));
@@ -118,7 +112,7 @@ internal partial class HardlinkerScreen : ColorRect
             Color = new Color("bfe8ff66")
         }, new Rect2(54, 143, 692, 2));
 
-        _status.AddThemeFontOverride("font", bold);
+        _status.AddThemeFontOverride("font", UiFonts.Semibold);
         _status.AddThemeFontSizeOverride("font_size", 26);
         _status.AddThemeColorOverride("font_color", UiAppearance.Highlight);
 

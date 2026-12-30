@@ -31,7 +31,6 @@ public partial class BedroomScreen : Control
     };
 
     private TextureRect _background = null!;
-    private FontVariation _bold = null!;
     private Button _depart = null!;
     private Label _notice = null!;
     private ShaderMaterial _primaryFill = null!;
@@ -53,12 +52,6 @@ public partial class BedroomScreen : Control
         _timer = GetNode<Timer>("SavedTimer");
         _timer.Timeout += _saved.Hide;
 
-        _bold = new FontVariation
-        {
-            BaseFont = GetThemeDefaultFont(),
-            VariationEmbolden = 1.1f
-        };
-
         // DEVIATION: replace the fixed bitmap controls with scalable labels and icons. The entire caption is clickable.
         Place(this, _hud, new Rect2(0, 0, 1280, 720));
 
@@ -73,9 +66,7 @@ public partial class BedroomScreen : Control
         _weekday = Caption(badge, new Rect2(40, 3, 91, 18), 13);
         _time = Caption(badge, new Rect2(40, 20, 91, 16), 11);
         _time.AddThemeColorOverride("font_color", new Color("aeedff"));
-        Label star = Caption(badge, new Rect2(130, 4, 13, 17), 11);
-        star.Text = "✦";
-        star.AddThemeColorOverride("font_color", new Color("91eaff"));
+        Place(badge, Decoration(Star, new Color("91eaff")), new Rect2(131, 7, 9, 11));
 
         MenuButton = GameplayMenu.AddButton(_hud, UiLayout.GameplayInsets(GetWindow()));
         _roster = ActionButton(MenuAction.Roster, new Rect2(1106, 18, 144, 52));
@@ -126,7 +117,7 @@ public partial class BedroomScreen : Control
             MouseFilter = MouseFilterEnum.Ignore
         };
 
-        label.AddThemeFontOverride("font", _bold);
+        label.AddThemeFontOverride("font", UiFonts.Semibold);
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", Colors.White);
         label.AddThemeColorOverride("font_outline_color", Ink);

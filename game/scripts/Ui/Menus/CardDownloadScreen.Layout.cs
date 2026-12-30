@@ -383,12 +383,7 @@ public partial class CardDownloadScreen : Control
         Theme.SetStylebox("focus", "MenuAction", clear);
         Theme.SetStylebox("disabled", "MenuAction", clear);
 
-        Theme.SetFont("font", "MenuAction", new FontVariation
-        {
-            BaseFont = Theme.DefaultFont,
-            VariationEmbolden = 1.1f
-        });
-
+        Theme.SetFont("font", "MenuAction", UiFonts.Semibold);
         Theme.SetColor("font_color", "MenuAction", Colors.White);
         Theme.SetColor("font_outline_color", "MenuAction", colors.Header);
         Theme.SetConstant("outline_size", "MenuAction", 3);

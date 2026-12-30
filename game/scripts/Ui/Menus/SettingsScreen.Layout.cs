@@ -215,11 +215,7 @@ public partial class SettingsScreen
     {
         var theme = new Theme
         {
-            DefaultFont = new FontVariation
-            {
-                BaseFont = GetThemeDefaultFont(),
-                VariationEmbolden = .65f
-            },
+            DefaultFont = UiFonts.Medium,
             DefaultFontSize = 16
         };
 
@@ -308,7 +304,11 @@ public partial class SettingsScreen
 
         line.AddThemeConstantOverride("separation", 13);
         _rows.AddChild(line);
-        Label caption = Caption("✦  " + TextFor(id, title), 19);
+        TextureRect star = UiStyle.Decoration(UiStyle.Star, Gold);
+        star.CustomMinimumSize = new Vector2(14, 18);
+        star.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        line.AddChild(star);
+        Label caption = Caption(TextFor(id, title), 19);
         caption.AddThemeColorOverride("font_color", Gold);
         line.AddChild(caption);
 

@@ -14,6 +14,8 @@ internal enum BarLayout
 
 internal sealed class RosterBars
 {
+    internal readonly record struct LabelFont(Font Typeface, int Size);
+
     internal const int SideInset = 64;
     internal const int ButtonGap = 22;
     internal const int FooterButtonWidth = 184;
@@ -27,27 +29,10 @@ internal sealed class RosterBars
     private readonly bool _includeFooter;
     private readonly Control _root;
 
-    internal RosterBars(Control root, bool systemFont = false)
+    internal RosterBars(Control root, TextureButton back, BarLayout layout = BarLayout.Full, Font? lettering = null)
     {
         _root = root;
-        Font font = root.GetThemeDefaultFont();
-
-        Lettering = systemFont && font is SystemFont system
-            ? new SystemFont
-            {
-                FontNames = system.FontNames,
-                FontWeight = 600,
-                Hinting = TextServer.Hinting.Normal
-            }
-            : new FontVariation
-            {
-                BaseFont = font,
-                VariationEmbolden = 1.15f
-            };
-    }
-
-    internal RosterBars(Control root, TextureButton back, BarLayout layout = BarLayout.Full) : this(root, layout == BarLayout.Roster)
-    {
+        Lettering = lettering ?? UiFonts.Semibold;
         _includeFooter = layout is BarLayout.Full or BarLayout.Roster;
 
         var header = new ShaderMaterial
@@ -65,7 +50,7 @@ internal sealed class RosterBars
         strip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
         strip.OffsetBottom = HeaderHeight;
         RoomLabel(root, "Star", new Rect2(SideInset, 0, 26, HeaderHeight), 24).Text = "★";
-        RoomLabel(root, "Heading", new Rect2(SideInset + 35, 0, RightColumn - SideInset - 55, HeaderHeight), 24);
+        PlaceLabel(root, "Heading", new Rect2(SideInset + 35, 0, RightColumn - SideInset - 55, HeaderHeight), new LabelFont(UiFonts.Bold, 24));
 
         if (_includeFooter)
         {
@@ -172,6 +157,11 @@ internal sealed class RosterBars
 
     internal Label RoomLabel(Control parent, string name, Rect2 bounds, int size)
     {
+        return PlaceLabel(parent, name, bounds, new LabelFont(Lettering, size));
+    }
+
+    internal static Label PlaceLabel(Control parent, string name, Rect2 bounds, LabelFont font)
+    {
         var label = new Label
         {
             Name = name,
@@ -181,8 +171,8 @@ internal sealed class RosterBars
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
 
-        label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeFontOverride("font", Lettering);
+        label.AddThemeFontSizeOverride("font_size", font.Size);
+        label.AddThemeFontOverride("font", font.Typeface);
         label.AddThemeColorOverride("font_color", Colors.White);
         Place(parent, label, bounds);
 

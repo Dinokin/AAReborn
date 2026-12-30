@@ -12,6 +12,23 @@ internal static class UiStyle
     internal static readonly bool Mobile = OS.HasFeature("mobile");
     internal static readonly int FooterButtonHeight = Mobile ? 50 : 44;
     internal static readonly Vector2 CommandSize = new(176, 44);
+    internal static readonly AtlasTexture Star = new()
+    {
+        Atlas = GD.Load<Texture2D>("res://game/textures/svgs/sparkles.svg"),
+        Region = new Rect2(16, 2, 16, 20)
+    };
+
+    internal static TextureRect Decoration(Texture2D icon, Color tint)
+    {
+        return new TextureRect
+        {
+            Texture = icon,
+            SelfModulate = tint,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+    }
 
     internal static void WhiteText(Button button)
     {

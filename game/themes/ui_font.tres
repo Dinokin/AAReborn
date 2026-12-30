@@ -1,4 +1,11 @@
-[gd_resource type="SystemFont" format=3]
+[gd_resource type="FontVariation" load_steps=3 format=3]
+
+[ext_resource type="FontFile" path="res://game/themes/fonts/NotoSansJP.ttf" id="1"]
+[ext_resource type="FontFile" path="res://game/themes/fonts/MPLUS1p-Regular.ttf" id="2"]
 
 [resource]
-font_names = PackedStringArray("Segoe UI", "Noto Sans", "Arial")
+fallbacks = Array[Font]([ExtResource("2")])
+base_font = ExtResource("1")
+variation_opentype = {
+"weight": 400
+}

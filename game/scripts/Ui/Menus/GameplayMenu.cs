@@ -76,6 +76,7 @@ internal partial class GameplayMenu : Control
 
         int top = Padding + _panel.GetChildCount() * RowHeight + (action is MenuAction.Title or MenuAction.Quit ? SectionGap : 0);
         Place(_panel, button, new Rect2(Padding, top, _panel.Size.X - 2 * Padding, RowHeight));
+        button.AddThemeFontOverride("font", UiFonts.Semibold);
         button.AddThemeFontSizeOverride("font_size", 16);
         button.AddThemeConstantOverride("icon_max_width", 26);
         button.AddThemeConstantOverride("h_separation", 12);

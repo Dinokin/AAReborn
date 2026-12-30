@@ -1,6 +1,7 @@
 using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Characters.Creator;
+using AAReborn.Ui.Editors;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;
 
@@ -101,12 +102,14 @@ public partial class CreatorScreen
             var fold = new Button
             {
                 Name = $"HairPieceFold{rowIndex}",
-                Text = $"{(expanded ? "⌄" : "›")}  {label}",
+                Text = label,
+                Icon = EditorIcons.Get(expanded ? "dropdown_1" : "next"),
                 AccessibilityName = $"{label} settings",
                 Alignment = HorizontalAlignment.Left,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
 
+            fold.AddThemeConstantOverride("icon_max_width", DefaultTextFontSize);
             row.AddChild(fold);
             fold.Pressed += ToggleFold;
             CreatorCatalog.Hair? selected = styles.Find(hair => hair.Id == slot);
