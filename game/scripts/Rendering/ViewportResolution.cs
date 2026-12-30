@@ -93,24 +93,15 @@ internal static class ViewportResolution
 
             void Resize()
             {
-                Vector2 canvasSize = window.GetVisibleRect().Size;
-                Vector2 extent = surface?.Size ?? (Vector2?)logicalSize ?? canvasSize;
-                viewport.Size = WindowPixels(window, extent * renderScale, canvasSize);
+                Vector2 extent = surface?.Size ?? (Vector2?)logicalSize ?? window.GetVisibleRect().Size;
+                viewport.Size = WindowPixels(window, extent * renderScale);
             }
         }
     }
 
-    internal static Vector2I WindowPixels(Window window, Vector2 logicalSize, Vector2? cappedLayoutSize = null)
+    internal static Vector2I WindowPixels(Window window, Vector2 logicalSize)
     {
-        Vector2 scale = window.GetFinalTransform().Scale;
-        Vector2 pixels = logicalSize * scale;
-
-        if (cappedLayoutSize is { } layoutSize && GameSettings.Instance is { } settings && GameSettings.HasDesktopResolution && window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
-        {
-            Vector2I resolution = settings.Resolution;
-            Vector2 canvasPixels = layoutSize * scale;
-            pixels *= Mathf.Min(1f, Mathf.Min(resolution.X / canvasPixels.X, resolution.Y / canvasPixels.Y));
-        }
+        Vector2 pixels = logicalSize * window.GetFinalTransform().Scale;
 
         return new Vector2I(Mathf.Max(MinimumDimension, Mathf.RoundToInt(pixels.X)), Mathf.Max(MinimumDimension, Mathf.RoundToInt(pixels.Y)));
     }
