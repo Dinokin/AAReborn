@@ -34,7 +34,6 @@ internal sealed partial class CharacterDrawOrder : Node
     internal DirectionalLight3D? DirectionalShadowLight { get; init; }
 
     internal Func<bool>? HasOtherLightReceivers { get; init; }
-    internal Func<bool>? ReadsScreen { get; init; }
 
     public override unsafe void _EnterTree()
     {
@@ -104,8 +103,8 @@ internal sealed partial class CharacterDrawOrder : Node
             if (light.Visible != needed)
                 light.Visible = needed;
 
-            // Directional lighting changes the specialization. Screen reads disable the post subpass for the entire viewport.
-            if (_supportsPipelinePreparation && !needed && _pipelineRevision != _indexedRevision && ReadsScreen?.Invoke() != true && _frames.PreparePipelines(_viewport))
+            // Directional lighting changes the specialization.
+            if (_supportsPipelinePreparation && !needed && _pipelineRevision != _indexedRevision && _frames.PreparePipelines(_viewport))
                 _pipelineRevision = _indexedRevision;
         }
     }

@@ -299,8 +299,7 @@ public partial class EncounterScreen : Control
         viewport.AddChild(new CharacterDrawOrder
         {
             DirectionalShadowLight = _lightingPass,
-            HasOtherLightReceivers = () => _prop is not null,
-            ReadsScreen = () => _motion.TranslucentBody
+            HasOtherLightReceivers = () => _prop is not null
         });
 
         // Sample the canvas in display RGB before additive meshes blend. BG_CANVAS

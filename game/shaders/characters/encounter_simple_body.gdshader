@@ -4,7 +4,8 @@ render_mode unshaded, fog_disabled, cull_disabled, depth_draw_never;
 const int CULL_BACK = 0;
 const int CULL_FRONT = 1;
 
-uniform sampler2D scene_color : hint_screen_texture, filter_nearest, repeat_disable;
+// XX stencil references occupy 1 through 32. Blend overlapping body surfaces only once.
+stencil_mode read, write, compare_not_equal, 255;
 uniform sampler2D decal : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sharp_decal : hint_default_white, filter_linear, repeat_enable;
 uniform vec4 simple_color;
@@ -21,8 +22,7 @@ void fragment() {
 	if (alpha <= 0.0 || alpha < alpha_cutoff) {
 		discard;
 	}
-	// DEVIATION: original composites a separate body render target; now body fragments read the same scene color. Reason: Godot can blend the silhouette once without a separate camera.
-	vec3 scene_rgb = texture(scene_color, SCREEN_UV).rgb;
-	ALBEDO = mix(scene_rgb, simple_color.rgb, simple_color.a);
-	ALPHA = 1.0;
+	// DEVIATION: original composites a separate body target. Blend after ordered character draws so they cannot overwrite nearer body fragments.
+	ALBEDO = simple_color.rgb;
+	ALPHA = simple_color.a;
 }
