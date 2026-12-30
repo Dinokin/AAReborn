@@ -2,6 +2,7 @@
 #include "../jobs.h"
 #include "core/object/class_db.h"
 #include "../playback/playback.h"
+#include "../rendering/render_thread.h"
 #include "../runtime_random.h"
 #include "../simd/lanes.h"
 #include "fixed_step.h"
@@ -9,6 +10,7 @@
 #include "slots.h"
 #include "cloth/fit_math.h"
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <queue>
 #include <type_traits>
@@ -581,6 +583,9 @@ namespace aa
     {
         scene.reset();
         rigid_body::rigid_work.reset();
-        garment_compute.release();
+        render_sync([]
+        {
+            garment_compute.release();
+        });
     }
 }

@@ -276,23 +276,32 @@ struct dynamic_draw
         return reinterpret_cast<Float3*>(bytes.ptrw());
     }
 
-    void update_split(ArrayMesh& source, ArrayMesh& split) const
+    static void copy_split(RID source, RID split, int index, const PackedByteArray& vertices)
     {
         // Shadows and editing still read the source. Reuse its upload for the ordered color and outline draws.
         auto* device = RenderingDevice::get_singleton();
         auto* server = RenderingServer::get_singleton();
-        if (device && server->is_on_render_thread())
+        if (device)
         {
-            RID original = server->mesh_surface_get_vertex_buffer_rd_rid(source.get_rid(), surface);
-            RID ordered = server->mesh_surface_get_vertex_buffer_rd_rid(split.get_rid(), 0);
-            if (original.is_valid() && ordered.is_valid() && device->buffer_copy(original, ordered, 0, 0, static_cast<uint32_t>(bytes.size())) == OK)
-            {
-                split.emit_changed();
+            RID original = server->mesh_surface_get_vertex_buffer_rd_rid(source, index);
+            RID ordered = server->mesh_surface_get_vertex_buffer_rd_rid(split, 0);
+            if (original.is_valid() && ordered.is_valid() && device->buffer_copy(original, ordered, 0, 0, static_cast<uint32_t>(vertices.size())) == OK)
                 return;
-            }
         }
 
-        split.surface_update_vertex_region(0, 0, bytes);
+        server->mesh_surface_update_vertex_region(split, 0, 0, vertices);
+    }
+
+    void update_split(ArrayMesh& source, ArrayMesh& split) const
+    {
+        if (RenderingServer::get_singleton()->is_on_render_thread())
+            copy_split(source.get_rid(), split.get_rid(), surface, bytes);
+        else
+            aa::render_async([original = source.get_rid(), ordered = split.get_rid(), index = surface, vertices = bytes]
+            {
+                copy_split(original, ordered, index, vertices);
+            });
+        split.emit_changed();
     }
 
     bool upload() const

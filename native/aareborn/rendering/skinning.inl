@@ -20,21 +20,39 @@ class AASkinSurfaces : public RefCounted
 
 namespace aa
 {
+    struct skin_uploads
+    {
+        struct update
+        {
+            RID buffer;
+            int begin, count;
+            std::shared_ptr<std::atomic_bool> failed;
+        };
+
+        std::vector<update> updates;
+        std::vector<Transform3D> poses;
+    };
+
     struct gpu_palette
     {
         RID buffer;
+        std::shared_ptr<std::atomic_bool> failed;
         ObjectID rig;
         Ref<Skin> skin;
         size_t binding_index;
         int count, changed_begin, changed_end;
         uint64_t changed_joints;
         uint64_t checked = 0, generation = 0, uploaded = 0;
+        bool queued = false;
         const Transform3D* transforms = nullptr;
 
         ~gpu_palette()
         {
-            if (buffer.is_valid() && RenderingDevice::get_singleton())
-                RenderingDevice::get_singleton()->free_rid(buffer);
+            if (buffer.is_valid())
+                render_async([rid = buffer]
+                {
+                    RenderingDevice::get_singleton()->free_rid(rid);
+                });
         }
 
         bool refresh(uint64_t submission)
@@ -43,7 +61,7 @@ namespace aa
                 return true;
 
             auto* owner = ObjectDB::get_instance<AACharacterRig>(rig);
-            if (!owner || count != skin->get_bind_count())
+            if (!owner || count != skin->get_bind_count() || (failed && failed->load(std::memory_order_relaxed)))
                 return false;
 
             const auto* binding = binding_index < owner->bindings_.size() ? &owner->bindings_[binding_index] : nullptr;
@@ -61,6 +79,7 @@ namespace aa
                 return false;
 
             checked = submission;
+            queued = false;
             generation = binding->generation;
             changed_begin = binding->changed_begin;
             changed_end = binding->changed_end;
@@ -69,17 +88,35 @@ namespace aa
             return true;
         }
 
-        bool upload(RenderingDevice& device)
+        bool upload(RenderingDevice* device, skin_uploads& uploads)
         {
-            if (uploaded == generation)
+            if (queued || (device && uploaded == generation))
                 return true;
 
             // A palette skipped while offscreen may be more than one revision behind.
             bool consecutive = uploaded && uploaded + 1 == generation;
             int begin = consecutive ? changed_begin : 0;
             int end = consecutive ? changed_end : count;
-            if (device.buffer_update(buffer, begin * sizeof(Transform3D), (end - begin) * sizeof(Transform3D), transforms + begin) != OK)
-                return false;
+            if (device)
+            {
+                if (device->buffer_update(buffer, begin * sizeof(Transform3D), (end - begin) * sizeof(Transform3D), transforms + begin) != OK)
+                    return false;
+            }
+            else
+            {
+                // Even a reused palette must keep its failure flag alive for the queued draws.
+                if (uploaded == generation)
+                {
+                    uploads.updates.push_back({buffer, 0, 0, failed});
+                }
+                else
+                {
+                    uploads.updates.push_back({buffer, begin, end - begin, failed});
+                    uploads.poses.insert(uploads.poses.end(), transforms + begin, transforms + end);
+                }
+
+                queued = true;
+            }
 
             uploaded = generation;
             return true;
@@ -104,9 +141,8 @@ std::shared_ptr<aa::gpu_palette> AACharacterRig::acquire_palette(const Ref<Skin>
             return current;
 
         auto palette = std::make_shared<aa::gpu_palette>();
-        palette->buffer = RenderingDevice::get_singleton()->storage_buffer_create(count * sizeof(Transform3D));
-        if (palette->buffer.is_null())
-            return {};
+        if (!RenderingServer::get_singleton()->is_on_render_thread())
+            palette->failed = std::make_shared<std::atomic_bool>(false);
 
         palette->rig = get_instance_id();
         palette->skin = skin;
@@ -196,10 +232,6 @@ namespace
 
     void prepare_skin_pipeline()
     {
-        // Binding and shutdown run on the main thread and require it to own the rendering device.
-        if (!Thread::is_main_thread())
-            return;
-
         if (auto* device = Device::get_singleton())
             skin_compute.prepare(*device);
     }
@@ -255,9 +287,12 @@ namespace
 
         void restore()
         {
-            auto* device = Device::get_singleton();
-            if (device->uniform_set_is_valid(uniforms))
-                device->free_rid(uniforms);
+            aa::render_async([set = uniforms]
+            {
+                auto* device = Device::get_singleton();
+                if (device->uniform_set_is_valid(set))
+                    device->free_rid(set);
+            });
 
             for (auto id : {color, outline})
             {
@@ -315,6 +350,7 @@ namespace
     {
         std::shared_ptr<aa::gpu_palette> palette;
         std::vector<skin_draw> draws;
+        bool bound = false;
     };
 
     struct skin_request
@@ -326,11 +362,9 @@ namespace
 
     skin_group* bind_skinning(const skin_request& request)
     {
-        auto* server = RenderingServer::get_singleton();
-        auto* device = Device::get_singleton();
         auto* rig = ObjectDB::get_instance<AACharacterRig>(ObjectID(request.rig));
         auto* mesh = ObjectDB::get_instance<ArrayMesh>(ObjectID(request.mesh));
-        if (!device || !server->is_on_render_thread() || !rig || !mesh || !mesh->has_meta(SNAME("_aa_skin_surfaces")))
+        if (!Device::get_singleton() || !rig || !mesh || !mesh->has_meta(SNAME("_aa_skin_surfaces")))
             return nullptr;
 
         Ref<AASkinSurfaces> packed = mesh->get_meta(SNAME("_aa_skin_surfaces"));
@@ -353,19 +387,11 @@ namespace
 
             if (!group)
             {
-                if (!skin_compute.prepare(*device))
-                    return nullptr;
-
                 group = std::make_unique<skin_group>();
                 group->palette = rig->acquire_palette(color->get_skin());
                 if (!group->palette)
                     return nullptr;
             }
-
-            RID input = server->mesh_surface_get_vertex_buffer_rd_rid(geometry->get_rid(), 0);
-            RID weights = server->mesh_surface_get_skin_buffer_rd_rid(geometry->get_rid(), 0);
-            if (input.is_null() || weights.is_null())
-                continue;
 
             uint32_t directions = source.format & Mesh::ARRAY_FORMAT_TANGENT ? 2 : 1;
             uint64_t format = (source.format & ~(Mesh::ARRAY_FORMAT_BONES | Mesh::ARRAY_FORMAT_WEIGHTS)) | Mesh::ARRAY_FLAG_USE_STORAGE_BUFFER;
@@ -375,18 +401,6 @@ namespace
             vertices.resize_initialized(source.vertices * (3 + directions) * sizeof(float));
             output->add_surface(format, Mesh::PRIMITIVE_TRIANGLES, vertices, source.attributes, {}, source.vertices, source.indices, source.index_count, source.rest);
 
-            RID destination = server->mesh_surface_get_vertex_buffer_rd_rid(output->get_rid(), 0);
-            if (destination.is_null())
-                continue;
-
-            Vector<Device::Uniform> uniforms;
-            for (RID buffer : {input, weights, group->palette->buffer, destination})
-                uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, uniforms.size(), buffer));
-
-            RID set = device->uniform_set_create(uniforms, skin_compute.shader, 0);
-            if (set.is_null())
-                continue;
-
             // Godot leaves negative bounds for joints with no vertex influences on this surface.
             uint64_t joints = 0;
             for (auto joint = 0; joint < source.bounds.size(); ++joint)
@@ -395,35 +409,174 @@ namespace
                     joints |= aa::joint_mask(joint);
             }
 
-            group->draws.push_back({color->get_instance_id(), edge->get_instance_id(), geometry, output, set, source.bounds, source.rest, joints, {source.vertices, directions, source.rigid_joint, 0}});
-            color->set_mesh(output);
-            edge->set_mesh(output);
+            group->draws.push_back({color->get_instance_id(), edge->get_instance_id(), geometry, output, {}, source.bounds, source.rest, joints, {source.vertices, directions, source.rigid_joint, 0}});
         }
 
-        return group && !group->draws.empty() ? group.release() : nullptr;
+        return group.release();
+    }
+
+    void finish_skin_bindings(skin_group* const* groups, int count)
+    {
+        struct binding
+        {
+            RID input, output;
+            aa::gpu_palette* palette;
+            RID* uniforms;
+        };
+
+        std::vector<binding> bindings;
+        for (auto index = 0; index < count; ++index)
+        {
+            auto& group = *groups[index];
+            if (group.bound)
+                continue;
+
+            for (auto& draw : group.draws)
+                bindings.push_back({draw.original->get_rid(), draw.output->get_rid(), group.palette.get(), &draw.uniforms});
+        }
+
+        // All new meshes in this viewport share one queue barrier. The scene thread owns the nodes.
+        aa::render_sync([&bindings]
+        {
+            auto* device = Device::get_singleton();
+            if (!skin_compute.prepare(*device))
+                return;
+
+            auto* server = RenderingServer::get_singleton();
+            for (const auto& buffers : bindings)
+            {
+                auto& palette = *buffers.palette;
+                if (palette.buffer.is_null())
+                    palette.buffer = device->storage_buffer_create(palette.count * sizeof(Transform3D));
+                if (palette.buffer.is_null())
+                    continue;
+
+                RID input = server->mesh_surface_get_vertex_buffer_rd_rid(buffers.input, 0);
+                RID weights = server->mesh_surface_get_skin_buffer_rd_rid(buffers.input, 0);
+                RID destination = server->mesh_surface_get_vertex_buffer_rd_rid(buffers.output, 0);
+                if (input.is_null() || weights.is_null() || destination.is_null())
+                    continue;
+
+                Vector<Device::Uniform> uniforms;
+                for (RID buffer : {input, weights, palette.buffer, destination})
+                    uniforms.push_back(Device::Uniform(Device::UNIFORM_TYPE_STORAGE_BUFFER, uniforms.size(), buffer));
+
+                *buffers.uniforms = device->uniform_set_create(uniforms, skin_compute.shader, 0);
+            }
+        });
+
+        for (auto index = 0; index < count; ++index)
+        {
+            auto& group = *groups[index];
+            if (group.bound)
+                continue;
+
+            group.bound = true;
+            auto& draws = group.draws;
+            draws.erase(std::remove_if(draws.begin(), draws.end(), [](const skin_draw& draw)
+            {
+                return draw.uniforms.is_null();
+            }), draws.end());
+
+            if (draws.empty())
+                group.palette.reset();
+
+            for (const auto& draw : draws)
+            {
+                ObjectDB::get_instance<MeshInstance3D>(draw.color)->set_mesh(draw.output);
+                ObjectDB::get_instance<MeshInstance3D>(draw.outline)->set_mesh(draw.output);
+            }
+        }
     }
 
     void release_skinning(skin_group* group)
     {
-        for (auto& draw : group->draws)
-            draw.restore();
+        if (group->bound)
+            for (auto& draw : group->draws)
+                draw.restore();
 
         delete group;
     }
+
+    void dispatch_surface(Device* device, Device::ComputeListID commands, RID uniforms, const skin_draw::parameters& params)
+    {
+        device->compute_list_bind_uniform_set(commands, uniforms, 0);
+        device->compute_list_set_push_constant(commands, &params, sizeof(params));
+        device->compute_list_dispatch_threads(commands, params.count, 1, 1);
+    }
+
+    struct skin_batch
+    {
+        struct command
+        {
+            RID uniforms;
+            skin_draw::parameters params;
+            std::atomic_bool* failed;
+        };
+
+        aa::skin_uploads uploads;
+        std::vector<command> draws;
+
+        void operator()() const
+        {
+            auto* device = Device::get_singleton();
+            const auto* pose = uploads.poses.data();
+            for (const auto& update : uploads.updates)
+            {
+                if (!update.count)
+                    continue;
+
+                if (device->buffer_update(update.buffer, update.begin * sizeof(Transform3D), update.count * sizeof(Transform3D), pose) != OK)
+                    update.failed->store(true, std::memory_order_relaxed);
+                pose += update.count;
+            }
+
+            auto commands = device->compute_list_begin();
+            device->compute_list_bind_compute_pipeline(commands, skin_compute.pipeline);
+            for (const auto& draw : draws)
+            {
+                if (draw.failed->load(std::memory_order_relaxed))
+                    continue;
+
+                if (device->uniform_set_is_valid(draw.uniforms))
+                    dispatch_surface(device, commands, draw.uniforms, draw.params);
+                else
+                    draw.failed->store(true, std::memory_order_relaxed);
+            }
+
+            device->compute_list_end();
+        }
+    };
 
     int dispatch_skinning(skin_group* const* groups, int count, uint64_t camera_id)
     {
         static uint64_t submission = 0;
         ++submission;
-        auto* device = Device::get_singleton();
+        auto* device = RenderingServer::get_singleton()->is_on_render_thread() ? Device::get_singleton() : nullptr;
+        skin_batch batch;
         const skin_view view(*ObjectDB::get_instance<Camera3D>(ObjectID(camera_id)));
         auto pending = false;
         for (auto index = 0; index < count; ++index)
         {
             auto& group = *groups[index];
+            if (!group.bound)
+                finish_skin_bindings(groups + index, count - index);
+            if (group.draws.empty())
+                continue;
+
             auto& palette = *group.palette;
             if (!palette.refresh(submission))
+            {
+                // A shared palette can outlive the groups released after this batch is discarded.
+                if (!batch.uploads.updates.empty())
+                    for (auto previous = 0; previous < index; ++previous)
+                    {
+                        if (auto& staged = groups[previous]->palette)
+                            staged->uploaded = 0;
+                    }
+
                 return 0;
+            }
 
             for (auto& draw : group.draws)
             {
@@ -443,13 +596,26 @@ namespace
                 if (!view.visible(instance->get_global_transform().xform(draw.posed)))
                     continue;
 
-                if (!device->uniform_set_is_valid(draw.uniforms) || !palette.upload(*device))
+                if ((device && !device->uniform_set_is_valid(draw.uniforms)) || !palette.upload(device, batch.uploads))
                     return 0;
 
-                draw.pending = true;
-                pending = true;
+                if (device)
+                {
+                    draw.pending = true;
+                    pending = true;
+                }
+                else
+                {
+                    if (batch.draws.empty())
+                        batch.draws.reserve(count);
+                    batch.draws.push_back({draw.uniforms, draw.params, palette.failed.get()});
+                    draw.dispatched = palette.generation;
+                }
             }
         }
+
+        if (!batch.draws.empty())
+            aa::render_async(std::move(batch));
 
         if (!pending)
             return 1;
@@ -463,9 +629,7 @@ namespace
                 if (!draw.pending)
                     continue;
 
-                device->compute_list_bind_uniform_set(commands, draw.uniforms, 0);
-                device->compute_list_set_push_constant(commands, &draw.params, sizeof(draw.params));
-                device->compute_list_dispatch_threads(commands, draw.params.count, 1, 1);
+                dispatch_surface(device, commands, draw.uniforms, draw.params);
                 draw.dispatched = groups[index]->palette->generation;
                 draw.pending = false;
             }
@@ -483,6 +647,9 @@ void aa::register_skinning()
 
 void aa::shutdown_skinning()
 {
-    if (skin_compute.shader.is_valid() && Device::get_singleton())
-        Device::get_singleton()->free_rid(skin_compute.shader);
+    render_sync([]
+    {
+        if (skin_compute.shader.is_valid() && Device::get_singleton())
+            Device::get_singleton()->free_rid(skin_compute.shader);
+    });
 }

@@ -81,6 +81,7 @@ menu_back={
 
 [rendering]
 
+driver/threads/thread_model=2
 rendering_device/fallback_to_opengl3=false
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true

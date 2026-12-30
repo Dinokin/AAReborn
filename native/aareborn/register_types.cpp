@@ -9,6 +9,7 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 class AARemakeAnimation : public Object
@@ -71,4 +72,23 @@ void uninitialize_aareborn_module(ModuleInitializationLevel level)
     aa::jobs = nullptr;
     aa::shutdown_simulation();
     aa::shutdown_skinning();
+
+    auto* server = RenderingServer::get_singleton();
+    auto* device = RenderingDevice::get_singleton();
+    if (device && !server->is_on_render_thread())
+    {
+        // Godot joins the render thread before destroying the server, then finalizes the device on main.
+        static const GDExtensionInstanceBindingCallbacks handoff = {
+            [](void* token, void*)
+            {
+                return token;
+            },
+            [](void*, void*, void* binding)
+            {
+                static_cast<RenderingDevice*>(binding)->make_current();
+            },
+            nullptr
+        };
+        server->get_instance_binding(device, &handoff);
+    }
 }

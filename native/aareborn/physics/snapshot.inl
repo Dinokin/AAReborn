@@ -63,7 +63,7 @@ struct pose_archive final : StateRecorder
         cursor += count;
     }
 
-    template<typename T>
+    template <typename T>
     void field(T& part)
     {
         static_assert(std::is_trivially_copyable_v<T>);
@@ -80,7 +80,7 @@ struct pose_archive final : StateRecorder
         valid &= stored == expected;
     }
 
-    template<typename T>
+    template <typename T>
     void samples(std::vector<T>& items)
     {
         static_assert(std::is_trivially_copyable_v<T>);
@@ -141,7 +141,7 @@ struct pose_archive final : StateRecorder
             for (size_t i = 0; i < panel.current.size(); ++i)
                 interpolate(Vec3(panel.previous[i]), Vec3(panel.current[i]), fraction).StoreFloat3(&panel.positions[i]);
 
-            for (int i = 0; i < collider_count; ++i)
+            for (auto i = 0; i < collider_count; ++i)
                 cloth.place_contact(i, Vec3(cloth.previous.contacts[i].start), Vec3(cloth.previous.contacts[i].end));
         }
         else
@@ -186,8 +186,10 @@ struct pose_archive final : StateRecorder
                 return false;
 
             for (auto body : {pair.mBodyA, pair.mBodyB})
+            {
                 if (body.GetIndex() >= chains.segments.size() || chains.segments[body.GetIndex()].body->GetID() != body)
                     return false;
+            }
 
             if (!manifolds)
                 continue;
@@ -232,7 +234,7 @@ struct pose_archive final : StateRecorder
         if (reading)
         {
             slots.resize(chains.segments.size(), -1);
-            for (int i = 0; i < static_cast<int>(chains.output.size()); ++i)
+            for (auto i = 0; i < static_cast<int>(chains.output.size()); ++i)
                 slots[chains.output[i].index] = i;
         }
 
@@ -312,12 +314,12 @@ struct pose_archive final : StateRecorder
 
     bool transfer(handle actor, character_state& character, AACharacterRig& rig)
     {
-        constexpr int layout = 3;
+        constexpr auto layout = 3;
         expect(layout);
         expect(rig.get_bone_count());
         phase(character.display.ticks);
         auto& history = rig.history();
-        int count = static_cast<int>(history.size());
+        auto count = static_cast<int>(history.size());
         field(count);
         if (!valid || count < 0 || count > rig.get_bone_count())
             return false;
@@ -326,7 +328,7 @@ struct pose_archive final : StateRecorder
         {
             rig.reset_history(true);
             history.reserve(count);
-            for (int i = 0; i < count; ++i)
+            for (auto i = 0; i < count; ++i)
             {
                 joint_history entry {};
                 field(entry);
@@ -385,7 +387,15 @@ struct pose_archive final : StateRecorder
                     return false;
 
                 sheet(*panel);
-                if (reading && valid && !panel->gpu)
+                if (!reading || !valid)
+                    continue;
+
+                if (panel->gpu)
+                {
+                    // A held pose may publish without another simulation tick.
+                    panel->gpu->invalidate_upload();
+                }
+                else
                 {
                     panel->deform_streams();
                     if (!deform(actor, part.sheet))

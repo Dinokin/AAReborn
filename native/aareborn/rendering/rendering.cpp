@@ -1,4 +1,5 @@
 #include "rendering.h"
+#include "render_thread.h"
 #include "blend_shapes.h"
 #include "mesh_vertex.h"
 #include "../rig/rig.h"
@@ -15,6 +16,7 @@
 #include "skinning_shader.h"
 #include "thirdparty/meshoptimizer/meshoptimizer.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 

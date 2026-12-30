@@ -168,7 +168,7 @@ namespace cloth
 
         auto bound = lookup(actor, sheet);
         bound->simulation.draws = std::move(group.draws);
-        auto gpu = std::make_unique<garment_gpu>();
+        garment_binding gpu(new garment_gpu);
         if (gpu->bind(group, state.hip, *bound))
         {
             for (auto* source : group.sources)

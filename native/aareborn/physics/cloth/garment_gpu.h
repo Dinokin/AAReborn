@@ -59,6 +59,13 @@ namespace
 
     struct garment_gpu
     {
+        enum class upload_result
+        {
+            success,
+            retry,
+            invalid_binding
+        };
+
         struct draw
         {
             RID mesh;
@@ -98,6 +105,7 @@ namespace
         float max_offset = 0;
         bool uploaded = false;
         bool palette_dirty = true;
+        std::atomic<upload_result> last_error {upload_result::success};
         Transform3D hip_pose;
         AABB fixed_bounds;
         AABB published_bounds;
@@ -156,9 +164,7 @@ namespace
         template <class Group, class Sheet>
         bool bind(const Group& group, int hip, Sheet& sheet)
         {
-            auto device = Device::get_singleton();
-            auto server = RenderingServer::get_singleton();
-            if (!device || !server->is_on_render_thread() || group.sources.size() != group.streams.size())
+            if (!Device::get_singleton() || !Thread::is_main_thread() || group.sources.size() != group.streams.size())
                 return false;
 
             particle_count = static_cast<uint32_t>(sheet.positions.size());
@@ -196,11 +202,31 @@ namespace
                 surface.params = {static_cast<uint32_t>(geometry.vertices.size()), static_cast<uint32_t>(geometry.stride / sizeof(uint32_t)), geometry.units, pairs, palette, count, {}};
             }
 
+            const size_t upload_size = particle_count * sizeof(Float3) + joints.size() * matrix_floats * sizeof(float);
+            auto ready = false;
+            aa::render_sync([&]
+            {
+                ready = create_buffers(sheet.simulation.draws, static_cast<uint32_t>(upload_size));
+            });
+            if (!ready)
+                return false;
+
+            max_offset = std::sqrt(max_offset);
+            // Jolt writes the particle prefix while the scene thread owns the palette suffix.
+            static_assert(sizeof(Float3) == 3 * sizeof(float));
+            sheet.positions.resize(upload_size / sizeof(Float3), Float3(0, 0, 0));
+
+            return true;
+        }
+
+        bool create_buffers(const std::vector<surface_draw>& geometry, uint32_t upload_size)
+        {
+            auto device = Device::get_singleton();
+            auto server = RenderingServer::get_singleton();
             if (!garment_compute.prepare(*device))
                 return false;
 
-            const size_t upload_size = particle_count * sizeof(Float3) + joints.size() * matrix_floats * sizeof(float);
-            particles = device->storage_buffer_create(static_cast<uint32_t>(upload_size));
+            particles = device->storage_buffer_create(upload_size);
             if (particles.is_null())
                 return false;
 
@@ -215,7 +241,7 @@ namespace
 
                 bindings.clear();
                 bindings.reserve(surface.params.count);
-                for (const auto& vertex : sheet.simulation.draws[i].vertices)
+                for (const auto& vertex : geometry[i].vertices)
                 {
                     bindings.emplace_back(vertex);
                     if (vertex.a != UINT32_MAX)
@@ -237,11 +263,13 @@ namespace
                     return false;
             }
 
-            max_offset = std::sqrt(max_offset);
-            // Jolt writes the particle prefix while the scene thread owns the palette suffix.
-            static_assert(sizeof(Float3) == 3 * sizeof(float));
-            sheet.positions.resize(upload_size / sizeof(Float3), Float3(0, 0, 0));
             return true;
+        }
+
+        void invalidate_upload()
+        {
+            uploaded = false;
+            palette_dirty = true;
         }
 
         template <bool detect_changes>
@@ -249,6 +277,8 @@ namespace
         {
             if constexpr (!detect_changes)
                 uploaded = false;
+            else if (last_error.load(std::memory_order_relaxed) != upload_result::success)
+                palette_dirty = true;
 
             hip_pose = rig.get_bone_global_pose(joints.back().index);
             auto* matrices = reinterpret_cast<uint8_t*>(positions.data() + particle_count);
@@ -300,26 +330,17 @@ namespace
                 RenderingServer::get_singleton()->mesh_set_custom_aabb(surface.mesh, published_bounds);
         }
 
-        template <bool palette_only = false>
-        bool dispatch(const std::vector<Float3>& positions, const garment_simulation& simulation)
+        upload_result reconstruct(uint32_t first, const Float3* vertices, uint32_t count) const
         {
             auto device = Device::get_singleton();
             for (const auto& surface : draws)
             {
                 if (!device->uniform_set_is_valid(surface.uniform_set))
-                    return false;
+                    return upload_result::invalid_binding;
             }
 
-            // Every interpolated position lies within the two enclosing tick bounds.
-            update_bounds(Vec3::sMin(simulation.previous_lower, simulation.lower), Vec3::sMax(simulation.previous_upper, simulation.upper));
-            const uint32_t first = palette_only && uploaded ? particle_count : 0;
-            const auto end = palette_dirty ? positions.size() : particle_count;
-            uploaded = false;
-            if (device->buffer_update(particles, first * sizeof(Float3), static_cast<uint32_t>((end - first) * sizeof(Float3)), positions.data() + first) != OK)
-                return false;
-
-            uploaded = true;
-            palette_dirty = false;
+            if (device->buffer_update(particles, first * sizeof(Float3), count * sizeof(Float3), vertices) != OK)
+                return upload_result::retry;
 
             auto commands = device->compute_list_begin();
             device->compute_list_bind_compute_pipeline(commands, garment_compute.pipeline);
@@ -331,7 +352,64 @@ namespace
             }
             device->compute_list_end();
 
+            return upload_result::success;
+        }
+
+        template <bool palette_only = false>
+        bool dispatch(const std::vector<Float3>& positions, const garment_simulation& simulation)
+        {
+            // Every interpolated position lies within the two enclosing tick bounds.
+            update_bounds(Vec3::sMin(simulation.previous_lower, simulation.lower), Vec3::sMax(simulation.previous_upper, simulation.upper));
+            switch (last_error.load(std::memory_order_relaxed))
+            {
+                case upload_result::success:
+                    break;
+                case upload_result::invalid_binding:
+                    return false;
+                case upload_result::retry:
+                    if (last_error.exchange(upload_result::success, std::memory_order_relaxed) == upload_result::invalid_binding)
+                        return false;
+                    invalidate_upload();
+                    break;
+            }
+
+            const uint32_t first = palette_only && uploaded ? particle_count : 0;
+            const auto end = palette_dirty ? positions.size() : particle_count;
+            uploaded = false;
+            if (RenderingServer::get_singleton()->is_on_render_thread())
+            {
+                if (reconstruct(first, positions.data() + first, static_cast<uint32_t>(end - first)) != upload_result::success)
+                    return false;
+            }
+            else
+            {
+                // Jolt may start the next tick before the renderer consumes this range.
+                aa::render_async([this, offset = first, upload = std::vector<Float3>(positions.data() + first, positions.data() + end)]
+                {
+                    const auto result = reconstruct(offset, upload.data(), static_cast<uint32_t>(upload.size()));
+                    if (result != upload_result::success)
+                        last_error.store(result, std::memory_order_relaxed);
+                });
+            }
+
+            uploaded = true;
+            palette_dirty = false;
+
             return true;
         }
     };
+
+    struct retire_garment
+    {
+        void operator()(garment_gpu* panel) const
+        {
+            // Retire the immutable bindings after the last queued reconstruction.
+            aa::render_async([panel]
+            {
+                delete panel;
+            });
+        }
+    };
+
+    using garment_binding = std::unique_ptr<garment_gpu, retire_garment>;
 }

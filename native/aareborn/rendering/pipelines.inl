@@ -3,6 +3,8 @@
 #include "scene/resources/environment.h"
 #include "servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.h"
 #include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
+#include <iterator>
+#include <vector>
 
 namespace
 {
@@ -51,17 +53,75 @@ namespace
 
     int supports_pipeline_preparation()
     {
-        if (!RenderingServer::get_singleton()->is_on_render_thread())
-            return 0;
-
         auto* renderer = MobileRenderer::get_singleton();
 
         return renderer && renderer == RendererSceneRenderRD::get_singleton();
     }
 
+    struct pipeline_draw
+    {
+        RID material, mesh;
+        bool skinned, reversed;
+    };
+
+    struct character_pipelines
+    {
+        RendererRD::MaterialStorage* materials = RendererRD::MaterialStorage::get_singleton();
+        RendererRD::MeshStorage* meshes = RendererRD::MeshStorage::get_singleton();
+        // Match Godot's priority. Only drivers without an ubershader fallback wait for specialization.
+        const bool high_priority = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
+        MobileShader::ShaderData::PipelineKey key;
+
+        character_pipelines()
+        {
+            auto* renderer = MobileRenderer::get_singleton();
+            key.version = MobileShader::SHADER_VERSION_COLOR_PASS;
+            key.framebuffer_format_id = character_format(*renderer);
+            key.shader_specialization = character_specialization(*renderer);
+        }
+
+        void prepare(const pipeline_draw& draw)
+        {
+            auto* binding = static_cast<MobileShader::MaterialData*>(materials->material_get_data(draw.material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+            if (!binding || !binding->shader_data || binding->material_feedback_rid.is_valid())
+                return;
+
+            auto* shader = binding->shader_data;
+            if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_point_size || !shader->is_valid())
+                return;
+
+            void* surface = meshes->mesh_get_surface(draw.mesh, 0u);
+            const bool instanced = meshes->mesh_needs_instance(draw.mesh, draw.skinned);
+            key.primitive_type = meshes->mesh_surface_get_primitive(surface);
+            key.cull_mode = shader->get_cull_mode_from_cull_variant(draw.reversed ? MobileShader::ShaderData::CULL_VARIANT_REVERSED : MobileShader::ShaderData::CULL_VARIANT_NORMAL);
+            key.vertex_format_id = meshes->mesh_surface_get_vertex_format(surface, shader->get_vertex_input_mask(key.version, false), instanced, false, false);
+            shader->pipeline_hash_map.compile_pipeline(key, key.hash(), RSE::PIPELINE_SOURCE_SPECIALIZATION, high_priority);
+        }
+    };
+
+    template <class Visitor>
+    void visit_pipeline_draws(const draw_surface* surfaces, int count, bool reverse, Visitor visit)
+    {
+        for (auto index = 0; index < count; ++index)
+        {
+            for (uint64_t pass : surfaces[index].passes)
+            {
+                if (!pass)
+                    continue;
+
+                auto* draw = ObjectDB::get_instance<MeshInstance3D>(ObjectID(pass));
+                const Ref<Material> material = draw->get_material_override();
+                if (material.is_null())
+                    continue;
+
+                const bool mirrored = draw->get_global_transform().basis.determinant() < 0;
+                visit(pipeline_draw {material->get_rid(), draw->get_mesh()->get_rid(), draw->get_skin().is_valid(), mirrored != reverse});
+            }
+        }
+    }
+
     void prepare_pipelines(const draw_surface* surfaces, int count, uint64_t viewport_id)
     {
-        auto* renderer = MobileRenderer::get_singleton();
         auto* viewport = ObjectDB::get_instance<Viewport>(ObjectID(viewport_id));
         if (viewport->get_debug_draw() != Viewport::DEBUG_DRAW_DISABLED)
             return;
@@ -78,45 +138,30 @@ namespace
         if (environment.is_null() || environment->get_background() != Environment::BG_CLEAR_COLOR || environment->get_ambient_source() != Environment::AMBIENT_SOURCE_BG || environment->get_reflection_source() != Environment::REFLECTION_SOURCE_BG || environment->is_fog_enabled() || environment->is_glow_enabled())
             return;
 
-        auto* materials = RendererRD::MaterialStorage::get_singleton();
-        auto* meshes = RendererRD::MeshStorage::get_singleton();
-        // Match Godot's priority. Only drivers without an ubershader fallback wait for specialization.
-        const bool high_priority = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
         const bool reverse = camera->get_camera_transform().basis.determinant() < 0;
-        MobileShader::ShaderData::PipelineKey key;
-        key.version = MobileShader::SHADER_VERSION_COLOR_PASS;
-        key.framebuffer_format_id = character_format(*renderer);
-        key.shader_specialization = character_specialization(*renderer);
-
-        for (auto index = 0; index < count; ++index)
+        if (RenderingServer::get_singleton()->is_on_render_thread())
         {
-            for (uint64_t pass : surfaces[index].passes)
+            character_pipelines batch;
+            visit_pipeline_draws(surfaces, count, reverse, [&](const pipeline_draw& draw)
             {
-                if (!pass)
-                    continue;
+                batch.prepare(draw);
+            });
 
-                auto* draw = ObjectDB::get_instance<MeshInstance3D>(ObjectID(pass));
-                const Ref<Material> material = draw->get_material_override();
-                if (material.is_null())
-                    continue;
-
-                auto* binding = static_cast<MobileShader::MaterialData*>(materials->material_get_data(material->get_rid(), RendererRD::MaterialStorage::SHADER_TYPE_3D));
-                if (!binding || !binding->shader_data || binding->material_feedback_rid.is_valid())
-                    continue;
-
-                auto* shader = binding->shader_data;
-                if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_point_size || !shader->is_valid())
-                    continue;
-
-                RID mesh = draw->get_mesh()->get_rid();
-                void* surface = meshes->mesh_get_surface(mesh, 0u);
-                const bool instanced = meshes->mesh_needs_instance(mesh, draw->get_skin().is_valid());
-                const bool mirrored = draw->get_global_transform().basis.determinant() < 0;
-                key.primitive_type = meshes->mesh_surface_get_primitive(surface);
-                key.cull_mode = shader->get_cull_mode_from_cull_variant(mirrored != reverse ? MobileShader::ShaderData::CULL_VARIANT_REVERSED : MobileShader::ShaderData::CULL_VARIANT_NORMAL);
-                key.vertex_format_id = meshes->mesh_surface_get_vertex_format(surface, shader->get_vertex_input_mask(key.version, false), instanced, false, false);
-                shader->pipeline_hash_map.compile_pipeline(key, key.hash(), RSE::PIPELINE_SOURCE_SPECIALIZATION, high_priority);
-            }
+            return;
         }
+
+        // The scene and pinned draw array stay on the main thread. RID releases queue behind this command.
+        std::vector<pipeline_draw> draws;
+        draws.reserve(count * std::size(draw_surface {}.passes));
+        visit_pipeline_draws(surfaces, count, reverse, [&](const pipeline_draw& draw)
+        {
+            draws.push_back(draw);
+        });
+        aa::render_async([draws = std::move(draws)]
+        {
+            character_pipelines batch;
+            for (const auto& draw : draws)
+                batch.prepare(draw);
+        });
     }
 }

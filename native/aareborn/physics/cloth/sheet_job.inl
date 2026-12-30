@@ -5,7 +5,7 @@ struct simulation_sheet : worker_job
     std::vector<Float3> positions, previous, current;
     surface_pose inputs[2];
     unsigned current_input = 0;
-    std::unique_ptr<garment_gpu> gpu;
+    garment_binding gpu;
     std::vector<dynamic_draw> streams;
     double elapsed = 0;
     bool pending = false;
