@@ -18,7 +18,12 @@ internal sealed partial class CampusSocialState
         if (!_actors.TryGetValue(request.InitiatorSeat, out Actor? initiator) || !_actors.TryGetValue(request.RecipientSeat, out Actor? recipient) || !_actors.TryGetValue(request.ThirdSeat, out Actor? thirdActor))
             return false;
 
-        Actor[] participants = [initiator, recipient, thirdActor];
+        Actor[] participants =
+        [
+            initiator,
+            recipient,
+            thirdActor
+        ];
 
         for (var participantIndex = 0; participantIndex < ThreeCharacterParticipantCount; participantIndex++)
         {

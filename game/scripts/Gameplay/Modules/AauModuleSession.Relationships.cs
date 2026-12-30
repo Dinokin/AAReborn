@@ -89,7 +89,12 @@ internal sealed partial class AauModuleSession
 
     private static void ReplaceRelationshipPoints(Invocation invocation, AauValue[] operands)
     {
-        ReplaceRelationshipPoints(invocation, new CampusDirectedPair(operands[0].Integer, operands[1].Integer), [operands[2].Float, operands[3].Float, operands[4].Float, operands[5].Float], operands[6].Float);
+        ReplaceRelationshipPoints(invocation, new CampusDirectedPair(operands[0].Integer, operands[1].Integer), [
+            operands[2].Float,
+            operands[3].Float,
+            operands[4].Float,
+            operands[5].Float
+        ], operands[6].Float);
     }
 
     internal static void ReplaceRelationshipPoints(Invocation invocation, CampusDirectedPair pair, ReadOnlySpan<float> weights, float spare)

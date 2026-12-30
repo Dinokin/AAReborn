@@ -84,7 +84,12 @@ internal sealed partial class CreatorDocument
                 packed = styles[0].NativeData;
         }
 
-        _alternateStyles = [.. _alternateStyles, new CreatorStyle(name, packed, look)];
+        _alternateStyles =
+        [
+            .. _alternateStyles,
+            new CreatorStyle(name, packed, look)
+        ];
+
         StyleIndex = _alternateStyles.Length;
     }
 
@@ -93,7 +98,11 @@ internal sealed partial class CreatorDocument
         if (index <= 0 || index >= StyleCount)
             throw new ArgumentOutOfRangeException(nameof(index));
 
-        _alternateStyles = [.. _alternateStyles.AsSpan(0, index - 1), .. _alternateStyles.AsSpan(index)];
+        _alternateStyles =
+        [
+            .. _alternateStyles.AsSpan(0, index - 1),
+            .. _alternateStyles.AsSpan(index)
+        ];
 
         if (StyleIndex == index)
             StyleIndex = 0;

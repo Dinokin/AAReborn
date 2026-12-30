@@ -27,8 +27,20 @@ internal sealed record MemoryProgress
     public int[] IncomingDates { get; init; } = [];
     public ActionProgress[] SentActions { get; init; } = [];
     public ActionProgress[] ReceivedActions { get; init; } = [];
-    public AgreementProgress[][] Agreements { get; init; } = [[], []];
-    public RoomRequestProgress[][] RoomRequests { get; init; } = [[], [], [], []];
+
+    public AgreementProgress[][] Agreements { get; init; } =
+    [
+        [],
+        []
+    ];
+
+    public RoomRequestProgress[][] RoomRequests { get; init; } =
+    [
+        [],
+        [],
+        [],
+        []
+    ];
 
     public FixedStatusCounters? FixedCounters { get; init; }
 

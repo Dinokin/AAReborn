@@ -10,7 +10,13 @@ public partial class SettingsScreen : Control
     private const string Additional = "additional";
     private const string SystemGroup = "system";
     private const int NoPreviewPersonality = -1;
-    private static readonly string[] PreviewVoiceSuffixes = ["_k0_000_14_00", "_k0_001_00_00"];
+
+    private static readonly string[] PreviewVoiceSuffixes =
+    [
+        "_k0_000_14_00",
+        "_k0_001_00_00"
+    ];
+
     private readonly List<AudioStream> _auditions = new(PreviewVoiceSuffixes.Length + 1);
     private readonly ShaderMaterial _backdrop = new();
     private readonly Dictionary<(string Group, string Key), List<Action>> _bindings = new();

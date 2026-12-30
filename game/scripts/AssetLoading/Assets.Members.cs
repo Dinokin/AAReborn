@@ -96,7 +96,11 @@ public partial class Assets
 
         public IEnumerable<string> MemberNames(string packPrefix)
         {
-            IEnumerable<string> roots = [DataPath, .. EnabledSets()];
+            IEnumerable<string> roots =
+            [
+                DataPath,
+                .. EnabledSets()
+            ];
 
             foreach (string root in roots)
             {

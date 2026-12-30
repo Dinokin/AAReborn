@@ -310,7 +310,8 @@ internal sealed partial class CampusAutonomy
 
         var paired = encounters.SelectMany(request => new[]
         {
-            request.InitiatorSeat, request.RecipientSeat
+            request.InitiatorSeat,
+            request.RecipientSeat
         }).ToHashSet();
 
         _gatherings.Remove(gathering);

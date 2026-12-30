@@ -22,9 +22,32 @@ public partial class CampusAvatar
     private const int ShoeGroupCount = 7;
     private const int AlternateShoeGroup = 20;
     private const int MaximumBodyDetail = 5;
-    private static readonly string[] SpineVariants = ["spin", "spinS", "spinK", "spinB"];
-    private static readonly string[] ChestVariants = ["mune", "muneB"];
-    private static readonly string[] HipVariants = ["koshi", "koshiS", "koshiB", "koshiP", "pantu", "koshiPA", "koshiPN"];
+
+    private static readonly string[] SpineVariants =
+    [
+        "spin",
+        "spinS",
+        "spinK",
+        "spinB"
+    ];
+
+    private static readonly string[] ChestVariants =
+    [
+        "mune",
+        "muneB"
+    ];
+
+    private static readonly string[] HipVariants =
+    [
+        "koshi",
+        "koshiS",
+        "koshiB",
+        "koshiP",
+        "pantu",
+        "koshiPA",
+        "koshiPN"
+    ];
+
     private FootwearMode _footwear;
     private bool _outdoorShoePalette;
     private OutfitFootwear _outfitFootwear = null!;
@@ -193,8 +216,27 @@ public partial class CampusAvatar
 
         // Native body switch 0x5484a0 applies the variant groups in the low-model part table.
         int detail = Math.Clamp(body.Detail, 0, MaximumBodyDetail);
-        ReadOnlySpan<int> spinByDetail = [0, 1, 1, 2, 3, 1];
-        ReadOnlySpan<int> hipByDetail = [0, 1, 1, 2, 2, 1];
+
+        ReadOnlySpan<int> spinByDetail =
+        [
+            0,
+            1,
+            1,
+            2,
+            3,
+            1
+        ];
+
+        ReadOnlySpan<int> hipByDetail =
+        [
+            0,
+            1,
+            1,
+            2,
+            2,
+            1
+        ];
+
         int preferredSpine = spinByDetail[detail];
         SelectVariant(SpineVariants, preferredSpine, 0);
         int preferredMuneVariantIndex = detail == 0 ? 0 : 1;
@@ -218,13 +260,23 @@ public partial class CampusAvatar
         {
             if (body.SkirtLength != SkirtLength.Long)
             {
-                IEnumerable<string> longSkirtFrameNames = [body.PartPrefix + "sa_l", body.PartPrefix + "sa_lU"];
+                IEnumerable<string> longSkirtFrameNames =
+                [
+                    body.PartPrefix + "sa_l",
+                    body.PartPrefix + "sa_lU"
+                ];
+
                 hidden.UnionWith(longSkirtFrameNames);
             }
 
             if (body.SkirtLength != SkirtLength.Standard)
             {
-                IEnumerable<string> shortSkirtFrameNames = [body.PartPrefix + "sa_s", body.PartPrefix + "sa_sU"];
+                IEnumerable<string> shortSkirtFrameNames =
+                [
+                    body.PartPrefix + "sa_s",
+                    body.PartPrefix + "sa_sU"
+                ];
+
                 hidden.UnionWith(shortSkirtFrameNames);
             }
         }
@@ -393,7 +445,24 @@ public partial class CampusAvatar
             int indoor = naked ? 0 : outfit.IndoorShoes;
             int outdoor = naked ? 0 : outfit.OutdoorShoes;
             int socksOnly = naked ? 0 : SocksOnlyShoeSelection;
-            BodyVisibility[] modes = socks == 0 ? BodyModes(selection, socks, [indoor, outdoor, socksOnly, 0]) : [.. BodyModes(selection, socks, [indoor, outdoor, socksOnly]), BodyModes(selection, 0, [0])[0]];
+
+            BodyVisibility[] modes = socks == 0
+                ? BodyModes(selection, socks, [
+                    indoor,
+                    outdoor,
+                    socksOnly,
+                    0
+                ])
+                :
+                [
+                    .. BodyModes(selection, socks, [
+                        indoor,
+                        outdoor,
+                        socksOnly
+                    ]),
+                    BodyModes(selection, 0, [0])[0]
+                ];
+
             var supportedModes = 0;
 
             for (var mode = 0; mode < modes.Length; mode++)

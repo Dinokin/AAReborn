@@ -124,7 +124,23 @@ internal sealed class CreatorCoverOverlay
         if (refit)
         {
             _fontFamily = style.Font;
-            _font.FontNames = string.IsNullOrEmpty(style.Font) ? ["MS PGothic", "Noto Sans CJK JP", "Noto Sans", "Segoe UI"] : [style.Font, "Noto Sans CJK JP", "Noto Sans", "Segoe UI"];
+
+            _font.FontNames = string.IsNullOrEmpty(style.Font)
+                ?
+                [
+                    "MS PGothic",
+                    "Noto Sans CJK JP",
+                    "Noto Sans",
+                    "Segoe UI"
+                ]
+                :
+                [
+                    style.Font,
+                    "Noto Sans CJK JP",
+                    "Noto Sans",
+                    "Segoe UI"
+                ];
+
             _familyFit = FitName(_family, 716);
             _givenFit = FitName(_given, 592);
         }

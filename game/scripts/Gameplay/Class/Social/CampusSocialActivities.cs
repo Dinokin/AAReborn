@@ -19,9 +19,46 @@ internal sealed partial class CampusSocialState
     private const float GroupBaseNormalEffort = 10f;
     private const float GroupNormalEffortRange = 20f;
     private const float GroupRandomMaximum = 32767f;
-    private static readonly int[] GroupTrainingWeights = [35, 20, 25, 10, 5, 0, 15, 40, 30];
-    private static readonly int[] GroupBreakWeights = [40, 25, 10, 5, 0, 15, 35, 20, 30];
-    private static readonly float[] GroupTeacherFactors = [0.6f, 0.8f, 1f, 1.1f, 1.2f, 1.4f, 1.6f, 1.8f, 2f];
+
+    private static readonly int[] GroupTrainingWeights =
+    [
+        35,
+        20,
+        25,
+        10,
+        5,
+        0,
+        15,
+        40,
+        30
+    ];
+
+    private static readonly int[] GroupBreakWeights =
+    [
+        40,
+        25,
+        10,
+        5,
+        0,
+        15,
+        35,
+        20,
+        30
+    ];
+
+    private static readonly float[] GroupTeacherFactors =
+    [
+        0.6f,
+        0.8f,
+        1f,
+        1.1f,
+        1.2f,
+        1.4f,
+        1.6f,
+        1.8f,
+        2f
+    ];
+
     private int[][]? _activityRelationships;
     private bool _activityRelationshipsLoaded;
 
@@ -108,10 +145,16 @@ internal sealed partial class CampusSocialState
         if (outcomeTier is not null && IsCampusTime(details, period))
             foreach (Actor actor in new[]
             {
-                initiator, partner
+                initiator,
+                partner
             })
             {
-                int[] absenceSeats = [initiatorSeat, partnerSeat];
+                int[] absenceSeats =
+                [
+                    initiatorSeat,
+                    partnerSeat
+                ];
+
                 RecordOutingAbsence(actor, period, absenceSeats);
                 SchoolDay?.MarkOutingAbsence(actor.Seat);
             }
@@ -148,7 +191,12 @@ internal sealed partial class CampusSocialState
 
     internal void RecordSkipClass(int initiator, int recipient, CampusPeriod period)
     {
-        int[] seats = [initiator, recipient];
+        int[] seats =
+        [
+            initiator,
+            recipient
+        ];
+
         RecordOutingAbsence(_actors[initiator], period, seats);
         RecordOutingAbsence(_actors[recipient], period, seats);
     }

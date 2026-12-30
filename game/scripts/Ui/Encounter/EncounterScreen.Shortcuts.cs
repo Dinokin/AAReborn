@@ -42,7 +42,11 @@ public partial class EncounterScreen
 
         Span<Vector3?> positions = stackalloc Vector3?[FocusPoints.Length];
 
-        foreach (bool initiator in (ReadOnlySpan<bool>)[true, false])
+        foreach (bool initiator in (ReadOnlySpan<bool>)
+        [
+            true,
+            false
+        ])
         {
             _motion.ParticipantFocusPoints(initiator, FocusPoints, positions);
 

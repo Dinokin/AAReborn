@@ -186,7 +186,8 @@ internal sealed partial class CampusSocialState
         if (ReadRelationshipPoints(_reactionRelationships[observationRelationshipRow], points))
             foreach (Actor? observedTargetActor in new[]
             {
-                firstTargetActor, secondTargetActor
+                firstTargetActor,
+                secondTargetActor
             })
             {
                 if (observedTargetActor is null)

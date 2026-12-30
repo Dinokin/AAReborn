@@ -13,7 +13,18 @@ internal static class OriginalEncounterCatalog
     private static IReadOnlyList<EncounterStyle>? _styles;
 
     // These names and their order are the native category table at 0x477340.
-    private static readonly string[] Categories = ["愛撫", "フェラ", "相互", "性器挿入", "アナル挿入", "愛撫絶頂", "フェラ絶頂", "性器挿入絶頂", "アナル挿入絶頂"];
+    private static readonly string[] Categories =
+    [
+        "愛撫",
+        "フェラ",
+        "相互",
+        "性器挿入",
+        "アナル挿入",
+        "愛撫絶頂",
+        "フェラ絶頂",
+        "性器挿入絶頂",
+        "アナル挿入絶頂"
+    ];
 
     internal static IReadOnlyList<EncounterStyle> LoadStyles(Func<string, string, byte[]?> readMember)
     {

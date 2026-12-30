@@ -18,8 +18,31 @@ internal sealed partial class TtyBody : Node
     private const int HelperOffset = 2;
 
     // AA2Play 0x54AFD0 orders each figure's small, middle and large animation frames together.
-    private static readonly string[] ChestSuffixes = ["_hosoS", "_hoso", "_hosoD", "_syou", "", "_dai", "_debuS", "_debu", "_debuD"];
-    private static readonly string[] ChestBones = ["a01_J_MuneL_01", "a01_J_MuneL_02", "a01_J_ChikuL_01", "a01_J_ChikuL_02", "a01_J_MuneR_01", "a01_J_MuneR_02", "a01_J_ChikuR_01", "a01_J_ChikuR_02"];
+    private static readonly string[] ChestSuffixes =
+    [
+        "_hosoS",
+        "_hoso",
+        "_hosoD",
+        "_syou",
+        "",
+        "_dai",
+        "_debuS",
+        "_debu",
+        "_debuD"
+    ];
+
+    private static readonly string[] ChestBones =
+    [
+        "a01_J_MuneL_01",
+        "a01_J_MuneL_02",
+        "a01_J_ChikuL_01",
+        "a01_J_ChikuL_02",
+        "a01_J_MuneR_01",
+        "a01_J_MuneR_02",
+        "a01_J_ChikuR_01",
+        "a01_J_ChikuR_02"
+    ];
+
     private Parameters _animated;
     private List<Chain> _chains = [];
     private ChestRange? _chestRange;

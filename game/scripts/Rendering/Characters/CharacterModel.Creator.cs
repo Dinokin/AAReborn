@@ -1,5 +1,4 @@
-﻿using AAReborn.Characters.Appearance;
-using AAReborn.Characters.Appearance.Overrides;
+﻿using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Rendering.Characters.HighDetail;
 using AAReborn.Rendering.Characters.Shared;
 using Godot;

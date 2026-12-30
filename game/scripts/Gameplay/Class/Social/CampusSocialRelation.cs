@@ -45,7 +45,13 @@ internal sealed class CampusSocialRelation
 
     internal int[] Counts { get; } = new int[RelationshipAxisCount];
 
-    internal int[] Levels { get; } = [2, 2, 2, 2];
+    internal int[] Levels { get; } =
+    [
+        2,
+        2,
+        2,
+        2
+    ];
 
     internal int TokenCount => _tokens.Count;
 

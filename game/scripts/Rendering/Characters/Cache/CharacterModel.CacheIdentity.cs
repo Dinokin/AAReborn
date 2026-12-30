@@ -15,7 +15,12 @@ internal static partial class CharacterModel
         ReadOnlySpan<char> installation = Assets.Files.Identity;
         var hash = new XxHash128();
         hash.Append("base"u8);
-        hash.Append(MemoryMarshal.AsBytes([installation.Length, male ? 0 : 1]));
+
+        hash.Append(MemoryMarshal.AsBytes([
+            installation.Length,
+            male ? 0 : 1
+        ]));
+
         hash.Append(MemoryMarshal.AsBytes(installation));
         hash.Append(fields[OriginalCardFields.MaleHeight..OriginalCardFields.Intelligence]);
         overrides?.AppendCacheIdentity(hash, member);
@@ -28,7 +33,13 @@ internal static partial class CharacterModel
         var hash = new XxHash128();
         hash.Append("outfit"u8);
         hash.Append(MemoryMarshal.AsBytes(baseKey.AsSpan()));
-        hash.Append(MemoryMarshal.AsBytes([key.Height, key.Slot, key.Variant]));
+
+        hash.Append(MemoryMarshal.AsBytes([
+            key.Height,
+            key.Slot,
+            key.Variant
+        ]));
+
         hash.Append(MemoryMarshal.AsBytes(key.Prefix.AsSpan()));
 
         if (outfit is not null)

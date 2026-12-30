@@ -8,12 +8,42 @@ internal sealed class CampusSocialMood
     private const int BaselineTokenCount = 3;
     private const int RemovedTokenThreshold = 100;
     private const int DefaultMoodAxis = 8;
-    private static readonly int[] DefaultMoodTokens = [DefaultMoodAxis, DefaultMoodAxis, DefaultMoodAxis];
 
-    private static readonly (int Trait, int Axis)[] BaselineTraits = [(9, 0), (10, 1), (11, 2), (12, 4), (13, 6), (14, 7), (15, 8), (17, 5), (18, 3)];
+    private static readonly int[] DefaultMoodTokens =
+    [
+        DefaultMoodAxis,
+        DefaultMoodAxis,
+        DefaultMoodAxis
+    ];
+
+    private static readonly (int Trait, int Axis)[] BaselineTraits =
+    [
+        (9, 0),
+        (10, 1),
+        (11, 2),
+        (12, 4),
+        (13, 6),
+        (14, 7),
+        (15, 8),
+        (17, 5),
+        (18, 3)
+    ];
 
     private readonly List<int> _baseline = new();
-    private readonly List<int> _currentTokens = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+
+    private readonly List<int> _currentTokens =
+    [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+    ];
+
     private readonly List<int> _removed = new();
 
     internal CampusSocialMood(CampusSocialState.Actor actor, MoodProgress? saved)
@@ -24,7 +54,12 @@ internal sealed class CampusSocialMood
             {
                 if (actor.HasTrait(trait))
                 {
-                    int[] initialTokens = [axis, axis];
+                    int[] initialTokens =
+                    [
+                        axis,
+                        axis
+                    ];
+
                     _baseline.AddRange(initialTokens);
                 }
             }

@@ -7,7 +7,26 @@ internal sealed record CreatorPreviewUpdate(RosterMember Member, CreatorPreviewC
 
 internal sealed partial class CreatorDocument
 {
-    private static readonly string[] PaletteFields = ["skinColor", "hairColor", "glassesColor", "eyebrowColor", "leftEyeColor", "rightEyeColor", "lipColor", "lipOpacity", "pubicShape", "pubicOpacity", "pubicColor", "nippleType", "nippleColor", "nippleOpacity", "tanType", "tanOpacity", "mosaic"];
+    private static readonly string[] PaletteFields =
+    [
+        "skinColor",
+        "hairColor",
+        "glassesColor",
+        "eyebrowColor",
+        "leftEyeColor",
+        "rightEyeColor",
+        "lipColor",
+        "lipOpacity",
+        "pubicShape",
+        "pubicOpacity",
+        "pubicColor",
+        "nippleType",
+        "nippleColor",
+        "nippleOpacity",
+        "tanType",
+        "tanOpacity",
+        "mosaic"
+    ];
 
     private static readonly HashSet<string> ShapeFields =
     [
@@ -56,8 +75,20 @@ internal sealed partial class CreatorDocument
         "hairAdjust3"
     ];
 
-    private static readonly string[] EyeTextureFields = ["eyeTexture", "eyeHighlight"];
-    private static readonly HashSet<string> NonVisualFields = ["personality", "sociability", "voicePitch", "fightingStyle", "rainbowCard"];
+    private static readonly string[] EyeTextureFields =
+    [
+        "eyeTexture",
+        "eyeHighlight"
+    ];
+
+    private static readonly HashSet<string> NonVisualFields =
+    [
+        "personality",
+        "sociability",
+        "voicePitch",
+        "fightingStyle",
+        "rainbowCard"
+    ];
 
     internal static bool AppliesContinuousPreview(string key) => PaletteFields.Contains(key) || ShapeFields.Contains(key);
 

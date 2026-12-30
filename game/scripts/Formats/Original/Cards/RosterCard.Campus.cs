@@ -42,7 +42,18 @@ public static partial class RosterCard
     {
         ReadOnlySpan<byte> fields = NativeFields(card);
 
-        return new CampusCardAbilities([fields[OriginalCardFields.Intelligence], fields[OriginalCardFields.Strength]], [fields[OriginalCardFields.IntelligenceRank], fields[OriginalCardFields.StrengthRank], fields[NativeClubGrade]], [ReadInt32(fields, OriginalCardFields.IntelligenceValue), ReadInt32(fields, OriginalCardFields.StrengthValue), ReadInt32(fields, NativeClubValue)]);
+        return new CampusCardAbilities([
+            fields[OriginalCardFields.Intelligence],
+            fields[OriginalCardFields.Strength]
+        ], [
+            fields[OriginalCardFields.IntelligenceRank],
+            fields[OriginalCardFields.StrengthRank],
+            fields[NativeClubGrade]
+        ], [
+            ReadInt32(fields, OriginalCardFields.IntelligenceValue),
+            ReadInt32(fields, OriginalCardFields.StrengthValue),
+            ReadInt32(fields, NativeClubValue)
+        ]);
     }
 
     internal static CampusCardTraits ReadCampusTraits(ReadOnlySpan<byte> card)

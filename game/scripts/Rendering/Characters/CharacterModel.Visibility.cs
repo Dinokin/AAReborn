@@ -1,5 +1,4 @@
 using AAReborn.Formats.Original.Models;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Settings;
 using Godot;
 using OrderedCharacterMesh = AAReborn.Rendering.Characters.Shared.Materials.OrderedCharacterMesh;
@@ -17,7 +16,13 @@ internal static partial class CharacterModel
     private const string WornCondomFrame = "S00_O_gomu00";
     private const string StrapOnFrame = "A00_O_dan00";
     private const string EncounterAccessoryVisibleMetadata = "encounter_accessory_visible";
-    private static readonly string[] SkirtBranchNames = ["A00_null_Lo", "A00_null_So", "A00_null_Su_n"];
+
+    private static readonly string[] SkirtBranchNames =
+    [
+        "A00_null_Lo",
+        "A00_null_So",
+        "A00_null_Su_n"
+    ];
 
     private static Func<string, bool> ModelVisibility(XxModel source, Func<string, bool> stock, Func<string, bool>? replacement = null)
     {

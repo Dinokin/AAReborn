@@ -66,7 +66,8 @@ internal sealed partial class CampusSocialState
 
             foreach ((Actor moodOwner, int block, Actor recipient) in new[]
             {
-                (sender, InitiatorMoodBlock, responder), (responder, RecipientMoodBlock, sender)
+                (sender, InitiatorMoodBlock, responder),
+                (responder, RecipientMoodBlock, sender)
             })
             {
                 float[] moodBlock = _conversationResponseMoods![moodEffectRow].Skip(block).Take(moodAxisCount).ToArray();
@@ -123,7 +124,10 @@ internal sealed partial class CampusSocialState
 
         foreach ((int trait, int traitResponseRow) in new[]
         {
-            (11, 18), (26, 19), (17, 20), (27, 21)
+            (11, 18),
+            (26, 19),
+            (17, 20),
+            (27, 21)
         })
         {
             if (responder.HasTrait(trait))

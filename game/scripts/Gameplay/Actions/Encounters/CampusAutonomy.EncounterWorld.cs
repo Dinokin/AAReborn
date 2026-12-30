@@ -17,34 +17,44 @@ internal sealed partial class CampusAutonomy
     private static readonly CampusGesture[,] EncounterGestures =
     {
         {
-            CampusGesture.HugGive, CampusGesture.HugReceive
+            CampusGesture.HugGive,
+            CampusGesture.HugReceive
         },
         {
-            CampusGesture.HeadPatGive, CampusGesture.HeadPatReceive
+            CampusGesture.HeadPatGive,
+            CampusGesture.HeadPatReceive
         },
         {
-            CampusGesture.TouchFemaleGive, CampusGesture.TouchFemaleReceive
+            CampusGesture.TouchFemaleGive,
+            CampusGesture.TouchFemaleReceive
         },
         {
-            CampusGesture.EncounterPrimarySelector19, CampusGesture.EncounterSecondarySelector19
+            CampusGesture.EncounterPrimarySelector19,
+            CampusGesture.EncounterSecondarySelector19
         },
         {
-            CampusGesture.EncounterPrimarySelector20, CampusGesture.EncounterSecondarySelector20
+            CampusGesture.EncounterPrimarySelector20,
+            CampusGesture.EncounterSecondarySelector20
         },
         {
-            CampusGesture.EncounterPrimarySelector21, CampusGesture.EncounterSecondarySelector21
+            CampusGesture.EncounterPrimarySelector21,
+            CampusGesture.EncounterSecondarySelector21
         },
         {
-            CampusGesture.EncounterPrimarySelector22, CampusGesture.EncounterSecondarySelector22
+            CampusGesture.EncounterPrimarySelector22,
+            CampusGesture.EncounterSecondarySelector22
         },
         {
-            CampusGesture.EncounterPrimarySelector23, CampusGesture.EncounterSecondarySelector23
+            CampusGesture.EncounterPrimarySelector23,
+            CampusGesture.EncounterSecondarySelector23
         },
         {
-            CampusGesture.EncounterPrimarySelector24, CampusGesture.EncounterSecondarySelector24
+            CampusGesture.EncounterPrimarySelector24,
+            CampusGesture.EncounterSecondarySelector24
         },
         {
-            CampusGesture.EncounterPrimarySelector25, CampusGesture.EncounterSecondarySelector25
+            CampusGesture.EncounterPrimarySelector25,
+            CampusGesture.EncounterSecondarySelector25
         }
     };
 

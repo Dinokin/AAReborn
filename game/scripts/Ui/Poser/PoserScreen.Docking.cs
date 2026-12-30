@@ -78,7 +78,8 @@ public partial class PoserScreen
 
         foreach (ToolPanel tool in new[]
         {
-            ToolPanel.Animation, ToolPanel.Environment
+            ToolPanel.Animation,
+            ToolPanel.Environment
         })
         {
             var body = new VBoxContainer

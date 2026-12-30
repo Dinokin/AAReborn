@@ -6,7 +6,13 @@ internal static class ExtendedSaveOptions
 {
     internal const string Group = "extsave";
 
-    internal static readonly CampusPeriod[] AutosavePeriods = [CampusPeriod.Lunch, CampusPeriod.BeforeClubs, CampusPeriod.Evening, CampusPeriod.Home];
+    internal static readonly CampusPeriod[] AutosavePeriods =
+    [
+        CampusPeriod.Lunch,
+        CampusPeriod.BeforeClubs,
+        CampusPeriod.Evening,
+        CampusPeriod.Home
+    ];
 
     internal static string AutosavePeriodSetting(CampusPeriod period) => FormattableString.Invariant($"autosave_period_{(int)period}");
 

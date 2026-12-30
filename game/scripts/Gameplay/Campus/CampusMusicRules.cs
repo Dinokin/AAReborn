@@ -77,8 +77,30 @@ internal static class CampusMusicRules
     private const int HateRelationshipAxis = 3;
 
     // 00567794: raw jump-table targets; 0056746C: category-to-track dispatch.
-    private static readonly int[] MoodCategories = [2, 7, 5, 5, 3, 4, 0, 1, 6];
-    private static readonly int[] CategoryTracks = [5, 6, 0, 3, 4, 2, 7, 1];
+    private static readonly int[] MoodCategories =
+    [
+        2,
+        7,
+        5,
+        5,
+        3,
+        4,
+        0,
+        1,
+        6
+    ];
+
+    private static readonly int[] CategoryTracks =
+    [
+        5,
+        6,
+        0,
+        3,
+        4,
+        2,
+        7,
+        1
+    ];
 
     internal static int CategoryForMood(int mood) => (uint)mood < MoodCount ? MoodCategories[mood] : EmptyRoomCategory;
 

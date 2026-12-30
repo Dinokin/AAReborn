@@ -89,11 +89,21 @@ internal static partial class AauTriggerInterpreter
         {
             AauExpression variable = action.Parameters[0];
             EmitAssign(variable, action.Parameters[1]);
-            int head = Branch(Function(AauValueKind.Boolean, (int)AauBooleanOpcode.GreaterEqualsIntegers, [variable, action.Parameters[2]]));
+
+            int head = Branch(Function(AauValueKind.Boolean, (int)AauBooleanOpcode.GreaterEqualsIntegers, [
+                variable,
+                action.Parameters[2]
+            ]));
+
             var branches = new LoopBranches();
             Append(action.Children, branches);
             RedirectAll(branches.Continues, instructions.Count);
-            EmitAssign(variable, Function(AauValueKind.Integer, (int)AauIntegerOpcode.AddIntegers, [variable, Literal(1)]));
+
+            EmitAssign(variable, Function(AauValueKind.Integer, (int)AauIntegerOpcode.AddIntegers, [
+                variable,
+                Literal(1)
+            ]));
+
             int back = Branch(Literal(true));
             Redirect(back, head);
             Redirect(head, instructions.Count);
@@ -102,12 +112,18 @@ internal static partial class AauTriggerInterpreter
 
         void EmitAssign(AauExpression variable, AauExpression right)
         {
-            instructions.Add(new AauAction((int)AauActionOpcode.Assign, [variable, right], []));
+            instructions.Add(new AauAction((int)AauActionOpcode.Assign, [
+                variable,
+                right
+            ], []));
         }
 
         int Branch(AauExpression condition)
         {
-            instructions.Add(new AauAction((int)AauActionOpcode.JumpIf, [Literal(0), condition], []));
+            instructions.Add(new AauAction((int)AauActionOpcode.JumpIf, [
+                Literal(0),
+                condition
+            ], []));
 
             return instructions.Count - 1;
         }
@@ -116,7 +132,11 @@ internal static partial class AauTriggerInterpreter
         {
             instructions[branch] = instructions[branch] with
             {
-                Parameters = [Literal(destination - branch - 1), instructions[branch].Parameters[1]]
+                Parameters =
+                [
+                    Literal(destination - branch - 1),
+                    instructions[branch].Parameters[1]
+                ]
             };
         }
 

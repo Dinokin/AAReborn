@@ -9,8 +9,30 @@ public partial class ClubSetupScreen : ClassSetupScreen
 {
     // DEVIATION: allow names up to the save field capacity so longer translated names fit.
     private const int ClubNameLimit = ClassSaveFile.ClubNameBytes - 1;
-    private static readonly string[] DefaultNames = ["Track", "Swimming", "Baseball", "Volley", "Dojo", "Fine arts", "Culture", "Other"];
-    private static readonly string[] CategoryNames = ["Running", "Swimming", "Outdoor ball game", "Indoor ball game", "Martial arts", "Music", "Japanese culture", "Other"];
+
+    private static readonly string[] DefaultNames =
+    [
+        "Track",
+        "Swimming",
+        "Baseball",
+        "Volley",
+        "Dojo",
+        "Fine arts",
+        "Culture",
+        "Other"
+    ];
+
+    private static readonly string[] CategoryNames =
+    [
+        "Running",
+        "Swimming",
+        "Outdoor ball game",
+        "Indoor ball game",
+        "Martial arts",
+        "Music",
+        "Japanese culture",
+        "Other"
+    ];
 
     private readonly Button[] _activities = new Button[CategoryNames.Length];
     private readonly Club[] _clubs = new Club[DefaultNames.Length];
@@ -59,7 +81,10 @@ public partial class ClubSetupScreen : ClassSetupScreen
 
         foreach (string state in new[]
         {
-            "normal", "hover", "pressed", "hover_pressed"
+            "normal",
+            "hover",
+            "pressed",
+            "hover_pressed"
         })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();

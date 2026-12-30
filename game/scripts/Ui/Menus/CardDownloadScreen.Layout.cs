@@ -634,7 +634,14 @@ public partial class CardDownloadScreen : Control
 
         foreach (string label in new[]
         {
-            "Most recent", "Least recent", "Most popular", "Most popular (month)", "Most popular (week)", "Highest voted", "Lowest voted", "Random"
+            "Most recent",
+            "Least recent",
+            "Most popular",
+            "Most popular (month)",
+            "Most popular (week)",
+            "Highest voted",
+            "Lowest voted",
+            "Random"
         })
             _order.AddItem(label);
 

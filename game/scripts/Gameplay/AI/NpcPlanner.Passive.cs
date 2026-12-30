@@ -22,7 +22,15 @@ internal sealed partial class NpcPlanner
         if (operationWeights is null)
         {
             uint rows = PassiveOperationRows(inputs, moodAxis);
-            operationWeights = [Weight(PassiveOperation.Prepare, schoolDay is not null), Weight(PassiveOperation.Wander, true), Weight(PassiveOperation.Train, !Setting("disable_training_study_and_clubs")), Weight(PassiveOperation.GoHome, schoolDay is not null && !Setting("prevent_npc_going_home"))];
+
+            operationWeights =
+            [
+                Weight(PassiveOperation.Prepare, schoolDay is not null),
+                Weight(PassiveOperation.Wander, true),
+                Weight(PassiveOperation.Train, !Setting("disable_training_study_and_clubs")),
+                Weight(PassiveOperation.GoHome, schoolDay is not null && !Setting("prevent_npc_going_home"))
+            ];
+
             work.PassiveWeights = operationWeights;
 
             ChoiceWeight Weight(PassiveOperation operation, bool enabled) => new((int)operation, enabled ? OperationWeight((int)operation, rows) : 0);
@@ -185,7 +193,15 @@ internal sealed partial class NpcPlanner
 
         bool HasAcceptedOuting()
         {
-            ReadOnlySpan<CampusAction> outings = [CampusAction.HaveFun, CampusAction.GoEat, CampusAction.GoToKaraoke, CampusAction.GroupHaveFun, CampusAction.GroupGoEat, CampusAction.GroupGoToKaraoke];
+            ReadOnlySpan<CampusAction> outings =
+            [
+                CampusAction.HaveFun,
+                CampusAction.GoEat,
+                CampusAction.GoToKaraoke,
+                CampusAction.GroupHaveFun,
+                CampusAction.GroupGoEat,
+                CampusAction.GroupGoToKaraoke
+            ];
 
             foreach (CampusAction outing in outings)
             {

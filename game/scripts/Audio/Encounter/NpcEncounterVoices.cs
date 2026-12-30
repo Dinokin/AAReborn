@@ -10,10 +10,33 @@ internal static class NpcEncounterVoices
     private const int AdditionalSharedSelector = 24;
     private const int AlternateFirstSelector = 25;
 
-    private static readonly string[] InitialFirst = ["_h0_000_04_00", "_h0_000_05_00", "_h0_000_06_00"];
-    private static readonly string[] Shared = ["_h0_002_00_00", "_h0_002_01_00", "_h0_002_02_00"];
-    private static readonly string[] AlternateSecond = ["_h0_005_03_00", "_h0_005_04_00", "_h0_005_05_00"];
-    private static readonly string[] AlternateFirst = ["_h0_005_00_00", "_h0_005_01_00", "_h0_005_02_00"];
+    private static readonly string[] InitialFirst =
+    [
+        "_h0_000_04_00",
+        "_h0_000_05_00",
+        "_h0_000_06_00"
+    ];
+
+    private static readonly string[] Shared =
+    [
+        "_h0_002_00_00",
+        "_h0_002_01_00",
+        "_h0_002_02_00"
+    ];
+
+    private static readonly string[] AlternateSecond =
+    [
+        "_h0_005_03_00",
+        "_h0_005_04_00",
+        "_h0_005_05_00"
+    ];
+
+    private static readonly string[] AlternateFirst =
+    [
+        "_h0_005_00_00",
+        "_h0_005_01_00",
+        "_h0_005_02_00"
+    ];
 
     internal static string? SelectSuffix(int selector, bool originalFirst, Func<int> draw)
     {

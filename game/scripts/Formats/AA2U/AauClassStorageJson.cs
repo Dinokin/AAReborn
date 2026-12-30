@@ -14,7 +14,15 @@ internal static class AauClassStorageJson
     private const string CardDataKey = "AAUData";
     private const string TraitPrefix = "trait_";
     private const string TraitModifiersPrefix = "traitMods_";
-    private static readonly string[] Attributes = ["virtue", "sociability", "intelligenceValue", "strengthValue", "clubValue"];
+
+    private static readonly string[] Attributes =
+    [
+        "virtue",
+        "sociability",
+        "intelligenceValue",
+        "strengthValue",
+        "clubValue"
+    ];
 
     internal static AauModuleSave? Read(Stream stream, ClassData details)
     {

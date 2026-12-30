@@ -29,7 +29,14 @@ internal static class CharacterGazeFormat
         if (mode is not (DescriptorMode.Standard or DescriptorMode.Extended))
             throw new InvalidDataException("Unsupported gaze descriptor mode.");
 
-        string[] names = eyes ? [ReadName(reader), ReadName(reader)] : [ReadName(reader)];
+        string[] names = eyes
+            ?
+            [
+                ReadName(reader),
+                ReadName(reader)
+            ]
+            : [ReadName(reader)];
+
         var slots = new Dictionary<int, Parameters>();
         int recordCount = reader.ReadUInt16();
 

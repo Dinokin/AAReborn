@@ -97,7 +97,15 @@ internal sealed partial class CampusWorld
             return false;
 
         int sociability = social.Sociability(actorSeat);
-        ReadOnlySpan<int> rates = [10, 25, 40, 55, 70];
+
+        ReadOnlySpan<int> rates =
+        [
+            10,
+            25,
+            40,
+            55,
+            70
+        ];
 
         if ((uint)sociability >= rates.Length)
             return false;

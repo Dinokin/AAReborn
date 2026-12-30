@@ -32,11 +32,34 @@ internal sealed partial class NpcPlanner
     private const int OrdinaryContestWinPayload = 1;
     private const int OrdinaryContestRecentMaximumClass = 2;
 
-    private static readonly OrdinaryHistoryRule[] DailyActivityHistoryRules = [new(191, 40), new(192, 39), new(193, 41), new(195, 43)];
-    private static readonly OrdinaryHistoryRule[] PairedRelationshipHistoryRules = [new(218, 12), new(219, 9)];
+    private static readonly OrdinaryHistoryRule[] DailyActivityHistoryRules =
+    [
+        new(191, 40),
+        new(192, 39),
+        new(193, 41),
+        new(195, 43)
+    ];
+
+    private static readonly OrdinaryHistoryRule[] PairedRelationshipHistoryRules =
+    [
+        new(218, 12),
+        new(219, 9)
+    ];
+
     private OrdinaryPopularity? _ordinaryPopularity;
-    private static ReadOnlySpan<int> OrdinaryContestHistoryTypes => [OrdinaryConversationContestHistoryType, OrdinaryEncounterContestHistoryType];
-    private static ReadOnlySpan<int> OrdinaryKissAliases => [(int)CampusAction.GoodMorningKiss, (int)CampusAction.GoodbyeKiss, (int)CampusAction.UnpromptedKiss];
+
+    private static ReadOnlySpan<int> OrdinaryContestHistoryTypes =>
+    [
+        OrdinaryConversationContestHistoryType,
+        OrdinaryEncounterContestHistoryType
+    ];
+
+    private static ReadOnlySpan<int> OrdinaryKissAliases =>
+    [
+        (int)CampusAction.GoodMorningKiss,
+        (int)CampusAction.GoodbyeKiss,
+        (int)CampusAction.UnpromptedKiss
+    ];
 
     private OrdinaryPopularity GetOrdinaryPopularity(PlanningInputs inputs)
     {

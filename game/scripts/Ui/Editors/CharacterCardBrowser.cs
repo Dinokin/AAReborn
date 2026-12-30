@@ -131,7 +131,10 @@ internal static class CharacterCardBrowser
 
         foreach (Label label in new[]
         {
-            characterName, personality, filename, modified
+            characterName,
+            personality,
+            filename,
+            modified
         })
         {
             label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -189,7 +192,9 @@ internal static class CharacterCardBrowser
 
         foreach (CardGender gender in new[]
         {
-            CardGender.All, CardGender.Male, CardGender.Female
+            CardGender.All,
+            CardGender.Male,
+            CardGender.Female
         })
         {
             var filter = new Button
@@ -500,8 +505,8 @@ internal static class CharacterCardBrowser
         int? finger = null;
         Vector2 origin = default;
         double scrollStart = 0;
-        bool scrolling = false;
-        bool doubleTap = false;
+        var scrolling = false;
+        var doubleTap = false;
         gallery.GuiInput += HandleTouch;
 
         void HandleTouch(InputEvent input)
@@ -511,6 +516,7 @@ internal static class CharacterCardBrowser
                 case InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse when mouse.Device == InputEvent.DeviceIdEmulation:
                     // ItemList selects on mouse-down, before a swipe can be distinguished from a tap.
                     gallery.AcceptEvent();
+
                     break;
                 case InputEventScreenTouch { Pressed: true, LongPress: false, Canceled: false } press when finger is null:
                     finger = press.Index;
@@ -518,6 +524,7 @@ internal static class CharacterCardBrowser
                     scrollStart = scrollbar.Value;
                     scrolling = false;
                     doubleTap = press.DoubleTap;
+
                     break;
                 case InputEventScreenDrag drag when drag.Index == finger:
                     if (!scrolling && origin.DistanceSquaredTo(drag.Position) <= tapSlop * tapSlop)
@@ -526,6 +533,7 @@ internal static class CharacterCardBrowser
                     scrolling = true;
                     scrollbar.Value = scrollStart + origin.Y - drag.Position.Y;
                     gallery.AcceptEvent();
+
                     break;
                 case InputEventScreenTouch { Pressed: false } release when release.Index == finger:
                     finger = null;
@@ -538,8 +546,13 @@ internal static class CharacterCardBrowser
                     if (index < 0)
                         return;
 
-                    gallery.Select(index);
+                    if (!gallery.IsSelected(index))
+                        gallery.Select(index);
+                    else if (!doubleTap)
+                        return;
+
                     gallery.EmitSignal(doubleTap ? ItemList.SignalName.ItemActivated : ItemList.SignalName.ItemSelected, index);
+
                     break;
                 default:
                     return;

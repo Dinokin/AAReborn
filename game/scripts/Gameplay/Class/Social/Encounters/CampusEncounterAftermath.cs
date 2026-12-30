@@ -99,7 +99,14 @@ internal sealed partial class CampusSocialState
                 if (points[0] + points[1] + points[2] + points[3] == 0)
                     return;
 
-                int[] integerPoints = [(int)points[0], (int)points[1], (int)points[2], (int)points[3]];
+                int[] integerPoints =
+                [
+                    (int)points[0],
+                    (int)points[1],
+                    (int)points[2],
+                    (int)points[3]
+                ];
+
                 rules.ApplyRelationshipValues(integerPoints, relationshipOwner, relationshipTarget, relationship, draw, requireTransformedSum: false);
             }
         }

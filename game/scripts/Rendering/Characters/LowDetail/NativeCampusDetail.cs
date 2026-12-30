@@ -44,7 +44,10 @@ internal static unsafe class NativeCampusDetail
 
         Span<Contact> contacts = stackalloc Contact[]
         {
-            new(body.FindBone("a01_J_UplegL_010"), leftKnee), new(leftKnee, body.FindBone("a01_J_FootL_01")), new(body.FindBone("a01_J_UplegR_010"), rightKnee), new(rightKnee, body.FindBone("a01_J_FootR_01"))
+            new(body.FindBone("a01_J_UplegL_010"), leftKnee),
+            new(leftKnee, body.FindBone("a01_J_FootL_01")),
+            new(body.FindBone("a01_J_UplegR_010"), rightKnee),
+            new(rightKnee, body.FindBone("a01_J_FootR_01"))
         };
 
         int bound;

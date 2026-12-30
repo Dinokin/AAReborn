@@ -48,7 +48,13 @@ internal sealed partial class CampusSocialState
         var marker = new object();
         _appliedEncounterInterruptions.Add(interruptionResult, marker);
         draw ??= CampusRandom.Draw;
-        Actor[] roles = [observer, targetActor, otherActor];
+
+        Actor[] roles =
+        [
+            observer,
+            targetActor,
+            otherActor
+        ];
 
         if (interruption.ActionId == (int)CampusAction.ContestEncounter)
         {
@@ -148,7 +154,14 @@ internal sealed partial class CampusSocialState
             float[] relationshipValues = table[relationshipRow];
             int relationshipBlockOffset = block * relationshipWidth;
             Span<float> relationshipBlockValues = relationshipValues.AsSpan(relationshipBlockOffset, relationshipWidth);
-            int[] points = [(int)relationshipBlockValues[0], (int)relationshipBlockValues[1], (int)relationshipBlockValues[2], (int)relationshipBlockValues[3]];
+
+            int[] points =
+            [
+                (int)relationshipBlockValues[0],
+                (int)relationshipBlockValues[1],
+                (int)relationshipBlockValues[2],
+                (int)relationshipBlockValues[3]
+            ];
 
             //545440/543240 skip a zero BASE sum, but do not gate again after
             // trait/orientation/backlog scaling. Preserve that distinction.

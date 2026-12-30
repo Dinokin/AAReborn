@@ -10,7 +10,18 @@ internal sealed partial class AauModuleCompatibility
 {
     private static readonly EncounterCounterKind[] SnapshotCounterKinds =
     [
-        EncounterCounterKind.PairEncounters, EncounterCounterKind.VaginalContacts, EncounterCounterKind.AnalContacts, EncounterCounterKind.ProtectionUses, EncounterCounterKind.CombinedClimaxes, EncounterCounterKind.SharedClimaxes, EncounterCounterKind.WeightedFinishes, EncounterCounterKind.InternalFinishes, EncounterCounterKind.AnalFinishes, EncounterCounterKind.OralFinishes, EncounterCounterKind.RiskyInternalFinishes, EncounterCounterKind.VaginalRefusals
+        EncounterCounterKind.PairEncounters,
+        EncounterCounterKind.VaginalContacts,
+        EncounterCounterKind.AnalContacts,
+        EncounterCounterKind.ProtectionUses,
+        EncounterCounterKind.CombinedClimaxes,
+        EncounterCounterKind.SharedClimaxes,
+        EncounterCounterKind.WeightedFinishes,
+        EncounterCounterKind.InternalFinishes,
+        EncounterCounterKind.AnalFinishes,
+        EncounterCounterKind.OralFinishes,
+        EncounterCounterKind.RiskyInternalFinishes,
+        EncounterCounterKind.VaginalRefusals
     ];
 
     private EncounterSnapshotRequest? EncounterSnapshotArguments(string[] arguments)

@@ -9,7 +9,19 @@ internal static class EncounterPositionNames
 
     // Preserve the original desktop grouping threshold independently of the visible row count.
     private const int BaseClimaxRowLimit = 16;
-    internal static readonly string[] PositionCategories = ["Caress", "Oral", "Mutual", "Vaginal", "Anal", "Caress climax", "Oral climax", "Vaginal climax", "Anal climax"];
+
+    internal static readonly string[] PositionCategories =
+    [
+        "Caress",
+        "Oral",
+        "Mutual",
+        "Vaginal",
+        "Anal",
+        "Caress climax",
+        "Oral climax",
+        "Vaginal climax",
+        "Anal climax"
+    ];
 
     internal static List<EncounterStyle>[] GroupPositions(IReadOnlyList<EncounterStyle> styles, int? pairMode)
     {

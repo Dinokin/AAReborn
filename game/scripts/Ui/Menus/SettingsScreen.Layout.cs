@@ -231,7 +231,8 @@ public partial class SettingsScreen
 
         foreach (string type in new[]
         {
-            "OptionButton", "LineEdit"
+            "OptionButton",
+            "LineEdit"
         })
         {
             theme.SetStylebox("normal", type, field);
@@ -251,7 +252,9 @@ public partial class SettingsScreen
 
         foreach (StyleBoxFlat style in new[]
         {
-            _actionStyle, _actionHover, pressed
+            _actionStyle,
+            _actionHover,
+            pressed
         })
         {
             style.ContentMarginLeft = 22;
@@ -271,7 +274,9 @@ public partial class SettingsScreen
 
         foreach (string state in new[]
         {
-            "normal", "pressed", "disabled"
+            "normal",
+            "pressed",
+            "disabled"
         })
             theme.SetStylebox(state, "CheckButton", empty);
 

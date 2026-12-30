@@ -5,7 +5,13 @@ namespace AAReborn.Gameplay.Class.Social;
 
 internal sealed partial class CampusSocialStatus
 {
-    private readonly List<RoomRequest>[] _roomRequests = [new(), new(), new(), new()];
+    private readonly List<RoomRequest>[] _roomRequests =
+    [
+        new(),
+        new(),
+        new(),
+        new()
+    ];
 
     internal bool HasMeetings => _roomRequests[(int)RoomRequestVector.FutureSent].Count != 0 || _roomRequests[(int)RoomRequestVector.FutureReceived].Count != 0;
 

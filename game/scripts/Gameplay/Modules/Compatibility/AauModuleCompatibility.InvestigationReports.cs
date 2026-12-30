@@ -15,7 +15,36 @@ internal sealed partial class AauModuleCompatibility
     private const int GossipThreshold = 300;
     private const int DispositionLoveWeight = 2;
 
-    private static readonly string[] InvestigationReputationFlags = ["Murderous", "Cheating", "Sex Crazed", "Brute", "Blackmailer", "Delinquent", "Dominant", "Forceful", "Homewrecker", "Hot Body", "Insecure", "Kidnapper", "Killer", "Martial Artist", "Moody", "Paranoid", "Pheromones", "Profane", "Resentful", "Sadist", "Saint", "Seducer", "Sex Addict", "Shaming", "Stalker", "Thief", "White Knight"];
+    private static readonly string[] InvestigationReputationFlags =
+    [
+        "Murderous",
+        "Cheating",
+        "Sex Crazed",
+        "Brute",
+        "Blackmailer",
+        "Delinquent",
+        "Dominant",
+        "Forceful",
+        "Homewrecker",
+        "Hot Body",
+        "Insecure",
+        "Kidnapper",
+        "Killer",
+        "Martial Artist",
+        "Moody",
+        "Paranoid",
+        "Pheromones",
+        "Profane",
+        "Resentful",
+        "Sadist",
+        "Saint",
+        "Seducer",
+        "Sex Addict",
+        "Shaming",
+        "Stalker",
+        "Thief",
+        "White Knight"
+    ];
 
     private InvestigationReport? InvestigationReportArguments(string[] arguments, InvestigationReportKind kind)
     {
@@ -63,7 +92,12 @@ internal sealed partial class AauModuleCompatibility
                 disclosed.Add(observation);
         }
 
-        invocation.WriteCard([new AauValue(report.Detective), new AauValue(report.Case + " murderer"), new AauValue(investigation.Members[investigation.Culprit].NativeKey)]);
+        invocation.WriteCard([
+            new AauValue(report.Detective),
+            new AauValue(report.Case + " murderer"),
+            new AauValue(investigation.Members[investigation.Culprit].NativeKey)
+        ]);
+
         detective.Store(reportKey, new AauStoredValue(disclosed.Select(static line => new AauStoredValue(new AauValue(line))).ToArray()));
     }
 
@@ -84,7 +118,10 @@ internal sealed partial class AauModuleCompatibility
         if (witness == investigation.Culprit)
         {
             // The companion chooses from every room in this range, including the culprit's real room.
-            int statedRoom = invocation.RandomInteger([new AauValue((int)CampusRoom.MainGate), new AauValue((int)CampusRoom.AthleticFieldPrivateRoom)]).Integer;
+            int statedRoom = invocation.RandomInteger([
+                new AauValue((int)CampusRoom.MainGate),
+                new AauValue((int)CampusRoom.AthleticFieldPrivateRoom)
+            ]).Integer;
 
             yield return $"At the time I was in {CampusRoomNames.Format((CampusRoom)statedRoom)}, doing nothing.";
         }

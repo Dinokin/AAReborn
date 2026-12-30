@@ -74,7 +74,11 @@ internal partial class HardlinkerScreen : ColorRect
 
         foreach (string style in new[]
         {
-            "normal", "pressed", "hover", "focus", "disabled"
+            "normal",
+            "pressed",
+            "hover",
+            "focus",
+            "disabled"
         })
             Theme.SetStylebox(style, "Button", clear);
 
@@ -183,7 +187,10 @@ internal partial class HardlinkerScreen : ColorRect
 
         foreach (string state in new[]
         {
-            "hover", "pressed", "focus", "hover_pressed"
+            "hover",
+            "pressed",
+            "focus",
+            "hover_pressed"
         })
         {
             button.AddThemeColorOverride($"font_{state}_color", ink);

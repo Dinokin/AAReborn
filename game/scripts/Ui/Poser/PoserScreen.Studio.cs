@@ -99,7 +99,8 @@ public partial class PoserScreen
 
         foreach (string state in new[]
         {
-            "normal", "focus"
+            "normal",
+            "focus"
         })
         {
             StyleBox input = Theme.GetStylebox(state, "LineEdit");
@@ -189,13 +190,28 @@ public partial class PoserScreen
         file.AddItem("Save stage");
         file.AddItem("Picture album…");
         file.AddItem("Return to title");
-        Action[] commands = [NewScene, ChooseScene, SaveScene, OpenAlbum, ReturnToTitle];
+
+        Action[] commands =
+        [
+            NewScene,
+            ChooseScene,
+            SaveScene,
+            OpenAlbum,
+            ReturnToTitle
+        ];
+
         file.IndexPressed += index => commands[index]();
 
         _editMenu = StudioMenu(row, "Edit");
         _editMenu.AddItem("Undo", (int)EditAction.Undo, (Key)KeyModifierMask.MaskCtrl | Key.Z);
         _editMenu.AddItem("Redo", (int)EditAction.Redo, (Key)KeyModifierMask.MaskCtrl | Key.Y);
-        Action[] edits = [Undo, Redo];
+
+        Action[] edits =
+        [
+            Undo,
+            Redo
+        ];
+
         _editMenu.IdPressed += id => edits[id]();
 
         PopupMenu view = StudioMenu(row, "View");

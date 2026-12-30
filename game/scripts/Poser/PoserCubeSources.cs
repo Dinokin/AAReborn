@@ -13,7 +13,16 @@ internal enum PoserCubeFace
 
 internal sealed record PoserCubeSources
 {
-    internal static ReadOnlySpan<PoserCubeFace> Faces => [PoserCubeFace.PositiveX, PoserCubeFace.NegativeX, PoserCubeFace.PositiveY, PoserCubeFace.NegativeY, PoserCubeFace.PositiveZ, PoserCubeFace.NegativeZ];
+    internal static ReadOnlySpan<PoserCubeFace> Faces =>
+    [
+        PoserCubeFace.PositiveX,
+        PoserCubeFace.NegativeX,
+        PoserCubeFace.PositiveY,
+        PoserCubeFace.NegativeY,
+        PoserCubeFace.PositiveZ,
+        PoserCubeFace.NegativeZ
+    ];
+
     internal string PositiveX { get; init; } = "";
     internal string NegativeX { get; init; } = "";
     internal string PositiveY { get; init; } = "";

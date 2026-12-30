@@ -16,10 +16,36 @@ internal sealed partial class CampusSocialState
     private const float RankingValueRange = 899f;
     private const int RecordItemCount = 3;
 
-    private static readonly MemberStatusCounter[] RecordCounters = [MemberStatusCounter.PartnerCount, MemberStatusCounter.EncounterPartnerCount, MemberStatusCounter.Rejections, MemberStatusCounter.FightVictories, MemberStatusCounter.WinsOverOthers, MemberStatusCounter.ClassesSkipped];
+    private static readonly MemberStatusCounter[] RecordCounters =
+    [
+        MemberStatusCounter.PartnerCount,
+        MemberStatusCounter.EncounterPartnerCount,
+        MemberStatusCounter.Rejections,
+        MemberStatusCounter.FightVictories,
+        MemberStatusCounter.WinsOverOthers,
+        MemberStatusCounter.ClassesSkipped
+    ];
 
-    private static readonly MemberStatusCounter[] RecordGrades = [MemberStatusCounter.AcademicGrade, MemberStatusCounter.SportsGrade, MemberStatusCounter.ClubGrade];
-    private static readonly int[] OpinionPriority = [0, 1, 2, 4, 5, 6, 7, 8, 9, 59];
+    private static readonly MemberStatusCounter[] RecordGrades =
+    [
+        MemberStatusCounter.AcademicGrade,
+        MemberStatusCounter.SportsGrade,
+        MemberStatusCounter.ClubGrade
+    ];
+
+    private static readonly int[] OpinionPriority =
+    [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        59
+    ];
 
     // 0x4c0570 chooses the first priority flag, otherwise a random active flag, with 9 as its default.
     internal int? RosterOpinion(int ownerSeat, int subjectSeat)

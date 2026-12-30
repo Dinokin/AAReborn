@@ -1,33 +1,26 @@
 ﻿using Godot;
+using Godot.Collections;
 
 namespace AAReborn.Ui;
 
 internal static class UiFonts
 {
-    internal enum Weight
-    {
-        Regular = 400,
-        Medium = 500,
-        Semibold = 600,
-        Bold = 700
-    }
-
     private static readonly FontVariation Regular = GD.Load<FontVariation>("res://game/themes/ui_font.tres");
     private static readonly FontFile Source = (FontFile)Regular.BaseFont;
-    private static readonly Godot.Collections.Array<Font> ThemeFallbacks = Regular.Fallbacks;
+    private static readonly Array<Font> ThemeFallbacks = Regular.Fallbacks;
     internal static readonly FontVariation Medium = Create(Weight.Medium);
     internal static readonly FontVariation Semibold = Create(Weight.Semibold);
     internal static readonly FontVariation Bold = Create(Weight.Bold);
 
-    internal static FontVariation Create(Weight weight, FontFile? face = null)
+    internal static FontVariation Create(Weight weight, FontFile? face = null) => new()
     {
-        return new FontVariation
+        BaseFont = face ?? Source,
+        Fallbacks = ThemeFallbacks,
+        VariationOpentype = new Dictionary
         {
-            BaseFont = face ?? Source,
-            Fallbacks = ThemeFallbacks,
-            VariationOpentype = new Godot.Collections.Dictionary { ["weight"] = (int)weight }
-        };
-    }
+            ["weight"] = (int)weight
+        }
+    };
 
     internal static FontFile CreateFace()
     {
@@ -37,5 +30,13 @@ internal static class UiFonts
         face.Set(FontFile.PropertyName.Data, bytes);
 
         return face;
+    }
+
+    internal enum Weight
+    {
+        Regular = 400,
+        Medium = 500,
+        Semibold = 600,
+        Bold = 700
     }
 }

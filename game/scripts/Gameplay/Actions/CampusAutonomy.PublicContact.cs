@@ -365,7 +365,8 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participantSeat in new[]
         {
-            routine.Seat, contact.Recipient
+            routine.Seat,
+            contact.Recipient
         })
         {
             _world.SetMotion(participantSeat, new CampusActorMotion(false));

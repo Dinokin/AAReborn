@@ -22,7 +22,8 @@ internal sealed partial class CampusSocialState
                 //43DC30 also contacts the named subject with both speakers.
                 foreach (int speaker in new[]
                 {
-                    initiator, recipient
+                    initiator,
+                    recipient
                 })
                     RecordConversationContact(speaker, subjectSeat);
         });

@@ -143,7 +143,14 @@ internal sealed class MmdCoverage
         if (normalized == "タイ" || normalized.AsSpan().IndexOfAny("髪袖") >= 0)
             return true;
 
-        ReadOnlySpan<string> japanese = ["スカート", "リボン", "ケープ", "マント", "アクセサリ"];
+        ReadOnlySpan<string> japanese =
+        [
+            "スカート",
+            "リボン",
+            "ケープ",
+            "マント",
+            "アクセサリ"
+        ];
 
         foreach (string family in japanese)
         {
@@ -151,7 +158,17 @@ internal sealed class MmdCoverage
                 return true;
         }
 
-        ReadOnlySpan<string> english = ["hair", "skirt", "ribbon", "cape", "cloak", "sleeve", "accessory", "outfit"];
+        ReadOnlySpan<string> english =
+        [
+            "hair",
+            "skirt",
+            "ribbon",
+            "cape",
+            "cloak",
+            "sleeve",
+            "accessory",
+            "outfit"
+        ];
 
         foreach (string family in english)
         {

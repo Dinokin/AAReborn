@@ -124,7 +124,8 @@ internal sealed partial class NpcPlanner
 
         bool playerHasNoRecentEncounterWitnessOfActor = !new[]
         {
-            7, 8
+            7,
+            8
         }.Any(witnessHistoryType => social.HasHistoryEvent(details.PlayerSeat, witnessHistoryType, null, 2, actorSeat));
 
         AddCoefficientRowIf(coefficientRows, 32, playerHasNoRecentEncounterWitnessOfActor);
@@ -162,7 +163,9 @@ internal sealed partial class NpcPlanner
         bool competitiveWithContestWinOrFightLossHistory = social.HasTrait(actorSeat, 27) &&
             new[]
             {
-                30, 23, 25
+                30,
+                23,
+                25
             }.Any(historyType => social.HasHistoryEvent(actorSeat, historyType, 1, null));
 
         AddCoefficientRowIf(coefficientRows, 74, competitiveWithContestWinOrFightLossHistory);
@@ -172,7 +175,12 @@ internal sealed partial class NpcPlanner
 
         foreach (int traitIndex in new[]
         {
-            0, 1, 2, 3, 6, 11
+            0,
+            1,
+            2,
+            3,
+            6,
+            11
         })
         {
             int coefficientRow = 42 + traitIndex;
@@ -366,7 +374,13 @@ internal sealed partial class NpcPlanner
 
         foreach ((int, int) pair in new[]
         {
-            (187, 50), (189, 51), (191, 52), (194, 54), (195, 67), (196, 68), (201, 48)
+            (187, 50),
+            (189, 51),
+            (191, 52),
+            (194, 54),
+            (195, 67),
+            (196, 68),
+            (201, 48)
         })
         {
             int historyCoefficientRow = pair.Item1;
@@ -459,7 +473,9 @@ internal sealed partial class NpcPlanner
 
         bool hasRecentOutingActivityHistory = new[]
         {
-            39, 40, 41
+            39,
+            40,
+            41
         }.Any(outingHistoryType => social.HasHistoryEvent(actorSeat, outingHistoryType, null, 1));
 
         AddCoefficientRowIf(coefficientRows, 249, hasRecentOutingActivityHistory);
@@ -469,7 +485,9 @@ internal sealed partial class NpcPlanner
 
         int traitCount = new[]
         {
-            10, 12, 26
+            10,
+            12,
+            26
         }.Count(trait => social.HasTrait(actorSeat, trait));
 
         bool hasOneShyMelancholicOrIndecisiveTrait = traitCount == 1;

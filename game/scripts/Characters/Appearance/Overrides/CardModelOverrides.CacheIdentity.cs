@@ -24,7 +24,12 @@ internal sealed partial class CardModelOverrides
             for (var index = 0; index < layers.Count; index++)
             {
                 AauExtraHair hair = layers[index];
-                hash.Append([hair.Slot, hair.Flip, hair.Adjustment]);
+
+                hash.Append([
+                    hair.Slot,
+                    hair.Flip,
+                    hair.Adjustment
+                ]);
             }
         }
 

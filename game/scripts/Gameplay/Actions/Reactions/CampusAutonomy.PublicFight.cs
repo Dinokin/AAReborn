@@ -312,7 +312,8 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participantSeat in new[]
         {
-            routine.Seat, fightController.Outcome.Conversation.RecipientSeat
+            routine.Seat,
+            fightController.Outcome.Conversation.RecipientSeat
         })
         {
             bool fallen = winner.HasValue && participantSeat != winner;
@@ -354,7 +355,12 @@ internal sealed partial class CampusAutonomy
 
     private sealed class PublicFight(CampusPublicFightOutcome outcome, double clock)
     {
-        internal readonly int[] NextMotionMs = [0, 0];
+        internal readonly int[] NextMotionMs =
+        [
+            0,
+            0
+        ];
+
         internal readonly CampusPublicFightOutcome Outcome = outcome;
         internal double ElapsedMs;
         internal double LastClock = clock;

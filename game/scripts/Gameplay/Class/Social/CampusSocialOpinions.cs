@@ -75,7 +75,15 @@ internal sealed partial class CampusSocialState
         OpinionField.LovedStudent
     ];
 
-    private static readonly OpinionField[] ActivityOpinionFields = [OpinionField.TeacherEncounter, OpinionField.TeacherLover, OpinionField.ManyPartners, OpinionField.GoodChemistry, OpinionField.Shameless, OpinionField.IntruderHate];
+    private static readonly OpinionField[] ActivityOpinionFields =
+    [
+        OpinionField.TeacherEncounter,
+        OpinionField.TeacherLover,
+        OpinionField.ManyPartners,
+        OpinionField.GoodChemistry,
+        OpinionField.Shameless,
+        OpinionField.IntruderHate
+    ];
 
     private static readonly OpinionField[] RomanceOpinionFields =
     [
@@ -205,7 +213,10 @@ internal sealed partial class CampusSocialState
 
     private void RefreshEncounterInterestOpinion(Actor owner, Actor subject)
     {
-        RefreshOpinions(owner, subject.Seat, [OpinionField.EncounterInterest, OpinionField.InexperiencedInterest]);
+        RefreshOpinions(owner, subject.Seat, [
+            OpinionField.EncounterInterest,
+            OpinionField.InexperiencedInterest
+        ]);
     }
 
     private void RefreshOpinions(Actor owner, int targetSeat, ReadOnlySpan<OpinionField> fields)

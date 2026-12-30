@@ -73,7 +73,11 @@ internal sealed partial class CampusConversationSession
 
         CampusInterruptionResponses responses = social.InterruptionResponses(details.PlayerSeat, Partner, secondParticipant);
 
-        return [new CampusInterruptionReply(Partner, CampusConversationLines.ConversationInterventionResponseRow + responses.Selected), new CampusInterruptionReply(secondParticipant, CampusConversationLines.ConversationInterventionResponseRow + responses.Partner)];
+        return
+        [
+            new CampusInterruptionReply(Partner, CampusConversationLines.ConversationInterventionResponseRow + responses.Selected),
+            new CampusInterruptionReply(secondParticipant, CampusConversationLines.ConversationInterventionResponseRow + responses.Partner)
+        ];
     }
 
     internal CampusEncounterInterruption PreparePlayerEncounterInterruption(int action)
@@ -109,7 +113,9 @@ internal sealed partial class CampusConversationSession
 
         int[] classmates = new[]
         {
-            interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat
+            interruption.ObserverSeat,
+            interruption.TargetSeat,
+            interruption.OtherSeat
         }.Where(seat => seat != details.PlayerSeat).ToArray();
 
         Partner = classmates[0];

@@ -6,7 +6,12 @@ namespace AAReborn.Rendering.Characters.Shared.Materials;
 internal static class CharacterMaterialPasses
 {
     internal const int WritePriority = -2;
+
     private const int ReadPriority = -1;
+
+    // The body replaces the stencil byte, so even camera-sorted readers must finish first.
+    internal const int SimpleBodyPriority = (int)Material.RenderPriorityMax;
+    private const int CameraPriority = SimpleBodyPriority - 1;
     private const string SpatialDeclaration = "shader_type spatial;";
     internal static readonly StringName CreatorHairGlossMetadata = "creator_hair_gloss";
     private static readonly StringName DirectToonSource = "direct_toon_source";
@@ -54,7 +59,7 @@ internal static class CharacterMaterialPasses
         return pass switch
         {
             CharacterDrawPass.Early or CharacterDrawPass.OrderedEarly => operation == XxStencilOperation.Read ? ReadPriority : WritePriority,
-            CharacterDrawPass.SortByCamera or CharacterDrawPass.SortWithoutDepthTest => (int)Material.RenderPriorityMax,
+            CharacterDrawPass.SortByCamera or CharacterDrawPass.SortWithoutDepthTest => CameraPriority,
             _ => throw new ArgumentOutOfRangeException(nameof(pass))
         };
     }

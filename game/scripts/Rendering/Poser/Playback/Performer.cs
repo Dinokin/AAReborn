@@ -12,7 +12,16 @@ namespace AAReborn.Rendering.Poser.Playback;
 
 internal sealed class Performer(PoserInstance entry, PoserPerformerTracks tracks)
 {
-    private static readonly string[] CameraSightlineBones = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Hip_010", "a01_J_LegL_01", "a01_J_LegR_01"];
+    private static readonly string[] CameraSightlineBones =
+    [
+        "a01_J_Neck_03",
+        "a01_J_Spin_020",
+        "a01_J_ArmL_01",
+        "a01_J_ArmR_01",
+        "a01_J_Hip_010",
+        "a01_J_LegL_01",
+        "a01_J_LegR_01"
+    ];
 
     internal readonly PoserInstance Entry = entry;
     internal readonly PoserPerformerTracks Tracks = tracks;

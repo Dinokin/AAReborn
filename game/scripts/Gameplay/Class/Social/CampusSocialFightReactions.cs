@@ -75,7 +75,8 @@ internal sealed partial class CampusSocialState
         if (ReadRelationshipPoints(_reactionRelationships[CampusFightReactionEffects.RelationshipRow(reactionToken)], points))
             foreach (int relationshipTargetSeat in new[]
             {
-                firstTargetSeat, otherTarget
+                firstTargetSeat,
+                otherTarget
             })
             {
                 rules.ApplyRelationshipValues(points, actor, _actors[relationshipTargetSeat], _relationships[(observer, relationshipTargetSeat)], draw, requireTransformedSum: false);
@@ -93,7 +94,8 @@ internal sealed partial class CampusSocialState
 
         foreach (int moodSourceSeat in new[]
         {
-            firstTargetSeat, otherTarget
+            firstTargetSeat,
+            otherTarget
         })
         {
             Actor moodSourceActor = _actors[moodSourceSeat];

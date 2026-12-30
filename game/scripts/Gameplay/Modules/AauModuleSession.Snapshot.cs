@@ -10,7 +10,14 @@ internal sealed partial class AauModuleSession
 {
     private static readonly ModuleFacePart[] FaceParts = Enum.GetValues<ModuleFacePart>();
 
-    private static readonly CharacterLiquidRegion[] DecalRegions = [CharacterLiquidRegion.UpperFront, CharacterLiquidRegion.UpperBack, CharacterLiquidRegion.LowerFront, CharacterLiquidRegion.LowerBack, CharacterLiquidRegion.Head];
+    private static readonly CharacterLiquidRegion[] DecalRegions =
+    [
+        CharacterLiquidRegion.UpperFront,
+        CharacterLiquidRegion.UpperBack,
+        CharacterLiquidRegion.LowerFront,
+        CharacterLiquidRegion.LowerBack,
+        CharacterLiquidRegion.Head
+    ];
 
     internal AauModuleSave? Capture(ClassData details, bool includeWorld = false)
     {

@@ -32,7 +32,13 @@ internal sealed partial class CampusSocialState
         if (!CanResolveConversationInterruption(actionId, observer, selected, otherSeat))
             return null;
 
-        Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
+        Actor[] roles =
+        [
+            _actors[observer],
+            _actors[selected],
+            _actors[otherSeat]
+        ];
+
         int controllerResponse = actionId == (int)CampusAction.ContestEncounter ? (int)CampusResponse.Accepted : (int)CampusResponse.Refused;
         RecordPublicPairContact(roles[(int)EncounterInterruptionRole.Observer], roles[(int)EncounterInterruptionRole.Target]);
         bool targetHasAcceptedIgnoreRequest = roles[(int)EncounterInterruptionRole.Target].HasAcceptedIgnoreRequest(observer);

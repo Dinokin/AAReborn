@@ -251,47 +251,139 @@ internal sealed partial class CampusSocialState
         switch (grade)
         {
             case 1:
-                cursor += Fill(tickets[cursor..], 0, [50, 0, 0], band);
-                cursor += Fill(tickets[cursor..], 1, [50, 50, 50], band);
-                Fill(tickets[cursor..], 2, [0, 50, 50], band);
+                cursor += Fill(tickets[cursor..], 0, [
+                    50,
+                    0,
+                    0
+                ], band);
+
+                cursor += Fill(tickets[cursor..], 1, [
+                    50,
+                    50,
+                    50
+                ], band);
+
+                Fill(tickets[cursor..], 2, [
+                    0,
+                    50,
+                    50
+                ], band);
 
                 break;
             case 2:
-                cursor += Fill(tickets[cursor..], 1, [50, 0, 0], band);
-                cursor += Fill(tickets[cursor..], 2, [50, 50, 50], band);
-                Fill(tickets[cursor..], 3, [0, 50, 50], band);
+                cursor += Fill(tickets[cursor..], 1, [
+                    50,
+                    0,
+                    0
+                ], band);
+
+                cursor += Fill(tickets[cursor..], 2, [
+                    50,
+                    50,
+                    50
+                ], band);
+
+                Fill(tickets[cursor..], 3, [
+                    0,
+                    50,
+                    50
+                ], band);
 
                 break;
             case 3:
-                cursor += Fill(tickets[cursor..], 2, [50, 0, 0], band);
-                cursor += Fill(tickets[cursor..], 3, [50, 50, 50], band);
-                Fill(tickets[cursor..], 4, [0, 50, 50], band);
+                cursor += Fill(tickets[cursor..], 2, [
+                    50,
+                    0,
+                    0
+                ], band);
+
+                cursor += Fill(tickets[cursor..], 3, [
+                    50,
+                    50,
+                    50
+                ], band);
+
+                Fill(tickets[cursor..], 4, [
+                    0,
+                    50,
+                    50
+                ], band);
 
                 break;
             case 4:
-                cursor += Fill(tickets[cursor..], 3, [50, 20, 20], band);
-                Fill(tickets[cursor..], 4, [50, 80, 80], band);
+                cursor += Fill(tickets[cursor..], 3, [
+                    50,
+                    20,
+                    20
+                ], band);
+
+                Fill(tickets[cursor..], 4, [
+                    50,
+                    80,
+                    80
+                ], band);
 
                 break;
             case 5:
-                cursor += Fill(tickets[cursor..], 3, [20, 0, 0], band);
-                cursor += Fill(tickets[cursor..], 4, [80, 80, 50], band);
-                Fill(tickets[cursor..], 5, [0, 20, 50], band);
+                cursor += Fill(tickets[cursor..], 3, [
+                    20,
+                    0,
+                    0
+                ], band);
+
+                cursor += Fill(tickets[cursor..], 4, [
+                    80,
+                    80,
+                    50
+                ], band);
+
+                Fill(tickets[cursor..], 5, [
+                    0,
+                    20,
+                    50
+                ], band);
 
                 break;
             case 6:
-                cursor += Fill(tickets[cursor..], 4, [80, 50, 20], band);
-                Fill(tickets[cursor..], 5, [20, 50, 80], band);
+                cursor += Fill(tickets[cursor..], 4, [
+                    80,
+                    50,
+                    20
+                ], band);
+
+                Fill(tickets[cursor..], 5, [
+                    20,
+                    50,
+                    80
+                ], band);
 
                 break;
             case 7:
-                cursor += Fill(tickets[cursor..], 4, [50, 20, 0], band);
-                Fill(tickets[cursor..], 5, [50, 80, 100], band);
+                cursor += Fill(tickets[cursor..], 4, [
+                    50,
+                    20,
+                    0
+                ], band);
+
+                Fill(tickets[cursor..], 5, [
+                    50,
+                    80,
+                    100
+                ], band);
 
                 break;
             case 8:
-                cursor += Fill(tickets[cursor..], 4, [20, 0, 0], band);
-                Fill(tickets[cursor..], 5, [80, 100, 100], band);
+                cursor += Fill(tickets[cursor..], 4, [
+                    20,
+                    0,
+                    0
+                ], band);
+
+                Fill(tickets[cursor..], 5, [
+                    80,
+                    100,
+                    100
+                ], band);
 
                 break;
             default:

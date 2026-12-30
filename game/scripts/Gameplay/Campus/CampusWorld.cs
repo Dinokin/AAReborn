@@ -12,7 +12,16 @@ internal readonly record struct CampusActorLocation(int Room, Transform3D Pose);
 internal sealed partial class CampusWorld(ClassData details, CampusRoomRoutes routes, Func<int, IReadOnlyList<Transform3D>> spawnAnchors, CampusMovementSources movement)
 {
     // Public rooms from the Monday morning capture, with a classroom stop for the test.
-    private static readonly int[] InitialPlacementRooms = [(int)CampusRoom.CampusRoute, (int)CampusRoom.BuildingEntrance, (int)CampusRoom.ClassroomFront, (int)CampusRoom.Classroom, (int)CampusRoom.CafeteriaFront, (int)CampusRoom.AthleticField];
+    private static readonly int[] InitialPlacementRooms =
+    [
+        (int)CampusRoom.CampusRoute,
+        (int)CampusRoom.BuildingEntrance,
+        (int)CampusRoom.ClassroomFront,
+        (int)CampusRoom.Classroom,
+        (int)CampusRoom.CafeteriaFront,
+        (int)CampusRoom.AthleticField
+    ];
+
     private readonly Dictionary<int, IReadOnlyList<Transform3D>> _anchors = [];
     private readonly List<int> _karaokeParty = [];
     private readonly Dictionary<int, CampusActorLocation> _locations = [];

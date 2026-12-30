@@ -11,9 +11,35 @@ internal sealed partial class CampusSocialRules
     private const float TrainingSecondAverageBoundary = 26.1f;
     private const float TrainingThirdAverageBoundary = 30.1f;
     private const int TrainingTicketCount = 100;
-    private static readonly int[] TrainingMoodWeights = [35, 20, 25, 10, 5, 0, 15, 40, 30];
-    private static readonly int[] TrainingGain = [-4, 2, 4, 6];
-    private static readonly int[] MixedClubGain = [-1, 0, 1, 2];
+
+    private static readonly int[] TrainingMoodWeights =
+    [
+        35,
+        20,
+        25,
+        10,
+        5,
+        0,
+        15,
+        40,
+        30
+    ];
+
+    private static readonly int[] TrainingGain =
+    [
+        -4,
+        2,
+        4,
+        6
+    ];
+
+    private static readonly int[] MixedClubGain =
+    [
+        -1,
+        0,
+        1,
+        2
+    ];
 
     internal void ApplyTrainingMood(int activityMoodRow, Actor moodOwner, Func<int> draw)
     {

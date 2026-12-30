@@ -87,7 +87,13 @@ internal sealed partial class CreatorDocument
         CharacterEmbeddedAsset[] assets = EmbeddedAssets;
 
         if (look != _defaultLook && _importedAssets?.Value is { Length: > 0 } packed)
-            assets = assets.Length == 0 ? packed : [.. packed, .. assets];
+            assets = assets.Length == 0
+                ? packed
+                :
+                [
+                    .. packed,
+                    .. assets
+                ];
 
         var member = new RosterMember(Family, Given, look.Gender, 0, "", filename)
         {

@@ -38,7 +38,11 @@ internal sealed partial class MmdBodyMotion
         if (NativeMmd.Runtime->Arm(_rig.Handle, &joints, side.LateralSign, ref fit) == 0)
             throw new InvalidOperationException("Missing MMD rig joint.");
 
-        _bindings.Add(new Binding(joints.Collar, new Calibration(Quaternion.Identity, Quaternion.Identity), [shoulderParent, shoulder], collarSpine));
+        _bindings.Add(new Binding(joints.Collar, new Calibration(Quaternion.Identity, Quaternion.Identity), [
+            shoulderParent,
+            shoulder
+        ], collarSpine));
+
         Bind(joints.ShoulderSkin.Optional, shoulderParent, shoulder);
         Bind(joints.Arm, new Calibration(Quaternion.Identity, fit.Upper), new Influence(shoulderParent, -1f), shoulderChild, upperArm, upperTwist);
         var calibratedUpper = new Calibration(fit.Upper, fit.Upper);

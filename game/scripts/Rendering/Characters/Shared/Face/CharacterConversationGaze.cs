@@ -72,7 +72,19 @@ internal sealed unsafe class CharacterConversationGaze
             return CharacterGazeFormat.ReadLookTargets(targetDatBytes);
 
         // Native 0x5074E0 supplies offsets when the DAT is missing.
-        Vector3[] positions = [new(0, 0, -2.5f), new(0, 0, 7), new(0, 1, 0), new(-1, 1, 0), new(-1, 0, 0), new(-1, -1, 0), new(0, -1, 0), new(1, -1, 0), new(1, 0, 0), new(1, 1, 0)];
+        Vector3[] positions =
+        [
+            new(0, 0, -2.5f),
+            new(0, 0, 7),
+            new(0, 1, 0),
+            new(-1, 1, 0),
+            new(-1, 0, 0),
+            new(-1, -1, 0),
+            new(0, -1, 0),
+            new(1, -1, 0),
+            new(1, 0, 0),
+            new(1, 1, 0)
+        ];
 
         return new LookTargets(new Transform3D(Basis.Identity, new Vector3(0, -.3f, 3)), Array.ConvertAll(positions, targetOffset => new Transform3D(Basis.Identity, targetOffset)));
     }

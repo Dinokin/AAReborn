@@ -6,7 +6,15 @@ internal sealed partial class CampusSocialState
 {
     private const int EncounterMaximumCompatibility = 999;
     private const int EncounterOutsideCompatibilityDivisor = 2;
-    private static readonly int[] EncounterCompatibilityThresholds = [99, 199, 399, 699, 999];
+
+    private static readonly int[] EncounterCompatibilityThresholds =
+    [
+        99,
+        199,
+        399,
+        699,
+        999
+    ];
 
     private void ApplyEncounterEndSnapshot(EncounterActorPair actors, CampusEncounterSession? session)
     {
@@ -130,7 +138,8 @@ internal sealed partial class CampusSocialState
 
         foreach ((Actor owner, Actor partner) in new[]
         {
-            (initiator, recipient), (recipient, initiator)
+            (initiator, recipient),
+            (recipient, initiator)
         })
         {
             // 0x4793E0 changes compatibility symmetrically, preserving nonzero values at a minimum of 1.

@@ -23,7 +23,13 @@ internal sealed partial class CampusSocialState
         if (!CanResolveFightInterruption(observer, selected, otherSeat))
             return null;
 
-        Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
+        Actor[] roles =
+        [
+            _actors[observer],
+            _actors[selected],
+            _actors[otherSeat]
+        ];
+
         CampusSocialRules rules = _rules!;
         //4397E0/43C0E0 provisionally enters65 with response0.587C00 returns
         //before a response lottery, then43DC30 records a second contact.

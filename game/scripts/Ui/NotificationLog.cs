@@ -27,8 +27,18 @@ internal sealed partial class NotificationLog : VBoxContainer
             FillTo = Vector2.Right,
             Gradient = new Gradient
             {
-                Offsets = [0, 1f - (float)FadeWidth / GradientWidth, 1],
-                Colors = [new Color("071d48ed"), new Color("0b2653c9"), new Color("0b265300")]
+                Offsets =
+                [
+                    0,
+                    1f - (float)FadeWidth / GradientWidth,
+                    1
+                ],
+                Colors =
+                [
+                    new Color("071d48ed"),
+                    new Color("0b2653c9"),
+                    new Color("0b265300")
+                ]
             }
         }
     };

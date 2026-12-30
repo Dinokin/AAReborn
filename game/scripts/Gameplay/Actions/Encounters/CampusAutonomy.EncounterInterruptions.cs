@@ -34,7 +34,9 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participantSeat in new[]
         {
-            routine.Seat, targetSeat, otherParticipantSeat
+            routine.Seat,
+            targetSeat,
+            otherParticipantSeat
         })
         {
             CampusAiActivity activity = ReadAiActivity(participantSeat);
@@ -80,7 +82,9 @@ internal sealed partial class CampusAutonomy
         if (interruption.ActionId != (int)CampusAction.ContestEncounter)
             foreach (int participantSeat in new[]
             {
-                interruption.ObserverSeat, interruption.TargetSeat, interruption.OtherSeat
+                interruption.ObserverSeat,
+                interruption.TargetSeat,
+                interruption.OtherSeat
             })
                 _encounterRoleFlags.Remove(participantSeat);
 
@@ -106,7 +110,8 @@ internal sealed partial class CampusAutonomy
 
         foreach (int originalParticipantSeat in new[]
         {
-            selected, otherSeat
+            selected,
+            otherSeat
         })
         {
             CampusAiActivity activity = ReadAiActivity(originalParticipantSeat);
@@ -121,7 +126,8 @@ internal sealed partial class CampusAutonomy
 
         foreach (int originalParticipantSeat in new[]
         {
-            selected, otherSeat
+            selected,
+            otherSeat
         })
         {
             int partner = originalParticipantSeat == selected ? _class.PlayerSeat : selected;
@@ -140,7 +146,8 @@ internal sealed partial class CampusAutonomy
     {
         foreach (int originalParticipantSeat in new[]
         {
-            request.InitiatorSeat, request.RecipientSeat
+            request.InitiatorSeat,
+            request.RecipientSeat
         })
         {
             _encounterRoleFlags.Remove(originalParticipantSeat);
@@ -169,7 +176,9 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participantSeat in new[]
         {
-            task.ObserverSeat, task.TargetSeat, task.OtherSeat
+            task.ObserverSeat,
+            task.TargetSeat,
+            task.OtherSeat
         })
         {
             if (task.ActionId != (int)CampusAction.ContestEncounter)

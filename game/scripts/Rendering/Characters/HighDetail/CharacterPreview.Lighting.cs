@@ -1,4 +1,3 @@
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Materials;
 using AAReborn.Settings;
 using Godot;

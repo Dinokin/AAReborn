@@ -4,7 +4,12 @@ namespace AAReborn.Gameplay.Modules;
 
 internal readonly record struct AauRelationshipPoints(int Love, int Like, int Dislike, int Hate)
 {
-    internal AauStoredValue ToStoredValue() => new([new AauValue(Love), new AauValue(Like), new AauValue(Dislike), new AauValue(Hate)]);
+    internal AauStoredValue ToStoredValue() => new([
+        new AauValue(Love),
+        new AauValue(Like),
+        new AauValue(Dislike),
+        new AauValue(Hate)
+    ]);
 
     internal static AauRelationshipPoints? FromStoredValue(AauStoredValue stored)
     {

@@ -4,7 +4,17 @@ namespace AAReborn.Ui;
 
 internal static class ClubIcons
 {
-    private static readonly string[] IconNames = ["track", "swimming", "baseball", "volley", "dojo", "music", "culture", "other"];
+    private static readonly string[] IconNames =
+    [
+        "track",
+        "swimming",
+        "baseball",
+        "volley",
+        "dojo",
+        "music",
+        "culture",
+        "other"
+    ];
 
     internal static string Name(int index) => IconNames[index];
 

@@ -14,7 +14,9 @@ internal sealed partial class CampusAutonomy
     {
         foreach (int participantSeat in new[]
         {
-            encounter.InitiatorSeat, encounter.RecipientSeat, encounter.ThirdSeat
+            encounter.InitiatorSeat,
+            encounter.RecipientSeat,
+            encounter.ThirdSeat
         })
         {
             CampusAiActivity activity = ReadAiActivity(participantSeat);
@@ -43,7 +45,9 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participantSeat in new[]
         {
-            encounter.InitiatorSeat, encounter.RecipientSeat, encounter.ThirdSeat
+            encounter.InitiatorSeat,
+            encounter.RecipientSeat,
+            encounter.ThirdSeat
         })
         {
             _encounterParticipants.Remove(participantSeat);

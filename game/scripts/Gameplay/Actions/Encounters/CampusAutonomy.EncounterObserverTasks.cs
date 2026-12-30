@@ -54,7 +54,8 @@ internal sealed partial class CampusAutonomy
         if (useParticipantsOutgoingLove)
             foreach (int observedParticipantSeat in new[]
             {
-                choice.TargetSeat, choice.OtherSeat ?? NoActivitySeat
+                choice.TargetSeat,
+                choice.OtherSeat ?? NoActivitySeat
             })
             {
                 if (observedParticipantSeat < 0)

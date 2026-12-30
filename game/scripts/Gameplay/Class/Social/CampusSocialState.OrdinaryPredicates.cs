@@ -55,7 +55,11 @@ internal sealed partial class CampusSocialState
 
         TriadOwnerFacts? ownerFacts = null;
 
-        return OrdinaryTriadEligible([_actors[owner], _actors[recipient], partnerActor], ref ownerFacts, cycleDay);
+        return OrdinaryTriadEligible([
+            _actors[owner],
+            _actors[recipient],
+            partnerActor
+        ], ref ownerFacts, cycleDay);
     }
 
     internal bool OrdinaryHasEligibleTriad(int owner, int cycleDay)
@@ -81,7 +85,11 @@ internal sealed partial class CampusSocialState
 
             for (int secondCandidateIndex = firstCandidateIndex + 1; secondCandidateIndex < candidateCount; secondCandidateIndex++)
             {
-                if (OrdinaryTriadEligible([ownerActor, recipient, _actors[others[secondCandidateIndex]]], ref ownerFacts, cycleDay))
+                if (OrdinaryTriadEligible([
+                    ownerActor,
+                    recipient,
+                    _actors[others[secondCandidateIndex]]
+                ], ref ownerFacts, cycleDay))
                     return true;
             }
         }

@@ -13,7 +13,21 @@ namespace AAReborn.Ui.Wardrobe;
 public partial class WardrobeScreen
 {
     private const int FullPercent = 100;
-    private static readonly string[] Parts = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
+
+    private static readonly string[] Parts =
+    [
+        "Top 1",
+        "Top 2",
+        "Top 3",
+        "Top 4",
+        "Bottom 1",
+        "Bottom 2",
+        "Underwear",
+        "Socks",
+        "Indoor shoes",
+        "Outdoor shoes"
+    ];
+
     private int _colorPart;
     private Action? _revert;
     private bool _skirt = true;

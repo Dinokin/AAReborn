@@ -102,7 +102,13 @@ internal sealed partial class CampusSocialState
         if (GameSession.EffectiveAutoPlayer || !_actors.TryGetValue(observer, out Actor? actor) || !_actors.TryGetValue(firstParticipantSeat, out Actor? firstParticipantActor) || !_actors.TryGetValue(secondParticipantSeat, out Actor? secondParticipantActor) || observer == firstParticipantSeat || observer == secondParticipantSeat || firstParticipantSeat == secondParticipantSeat)
             return false;
 
-        Actor[] members = [actor, firstParticipantActor, secondParticipantActor];
+        Actor[] members =
+        [
+            actor,
+            firstParticipantActor,
+            secondParticipantActor
+        ];
+
         Actor? man = Array.Find(members, member => member.Gender == 0);
 
         if (man is null || !man.IsPlayer)

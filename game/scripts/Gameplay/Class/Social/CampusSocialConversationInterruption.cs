@@ -53,7 +53,14 @@ internal sealed partial class CampusSocialState
         const int contestOtherOpinionOffset = 0x45;
         const int contestWinnerOpinionOffset = 0x46;
         const int relationshipWidth = 4;
-        Actor[] roles = [_actors[observer], _actors[selected], _actors[otherSeat]];
+
+        Actor[] roles =
+        [
+            _actors[observer],
+            _actors[selected],
+            _actors[otherSeat]
+        ];
+
         CampusSocialRules rules = _rules!;
         //4397E0 reuses the old pair controller via43C0E0/43C610 before43C280.
         //587C00 returns0 for63..68 before its lottery/effects.43DC30 contacts

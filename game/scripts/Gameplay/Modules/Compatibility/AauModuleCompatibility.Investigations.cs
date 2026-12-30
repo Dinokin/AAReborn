@@ -67,7 +67,10 @@ internal sealed partial class AauModuleCompatibility
             foreach (int target in seats.Keys)
             {
                 if (target != seat)
-                    relationships[target] = new AauStoredValue([AauModuleSession.ReadDirectedRelationshipPoints(social, new CampusDirectedPair(seat, target)).ToStoredValue(), new AauValue(social.HasLover(seat, target))]);
+                    relationships[target] = new AauStoredValue([
+                        AauModuleSession.ReadDirectedRelationshipPoints(social, new CampusDirectedPair(seat, target)).ToStoredValue(),
+                        new AauValue(social.HasLover(seat, target))
+                    ]);
             }
 
             members[seat] = new AauStoredValue(new Dictionary<string, AauStoredValue>(StringComparer.Ordinal)
@@ -161,7 +164,11 @@ internal sealed partial class AauModuleCompatibility
             return;
 
         if (SupplementalInteger(arguments, 1) is int detective)
-            invocation.WriteCard([new AauValue(detective), new AauValue(AssignedInvestigation), new AauValue(ClosedInvestigation)]);
+            invocation.WriteCard([
+                new AauValue(detective),
+                new AauValue(AssignedInvestigation),
+                new AauValue(ClosedInvestigation)
+            ]);
 
         CloseInvestigation(arguments[0]);
     }

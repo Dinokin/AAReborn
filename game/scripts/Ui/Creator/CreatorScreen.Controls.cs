@@ -24,7 +24,15 @@ public partial class CreatorScreen
     private const int SliderNumberWidth = 48;
     private const int FullOpacityPercent = 100;
     private const int InlineFieldLabelWidth = 70;
-    private static readonly string[] HairPartNames = ["Front", "Sides", "Back", "Extra"];
+
+    private static readonly string[] HairPartNames =
+    [
+        "Front",
+        "Sides",
+        "Back",
+        "Extra"
+    ];
+
     private static readonly Vector2 VoiceReplaySize = new(26, 26);
 
 
@@ -47,7 +55,11 @@ public partial class CreatorScreen
     {
         foreach (string key in new[]
         {
-            "eyeWidth", "eyeHeight", "eyePosition", "eyeSpacing", "eyeAngle"
+            "eyeWidth",
+            "eyeHeight",
+            "eyePosition",
+            "eyeSpacing",
+            "eyeAngle"
         })
             FieldSlider(key);
 
@@ -65,7 +77,9 @@ public partial class CreatorScreen
 
         foreach (string key in new[]
         {
-            "irisWidth", "irisHeight", "irisPosition"
+            "irisWidth",
+            "irisHeight",
+            "irisPosition"
         })
             FieldSlider(key);
     }
@@ -629,11 +643,21 @@ public partial class CreatorScreen
 
         foreach (string key in new[]
         {
-            "chestRoundness", "chestDirection", "chestHeight", "chestSpacing", "chestDepth"
+            "chestRoundness",
+            "chestDirection",
+            "chestHeight",
+            "chestSpacing",
+            "chestDepth"
         })
             FieldSlider(key);
 
-        List<CreatorCatalog.Choice> softnessChoices = [new(0, "Soft"), new(1, "Medium"), new(2, "Hard")];
+        List<CreatorCatalog.Choice> softnessChoices =
+        [
+            new(0, "Soft"),
+            new(1, "Medium"),
+            new(2, "Hard")
+        ];
+
         var selectedSoftness = (int)Document.Get("chestSoftness");
 
         Choice("Softness", softnessChoices, selectedSoftness, softnessId => Change(d =>
@@ -647,7 +671,22 @@ public partial class CreatorScreen
     {
         string height = Document.Gender == 0 ? "maleHeight" : "height";
         string heightLabel = Document.Gender == 0 ? "Body type" : "Height";
-        List<CreatorCatalog.Choice> heightChoices = Document.Gender == 0 ? [new CreatorCatalog.Choice(0, "Delicate"), new CreatorCatalog.Choice(1, "Normal"), new CreatorCatalog.Choice(2, "Tall"), new CreatorCatalog.Choice(3, "Large build")] : [new CreatorCatalog.Choice(0, "Lowest"), new CreatorCatalog.Choice(1, "Normal"), new CreatorCatalog.Choice(2, "Highest")];
+
+        List<CreatorCatalog.Choice> heightChoices = Document.Gender == 0
+            ?
+            [
+                new CreatorCatalog.Choice(0, "Delicate"),
+                new CreatorCatalog.Choice(1, "Normal"),
+                new CreatorCatalog.Choice(2, "Tall"),
+                new CreatorCatalog.Choice(3, "Large build")
+            ]
+            :
+            [
+                new CreatorCatalog.Choice(0, "Lowest"),
+                new CreatorCatalog.Choice(1, "Normal"),
+                new CreatorCatalog.Choice(2, "Highest")
+            ];
+
         var selectedHeight = (int)Document.Get(height);
 
         Choice(heightLabel, heightChoices, selectedHeight, heightId => Change(d =>
@@ -658,7 +697,13 @@ public partial class CreatorScreen
 
         if (Document.Gender == 1)
         {
-            List<CreatorCatalog.Choice> figureChoices = [new(0, "Thin"), new(1, "Normal"), new(2, "Chubby")];
+            List<CreatorCatalog.Choice> figureChoices =
+            [
+                new(0, "Thin"),
+                new(1, "Normal"),
+                new(2, "Chubby")
+            ];
+
             var selectedFigure = (int)Document.Get("figure");
 
             Choice("Build", figureChoices, selectedFigure, figureId => Change(d =>

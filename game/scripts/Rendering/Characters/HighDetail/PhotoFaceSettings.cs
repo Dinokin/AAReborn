@@ -1,5 +1,4 @@
 using AAReborn.Formats.AA2U;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 

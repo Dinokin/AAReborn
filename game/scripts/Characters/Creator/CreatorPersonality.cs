@@ -21,7 +21,12 @@ internal static class CreatorPersonality
         (CreatorPreference.Bukkake, "Bukkake")
     ];
 
-    internal static readonly (CreatorItem Item, string Label)[] Items = [(CreatorItem.Lover, "Lover's Item"), (CreatorItem.Friend, "Friend's Item"), (CreatorItem.Sexual, "Sexual Item")];
+    internal static readonly (CreatorItem Item, string Label)[] Items =
+    [
+        (CreatorItem.Lover, "Lover's Item"),
+        (CreatorItem.Friend, "Friend's Item"),
+        (CreatorItem.Sexual, "Sexual Item")
+    ];
 
     internal static string PreferenceKey(CreatorPreference preference) => $"preference{(int)preference}";
 }

@@ -9,11 +9,40 @@ internal static partial class CreatorCatalog
 {
     internal const string HairHighlightField = "hairHighlight";
     internal const string RightIrisField = "rightIrisTexture";
-    internal static readonly List<Choice> MaleSocks = [new(0, "None"), new(1, "Socks")];
-    internal static readonly List<Choice> FemaleSocks = [new(0, "None"), new(1, "Knee socks"), new(2, "Short socks"), new(3, "Loose socks"), new(4, "Ankle socks"), new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")];
-    internal static readonly List<Choice> FemaleShoes = [new(0, "0 - None"), new(1, "1 - Slippers"), new(2, "2 - Loafers"), new(3, "3 - Sneakers"), new(4, "4 - Pumps")];
+
+    internal static readonly List<Choice> MaleSocks =
+    [
+        new(0, "None"),
+        new(1, "Socks")
+    ];
+
+    internal static readonly List<Choice> FemaleSocks =
+    [
+        new(0, "None"),
+        new(1, "Knee socks"),
+        new(2, "Short socks"),
+        new(3, "Loose socks"),
+        new(4, "Ankle socks"),
+        new(OriginalLegSelection.IntegratedSockSelection, "Pantyhose")
+    ];
+
+    internal static readonly List<Choice> FemaleShoes =
+    [
+        new(0, "0 - None"),
+        new(1, "1 - Slippers"),
+        new(2, "2 - Loafers"),
+        new(3, "3 - Sneakers"),
+        new(4, "4 - Pumps")
+    ];
+
     internal static readonly List<Choice> MaleShoes = FemaleShoes.GetRange(0, 4);
-    internal static readonly List<Choice> SkirtLengths = [new(0, "Long"), new(1, "Short")];
+
+    internal static readonly List<Choice> SkirtLengths =
+    [
+        new(0, "Long"),
+        new(1, "Short")
+    ];
+
     private static Assets? _assetsOwner;
     private static readonly Dictionary<int, List<Hair>> HairCache = [];
     private static readonly Dictionary<(int Gender, int Height, int Slot), List<Choice>> ClothingStatesCache = [];

@@ -26,7 +26,11 @@ internal static class CampusFightReactionRules
 
             foreach (int relationshipFactorRow in new[]
             {
-                59, 63, 64, 65, 70
+                59,
+                63,
+                64,
+                65,
+                70
             })
             {
                 if (rows[relationshipFactorRow])
@@ -37,7 +41,9 @@ internal static class CampusFightReactionRules
 
             foreach (int lateFactorRow in new[]
             {
-                129, 130, 131
+                129,
+                130,
+                131
             })
             {
                 if (rows[lateFactorRow])

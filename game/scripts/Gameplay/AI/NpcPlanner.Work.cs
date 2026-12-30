@@ -7,7 +7,25 @@ namespace AAReborn.Gameplay.AI;
 
 internal sealed partial class NpcPlanner
 {
-    private static readonly string[] PlanningFlags = ["disable_npc_to_pc_action", "disable_npc_to_npc_action", "disable_auto_pc_action", "disable_everyone_actions", "disable_intimate_actions", "disable_insults_and_rumors", "disable_violence", "disable_commands", "disable_club_invitations", "disable_ask_to_be_lover", "disable_breakup", "disable_close_contact", "prevent_npc_going_home", "disable_sexual_acts_outside_scenes", "disable_training_study_and_clubs", "everyone_in_mood"];
+    private static readonly string[] PlanningFlags =
+    [
+        "disable_npc_to_pc_action",
+        "disable_npc_to_npc_action",
+        "disable_auto_pc_action",
+        "disable_everyone_actions",
+        "disable_intimate_actions",
+        "disable_insults_and_rumors",
+        "disable_violence",
+        "disable_commands",
+        "disable_club_invitations",
+        "disable_ask_to_be_lover",
+        "disable_breakup",
+        "disable_close_contact",
+        "prevent_npc_going_home",
+        "disable_sexual_acts_outside_scenes",
+        "disable_training_study_and_clubs",
+        "everyone_in_mood"
+    ];
 
     internal static ReadOnlySpan<string> PlanningFlagNames => PlanningFlags;
 

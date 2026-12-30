@@ -20,7 +20,18 @@ internal enum CampusPeriod
 internal static class CampusSchedule
 {
     internal const int ExamIntervalDays = 14;
-    private static readonly int[] ClubRooms = [(int)CampusRoom.AthleticField, (int)CampusRoom.Pool, (int)CampusRoom.BallSportsFacility, (int)CampusRoom.Gymnasium, (int)CampusRoom.MartialArtsHall, (int)CampusRoom.ArtRoom, (int)CampusRoom.JapaneseStyleRoom, (int)CampusRoom.MultipurposeRoom];
+
+    private static readonly int[] ClubRooms =
+    [
+        (int)CampusRoom.AthleticField,
+        (int)CampusRoom.Pool,
+        (int)CampusRoom.BallSportsFacility,
+        (int)CampusRoom.Gymnasium,
+        (int)CampusRoom.MartialArtsHall,
+        (int)CampusRoom.ArtRoom,
+        (int)CampusRoom.JapaneseStyleRoom,
+        (int)CampusRoom.MultipurposeRoom
+    ];
 
     internal static CampusPeriod SkipClassDestination(CampusPeriod period)
     {

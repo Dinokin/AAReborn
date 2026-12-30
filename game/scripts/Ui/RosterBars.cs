@@ -14,8 +14,6 @@ internal enum BarLayout
 
 internal sealed class RosterBars
 {
-    internal readonly record struct LabelFont(Font Typeface, int Size);
-
     internal const int SideInset = 64;
     internal const int ButtonGap = 22;
     internal const int FooterButtonWidth = 184;
@@ -155,10 +153,7 @@ internal sealed class RosterBars
         }
     }
 
-    internal Label RoomLabel(Control parent, string name, Rect2 bounds, int size)
-    {
-        return PlaceLabel(parent, name, bounds, new LabelFont(Lettering, size));
-    }
+    internal Label RoomLabel(Control parent, string name, Rect2 bounds, int size) => PlaceLabel(parent, name, bounds, new LabelFont(Lettering, size));
 
     internal static Label PlaceLabel(Control parent, string name, Rect2 bounds, LabelFont font)
     {
@@ -247,4 +242,6 @@ internal sealed class RosterBars
 
         return fill;
     }
+
+    internal readonly record struct LabelFont(Font Typeface, int Size);
 }

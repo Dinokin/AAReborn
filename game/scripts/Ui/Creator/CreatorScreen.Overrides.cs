@@ -1,5 +1,4 @@
 using AAReborn.AssetLoading;
-using AAReborn.Characters.Appearance;
 using AAReborn.Characters.Appearance.Overrides;
 using AAReborn.Storage.Cards;
 using AAReborn.Storage.Installation;
@@ -11,7 +10,13 @@ namespace AAReborn.Ui.Creator;
 
 public partial class CreatorScreen
 {
-    private static readonly AauFileOverrideKind[] OverridePages = [AauFileOverrideKind.TextureReplacement, AauFileOverrideKind.ArchiveReplacement, AauFileOverrideKind.ArchiveRedirect, AauFileOverrideKind.ObjectReplacement];
+    private static readonly AauFileOverrideKind[] OverridePages =
+    [
+        AauFileOverrideKind.TextureReplacement,
+        AauFileOverrideKind.ArchiveReplacement,
+        AauFileOverrideKind.ArchiveRedirect,
+        AauFileOverrideKind.ObjectReplacement
+    ];
 
     private AauFileOverrideKind _overridePage = AauFileOverrideKind.TextureReplacement;
 

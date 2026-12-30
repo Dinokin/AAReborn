@@ -78,8 +78,17 @@ internal sealed class NaturalNameOrder : IDisposable
         if (_comparison is null)
         {
             _comparison = new Expression();
-            _comparison.Parse("left.naturalnocasecmp_to(right)", ["left", "right"]);
-            _inputs = ["", ""];
+
+            _comparison.Parse("left.naturalnocasecmp_to(right)", [
+                "left",
+                "right"
+            ]);
+
+            _inputs =
+            [
+                "",
+                ""
+            ];
         }
 
         _inputs![0] = left;

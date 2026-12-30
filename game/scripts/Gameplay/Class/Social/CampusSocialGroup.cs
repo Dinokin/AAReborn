@@ -16,7 +16,19 @@ internal sealed partial class CampusSocialState
     private const int GroupRelationshipColumns = 4;
     private const int GroupEncounterResponseRows = 43;
     private const float GroupMinimumPositiveScore = 0.01f;
-    private static readonly int[] GroupMoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
+
+    private static readonly int[] GroupMoodRows =
+    [
+        14,
+        15,
+        16,
+        18,
+        17,
+        19,
+        20,
+        21,
+        22
+    ];
 
     private readonly HashSet<(int Seat, int ActionId)> _groupCompletions = [];
     private readonly HashSet<(int Seat, int Event)> _periodEventCompletions = [];

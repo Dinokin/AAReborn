@@ -206,6 +206,7 @@ internal static class EditorTheme
     {
         FontFile face = UiFonts.CreateFace();
         face.MultichannelSignedDistanceField = true;
+
         var theme = new Theme
         {
             DefaultFont = UiFonts.Create(UiFonts.Weight.Regular, face),
@@ -250,7 +251,11 @@ internal static class EditorTheme
 
         foreach (string state in new[]
         {
-            "font_color", "font_focus_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"
+            "font_color",
+            "font_focus_color",
+            "font_hover_color",
+            "font_pressed_color",
+            "font_hover_pressed_color"
         })
             theme.SetColor(state, AccentButtonTheme, InkOnAccent);
 
@@ -272,19 +277,25 @@ internal static class EditorTheme
 
         foreach (string state in new[]
         {
-            "hover", "pressed", "hover_pressed"
+            "hover",
+            "pressed",
+            "hover_pressed"
         })
             theme.SetStylebox(state, ThumbnailTheme, hoveredTile);
 
         foreach (string state in new[]
         {
-            "normal", "hover", "pressed", "hover_pressed"
+            "normal",
+            "hover",
+            "pressed",
+            "hover_pressed"
         })
             theme.SetStylebox(state, SelectedThumbnailTheme, selectedTile);
 
         foreach (string controlType in new[]
         {
-            "Button", "OptionButton"
+            "Button",
+            "OptionButton"
         })
         {
             theme.SetStylebox("normal", controlType, normalButton);
@@ -302,14 +313,19 @@ internal static class EditorTheme
 
         foreach (string controlType in new[]
         {
-            "CheckBox", "CheckButton"
+            "CheckBox",
+            "CheckButton"
         })
         {
             var checkboxStyle = new StyleBoxEmpty();
 
             foreach (string state in new[]
             {
-                "normal", "hover", "pressed", "hover_pressed", "disabled"
+                "normal",
+                "hover",
+                "pressed",
+                "hover_pressed",
+                "disabled"
             })
                 theme.SetStylebox(state, controlType, checkboxStyle);
 
@@ -332,7 +348,8 @@ internal static class EditorTheme
 
         foreach (string controlType in new[]
         {
-            "LineEdit", "TextEdit"
+            "LineEdit",
+            "TextEdit"
         })
         {
             theme.SetStylebox("normal", controlType, input);
@@ -383,7 +400,8 @@ internal static class EditorTheme
 
         foreach (string type in new[]
         {
-            "HSeparator", "VSeparator"
+            "HSeparator",
+            "VSeparator"
         })
         {
             var separator = (StyleBoxLine)defaults.GetStylebox("separator", type).Duplicate();
@@ -405,7 +423,8 @@ internal static class EditorTheme
 
         foreach (string type in new[]
         {
-            "Tree", "ItemList"
+            "Tree",
+            "ItemList"
         })
         {
             TintPanel(type, "focus", Accent);

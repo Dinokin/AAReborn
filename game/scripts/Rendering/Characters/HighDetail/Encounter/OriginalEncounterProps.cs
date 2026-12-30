@@ -13,8 +13,24 @@ internal static class OriginalEncounterProps
     private const int MinimumRoomColumns = 5;
     private const int PlacementColumnCount = 4;
     private const int PlacementYawColumn = 3;
-    private static readonly string[] StandardProps = ["11", "09", "14", "15", "10", "10"];
-    private static readonly string[] RoomPropFallback = ["14", "15", "10", "10"];
+
+    private static readonly string[] StandardProps =
+    [
+        "11",
+        "09",
+        "14",
+        "15",
+        "10",
+        "10"
+    ];
+
+    private static readonly string[] RoomPropFallback =
+    [
+        "14",
+        "15",
+        "10",
+        "10"
+    ];
 
     internal static string? IntroProp(int roomId, int slot, Func<string, string, byte[]?> readMember)
     {

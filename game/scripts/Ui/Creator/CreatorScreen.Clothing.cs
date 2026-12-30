@@ -10,14 +10,34 @@ namespace AAReborn.Ui.Creator;
 public partial class CreatorScreen
 {
     private const int MinimumSelectablePatternCount = 2;
-    private static readonly string[] PalettePartNames = ["Top 1", "Top 2", "Top 3", "Top 4", "Bottom 1", "Bottom 2", "Underwear", "Socks", "Indoor shoes", "Outdoor shoes"];
+
+    private static readonly string[] PalettePartNames =
+    [
+        "Top 1",
+        "Top 2",
+        "Top 3",
+        "Top 4",
+        "Bottom 1",
+        "Bottom 2",
+        "Underwear",
+        "Socks",
+        "Indoor shoes",
+        "Outdoor shoes"
+    ];
+
     private VBoxContainer? _clothingContent;
     private VBoxContainer? _clothingOptions;
     private int _clothingOptionsRevision;
 
     private void BuildClothing()
     {
-        List<CreatorCatalog.Choice> wardrobeSlots = [new((int)WardrobeSlot.Uniform, "Uniform"), new((int)WardrobeSlot.Sports, "Sports"), new((int)WardrobeSlot.Swimsuit, "Swimsuit"), new((int)WardrobeSlot.Club, "Club")];
+        List<CreatorCatalog.Choice> wardrobeSlots =
+        [
+            new((int)WardrobeSlot.Uniform, "Uniform"),
+            new((int)WardrobeSlot.Sports, "Sports"),
+            new((int)WardrobeSlot.Swimsuit, "Swimsuit"),
+            new((int)WardrobeSlot.Club, "Club")
+        ];
 
         var destination = new OptionButton
         {
@@ -174,7 +194,8 @@ public partial class CreatorScreen
 
         foreach (bool skirt in new[]
         {
-            true, false
+            true,
+            false
         })
         {
             if (skirt ? !style.Skirt : !style.Underwear)

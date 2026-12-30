@@ -73,7 +73,12 @@ public partial class Assets
 
         private string? TextureDirectory(string name)
         {
-            string? directory = OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", name) : Files.ResolveLoosePath(DataPath, ["texture", name]);
+            string? directory = OperatingSystem.IsWindows()
+                ? Path.Combine(DataPath, "texture", name)
+                : Files.ResolveLoosePath(DataPath, [
+                    "texture",
+                    name
+                ]);
 
             return directory is not null && Files.DirectoryExists(directory) ? directory : null;
         }
@@ -88,7 +93,13 @@ public partial class Assets
             if (_patternPaths.Value is not { } paths || !paths.TryGetValue(patternDirectoryName, out string? mapped))
                 return null;
 
-            return OperatingSystem.IsWindows() ? Path.Combine(DataPath, "texture", HardlinkerPaths.TextureFolder, mapped) : Files.ResolveLoosePath(DataPath, ["texture", HardlinkerPaths.TextureFolder, mapped]);
+            return OperatingSystem.IsWindows()
+                ? Path.Combine(DataPath, "texture", HardlinkerPaths.TextureFolder, mapped)
+                : Files.ResolveLoosePath(DataPath, [
+                    "texture",
+                    HardlinkerPaths.TextureFolder,
+                    mapped
+                ]);
         }
 
         private static string ClothingPatternPrefix(bool skirt) => skirt ? "スカート_" : "下着_";

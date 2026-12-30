@@ -44,7 +44,13 @@ internal sealed record AauCardStyle(string Name)
         new(Hair, OriginalCardFields.Hair0, Clothes - Hair)
     ];
 
-    private static readonly StyleField[] OutfitFields = [new(0, 0, PackedOutfitFlags), new(PackedOutfitPalette, NativeOutfitPalette, PackedOutfitShadows - PackedOutfitPalette), new(PackedOutfitFlags, NativeOutfitFlags, NativeOutfitShadows - NativeOutfitFlags), new(PackedOutfitShadows, NativeOutfitShadows, PackedOutfitSize - PackedOutfitShadows)];
+    private static readonly StyleField[] OutfitFields =
+    [
+        new(0, 0, PackedOutfitFlags),
+        new(PackedOutfitPalette, NativeOutfitPalette, PackedOutfitShadows - PackedOutfitPalette),
+        new(PackedOutfitFlags, NativeOutfitFlags, NativeOutfitShadows - NativeOutfitFlags),
+        new(PackedOutfitShadows, NativeOutfitShadows, PackedOutfitSize - PackedOutfitShadows)
+    ];
 
     internal byte[] NativeData { get; init; } = [];
     internal int Start { get; init; } = -1;

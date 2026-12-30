@@ -13,7 +13,19 @@ internal sealed class CampusRomanceRules(float[][] response)
     private const int FirstCycleWindowEnd = 27;
     private const int SecondCycleWindowStart = 37;
     private const int SecondCycleWindowEnd = 41;
-    private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
+
+    private static readonly int[] MoodRows =
+    [
+        14,
+        15,
+        16,
+        18,
+        17,
+        19,
+        20,
+        21,
+        22
+    ];
 
     internal static CampusRomanceRules Load(Func<string, string, byte[]?> read)
     {

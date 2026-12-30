@@ -12,7 +12,23 @@ internal static class OriginalEncounterVoiceCatalog
     private const int MaximumVariants = 1000;
 
     // UTF-16 native type array 7274B0; parsed by 499110, selected by 49AE40.
-    private static readonly string[] Kinds = ["呼吸", "自後", "相後", "挿入", "行為", "相前", "自前", "両前", "相絶", "自絶", "両絶", "精浴", "嗜好", "好間"];
+    private static readonly string[] Kinds =
+    [
+        "呼吸",
+        "自後",
+        "相後",
+        "挿入",
+        "行為",
+        "相前",
+        "自前",
+        "両前",
+        "相絶",
+        "自絶",
+        "両絶",
+        "精浴",
+        "嗜好",
+        "好間"
+    ];
 
     private static readonly Dictionary<EncounterVoiceCondition, string> ConditionNames = new()
     {

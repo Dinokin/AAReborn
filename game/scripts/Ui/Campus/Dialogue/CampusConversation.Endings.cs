@@ -104,8 +104,18 @@ internal sealed partial class CampusConversation
         FillTo = Vector2.Right,
         Gradient = new Gradient
         {
-            Offsets = [0, .5f, 1],
-            Colors = [left, center, right]
+            Offsets =
+            [
+                0,
+                .5f,
+                1
+            ],
+            Colors =
+            [
+                left,
+                center,
+                right
+            ]
         }
     };
 

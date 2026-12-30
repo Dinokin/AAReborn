@@ -8,8 +8,23 @@ namespace AAReborn.Rendering.Poser.Motion;
 
 internal sealed partial class PoserGltfMotion
 {
-    private static readonly string[] Fingers = ["Thumb", "Index", "Middle", "Ring", "Little"];
-    private static readonly string[] FingerNames = ["Oya", "Hito", "Naka", "Kusuri", "Ko"];
+    private static readonly string[] Fingers =
+    [
+        "Thumb",
+        "Index",
+        "Middle",
+        "Ring",
+        "Little"
+    ];
+
+    private static readonly string[] FingerNames =
+    [
+        "Oya",
+        "Hito",
+        "Naka",
+        "Kusuri",
+        "Ko"
+    ];
 
     private readonly Dictionary<Preset, Curve> _weights = [];
     private NativeSequence.AvatarCurve[] _faceCurves = [];

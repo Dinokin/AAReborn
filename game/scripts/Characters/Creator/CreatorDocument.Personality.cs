@@ -36,8 +36,24 @@ internal sealed partial class CreatorDocument
             throw new ArgumentOutOfRangeException(nameof(tier));
 
         // AA2Play 0x539F30 / 0x53A090. Choose once when edited, never during preview/render.
-        ReadOnlySpan<int> low = [100, 200, 400, 600, 800];
-        ReadOnlySpan<int> high = [199, 399, 599, 799, 899];
+        ReadOnlySpan<int> low =
+        [
+            100,
+            200,
+            400,
+            600,
+            800
+        ];
+
+        ReadOnlySpan<int> high =
+        [
+            199,
+            399,
+            599,
+            799,
+            899
+        ];
+
         Random random = Random.Shared;
         int minimumStatisticValue = low[tier];
         int maximumExclusive = high[tier] + 1;
@@ -100,7 +116,14 @@ internal sealed partial class CreatorDocument
     private static void ValidateItemText(string itemText)
     {
         int characterCount = itemText.EnumerateRunes().Count();
-        ReadOnlySpan<char> invalidCharacters = ['\0', '\r', '\n'];
+
+        ReadOnlySpan<char> invalidCharacters =
+        [
+            '\0',
+            '\r',
+            '\n'
+        ];
+
         ReadOnlySpan<char> text = itemText.AsSpan();
 
         if (characterCount > MaximumItemCharacters || text.IndexOfAny(invalidCharacters) >= 0)

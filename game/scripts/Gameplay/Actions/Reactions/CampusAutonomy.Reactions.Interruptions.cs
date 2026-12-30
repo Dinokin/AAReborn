@@ -25,7 +25,14 @@ internal sealed partial class CampusAutonomy
                 return; // Manual intervention approach unavailable.
 
             _routines[observerSeat] = manual;
-            int[] manualParticipants = [observerSeat, choice.TargetSeat, manualOther];
+
+            int[] manualParticipants =
+            [
+                observerSeat,
+                choice.TargetSeat,
+                manualOther
+            ];
+
             busy.UnionWith(manualParticipants);
             PlayApproachVoice(choice.Action.Value);
 
@@ -47,7 +54,14 @@ internal sealed partial class CampusAutonomy
             return; // Conversation intervention approach unavailable.
 
         _routines[observerSeat] = routine;
-        int[] participants = [observerSeat, choice.TargetSeat, otherParticipantSeat];
+
+        int[] participants =
+        [
+            observerSeat,
+            choice.TargetSeat,
+            otherParticipantSeat
+        ];
+
         busy.UnionWith(participants);
         PlayApproachVoice(interventionAction);
 
@@ -99,7 +113,9 @@ internal sealed partial class CampusAutonomy
 
             foreach (int participant in new[]
             {
-                routine.Seat, selectedSeat, otherParticipantSeat
+                routine.Seat,
+                selectedSeat,
+                otherParticipantSeat
             })
             {
                 CampusAiActivity activity = ReadAiActivity(participant);
@@ -143,7 +159,9 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participant in new[]
         {
-            routine.Seat, selectedSeat, otherParticipantSeat
+            routine.Seat,
+            selectedSeat,
+            otherParticipantSeat
         })
         {
             _encounterReactionActors.Remove(participant);
@@ -290,7 +308,9 @@ internal sealed partial class CampusAutonomy
 
         foreach (int participantSeat in new[]
         {
-            outcome.Observer, outcome.Selected, outcome.OtherSeat
+            outcome.Observer,
+            outcome.Selected,
+            outcome.OtherSeat
         })
         {
             if (outcome.ActionId != (int)CampusAction.ContestEncounter)

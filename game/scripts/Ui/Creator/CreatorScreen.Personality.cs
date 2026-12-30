@@ -141,7 +141,15 @@ public partial class CreatorScreen
             PlayVoicePreview();
         }, PlayVoicePreview);
 
-        List<CreatorCatalog.Choice> pitchChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
+        List<CreatorCatalog.Choice> pitchChoices =
+        [
+            new(0, "Lowest"),
+            new(1, "Low"),
+            new(2, "Normal"),
+            new(3, "High"),
+            new(4, "Highest")
+        ];
+
         var selectedPitch = (int)Document.Get("voicePitch");
 
         Choice("Voice pitch", pitchChoices, selectedPitch, pitchId =>
@@ -163,16 +171,34 @@ public partial class CreatorScreen
 
         foreach (string key in new[]
         {
-            "intelligence", "strength"
+            "intelligence",
+            "strength"
         })
         {
             string statisticLabel = CreatorDocument.FieldsByKey[key].Label;
-            List<CreatorCatalog.Choice> statisticTierChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
+
+            List<CreatorCatalog.Choice> statisticTierChoices =
+            [
+                new(0, "Very low"),
+                new(1, "Low"),
+                new(2, "Average"),
+                new(3, "High"),
+                new(4, "Very high")
+            ];
+
             var selectedStatisticTier = (int)Document.Get(key);
             Choice(statisticLabel, statisticTierChoices, selectedStatisticTier, statisticTier => Change(d => d.SetStatistic(key, statisticTier)));
         }
 
-        List<CreatorCatalog.Choice> sociabilityChoices = [new(0, "Very low"), new(1, "Low"), new(2, "Average"), new(3, "High"), new(4, "Very high")];
+        List<CreatorCatalog.Choice> sociabilityChoices =
+        [
+            new(0, "Very low"),
+            new(1, "Low"),
+            new(2, "Average"),
+            new(3, "High"),
+            new(4, "Very high")
+        ];
+
         var selectedSociability = (int)Document.Get("sociability");
 
         Choice("Sociability", sociabilityChoices, selectedSociability, sociabilityId => Change(d =>
@@ -181,7 +207,13 @@ public partial class CreatorScreen
             d.Set("sociability", sociabilityValue);
         }));
 
-        List<CreatorCatalog.Choice> fightingStyleChoices = [new(0, "All-out"), new(1, "One blow"), new(2, "Exotic")];
+        List<CreatorCatalog.Choice> fightingStyleChoices =
+        [
+            new(0, "All-out"),
+            new(1, "One blow"),
+            new(2, "Exotic")
+        ];
+
         var selectedFightingStyle = (int)Document.Get("fightingStyle");
 
         Choice("Fighting style", fightingStyleChoices, selectedFightingStyle, fightingStyleId => Change(d =>
@@ -190,7 +222,15 @@ public partial class CreatorScreen
             d.Set("fightingStyle", fightingStyleValue);
         }));
 
-        List<CreatorCatalog.Choice> virtueChoices = [new(0, "Lowest"), new(1, "Low"), new(2, "Normal"), new(3, "High"), new(4, "Highest")];
+        List<CreatorCatalog.Choice> virtueChoices =
+        [
+            new(0, "Lowest"),
+            new(1, "Low"),
+            new(2, "Normal"),
+            new(3, "High"),
+            new(4, "Highest")
+        ];
+
         var selectedVirtue = (int)Document.Get("virtue");
 
         Choice("Virtue", virtueChoices, selectedVirtue, virtueId => Change(d =>
@@ -199,7 +239,15 @@ public partial class CreatorScreen
             d.Set("virtue", virtueValue);
         }));
 
-        List<CreatorCatalog.Choice> orientationChoices = [new(0, "Straight"), new(1, "Leans straight"), new(2, "Bisexual"), new(3, "Leans gay"), new(4, "Gay")];
+        List<CreatorCatalog.Choice> orientationChoices =
+        [
+            new(0, "Straight"),
+            new(1, "Leans straight"),
+            new(2, "Bisexual"),
+            new(3, "Leans gay"),
+            new(4, "Gay")
+        ];
+
         var selectedOrientation = (int)Document.Get("orientation");
 
         Choice("Orientation", orientationChoices, selectedOrientation, orientationId => Change(d =>

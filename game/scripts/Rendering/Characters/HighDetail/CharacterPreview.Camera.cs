@@ -33,11 +33,48 @@ public partial class CharacterPreview
     private const float DefaultFocusHeight = 11;
     private const float ConversationCameraDistance = 29;
     private const float DefaultCameraDistance = 60;
-    private static readonly string[] TorsoBones = ["a01_J_Neck_01", "a01_J_ArmL_01", "a01_J_ArmR_01", "a01_J_Kosi_020"];
-    private static readonly string[] KneeBones = ["a01_J_LegL_01", "a01_J_LegR_01"];
-    private static readonly string[] LowerBodyBones = ["a01_J_Hip_010", "a01_J_UplegL_010", "a01_J_UplegR_010", .. KneeBones];
-    private static readonly string[] LegBones = [.. KneeBones, "a01_J_FootL_03", "a01_J_FootR_03", "a01_J_ToesL_01", "a01_J_ToesR_01"];
-    private static readonly string[] FullBodyBones = [.. TorsoBones, .. LegBones, "a01_J_UdeL_01", "a01_J_UdeR_01", "a01_J_NakaL_03", "a01_J_NakaR_03"];
+
+    private static readonly string[] TorsoBones =
+    [
+        "a01_J_Neck_01",
+        "a01_J_ArmL_01",
+        "a01_J_ArmR_01",
+        "a01_J_Kosi_020"
+    ];
+
+    private static readonly string[] KneeBones =
+    [
+        "a01_J_LegL_01",
+        "a01_J_LegR_01"
+    ];
+
+    private static readonly string[] LowerBodyBones =
+    [
+        "a01_J_Hip_010",
+        "a01_J_UplegL_010",
+        "a01_J_UplegR_010",
+        .. KneeBones
+    ];
+
+    private static readonly string[] LegBones =
+    [
+        .. KneeBones,
+        "a01_J_FootL_03",
+        "a01_J_FootR_03",
+        "a01_J_ToesL_01",
+        "a01_J_ToesR_01"
+    ];
+
+    private static readonly string[] FullBodyBones =
+    [
+        .. TorsoBones,
+        .. LegBones,
+        "a01_J_UdeL_01",
+        "a01_J_UdeR_01",
+        "a01_J_NakaL_03",
+        "a01_J_NakaR_03"
+    ];
+
     private readonly Camera3D _camera;
     private GameCameraPose? _conversationResetCamera;
     private Sprite3D? _creatorPivot;

@@ -48,9 +48,43 @@ internal sealed class OriginalEncounterExpressions
     private const int VoiceColumnCount = 10;
     private const int TimedMouthColumn = 3;
     private const int IrisScaleColumn = 8;
-    private static readonly string[] States = ["-", "導入", "挿入", "行為", "イキソウ", "イカセソウ", "イク", "中出しされ", "口出しされ", "クールダウン", "外出し待機", "外出しヒット"];
-    private static readonly string[] Actions = ["-", "キス", "舐め", "咥え", "愛撫"];
-    private static readonly string[] Conditions = ["快感", "喜び", "恋人", "我慢", "イヤ", "苦痛", "アヘ"];
+
+    private static readonly string[] States =
+    [
+        "-",
+        "導入",
+        "挿入",
+        "行為",
+        "イキソウ",
+        "イカセソウ",
+        "イク",
+        "中出しされ",
+        "口出しされ",
+        "クールダウン",
+        "外出し待機",
+        "外出しヒット"
+    ];
+
+    private static readonly string[] Actions =
+    [
+        "-",
+        "キス",
+        "舐め",
+        "咥え",
+        "愛撫"
+    ];
+
+    private static readonly string[] Conditions =
+    [
+        "快感",
+        "喜び",
+        "恋人",
+        "我慢",
+        "イヤ",
+        "苦痛",
+        "アヘ"
+    ];
+
     internal readonly Dictionary<int, List<FaceEntry>> VoiceFaces = [];
 
     private readonly Dictionary<(int State, int Action), Dictionary<EncounterExpressionCondition, List<FaceEntry>>> _stateFaces = [];

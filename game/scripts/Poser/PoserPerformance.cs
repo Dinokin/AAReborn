@@ -20,7 +20,12 @@ internal sealed record AssignmentTiming(double Start, double Length, double In, 
 
 internal sealed record PoserPerformerTracks
 {
-    internal static readonly PerformanceTrack[] Layers = [PerformanceTrack.Lips, PerformanceTrack.Expression, PerformanceTrack.Gaze];
+    internal static readonly PerformanceTrack[] Layers =
+    [
+        PerformanceTrack.Lips,
+        PerformanceTrack.Expression,
+        PerformanceTrack.Gaze
+    ];
 
     internal ImmutableArray<SequenceClip> Clips { get; init; } = [];
     internal bool Enabled { get; init; } = true;

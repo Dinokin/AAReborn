@@ -22,8 +22,21 @@ internal sealed partial class ModelRuleGizmo : Node3D
 
     // CharacterDrawOrder uses maximum render priority and sorts surfaces by offset.
     private const float OverlaySortOffset = 1_000_000;
-    private static readonly Vector3[] Directions = [Vector3.Right, Vector3.Up, Vector3.Back];
-    private static readonly Color[] AxisColors = [new("f45054"), new("61d56c"), new("528bff")];
+
+    private static readonly Vector3[] Directions =
+    [
+        Vector3.Right,
+        Vector3.Up,
+        Vector3.Back
+    ];
+
+    private static readonly Color[] AxisColors =
+    [
+        new("f45054"),
+        new("61d56c"),
+        new("528bff")
+    ];
+
     internal static readonly Color HoverColor = new("ffe282");
     internal static readonly Color ActiveColor = new("ffad36");
     private static readonly Vector3[] RingPoints = CreateRingPoints();

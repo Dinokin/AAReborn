@@ -16,7 +16,14 @@ internal static partial class CharacterModel
     internal const string AlternateRibbonBone = "a01_J_ribon_n_01";
     private const int SizeMidpoint = 50;
     internal const string WaistBone = "a01_J_Spin_010";
-    private static readonly string[] ClothingStems = ["sailor", "huku", "mizugi", "suit"];
+
+    private static readonly string[] ClothingStems =
+    [
+        "sailor",
+        "huku",
+        "mizugi",
+        "suit"
+    ];
 
     private static PreparedBody ReadFittedBody(BodyModelKey key, BodyFit fit, CardModelOverrides? overrides)
     {
@@ -67,7 +74,16 @@ internal static partial class CharacterModel
 
         bool upperHalf = chestSize > SizeMidpoint;
 
-        ReadOnlySpan<string> bones = ["a01_J_MuneL_01", "a01_J_MuneL_02", "a01_J_ChikuL_01", "a01_J_MuneR_01", "a01_J_MuneR_02", "a01_J_ChikuR_01"];
+        ReadOnlySpan<string> bones =
+        [
+            "a01_J_MuneL_01",
+            "a01_J_MuneL_02",
+            "a01_J_ChikuL_01",
+            "a01_J_MuneR_01",
+            "a01_J_MuneR_02",
+            "a01_J_ChikuR_01"
+        ];
+
         Span<NativeModel.ChestRange> ranges = stackalloc NativeModel.ChestRange[bones.Length];
         var count = 0;
 

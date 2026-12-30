@@ -342,7 +342,11 @@ internal sealed partial class NpcPlanner
             MultiplyFactor(refusalRow, true);
         }
 
-        return [new ChoiceWeight(PlannerPassiveBranch, passive), new ChoiceWeight(PlannerTargetedBranch, targeted)];
+        return
+        [
+            new ChoiceWeight(PlannerPassiveBranch, passive),
+            new ChoiceWeight(PlannerTargetedBranch, targeted)
+        ];
 
         void MultiplyFactor(int row, bool enabled)
         {

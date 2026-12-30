@@ -393,7 +393,10 @@ public partial class RosterTransfer : FormScreen
 
         foreach (string state in new[]
         {
-            "normal", "hover", "pressed", "hover_pressed"
+            "normal",
+            "hover",
+            "pressed",
+            "hover_pressed"
         })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button").Duplicate();

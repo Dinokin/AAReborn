@@ -40,7 +40,8 @@ internal static class EncounterSimpleBody
                 {
                     simple = new ShaderMaterial
                     {
-                        Shader = shader
+                        Shader = shader,
+                        RenderPriority = CharacterMaterialPasses.SimpleBodyPriority
                     };
 
                     if (mesh.GetSurfaceOverrideMaterial(surface) is { } surfaceOverride)

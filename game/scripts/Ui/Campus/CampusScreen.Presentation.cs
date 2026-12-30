@@ -56,8 +56,20 @@ public partial class CampusScreen
 
         var gradient = new Gradient
         {
-            Offsets = [0, .2f, .8f, 1],
-            Colors = [ink.Lerp(appearance.Primary, .43f), ink, ink, ink.Lerp(appearance.Selection, .32f)]
+            Offsets =
+            [
+                0,
+                .2f,
+                .8f,
+                1
+            ],
+            Colors =
+            [
+                ink.Lerp(appearance.Primary, .43f),
+                ink,
+                ink,
+                ink.Lerp(appearance.Selection, .32f)
+            ]
         };
 
         var band = new TextureRect

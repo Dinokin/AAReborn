@@ -11,7 +11,20 @@ internal sealed partial class CampusConversation
     private const int DesktopEdgeInset = 14;
     private const int ButtonRadius = 10;
     private static readonly float ActionStride = UiStyle.CommandSize.Y + UiStyle.CommandGap;
-    private static readonly Color[] CategoryColors = [new("26c8ee"), new("ff9235"), new("6588c9"), new("7cce3d"), new("bb88ee"), new("ff813f"), new("ff799a"), new("f591dd"), new("1865ae")];
+
+    private static readonly Color[] CategoryColors =
+    [
+        new("26c8ee"),
+        new("ff9235"),
+        new("6588c9"),
+        new("7cce3d"),
+        new("bb88ee"),
+        new("ff813f"),
+        new("ff799a"),
+        new("f591dd"),
+        new("1865ae")
+    ];
+
     private ShaderMaterial _actionGloss = null!;
 
     private Theme _actionTheme = null!;

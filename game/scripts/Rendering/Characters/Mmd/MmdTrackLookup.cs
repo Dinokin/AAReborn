@@ -59,7 +59,14 @@ internal sealed class MmdTrackLookup(VmdMotion motion)
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
 
-        ReadOnlySpan<string?> declared = [names.Name, names.Alias, names.Alternate, english];
+        ReadOnlySpan<string?> declared =
+        [
+            names.Name,
+            names.Alias,
+            names.Alternate,
+            english
+        ];
+
         Span<int> heads = stackalloc int[declared.Length];
         var headCount = 0;
 

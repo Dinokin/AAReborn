@@ -12,7 +12,13 @@ internal sealed partial class NpcPlanner
     private const int OrdinaryRecipientGradeCount = 3;
     private const int OrdinaryRecipientHighGrade = 5;
     private const int OrdinaryRecipientGradeGap = 4;
-    private static ReadOnlySpan<int> OrdinarySlapOrFightHistoryTypes => [28, 29, OrdinaryFightResultHistoryType];
+
+    private static ReadOnlySpan<int> OrdinarySlapOrFightHistoryTypes =>
+    [
+        28,
+        29,
+        OrdinaryFightResultHistoryType
+    ];
 
     // These 57E960 flags are shared by every recipient/about column. Keep their
     // conditions separate from execution eligibility and the shipped coefficients.

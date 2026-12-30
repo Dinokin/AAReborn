@@ -14,7 +14,16 @@ internal static class CharacterAppearanceMotion
 
     internal const string BrowBone = "A00_J_mayumaba";
 
-    private static readonly AdjustmentSource[] Adjustments = [new(12, 10, OriginalCardFields.EyePosition, Move | Rotate), new(16, 14, OriginalCardFields.EyeSpacing, Move | Rotate), new(20, 18, OriginalCardFields.EyeAngle, Rotate), new(43, 41, OriginalCardFields.EyebrowAngle, Rotate), new(40, 38, OriginalCardFields.IrisWidth, Scale), new(36, 34, OriginalCardFields.IrisHeight, Scale), new(32, 30, OriginalCardFields.IrisPosition, Move)];
+    private static readonly AdjustmentSource[] Adjustments =
+    [
+        new(12, 10, OriginalCardFields.EyePosition, Move | Rotate),
+        new(16, 14, OriginalCardFields.EyeSpacing, Move | Rotate),
+        new(20, 18, OriginalCardFields.EyeAngle, Rotate),
+        new(43, 41, OriginalCardFields.EyebrowAngle, Rotate),
+        new(40, 38, OriginalCardFields.IrisWidth, Scale),
+        new(36, 34, OriginalCardFields.IrisHeight, Scale),
+        new(32, 30, OriginalCardFields.IrisPosition, Move)
+    ];
 
     public static unsafe FacePose ApplyFace(IEnumerable<XxFrame> frames, byte[]? expression, byte[]? edit, ReadOnlySpan<byte> card, CharacterFaceExpression? expressionState, float? eyeOpenness = null, float? mouthOpenness = null, bool prepareAnimation = false)
     {
@@ -91,7 +100,8 @@ internal static class CharacterAppearanceMotion
 
         foreach (string eye in new[]
         {
-            "A00_J_meL2", "A00_J_meR2"
+            "A00_J_meL2",
+            "A00_J_meR2"
         })
         {
             if (!byName.TryGetValue(eye, out XxFrame? frame))

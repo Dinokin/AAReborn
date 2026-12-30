@@ -9,7 +9,14 @@ public partial class GameSettings
     private const float MutedVolumeDb = -100f;
     private const float MinimumChannelVolumeDb = -40f;
     private const int DefaultChannelVolumePercent = 100;
-    internal static readonly string[] SoundChannels = ["bgm", "voice", "effects", "intimate_effects"];
+
+    internal static readonly string[] SoundChannels =
+    [
+        "bgm",
+        "voice",
+        "effects",
+        "intimate_effects"
+    ];
 
     public float ChannelVolumeDb(string channel, float gain = 1f)
     {

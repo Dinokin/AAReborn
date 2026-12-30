@@ -23,7 +23,20 @@ internal sealed class CampusConflictRules
     private const int MediumCompatibilityMaximum = 699;
     private const int HighCompatibilityMinimum = 700;
     private const int HighCompatibilityMaximum = 999;
-    private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
+
+    private static readonly int[] MoodRows =
+    [
+        14,
+        15,
+        16,
+        18,
+        17,
+        19,
+        20,
+        21,
+        22
+    ];
+
     private readonly float[][] _affection;
     private readonly float[][] _conflict;
     private readonly float[][] _directions;

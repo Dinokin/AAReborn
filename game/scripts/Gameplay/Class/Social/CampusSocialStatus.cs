@@ -44,7 +44,90 @@ internal sealed partial class CampusSocialStatus
     private const int MemoryRolloverAge = 3;
 
     // AA2Play history policy records at 0x720DE0, ordered by event type.
-    private static readonly int[] MaxClass = [5, 2, 2, 2, 5, 5, 5, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 2, 5, 4, 5, 3, 5, 5, 5, 5, 2, 2, 0, 5, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 5, 2, 2, 2, 1, 1, 2, 2, 1, 0, 1, 3, 1, 4, 4, 4, 4, 4, 4, 2, 5, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1];
+    private static readonly int[] MaxClass =
+    [
+        5,
+        2,
+        2,
+        2,
+        5,
+        5,
+        5,
+        4,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        5,
+        2,
+        5,
+        4,
+        5,
+        3,
+        5,
+        5,
+        5,
+        5,
+        2,
+        2,
+        0,
+        5,
+        1,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        5,
+        5,
+        2,
+        2,
+        2,
+        1,
+        1,
+        2,
+        2,
+        1,
+        0,
+        1,
+        3,
+        1,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        2,
+        5,
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+    ];
 
     private static readonly HistoryPolicy[] HistoryPolicies =
     [
@@ -131,8 +214,18 @@ internal sealed partial class CampusSocialStatus
         HistoryPolicy.UnionSeats
     ];
 
-    private readonly List<SeatActions>[] _actions = [new(), new()];
-    private readonly List<Agreement>[] _agreements = [new(), new()];
+    private readonly List<SeatActions>[] _actions =
+    [
+        new(),
+        new()
+    ];
+
+    private readonly List<Agreement>[] _agreements =
+    [
+        new(),
+        new()
+    ];
+
     private readonly List<int> _incomingDates = new();
     private readonly List<int> _outgoingDates = new();
 

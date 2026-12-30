@@ -74,7 +74,11 @@ internal sealed partial class CreatorDocument
 
         _editedPrograms = current with
         {
-            Modules = [.. current.Modules, module],
+            Modules =
+            [
+                .. current.Modules,
+                module
+            ],
             Globals = globals
         };
 
@@ -121,7 +125,11 @@ internal sealed partial class CreatorDocument
 
         _editedPrograms = current with
         {
-            Globals = [.. current.Globals, edit]
+            Globals =
+            [
+                .. current.Globals,
+                edit
+            ]
         };
     }
 

@@ -24,6 +24,9 @@ internal sealed partial class CampusConversation
         if (!gust && !AmbientWindActive)
             return;
 
-        NativeCharacter.ApplyWind(RoomWind?.State ?? _wind, gust, [_preview.ConversationWindTarget, gust ? default : _interruptionPreview?.ConversationWindTarget ?? default]);
+        NativeCharacter.ApplyWind(RoomWind?.State ?? _wind, gust, [
+            _preview.ConversationWindTarget,
+            gust ? default : _interruptionPreview?.ConversationWindTarget ?? default
+        ]);
     }
 }

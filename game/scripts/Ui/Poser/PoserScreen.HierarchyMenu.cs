@@ -66,7 +66,8 @@ public partial class PoserScreen
 
         foreach (VBoxContainer actions in new[]
         {
-            _addActions, _itemActions
+            _addActions,
+            _itemActions
         })
         {
             actions.AddThemeConstantOverride("separation", 0);
@@ -78,7 +79,8 @@ public partial class PoserScreen
 
         foreach (StyleBox style in new[]
         {
-            _menuNormal, _menuHover
+            _menuNormal,
+            _menuHover
         })
         {
             style.ContentMarginLeft = EditorTheme.PanelHorizontalMargin;

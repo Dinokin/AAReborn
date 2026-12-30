@@ -1,4 +1,3 @@
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using static AAReborn.Rendering.Characters.Shared.Face.CharacterFaceAnimation.Side;
 
@@ -14,9 +13,23 @@ internal sealed partial class MmdFaceMotion
     private const string LeftEye = "左目";
     private const string RightEye = "右目";
 
-    private static readonly Shared.Face.CharacterFaceAnimation.Shape[] FixedShapes = BuildFixedShapes();
+    private static readonly CharacterFaceAnimation.Shape[] FixedShapes = BuildFixedShapes();
 
-    private static readonly Mapping[] LipMappings = [new("あ", Pose.OpenA), new("い", Pose.SpreadI), new("う", Pose.RoundedU), new("え", Pose.OpenE), new("お", Pose.RoundedO), new("あ2", Pose.StrongA, "ああ"), new("い2", Pose.StrongI, "いー", "いい"), new("う2", Pose.StrongU), new("え2", Pose.StrongE, "えー"), new("お2", Pose.StrongO), new("ん", Pose.ClosedMouth), new("ワ", Pose.OpenSmile)];
+    private static readonly Mapping[] LipMappings =
+    [
+        new("あ", Pose.OpenA),
+        new("い", Pose.SpreadI),
+        new("う", Pose.RoundedU),
+        new("え", Pose.OpenE),
+        new("お", Pose.RoundedO),
+        new("あ2", Pose.StrongA, "ああ"),
+        new("い2", Pose.StrongI, "いー", "いい"),
+        new("う2", Pose.StrongU),
+        new("え2", Pose.StrongE, "えー"),
+        new("お2", Pose.StrongO),
+        new("ん", Pose.ClosedMouth),
+        new("ワ", Pose.OpenSmile)
+    ];
 
     private static readonly Mapping[] ExpressionMappings =
     [
@@ -184,7 +197,7 @@ internal sealed partial class MmdFaceMotion
         return false;
     }
 
-    private static Shared.Face.CharacterFaceAnimation.Shape[] BuildFixedShapes()
+    private static CharacterFaceAnimation.Shape[] BuildFixedShapes()
     {
         const int openMouth = 5;
         const int spreadMouth = 14;
@@ -194,84 +207,84 @@ internal sealed partial class MmdFaceMotion
 
         return
         [
-            Shared.Face.CharacterFaceAnimation.OpenVowel,
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, spreadMouth, 5),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, pursedMouth, 3),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, smileMouth, 6),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, roundedMouth, 7.5f),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, openMouth, 9),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, spreadMouth, 7),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, pursedMouth, 5),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, smileMouth, 7),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, roundedMouth, 9),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 11, 8),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 1, 2),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 14, 0),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 10, 2),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 8, 4),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 4, 0),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 4, 5),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 5, 4),
-            Shared.Face.CharacterFaceAnimation.Smile with
+            CharacterFaceAnimation.OpenVowel,
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, spreadMouth, 5),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, pursedMouth, 3),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, smileMouth, 6),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, roundedMouth, 7.5f),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, openMouth, 9),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, spreadMouth, 7),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, pursedMouth, 5),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, smileMouth, 7),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, roundedMouth, 9),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 11, 8),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 1, 2),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 14, 0),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 10, 2),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 8, 4),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 4, 0),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 4, 5),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 5, 4),
+            CharacterFaceAnimation.Smile with
             {
                 Side = Left
             },
-            Shared.Face.CharacterFaceAnimation.Smile with
+            CharacterFaceAnimation.Smile with
             {
                 Side = Right
             },
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 2, 0, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 2, 0, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 2, 0, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 2, 0, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 4, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 5, 9, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 5, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 5, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 7, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 7, Right),
-            Shared.Face.CharacterFaceAnimation.Squint with
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 2, 0, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, 2, 0, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 2, 0, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 2, 0, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 4, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 5, 9, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 5, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 5, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 7, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 3, 7, Right),
+            CharacterFaceAnimation.Squint with
             {
                 Side = Left
             },
-            Shared.Face.CharacterFaceAnimation.Squint with
+            CharacterFaceAnimation.Squint with
             {
                 Side = Right
             },
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Left)
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Left)
             {
                 Amount = WideEyeExpansion
             },
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Right)
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, 0, 0, Right)
             {
                 Amount = WideEyeExpansion
             },
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 2, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 2, 9, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 1, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 1, 9, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 4, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 4, 9, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 6, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 6, 9, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 5, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 5, 9, Right),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 3, 9, Left),
-            new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 3, 9, Right)
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 2, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 2, 9, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 1, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 1, 9, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 4, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 4, 9, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 6, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 6, 9, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 5, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 5, 9, Right),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 3, 9, Left),
+            new CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, 3, 9, Right)
         ];
     }
 
-    internal static Shared.Face.CharacterFaceAnimation.Shape[] Palette(AuthoredShapes face) =>
+    internal static CharacterFaceAnimation.Shape[] Palette(AuthoredShapes face) =>
     [
         .. FixedShapes,
-        new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, face.Mouth, face.Opening, Left),
-        new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Mouth, face.Mouth, face.Opening, Right),
-        new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, face.Eyes, face.LeftEye, Left),
-        new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Eyes, face.Eyes, face.RightEye, Right),
-        new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, face.Brow, face.BrowOpening, Left),
-        new Shared.Face.CharacterFaceAnimation.Shape(CharacterMorphChannel.Brows, face.Brow, face.BrowOpening, Right)
+        new(CharacterMorphChannel.Mouth, face.Mouth, face.Opening, Left),
+        new(CharacterMorphChannel.Mouth, face.Mouth, face.Opening, Right),
+        new(CharacterMorphChannel.Eyes, face.Eyes, face.LeftEye, Left),
+        new(CharacterMorphChannel.Eyes, face.Eyes, face.RightEye, Right),
+        new(CharacterMorphChannel.Brows, face.Brow, face.BrowOpening, Left),
+        new(CharacterMorphChannel.Brows, face.Brow, face.BrowOpening, Right)
     ];
 
     private enum Pose
@@ -343,6 +356,6 @@ internal sealed partial class MmdFaceMotion
 
     private readonly record struct Mapping(string Name, Pose Pose, string? Alias = null, string? Alternate = null)
     {
-        internal Shared.Face.CharacterFaceAnimation.Side Side { get; init; }
+        internal CharacterFaceAnimation.Side Side { get; init; }
     }
 }

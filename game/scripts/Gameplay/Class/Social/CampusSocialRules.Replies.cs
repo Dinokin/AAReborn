@@ -20,7 +20,19 @@ internal sealed partial class CampusSocialRules
     private const int CompatibilityMaximumExclusive = 1000;
     private const float NativeRandomMaximum = 32767f;
     private const int ProbabilityPercent = 100;
-    private static readonly int[] MoodRows = [14, 15, 16, 18, 17, 19, 20, 21, 22];
+
+    private static readonly int[] MoodRows =
+    [
+        14,
+        15,
+        16,
+        18,
+        17,
+        19,
+        20,
+        21,
+        22
+    ];
 
     internal static bool Supports(int action) => action is >= (int)CampusAction.Encourage and <= (int)CampusAction.StudyAtHomeWithEncounter;
 

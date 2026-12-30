@@ -22,8 +22,21 @@ public partial class RosterScreen
     private const int DetailHeight = 36;
     private const int ColumnGap = 24;
 
-    private static readonly string[] RecordNames = ["Opinions", "Individual stats", "Pair stats", "Rankings"];
-    private static readonly string[] RecordIcons = ["book", "person", "pair", "crown"];
+    private static readonly string[] RecordNames =
+    [
+        "Opinions",
+        "Individual stats",
+        "Pair stats",
+        "Rankings"
+    ];
+
+    private static readonly string[] RecordIcons =
+    [
+        "book",
+        "person",
+        "pair",
+        "crown"
+    ];
 
     private static readonly string[] OpinionNames =
     [
@@ -92,14 +105,79 @@ public partial class RosterScreen
 
     private static readonly NodePath SeatPosition = new("position");
 
-    private static readonly string[] GradeNames = ["F", "E", "D", "C", "B", "A"];
-    private static readonly string[] ClubResults = ["Eliminated in 1st round", "Eliminated in 2nd round", "Best 8", "Best 4", "Runner-up", "Champion"];
-    private static readonly string[] Compatibility = ["Difficult", "Normal", "Good", "Great", "Perfect"];
-    private static readonly string[] PersonalLabels = ["Partner count", "Sexual partners count", "Rejected count", "Victory count", "Winning over someone count", "Classes skipped"];
-    private static readonly string[] GradeLabels = ["Academy grade", "Sport grade", "Club grade"];
-    private static readonly string[] PartnerLabels = ["First sexual partner", "First anal partner", "Latest sexual partner"];
-    private static readonly string[] ItemLabels = ["Lover’s item", "Friend’s item", "Sexual item"];
-    private static readonly string[] PairLabels = ["Total sex", "Vaginal sex", "Anal sex", "Condom used", "Climax", "Simultaneous climax", "Total cum", "Cum in vagina", "Cum in anal", "Cum swallowed"];
+    private static readonly string[] GradeNames =
+    [
+        "F",
+        "E",
+        "D",
+        "C",
+        "B",
+        "A"
+    ];
+
+    private static readonly string[] ClubResults =
+    [
+        "Eliminated in 1st round",
+        "Eliminated in 2nd round",
+        "Best 8",
+        "Best 4",
+        "Runner-up",
+        "Champion"
+    ];
+
+    private static readonly string[] Compatibility =
+    [
+        "Difficult",
+        "Normal",
+        "Good",
+        "Great",
+        "Perfect"
+    ];
+
+    private static readonly string[] PersonalLabels =
+    [
+        "Partner count",
+        "Sexual partners count",
+        "Rejected count",
+        "Victory count",
+        "Winning over someone count",
+        "Classes skipped"
+    ];
+
+    private static readonly string[] GradeLabels =
+    [
+        "Academy grade",
+        "Sport grade",
+        "Club grade"
+    ];
+
+    private static readonly string[] PartnerLabels =
+    [
+        "First sexual partner",
+        "First anal partner",
+        "Latest sexual partner"
+    ];
+
+    private static readonly string[] ItemLabels =
+    [
+        "Lover’s item",
+        "Friend’s item",
+        "Sexual item"
+    ];
+
+    private static readonly string[] PairLabels =
+    [
+        "Total sex",
+        "Vaginal sex",
+        "Anal sex",
+        "Condom used",
+        "Climax",
+        "Simultaneous climax",
+        "Total cum",
+        "Cum in vagina",
+        "Cum in anal",
+        "Cum swallowed"
+    ];
 
     private readonly Dictionary<int, int?[]> _opinionsBySubject = [];
     private readonly List<TextureButton> _recordButtons = [];

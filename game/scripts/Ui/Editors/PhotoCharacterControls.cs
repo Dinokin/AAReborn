@@ -1,5 +1,4 @@
 using AAReborn.Rendering.Characters.HighDetail;
-using AAReborn.Rendering.Characters.Shared;
 using AAReborn.Rendering.Characters.Shared.Face;
 using Godot;
 using static AAReborn.Ui.Editors.EditorTheme;

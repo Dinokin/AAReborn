@@ -82,7 +82,12 @@ internal static class OriginalCampusAvatarTables
         if (materials.Length <= HosieryUnderwearColumn || textures.Length <= HosieryUnderwearColumn)
             return [];
 
-        return [new WardrobeCompositePart(materials[HosieryColumn], textures[HosieryColumn], WardrobeCompositeMode.Hosiery), new WardrobeCompositePart(materials[SecondaryHosieryColumn], textures[SecondaryHosieryColumn], WardrobeCompositeMode.Hosiery), new WardrobeCompositePart(materials[HosieryUnderwearColumn], textures[HosieryUnderwearColumn], WardrobeCompositeMode.UnderwearWithHosiery)];
+        return
+        [
+            new WardrobeCompositePart(materials[HosieryColumn], textures[HosieryColumn], WardrobeCompositeMode.Hosiery),
+            new WardrobeCompositePart(materials[SecondaryHosieryColumn], textures[SecondaryHosieryColumn], WardrobeCompositeMode.Hosiery),
+            new WardrobeCompositePart(materials[HosieryUnderwearColumn], textures[HosieryUnderwearColumn], WardrobeCompositeMode.UnderwearWithHosiery)
+        ];
     }
 
     internal enum WardrobeCompositeMode

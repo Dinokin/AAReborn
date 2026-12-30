@@ -40,7 +40,8 @@ internal sealed partial class CampusAutonomy
     {
         foreach (int participantSeat in new[]
         {
-            outcome.InitiatorSeat, outcome.RecipientSeat
+            outcome.InitiatorSeat,
+            outcome.RecipientSeat
         })
         {
             _routines.Remove(participantSeat);

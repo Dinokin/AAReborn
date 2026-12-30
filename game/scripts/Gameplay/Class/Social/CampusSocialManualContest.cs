@@ -38,7 +38,12 @@ internal sealed partial class CampusSocialState
             return false;
 
         task.Completed = true;
-        ApplyConversationContestEffects([_actors[task.Observer], _actors[task.Selected], _actors[task.OtherSeat]], result, draw);
+
+        ApplyConversationContestEffects([
+            _actors[task.Observer],
+            _actors[task.Selected],
+            _actors[task.OtherSeat]
+        ], result, draw);
 
         return true;
     }

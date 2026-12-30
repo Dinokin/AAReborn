@@ -116,7 +116,19 @@ internal sealed partial class CampusAutonomy
 
         _ = _draw(); // 56C8CE consumes a draw even though its result is overwritten.
         int wanderMoodAxis = CampusSocialRules.AdditionalFlag("everyone_in_mood") ? RunningArousedMood : _social.MoodAxis(routine.Seat);
-        ReadOnlySpan<float> moodSpeed = [EnergeticWanderAnimationRate, EmbarrassedWanderAnimationRate, JealousWanderAnimationRate, AngryWanderAnimationRate, SadWanderAnimationRate, RelaxedWanderAnimationRate, 1, SeriousWanderAnimationRate, NormalWanderAnimationRate];
+
+        ReadOnlySpan<float> moodSpeed =
+        [
+            EnergeticWanderAnimationRate,
+            EmbarrassedWanderAnimationRate,
+            JealousWanderAnimationRate,
+            AngryWanderAnimationRate,
+            SadWanderAnimationRate,
+            RelaxedWanderAnimationRate,
+            1,
+            SeriousWanderAnimationRate,
+            NormalWanderAnimationRate
+        ];
 
         return (bonus + ((uint)wanderMoodAxis < moodSpeed.Length ? moodSpeed[wanderMoodAxis] : 1)) * teacher * trait;
     }

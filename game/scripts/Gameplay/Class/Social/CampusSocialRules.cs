@@ -47,8 +47,33 @@ internal sealed partial class CampusSocialRules
     private const int LoveThresholdMoodRow = 13;
     private const int LikeThresholdMoodRow = 14;
     private const int HateThresholdMoodRow = 15;
-    private static readonly int[] MoodTraits = [9, 10, 11, 18, 12, 17, 13, 14, 15];
-    private static readonly int[] MoodTraitRows = [10, 11, 12, 19, 13, 18, 14, 15, 16];
+
+    private static readonly int[] MoodTraits =
+    [
+        9,
+        10,
+        11,
+        18,
+        12,
+        17,
+        13,
+        14,
+        15
+    ];
+
+    private static readonly int[] MoodTraitRows =
+    [
+        10,
+        11,
+        12,
+        19,
+        13,
+        18,
+        14,
+        15,
+        16
+    ];
+
     private readonly float[][] _about;
     private readonly float[][] _aboutInitiatorMood;
     private readonly float[][] _aboutInitiatorRelationship;
@@ -177,7 +202,13 @@ internal sealed partial class CampusSocialRules
 
         void ApplyBlock(int blockColumn, Actor contact, CampusSocialRelation targetRelation, bool backlog)
         {
-            int[] points = [(int)relationshipEffects[blockColumn], (int)relationshipEffects[blockColumn + 1], (int)relationshipEffects[blockColumn + 2], (int)relationshipEffects[blockColumn + 3]];
+            int[] points =
+            [
+                (int)relationshipEffects[blockColumn],
+                (int)relationshipEffects[blockColumn + 1],
+                (int)relationshipEffects[blockColumn + 2],
+                (int)relationshipEffects[blockColumn + 3]
+            ];
 
             if (points.Sum() != 0)
                 ApplyRelationshipValues(points, relationshipOwner, contact, targetRelation, draw, backlog, false, false);
@@ -251,7 +282,13 @@ internal sealed partial class CampusSocialRules
     {
         float[] relationshipEffects = _relationship[relationshipEffectRow];
 
-        ReadOnlySpan<int> points = [(int)relationshipEffects[block], (int)relationshipEffects[block + 1], (int)relationshipEffects[block + 2], (int)relationshipEffects[block + 3]];
+        ReadOnlySpan<int> points =
+        [
+            (int)relationshipEffects[block],
+            (int)relationshipEffects[block + 1],
+            (int)relationshipEffects[block + 2],
+            (int)relationshipEffects[block + 3]
+        ];
 
         return ApplyRelationshipValues(points, relationshipOwner, relationshipTarget, relation, draw);
     }
@@ -393,7 +430,14 @@ internal sealed partial class CampusSocialRules
                 ApplySpecialMood(HateThresholdMoodRow, relationshipOwner, draw, relationshipTarget);
         }
 
-        Span<int> transformedPoints = [love, like, dislike, hate];
+        Span<int> transformedPoints =
+        [
+            love,
+            like,
+            dislike,
+            hate
+        ];
+
         Modules?.RewriteRelationship(relationshipOwner.Seat, relationshipTarget.Seat, transformedPoints, draw);
         relation.Apply(transformedPoints, draw, () => relationshipOwner.Status.RecordEvent(70, 0, relationshipTarget.Seat));
         _refreshRelationshipOpinions(relationshipOwner, relationshipTarget);

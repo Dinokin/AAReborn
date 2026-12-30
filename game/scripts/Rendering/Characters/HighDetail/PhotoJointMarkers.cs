@@ -14,9 +14,36 @@ internal sealed class PhotoJointMarkers
     private static readonly Color SelectedMarker = new(.48f, .94f, .81f);
     private static GradientTexture2D? _allBonesMarkerTexture;
 
-    private static readonly string[] MainPhotoJoints = ["a01_J_Neck_03", "a01_J_Spin_020", "a01_J_Spin_010", "a01_J_Hip_010", "a01_J_Kosi_020", "a01_J_ArmL_01", "a01_J_UdeL_01", "a01_J_HandL_01", "a01_J_ArmR_01", "a01_J_UdeR_01", "a01_J_HandR_01", "a01_J_UplegL_010", "a01_J_LegL_01", "a01_J_FootL_02", "a01_J_UplegR_010", "a01_J_LegR_01", "a01_J_FootR_02"];
+    private static readonly string[] MainPhotoJoints =
+    [
+        "a01_J_Neck_03",
+        "a01_J_Spin_020",
+        "a01_J_Spin_010",
+        "a01_J_Hip_010",
+        "a01_J_Kosi_020",
+        "a01_J_ArmL_01",
+        "a01_J_UdeL_01",
+        "a01_J_HandL_01",
+        "a01_J_ArmR_01",
+        "a01_J_UdeR_01",
+        "a01_J_HandR_01",
+        "a01_J_UplegL_010",
+        "a01_J_LegL_01",
+        "a01_J_FootL_02",
+        "a01_J_UplegR_010",
+        "a01_J_LegR_01",
+        "a01_J_FootR_02"
+    ];
 
-    private static readonly string[] FingerBones = ["Hito", "Naka", "Kusuri", "Ko", "Oya"];
+    private static readonly string[] FingerBones =
+    [
+        "Hito",
+        "Naka",
+        "Kusuri",
+        "Ko",
+        "Oya"
+    ];
+
     private readonly List<PhotoMarker> _jointMarkers = [];
     private int _hoveredMarker = -1;
     private CharacterSkeleton.JointPose[] _markerPoses = [];
@@ -212,7 +239,12 @@ internal sealed class PhotoJointMarkers
         FillTo = new Vector2(1, .5f),
         Gradient = new Gradient
         {
-            Offsets = [(FingerRadius - .25f) / MarkerTextureRadius, (FingerRadius + .75f) / MarkerTextureRadius, (FingerRadius + 1.75f) / MarkerTextureRadius],
+            Offsets =
+            [
+                (FingerRadius - .25f) / MarkerTextureRadius,
+                (FingerRadius + .75f) / MarkerTextureRadius,
+                (FingerRadius + 1.75f) / MarkerTextureRadius
+            ],
             Colors =
             [
                 MarkerOutline.Blend(MarkerFill),

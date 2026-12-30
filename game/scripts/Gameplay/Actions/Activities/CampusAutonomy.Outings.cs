@@ -1,5 +1,5 @@
-﻿using AAReborn.Gameplay.AI;
-using AAReborn.Gameplay.Actions.Activities;
+﻿using AAReborn.Gameplay.Actions.Activities;
+using AAReborn.Gameplay.AI;
 using AAReborn.Gameplay.Campus;
 using AAReborn.Gameplay.Class.Social;
 using Godot;

@@ -172,7 +172,7 @@ internal static partial class ClassSaveFile
                 Lovers = lovers
             };
 
-        var layout = Initial(version);
+        NativeStatusLayout layout = Initial(version);
 
         return new NativeMemberState(classDetails.Roster[seat].CharacterId, InitialMood(), relationships, InitialStatus(version), layout, opinions, lovers);
     }
@@ -196,7 +196,7 @@ internal static partial class ClassSaveFile
 
     private static byte[] InitialStatus(int version)
     {
-        var layout = Initial(version);
+        NativeStatusLayout layout = Initial(version);
         var status = new byte[layout.HistoryStart + layout.HistoryTypeCount * sizeof(int)];
         const int missingStatusBytes = MissingStatusCount * sizeof(int);
         status.AsSpan(layout.FixedStart + missingStatusBytes, missingStatusBytes).Fill(byte.MaxValue);

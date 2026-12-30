@@ -8,7 +8,14 @@ internal sealed partial class CampusAutonomy
 {
     private const int IdleObservationReactionDelayMilliseconds = 10000;
     private const int ExtendedIdleObservationMilliseconds = 999999;
-    private static readonly NpcReactionToken[] IdleObservationTokens = [NpcReactionToken.AlternatePartner, NpcReactionToken.ExtendIdleObservation, NpcReactionToken.None, NpcReactionToken.Escape];
+
+    private static readonly NpcReactionToken[] IdleObservationTokens =
+    [
+        NpcReactionToken.AlternatePartner,
+        NpcReactionToken.ExtendIdleObservation,
+        NpcReactionToken.None,
+        NpcReactionToken.Escape
+    ];
 
     private NpcReactionToken? SelectIdleObservationReaction(int observer, int room, HashSet<int> busy)
     {

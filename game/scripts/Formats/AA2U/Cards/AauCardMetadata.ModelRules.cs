@@ -7,7 +7,13 @@ namespace AAReborn.Formats.AA2U.Cards;
 
 internal sealed partial class AauCardMetadata
 {
-    private static readonly MetadataTag[] ModelRuleTags = [MetadataTag.BnT2, MetadataTag.SMOL, MetadataTag.SMSH];
+    private static readonly MetadataTag[] ModelRuleTags =
+    [
+        MetadataTag.BnT2,
+        MetadataTag.SMOL,
+        MetadataTag.SMSH
+    ];
+
     private Dictionary<MetadataTag, ModelRuleBlock>? _modelRuleBlocks;
 
     private ModelRuleBlock? BeginModelRules(MetadataTag tag, BinaryReader reader, int count)

@@ -21,7 +21,15 @@ internal static class PoserCamera
         const float depth = 1.6f;
         float halfHeight = depth * Mathf.Tan(Mathf.DegToRad(item.Fov) / 2);
         float halfWidth = halfHeight * item.Output.X / item.Output.Y;
-        Vector3[] corners = [new(-halfWidth, halfHeight, -depth), new(halfWidth, halfHeight, -depth), new(halfWidth, -halfHeight, -depth), new(-halfWidth, -halfHeight, -depth)];
+
+        Vector3[] corners =
+        [
+            new(-halfWidth, halfHeight, -depth),
+            new(halfWidth, halfHeight, -depth),
+            new(halfWidth, -halfHeight, -depth),
+            new(-halfWidth, -halfHeight, -depth)
+        ];
+
         var mesh = new ImmediateMesh();
 
         var material = new StandardMaterial3D

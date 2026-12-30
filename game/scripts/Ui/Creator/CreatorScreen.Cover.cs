@@ -24,7 +24,11 @@ public partial class CreatorScreen
 
         foreach (string label in new[]
         {
-            "None", "Top left", "Top right", "Bottom left", "Bottom right"
+            "None",
+            "Top left",
+            "Top right",
+            "Bottom left",
+            "Bottom right"
         })
             corner.AddItem(label);
 

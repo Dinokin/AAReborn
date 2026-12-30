@@ -105,7 +105,13 @@ internal sealed partial class AauModuleCompatibility
             }
 
             float spare = Math.Max(0, AauModuleSession.RelationshipCapacity - (float)saved.Love - saved.Like - saved.Dislike - saved.Hate);
-            AauModuleSession.ReplaceRelationshipPoints(invocation, entry.Pair, [saved.Love, saved.Like, saved.Dislike, saved.Hate], spare);
+
+            AauModuleSession.ReplaceRelationshipPoints(invocation, entry.Pair, [
+                saved.Love,
+                saved.Like,
+                saved.Dislike,
+                saved.Hate
+            ], spare);
         }
 
         if (points is not null)

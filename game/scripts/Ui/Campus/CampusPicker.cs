@@ -19,7 +19,9 @@ internal abstract partial class CampusPicker : FormScreen
 
         foreach (string state in new[]
         {
-            "normal", "hover", "pressed"
+            "normal",
+            "hover",
+            "pressed"
         })
         {
             var style = (StyleBoxFlat)Theme.GetStylebox(state, "Button");

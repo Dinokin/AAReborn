@@ -20,7 +20,34 @@ public partial class RosterScreen : Control
     private static readonly Vector2 RosterSeatSize = new(210, 101);
     private static readonly Color RosterLabelColor = new("#17233b");
 
-    private static readonly Vector2[] SeatPositions = [new(87, 92), new(87, 200), new(87, 308), new(87, 416), new(87, 524), new(311, 92), new(311, 200), new(311, 308), new(311, 416), new(311, 524), new(535, 200), new(535, 308), new(535, 416), new(535, 524), new(759, 92), new(759, 200), new(759, 308), new(759, 416), new(759, 524), new(983, 92), new(983, 200), new(983, 308), new(983, 416), new(983, 524), new(535, 92)];
+    private static readonly Vector2[] SeatPositions =
+    [
+        new(87, 92),
+        new(87, 200),
+        new(87, 308),
+        new(87, 416),
+        new(87, 524),
+        new(311, 92),
+        new(311, 200),
+        new(311, 308),
+        new(311, 416),
+        new(311, 524),
+        new(535, 200),
+        new(535, 308),
+        new(535, 416),
+        new(535, 524),
+        new(759, 92),
+        new(759, 200),
+        new(759, 308),
+        new(759, 416),
+        new(759, 524),
+        new(983, 92),
+        new(983, 200),
+        new(983, 308),
+        new(983, 416),
+        new(983, 524),
+        new(535, 92)
+    ];
 
     private bool _campusRoster;
     private TextureButton _clothes = null!;

@@ -9,8 +9,29 @@ internal sealed partial class CampusEncounterSession
     private const float MaximumPreferenceWeight = 4f;
     private const float SimulationRankBonusRate = 0.05f;
     private const float MaximumSimulationDraw = 32767f;
-    private static readonly int[] SimulationGroupTickets = [0, 0, 0, 1, 1, 2];
-    private static readonly int[] SimulationGroups = [0, 0, 0, 1, 1, 2, 2, 2, 2];
+
+    private static readonly int[] SimulationGroupTickets =
+    [
+        0,
+        0,
+        0,
+        1,
+        1,
+        2
+    ];
+
+    private static readonly int[] SimulationGroups =
+    [
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2
+    ];
 
     private int _simulationEnergy;
 

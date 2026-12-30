@@ -101,7 +101,13 @@ internal static partial class CharacterModel
         private List<XxModel> CollectModels()
         {
             if (Appearance is not { } appearance)
-                return Skirt is null ? [Body!.Model] : [Body!.Model, Skirt];
+                return Skirt is null
+                    ? [Body!.Model]
+                    :
+                    [
+                        Body!.Model,
+                        Skirt
+                    ];
 
             var models = new List<XxModel>(5 + appearance.Hair.Count)
             {
