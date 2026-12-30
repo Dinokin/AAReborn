@@ -37,7 +37,7 @@ public static partial class RosterCard
 
     internal static RosterName ReadRosterName(RosterMember member) => ReadRosterName(NativeFields(member.NativeCard!));
 
-    private static RosterName ReadRosterName(ReadOnlySpan<byte> native) => new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
+    internal static RosterName ReadRosterName(ReadOnlySpan<byte> native) => new(native[NativeGenderOffset], ReadCreatorText(native.Slice(NativeFamilyNameOffset, NativeNameBytes)), ReadCreatorText(native.Slice(NativeGivenNameOffset, NativeNameBytes)));
 
     internal static NativeCardLayout ReadLayout(ReadOnlyMemory<byte> card)
     {
@@ -75,13 +75,10 @@ public static partial class RosterCard
         return new NativeCardLayout(header, nativeSize, gender, version);
     }
 
-    internal static CatalogEntry ReadCatalogEntry(byte[] bytes, string filename, bool rosterOnly)
+    internal static CatalogEntry ReadCatalogEntry(byte[] bytes, string filename)
     {
         NativeCardLayout layout = ReadLayout(bytes);
         ReadOnlySpan<byte> fields = bytes.AsSpan(layout.PreviewBytes, layout.NativeBytes);
-
-        if (rosterOnly)
-            return new CatalogEntry(ReadRosterName(fields), fields[OriginalCardFields.PersonalityField], []);
 
         int wardrobeOffset = layout.Version == NativeVersion.V103 ? WardrobeFormat.Offset : LegacyWardrobeOffset;
         int portraitStart = wardrobeOffset + WardrobeFormat.SlotCount * WardrobeRecordBytes(layout.Version) + sizeof(uint);

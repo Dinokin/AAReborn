@@ -58,44 +58,54 @@ public partial class GameSession
         if (_phase != ClassPhase.Night || _active is not { } active)
             return RosterRandomization.InvalidRoster;
 
-        Dictionary<int, RosterMember> roster = active.Roster.Count == SeatCount ? new Dictionary<int, RosterMember>() : new Dictionary<int, RosterMember>(active.Roster);
-        var occupiedNames = roster.Values.Select(RosterCard.ReadRosterName).ToHashSet();
-        IEnumerable<int> vacantSeats = Enumerable.Range(0, SeatCount).Where(seatIndex => !roster.ContainsKey(seatIndex));
-        var vacancies = new Queue<int>(vacantSeats);
-        int initialSize = roster.Count;
-        List<CharacterCardSummary> cards = CharacterCards.CatalogSummaries(true);
+        var roster = new Dictionary<int, RosterMember>(SeatCount);
         // 0x4BD310 filters against the occupied seats before adding any new members.
-        cards.RemoveAll(MatchesOccupiedSeat);
+        HashSet<RosterCard.RosterName>? occupiedNames = null;
 
-        for (int cardIndex = cards.Count - 1; cardIndex > 0; cardIndex--)
+        if (active.Roster.Count is > 0 and < SeatCount)
         {
-            var swap = (int)(GD.Randi() % (uint)(cardIndex + 1));
-            (cards[cardIndex], cards[swap]) = (cards[swap], cards[cardIndex]);
+            occupiedNames = new HashSet<RosterCard.RosterName>(active.Roster.Count);
+
+            foreach ((int seat, RosterMember member) in active.Roster)
+            {
+                roster.Add(seat, member);
+                occupiedNames.Add(RosterCard.ReadRosterName(member));
+            }
         }
 
-        foreach (CharacterCardSummary entry in cards)
+        string[] paths = CharacterCards.CatalogPaths().ToArray();
+
+        for (int cardIndex = paths.Length - 1; cardIndex > 0; cardIndex--)
         {
-            if (vacancies.Count == 0)
+            var swap = (int)(GD.Randi() % (uint)(cardIndex + 1));
+            (paths[cardIndex], paths[swap]) = (paths[swap], paths[cardIndex]);
+        }
+
+        int initialSize = roster.Count;
+        int maximumClubIndex = active.Clubs.Count - 1;
+        var nextSeat = 0;
+
+        foreach (string path in paths)
+        {
+            if (roster.Count == SeatCount)
                 break;
 
-            if (entry.Load() is not { } card)
+            if (CharacterCards.Read(path, occupiedNames: occupiedNames) is not { } card)
                 continue;
 
-            int maximumClubIndex = active.Clubs.Count - 1;
-            int club = GD.RandRange(0, maximumClubIndex);
+            while (roster.ContainsKey(nextSeat))
+                nextSeat++;
 
-            roster[vacancies.Dequeue()] = card.Member with
+            roster.Add(nextSeat++, card.Member with
             {
-                Club = club
-            };
+                Club = GD.RandRange(0, maximumClubIndex)
+            });
         }
 
         if (roster.Count == initialSize)
             return RosterRandomization.NoUnusedCards;
 
         return ReplaceRoster(roster) ? RosterRandomization.Changed : RosterRandomization.InvalidRoster;
-
-        bool MatchesOccupiedSeat(CharacterCardSummary card) => occupiedNames.Contains(card.Entry.Name);
     }
 
     internal void ApplyWardrobe(int seat, RosterMember edited, bool all)

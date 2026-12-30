@@ -44,7 +44,7 @@ internal static class CharacterCards
         return bytes;
     }
 
-    internal static List<CharacterCardSummary> CatalogSummaries(bool rosterOnly = false)
+    internal static List<CharacterCardSummary> CatalogSummaries()
     {
         var summaries = new List<CharacterCardSummary>();
 
@@ -53,7 +53,7 @@ internal static class CharacterCards
             try
             {
                 byte[] bytes = ReadBytes(path);
-                RosterCard.CatalogEntry entry = RosterCard.ReadCatalogEntry(bytes, path.GetFile(), rosterOnly);
+                RosterCard.CatalogEntry entry = RosterCard.ReadCatalogEntry(bytes, path.GetFile());
                 summaries.Add(new CharacterCardSummary(entry, path, Modified(path), XxHash128.HashToUInt128(bytes)));
             }
             catch (Exception error) when (IsCardError(error))
@@ -64,7 +64,7 @@ internal static class CharacterCards
         return summaries;
     }
 
-    private static IEnumerable<string> CatalogPaths()
+    internal static IEnumerable<string> CatalogPaths()
     {
         foreach (string path in CardPaths(SaveDirectoryForGender(false)))
             yield return path;
@@ -99,13 +99,16 @@ internal static class CharacterCards
 
     internal static bool IsCardError(Exception error) => error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException;
 
-    internal static CharacterCard? Read(string path, UInt128? revision = null)
+    internal static CharacterCard? Read(string path, UInt128? revision = null, HashSet<RosterCard.RosterName>? occupiedNames = null)
     {
         try
         {
             byte[] bytes = ReadBytes(path, revision);
-
             RosterCard.NativeCardLayout layout = RosterCard.ReadLayout(bytes);
+
+            if (occupiedNames is not null && occupiedNames.Contains(RosterCard.ReadRosterName(bytes.AsSpan(layout.PreviewBytes, layout.NativeBytes))))
+                return null;
+
             RosterMember member = RosterCard.ProjectMember(bytes.AsSpan(0, layout.PreviewBytes + layout.NativeBytes), path.GetFile(), layout);
             CardAssetInstaller.InstallEmbeddedFiles(bytes, Assets.DataDirectory, layout.PreviewBytes);
 
