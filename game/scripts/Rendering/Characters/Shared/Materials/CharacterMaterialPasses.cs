@@ -1,4 +1,4 @@
-using AAReborn.Formats.Original.Models;
+﻿using AAReborn.Formats.Original.Models;
 using Godot;
 
 namespace AAReborn.Rendering.Characters.Shared.Materials;
@@ -8,6 +8,7 @@ internal static class CharacterMaterialPasses
     internal const int WritePriority = -2;
     private const int ReadPriority = -1;
     private const string SpatialDeclaration = "shader_type spatial;";
+    internal static readonly StringName CreatorHairGlossMetadata = "creator_hair_gloss";
     private static readonly StringName DirectToonSource = "direct_toon_source";
     private static readonly StringName ShadowFreeToon = "shadow_free_toon";
     private static readonly StringName SourcePathMetadata = "stencil_source_path";
@@ -213,12 +214,18 @@ internal static class CharacterMaterialPasses
             // Secondary layers are fixed at material creation. The shadow pass suppresses multiply layers.
             bool shadowFree = !shadowPass;
             bool singleLayer = !material.GetShaderParameter(CharacterModel.Uniforms.UseReflectionMap).AsBool() && (shadowPass || !material.GetShaderParameter(CharacterModel.Uniforms.UseMultiplyMap).AsBool());
-            var directKey = new DirectToonKey(source, shadowFree, singleLayer);
+
+            // Live hair projections can switch between reflection and specular as their reference frame changes.
+            CharacterModel.ShaderGlossMode? glossMode = material.HasMeta(CreatorHairGlossMetadata) ? null : (CharacterModel.ShaderGlossMode)material.GetShaderParameter(CharacterModel.Uniforms.GlossMode).AsInt32();
+            var directKey = new DirectToonKey(source, shadowFree, singleLayer, glossMode);
 
             if (!DirectToonShaders.TryGetValue(directKey, out Shader? variant))
             {
                 const string directHeader = SpatialDeclaration + "\n#define CHARACTER_DIRECT_TOON_LIGHTING";
                 string header = directHeader + (shadowFree ? "\n#define CHARACTER_SHADOW_FREE_TOON" : "") + (singleLayer ? "\n#define CHARACTER_SINGLE_LAYER_TOON" : "");
+
+                if (glossMode is { } fixedGloss)
+                    header += $"\n#define TOON_GLOSS_MODE {(int)fixedGloss}";
 
                 variant = new Shader
                 {
@@ -274,7 +281,7 @@ internal static class CharacterMaterialPasses
         }
     }
 
-    private readonly record struct DirectToonKey(Shader Source, bool ShadowFree, bool SingleLayer);
+    private readonly record struct DirectToonKey(Shader Source, bool ShadowFree, bool SingleLayer, CharacterModel.ShaderGlossMode? GlossMode);
 
     private readonly record struct StencilShaderKey(Shader Shader, XxStencilOperation Operation, int Reference, CharacterDrawPass Pass)
     {

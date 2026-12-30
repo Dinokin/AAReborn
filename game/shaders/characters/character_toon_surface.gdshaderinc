@@ -20,6 +20,9 @@ render_mode unshaded;
 #else
 #define TOON_NATIVE_LIGHTING native_lighting
 #endif
+#ifndef TOON_GLOSS_MODE
+#define TOON_GLOSS_MODE gloss_mode
+#endif
 #ifdef CHARACTER_SHADOW_FREE_TOON
 #define TOON_SHADOW_PASS false
 #elif defined(CHARACTER_DIRECT_TOON_LIGHTING)
@@ -114,7 +117,7 @@ bool character_receives_shadow() {
 #endif
 
 bool character_uses_specular() {
-	return gloss_mode == CHARACTER_TOON_GLOSS_SPECULAR && any(notEqual(gloss_color, vec3(0.0)));
+	return TOON_GLOSS_MODE == CHARACTER_TOON_GLOSS_SPECULAR && any(notEqual(gloss_color, vec3(0.0)));
 }
 
 void vertex() {
@@ -224,7 +227,7 @@ void vertex() {
 		float specular_facing = dot(n, half_normal);
 		float specular_amount = clamp(specular_facing, 0.0, 1.0);
 		gloss_projection_or_specular = vec3(UV, pow(specular_amount, gloss_power));
-	} else if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
+	} else if (TOON_GLOSS_MODE == CHARACTER_TOON_GLOSS_REFLECTION) {
 		vec3 radial_position = (gloss_reference * vec4(VERTEX, 1.0)).xyz;
 		vec3 radial = normalize(radial_position);
 		// Only the affine inverse's translation is needed. The basis can include scale and mirroring.
@@ -330,7 +333,7 @@ void fragment() {
 	ramp_rgb = texture(toon_ramp, vec2(diffuse_and_ramp_x.w, gloss_and_ramp_y.w)).rgb;
 	highlight = vec3(0.0);
 	bool specular_gloss = character_uses_specular();
-	if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION || specular_gloss) {
+	if (TOON_GLOSS_MODE == CHARACTER_TOON_GLOSS_REFLECTION || specular_gloss) {
 		bool native_specular = TOON_NATIVE_LIGHTING && specular_gloss;
 		vec4 gloss = texture(gloss_map, native_specular ? UV : gloss_and_ramp_y.xy);
 #ifdef CHARACTER_STAGE_LIGHTING
@@ -352,7 +355,7 @@ void fragment() {
 	vec3 color = character_toon_color(1.0, FRAGCOORD.xy);
 	SPECULAR = poser_response.y;
 	poser_retention = vec3(poser_response.x);
-	if (gloss_mode == CHARACTER_TOON_GLOSS_REFLECTION) {
+	if (TOON_GLOSS_MODE == CHARACTER_TOON_GLOSS_REFLECTION) {
 		// Preserve the projected map separately, including the dye underneath it.
 		color = min(color + (HAIR_GLOSS_GAIN - 1.0) * highlight, vec3(1.0));
 		vec3 share = clamp(HAIR_GLOSS_GAIN * highlight / max(color, vec3(0.00001)), vec3(0.0), vec3(1.0));

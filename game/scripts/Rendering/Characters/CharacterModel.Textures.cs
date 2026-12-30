@@ -697,7 +697,9 @@ internal static partial class CharacterModel
             if (palette == Palette.None)
                 image.FixAlphaEdges();
 
-            image.GenerateMipmaps();
+            // The toon ramp sampler only reads the base level.
+            if (palette != Palette.Ramp)
+                image.GenerateMipmaps();
 
             return ImageTexture.CreateFromImage(image);
         }

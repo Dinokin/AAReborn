@@ -55,14 +55,10 @@ void main() {
     result[first + 1u] = position.y;
     result[first + 2u] = position.z;
 
+    // Shared color and outline shaders only consume normals. Keep Godot's stride and leave
+    // synthesized tangents zeroed so they cannot match the compressed normal marker (0, 1).
     uint offset = params.count * 3u + params.directions * i;
     vec3 normal = decodeDirection(source[offset], false);
     result[offset] = encodeSkinned(normalize(vec4(normal, 0.0) * transform), 0.0);
-    if (params.directions == 2u) {
-        uint packed = source[offset + 1u];
-        vec3 tangent = decodeDirection(packed, true);
-        float handedness = (packed & 0x80000000u) == 0u ? -1.0 : 1.0;
-        result[offset + 1u] = encodeSkinned(normalize(vec4(tangent, 0.0) * transform), handedness);
-    }
 }
 )GLSL";

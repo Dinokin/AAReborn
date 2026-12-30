@@ -49,6 +49,13 @@ internal static partial class CharacterModel
         };
     }
 
+    internal enum ShaderGlossMode
+    {
+        None = 0,
+        Specular = 1,
+        Reflection = 2
+    }
+
     private readonly record struct MaterialSource(Dictionary<string, byte[]> Textures, XxSurface Surface);
 
     private readonly record struct MaterialOptions(bool Toon, XxOutline? Outline, Transform3D GlossFrame, CharacterDrawPass DrawPass)
@@ -70,7 +77,6 @@ internal static partial class CharacterModel
         private const float MinimumGlossPower = 0.001f;
         private const float MinimumVisibleTightsOpacity = 1f / byte.MaxValue;
         private const float FullyTransparentCutoff = 2f;
-        private const string CreatorHairGlossMetadata = "creator_hair_gloss";
 
         private const string UnusedBitmapAlpha = "unused_bitmap_alpha";
 
@@ -1208,7 +1214,7 @@ internal static partial class CharacterModel
                 SubmitHairProjections(new Span<NativeRendering.ProjectionTarget>(ref target), &glossFrame);
 
                 if (_overrides?.HasLiveSliders == true)
-                    material.SetMeta(CreatorHairGlossMetadata, true);
+                    material.SetMeta(CharacterMaterialPasses.CreatorHairGlossMetadata, true);
             }
             else
             {
@@ -1262,7 +1268,7 @@ internal static partial class CharacterModel
 
         internal void BindHairGlossProjection(Material material, CharacterRig rig, XxHairGloss settings)
         {
-            if (_overrides?.HasLiveSliders != true || !material.HasMeta(CreatorHairGlossMetadata))
+            if (_overrides?.HasLiveSliders != true || !material.HasMeta(CharacterMaterialPasses.CreatorHairGlossMetadata))
                 return;
 
             int bone = rig.Find(settings.ReferenceFrame);
@@ -1296,13 +1302,6 @@ internal static partial class CharacterModel
         }
 
         private static Vector3 Rgb(Color color) => new(color.R, color.G, color.B);
-
-        private enum ShaderGlossMode
-        {
-            None = 0,
-            Specular = 1,
-            Reflection = 2
-        }
 
         private enum UnlitDrawMode
         {
