@@ -211,6 +211,7 @@ internal static class CharacterCardBrowser
             filter.Pressed += () => SelectGender(gender);
         }
 
+        BindGalleryTouch(gallery, scrollbar);
         scrollbar.ValueChanged += _ => RefreshPortraits();
         scrollbar.Changed += RefreshPortraits;
         gallery.Resized += RefreshPortraits;
@@ -489,6 +490,59 @@ internal static class CharacterCardBrowser
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
                 sheet.ShowError(error.Message);
+            }
+        }
+    }
+
+    private static void BindGalleryTouch(ItemList gallery, VScrollBar scrollbar)
+    {
+        const int tapSlop = 8;
+        int? finger = null;
+        Vector2 origin = default;
+        double scrollStart = 0;
+        bool scrolling = false;
+        bool doubleTap = false;
+        gallery.GuiInput += HandleTouch;
+
+        void HandleTouch(InputEvent input)
+        {
+            switch (input)
+            {
+                case InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse when mouse.Device == InputEvent.DeviceIdEmulation:
+                    // ItemList selects on mouse-down, before a swipe can be distinguished from a tap.
+                    gallery.AcceptEvent();
+                    break;
+                case InputEventScreenTouch { Pressed: true, LongPress: false, Canceled: false } press when finger is null:
+                    finger = press.Index;
+                    origin = press.Position;
+                    scrollStart = scrollbar.Value;
+                    scrolling = false;
+                    doubleTap = press.DoubleTap;
+                    break;
+                case InputEventScreenDrag drag when drag.Index == finger:
+                    if (!scrolling && origin.DistanceSquaredTo(drag.Position) <= tapSlop * tapSlop)
+                        return;
+
+                    scrolling = true;
+                    scrollbar.Value = scrollStart + origin.Y - drag.Position.Y;
+                    gallery.AcceptEvent();
+                    break;
+                case InputEventScreenTouch { Pressed: false } release when release.Index == finger:
+                    finger = null;
+
+                    if (scrolling || release.Canceled || origin.DistanceSquaredTo(release.Position) > tapSlop * tapSlop)
+                        return;
+
+                    int index = gallery.GetItemAtPosition(origin, true);
+
+                    if (index < 0)
+                        return;
+
+                    gallery.Select(index);
+                    gallery.EmitSignal(doubleTap ? ItemList.SignalName.ItemActivated : ItemList.SignalName.ItemSelected, index);
+                    break;
+                default:
+                    return;
             }
         }
     }
