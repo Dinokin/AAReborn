@@ -213,6 +213,11 @@ public partial class CampusAvatar : Node3D
             _head.GetParent<CharacterSkeleton>().SetProcess(false);
 
         PlayMotion(true);
+
+        // A replacement can enter the tree after skeleton processing. Upload its first pose before drawing.
+        if (SamplesOriginal)
+            _head.GetParent<CharacterSkeleton>().PublishPose();
+
         BindHair();
 
         if (UsesRosterClock)
