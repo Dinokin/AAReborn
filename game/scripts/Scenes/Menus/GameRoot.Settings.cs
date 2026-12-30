@@ -29,7 +29,9 @@ public partial class GameRoot
         _settings.ClearCachesRequested += ClearCaches;
         _settings.Closed += ReturnFromSettings;
 
-        _settings.AppearanceChanged += _title.Menu.RefreshAppearance;
+        if (_title is not null)
+            _settings.AppearanceChanged += _title.Menu.RefreshAppearance;
+
         AddChild(_settings);
     }
 

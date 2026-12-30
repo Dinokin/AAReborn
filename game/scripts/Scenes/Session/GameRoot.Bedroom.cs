@@ -12,9 +12,10 @@ public partial class GameRoot
 
     private void OpenBedroom()
     {
-        if (_bedroom is null)
+        if (_title is not null)
         {
-            _title.Hide();
+            _title.QueueFree();
+            _title = null;
             EnableGameplayBack();
         }
 
@@ -55,9 +56,7 @@ public partial class GameRoot
         RestoreSystemBack();
         GameSession.Instance.EndClass();
         _submenuButton = null;
-        _title.Menu.ProcessMode = ProcessModeEnum.Inherit;
-        _title.Show();
-        RestoreFocus();
+        OpenTitle(!_mouseNavigation);
         _music.Play(TitleMusic);
     }
 }

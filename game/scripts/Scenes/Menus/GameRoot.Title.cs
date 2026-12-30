@@ -7,7 +7,18 @@ public partial class GameRoot
 {
     private CardDownloadScreen? _download;
     private HardlinkerScreen? _hardlinker;
-    private TitleScreen _title = null!;
+    private TitleScreen? _title;
+
+    private void OpenTitle(bool focus)
+    {
+        _title = Instantiate<TitleScreen>("res://game/scenes/Title.tscn");
+        AddChild(_title);
+        MoveChild(_title, 0);
+        _title.Menu.Chosen += ChooseTitleAction;
+        _title.Menu.PageChanged += PlayPageSound;
+        _title.Menu.Show();
+        _title.Menu.PlayEntrance(focus);
+    }
 
     private void ChooseTitleAction(TitleChoice choice)
     {
@@ -50,7 +61,7 @@ public partial class GameRoot
     private void OpenHardlinker(TransferStatus? resumedTransfer)
     {
         SetMenuActive(false);
-        _title.Menu.Hide();
+        _title!.Menu.Hide();
 
         _hardlinker = new HardlinkerScreen
         {
@@ -66,7 +77,7 @@ public partial class GameRoot
         _hardlinker!.Hide();
         _hardlinker.QueueFree();
         _hardlinker = null;
-        _title.Menu.Show();
+        _title!.Menu.Show();
         SetMenuActive(true);
         RestoreFocus();
         PlayClick(_cancelSound);

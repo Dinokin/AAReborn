@@ -1,7 +1,6 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/scripts/Scenes/GameRoot.cs" id="1"]
-[ext_resource type="PackedScene" path="res://game/scenes/Title.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://game/scenes/ConfirmationPrompt.tscn" id="3"]
 [ext_resource type="Script" path="res://game/scripts/Ui/NotificationLog.cs" id="4"]
 
@@ -13,8 +12,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
-
-[node name="Title" parent="." instance=ExtResource("2")]
 
 [node name="ConfirmationPrompt" parent="." instance=ExtResource("3")]
 

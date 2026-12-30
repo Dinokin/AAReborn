@@ -1,4 +1,5 @@
 using AAReborn.AssetLoading;
+using AAReborn.Gameplay;
 using AAReborn.Storage.Saves;
 using Godot;
 
@@ -60,7 +61,6 @@ public partial class TitleMenu : Control
     private Color _normalOutline;
     private Page _page;
     private Tween? _pulse;
-    private Button? _returnFocus;
     private int _rootSlot;
     private int _selected;
 
@@ -150,12 +150,14 @@ public partial class TitleMenu : Control
         }
 
         Assets.Instance.Mounted += RefreshAppearance;
+        GameSession.Instance.CatalogChanged += RefreshLoadAvailability;
         RefreshAppearance();
     }
 
     public override void _ExitTree()
     {
         Assets.Instance.Mounted -= RefreshAppearance;
+        GameSession.Instance.CatalogChanged -= RefreshLoadAvailability;
     }
 
     private void FitCaption(Label label)
@@ -212,8 +214,11 @@ public partial class TitleMenu : Control
         RefreshLoadAvailability();
     }
 
-    internal void PlayEntrance()
+    internal void PlayEntrance(bool focus)
     {
+        if (focus)
+            _buttons[_selected].GrabFocus();
+
         SlideIn(-IntroTravel, IntroDuration, IntroDelay, Tween.TransitionType.Cubic);
     }
 
@@ -241,7 +246,6 @@ public partial class TitleMenu : Control
         StopPulse();
         int selected = page == Page.Root ? _rootSlot : 0;
         _page = page;
-        _returnFocus = null;
         _selected = selected;
         RefreshButtons();
         SlideIn(page == Page.Root ? -PageTravel : PageTravel, PageDuration, 0, Tween.TransitionType.Quad);
@@ -310,7 +314,6 @@ public partial class TitleMenu : Control
                 return;
         }
 
-        _returnFocus = _buttons[slot];
         Chosen?.Invoke(choice);
     }
 
@@ -325,7 +328,7 @@ public partial class TitleMenu : Control
         return true;
     }
 
-    internal void RefreshLoadAvailability()
+    private void RefreshLoadAvailability()
     {
         if (_page != Page.Start)
             return;
@@ -343,18 +346,10 @@ public partial class TitleMenu : Control
             RefreshLoadAvailability();
     }
 
-    internal void RestoreFocus(bool mouseNavigation)
+    internal void ReturnToRoot(bool mouseNavigation)
     {
-        if (_returnFocus is null)
-            return;
-
-        if (!mouseNavigation)
-        {
-            Button focusButton = _returnFocus.Disabled ? _buttons[0] : _returnFocus;
-            focusButton.GrabFocus();
-        }
-
-        _returnFocus = null;
+        if (_page != Page.Root && IsVisibleInTree() && CanProcess())
+            ShowPage(Page.Root, !mouseNavigation);
     }
 
     internal void ReleasePointerFocus(InputEventMouse mouse)

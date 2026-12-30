@@ -78,7 +78,7 @@ public partial class GameRoot
         {
             _download.Back();
         }
-        else if (_title.Menu.TryBack())
+        else if (_title?.Menu.TryBack() == true)
         {
             return true;
         }

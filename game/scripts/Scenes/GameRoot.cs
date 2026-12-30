@@ -18,7 +18,6 @@ public partial class GameRoot : Control
 
     public override void _Ready()
     {
-        _title = GetNode<TitleScreen>("Title");
         // Keep the authored UI coordinates independent of the configured window resolution.
         GetWindow().ContentScaleSize = (Vector2I)UiLayout.Frame;
         _prompt = GetNode<ConfirmationPrompt>("ConfirmationPrompt");
@@ -49,11 +48,7 @@ public partial class GameRoot : Control
         _prompt.Confirmed += ConfirmPrompt;
         _prompt.Cancelled += CancelPrompt;
 
-        _title.Menu.Chosen += ChooseTitleAction;
-        _title.Menu.PageChanged += PlayPageSound;
-        _title.Menu.Show();
-        _title.Menu.PlayEntrance();
-        GameSession.Instance.CatalogChanged += _title.Menu.RefreshLoadAvailability;
+        OpenTitle(false);
         GameSession.Instance.ModuleNotice += _notifications.ShowNotice;
         GameSession.Instance.ModuleEncounterRequested += OpenModuleEncounter;
         GameSettings.Instance.ValueChanged += ApplySoundSettings;
@@ -84,7 +79,6 @@ public partial class GameRoot : Control
 
         if (_subscribed)
         {
-            GameSession.Instance.CatalogChanged -= _title.Menu.RefreshLoadAvailability;
             GameSession.Instance.ModuleNotice -= _notifications.ShowNotice;
             GameSession.Instance.ModuleEncounterRequested -= OpenModuleEncounter;
             GameSettings.Instance.ValueChanged -= ApplySoundSettings;
@@ -102,7 +96,7 @@ public partial class GameRoot : Control
     private void SetMenuActive(bool active)
     {
         Control? classScreen = _clubSetup is { Visible: true } ? _clubSetup : _classScreen is { Visible: true } ? _classScreen : null;
-        Control activeScreen = (Control?)_settings ?? (Control?)_hardlinker ?? (Control?)_download ?? _editor ?? classScreen ?? (Control?)_roster ?? VisibleEncounter() ?? (Control?)_campus ?? (Control?)_bedroom ?? _title.Menu;
+        Control activeScreen = (Control?)_settings ?? (Control?)_hardlinker ?? (Control?)_download ?? _editor ?? classScreen ?? (Control?)_roster ?? VisibleEncounter() ?? (Control?)_campus ?? (Control?)_bedroom ?? _title!.Menu;
         activeScreen.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
 
         if (_campus is { HasActiveEncounter: true } campus && activeScreen != campus)
@@ -134,7 +128,7 @@ public partial class GameRoot : Control
             return;
         }
 
-        _title.Menu.RestoreFocus(_mouseNavigation);
+        _title?.Menu.ReturnToRoot(_mouseNavigation);
     }
 
     private void ShowMissingAssets()

@@ -39,7 +39,7 @@ public partial class GameRoot
     private void PrepareEditor()
     {
         _music.Stop();
-        _title.Menu.Hide();
+        _title!.Menu.Hide();
         Input.SetCustomMouseCursor(null);
     }
 
@@ -58,7 +58,7 @@ public partial class GameRoot
         _editor = null;
         ApplyDefaultCursor();
         _music.Play(TitleMusic);
-        _title.Menu.Show();
+        _title!.Menu.Show();
         SetMenuActive(true);
         RestoreFocus();
     }
